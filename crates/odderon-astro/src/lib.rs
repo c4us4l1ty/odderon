@@ -178,6 +178,17 @@ pub mod essence;
 /// fires the ending choreography. See [`epistemic::epistemic_peak`] and [`epistemic::EpistemicPeak`].
 pub mod epistemic;
 
+/// The Ending Ritual — the diegetic exit (`GAME-DESIGN-BIBLE.md` §9.2).
+///
+/// Not astrodynamics, for the same reason [`mission`], [`essence`], [`epistemic`], [`cryo`],
+/// [`thermal`] and [`rocket`] are here: `odderon-astro` is the only `no_std` crate in the workspace,
+/// gated by the same kernel rules, and the ending is a pure function of a session's records — the
+/// open loops and the scored missions. [`epistemic`] detects the session's peak and fires the
+/// golden hour; this module computes the diegetic exit that follows: which single open loop to
+/// show, the exit type (climb, walk, or curtain), and the session summary. See
+/// [`ending::ending_state`] and [`ending::EndingState`].
+pub mod ending;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

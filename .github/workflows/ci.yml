@@ -270,6 +270,13 @@ jobs:
       - name: epistemic peak boundary (the session-ending detector is the kernel's)
         run: node tools/check-epistemic.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Ending Ritual boundary, against the same binary: an orbital mission exits with a climb, a
+      # suborbital with a walk, no missions with a curtain, the exit type uses the last mission, the
+      # most significant open loop is chosen (depth × stakes), a clean session is a valid clean exit,
+      # a poisoned record refuses with NaN, and the design hash is stable. Static half in `shell-claims`.
+      - name: ending ritual boundary (the diegetic exit is the kernel's)
+        run: node tools/check-ending.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -555,6 +562,16 @@ jobs:
         run: node tools/check-epistemic.mjs
       - name: epistemic peak verifier self-test (log, peak, refusal sound)
         run: node tools/check-epistemic.mjs --selftest
+
+      # The Ending Ritual (Block 11: the diegetic exit, §9.2). The exit type (climb, walk, or
+      # curtain), the one open loop, and the session summary are the kernel's, not a page-kept menu;
+      # the ending is recomputable from the session records (each anomaly's depth and stakes, each
+      # mission's class and peak score); the exit type is derived from the last mission; the one open
+      # loop is the most significant; and a clean session is a valid clean exit.
+      - name: "the ending - the diegetic exit, checked"
+        run: node tools/check-ending.mjs
+      - name: ending ritual verifier self-test (records, exit, refusal sound)
+        run: node tools/check-ending.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not
