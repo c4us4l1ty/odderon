@@ -277,6 +277,13 @@ jobs:
       - name: ending ritual boundary (the diegetic exit is the kernel's)
         run: node tools/check-ending.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Eidos lens boundary, against the same binary: the reference and off-reference partials
+      # match the analytic derivatives of the price formula, the signs are correct (Δv, mass, risk
+      # positive; window negative), a poisoned input refuses with 0, and the design hash is stable.
+      # Static half in `shell-claims`.
+      - name: eidos lens boundary (the sensitivity is the kernel's)
+        run: node tools/check-eidos.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -572,6 +579,15 @@ jobs:
         run: node tools/check-ending.mjs
       - name: ending ritual verifier self-test (records, exit, refusal sound)
         run: node tools/check-ending.mjs --selftest
+
+      # The Eidos lens (Block 12: the analytic sensitivity, §4.5). The price and its four exact
+      # partials are the kernel's, not a page-computed difference; the sensitivity is recomputable
+      # from the contract's four inputs; the render shows the price and the four partials with the
+      # direction of each; and a poisoned input refuses.
+      - name: "the eidos lens - the analytic sensitivity, checked"
+        run: node tools/check-eidos.mjs
+      - name: eidos lens verifier self-test (contract, fields, refusal sound)
+        run: node tools/check-eidos.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not

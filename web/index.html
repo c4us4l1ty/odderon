@@ -381,6 +381,15 @@
   <div class="row"><span>ending · missions</span><span id="m-ending-n">—</span></div>
   <div class="row"><span>ending · status</span><span id="m-ending-clean">—</span></div>
   <div class="row big" id="m-ending-debrief">no session ending yet.</div>
+  <!-- Block 12: Eidos — the lens (§4.5). The analytic sensitivity of the contract price to each
+  of its inputs, computed by the kernel on demand. The page does not approximate; it asks the
+  kernel for the exact partials and reads them back. -->
+  <div class="row"><span>eidos · price (mcu)</span><span id="m-eidos-price">—</span></div>
+  <div class="row"><span>eidos · ∂/∂Δv</span><span id="m-eidos-dv">—</span></div>
+  <div class="row"><span>eidos · ∂/∂mass</span><span id="m-eidos-mass">—</span></div>
+  <div class="row"><span>eidos · ∂/∂risk</span><span id="m-eidos-risk">—</span></div>
+  <div class="row"><span>eidos · ∂/∂window</span><span id="m-eidos-window">—</span></div>
+  <div class="row big" id="m-eidos-debrief">no contract authored yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1749,6 +1758,10 @@ async function loadKernel() {
                     // The page writes the session's open loops and scored missions into the kernel's
                     // memory and reads the ending back.
                     'ending_summary', 'ending_design_hash',
+                    // Block 12: Eidos - the lens (§4.5). The analytic sensitivity of the contract
+                    // price to each of its inputs. The page reads the contract's four inputs and the
+                    // kernel produces the exact partial derivatives on demand.
+                    'eidos_sensitivity', 'eidos_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4689,6 +4702,7 @@ function missionScore() {
   renderMirror();
   renderPeak();
   renderEnding();
+  renderEidos();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4745,6 +4759,7 @@ function renderMission() {
   renderMirror();
   renderPeak();
   renderEnding();
+  renderEidos();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -5230,6 +5245,86 @@ function renderEnding() {
     ? `across ${Math.round(e.summaryN)} scored mission${Math.round(e.summaryN) === 1 ? '' : 's'}, your peak was ${f(e.summaryPeak, 4)}.`
     : 'no scored missions this session.';
   set('m-ending-debrief', `${exitPart} ${loopPart} ${summaryPart}`);
+}
+
+/**
+ * The Eidos lens (Block 12, §4.5): the analytic sensitivity of the contract price to each of its
+ * inputs. §4.5: "hovering anything answers: *what happens if this changes, and by how much?*" The
+ * sensitivities are exact partial derivatives, not finite differences -- the kernel produces them
+ * on demand because every model is analytic. The page reads the contract's four inputs (the same
+ * inputs `missionScore` already holds), hands them to the kernel, and reads the five fields back:
+ * the price and its four partials. The page computes no derivative of its own.
+ *
+ * @returns {{source:string, valid:boolean, price:number, dV:number, dMass:number, dRisk:number, dWindow:number}}
+ */
+function eidosState() {
+  const k = kernelState.module;
+  if (!k) return { source: 'absent', valid: false, price: NaN, dV: NaN, dMass: NaN, dRisk: NaN, dWindow: NaN };
+  const dv = missionState.dvBudget;
+  const mass = missionState.mass;
+  const risk = missionState.risk;
+  const window = missionState.window;
+  const EIDOS_FLOATS = 5;
+  const need = EIDOS_FLOATS * 8;
+  while (k.memory.buffer.byteLength < 1024 * 1024 + need) k.memory.grow(256);
+  const dvOff = 1024 * 1024;
+  let rc;
+  try {
+    rc = k.eidos_sensitivity(dv, mass, risk, window, dvOff);
+  } catch (err) {
+    return { source: 'error', valid: false, price: NaN, dV: NaN, dMass: NaN, dRisk: NaN, dWindow: NaN };
+  }
+  if (rc !== EIDOS_FLOATS) {
+    return { source: 'refused', valid: false, price: NaN, dV: NaN, dMass: NaN, dRisk: NaN, dWindow: NaN };
+  }
+  const dvv = new DataView(k.memory.buffer);
+  return {
+    source: 'wasm kernel',
+    valid: true,
+    price: dvv.getFloat64(dvOff, true),
+    dV: dvv.getFloat64(dvOff + 8, true),
+    dMass: dvv.getFloat64(dvOff + 16, true),
+    dRisk: dvv.getFloat64(dvOff + 24, true),
+    dWindow: dvv.getFloat64(dvOff + 32, true),
+  };
+}
+
+/**
+ * Render the Eidos lens (Block 12, §4.5): the contract price and its four analytic sensitivities,
+ * in plain language. The page does not approximate; it asks the kernel for the exact partials and
+ * reads them back. The sign is the answer: a positive sensitivity means raising that input raises
+ * the price; a negative one means raising it lowers the price.
+ */
+function renderEidos() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const e = eidosState();
+  if (!e.valid) {
+    set('m-eidos-price', '—');
+    set('m-eidos-dv', '—');
+    set('m-eidos-mass', '—');
+    set('m-eidos-risk', '—');
+    set('m-eidos-window', '—');
+    set('m-eidos-debrief', e.source === 'absent'
+      ? 'the kernel is not built, so there is no lens.'
+      : 'the contract is refused, so the lens has nothing to answer.');
+    return;
+  }
+  set('m-eidos-price', f(e.price, 1));
+  set('m-eidos-dv', `${f(e.dV, 2)} mcu / km/s`);
+  set('m-eidos-mass', `${f(e.dMass, 2)} mcu / kg`);
+  set('m-eidos-risk', `${f(e.dRisk, 2)} mcu / unit risk`);
+  set('m-eidos-window', `${f(e.dWindow, 2)} mcu / day`);
+  // The debrief, in the language §4.5 asks for: what happens if each input changes, and by how
+  // much. The sign tells the direction; the magnitude tells the size.
+  const parts = [
+    `at ${f(e.price, 1)} mcu,`,
+    `Δv: +1 km/s -> ${f(e.dV, 1)} mcu more`,
+    `mass: +1 kg -> ${f(e.dMass, 1)} mcu more`,
+    `risk: +1 -> ${f(e.dRisk, 1)} mcu more`,
+    `window: +1 day -> ${f(e.dWindow, 1)} mcu ${e.dWindow < 0 ? 'less' : 'more'}`,
+  ];
+  set('m-eidos-debrief', parts.join('  '));
 }
 
 // --------------------------------------------------------------------------------------------

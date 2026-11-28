@@ -178,6 +178,8 @@ pub mod essence;
 /// fires the ending choreography. See [`epistemic::epistemic_peak`] and [`epistemic::EpistemicPeak`].
 pub mod epistemic;
 
+/// Eidos — the lens (§4.5). The analytic sensitivity of the economy to each of its inputs.
+pub mod eidos;
 /// The Ending Ritual — the diegetic exit (`GAME-DESIGN-BIBLE.md` §9.2).
 ///
 /// Not astrodynamics, for the same reason [`mission`], [`essence`], [`epistemic`], [`cryo`],
