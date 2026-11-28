@@ -167,6 +167,17 @@ pub mod mission;
 /// N, a 95% interval, and the §2.2(a) competence-mirror bias. See [`essence::essence_cal`].
 pub mod essence;
 
+/// The Epistemic Peak and the Golden Hour — the session-ending ritual (`GAME-DESIGN-BIBLE.md` §9.5).
+///
+/// Not astrodynamics, for the same reason [`mission`], [`essence`], [`cryo`], [`thermal`] and
+/// [`rocket`] are here: `odderon-astro` is the only `no_std` crate in the workspace, gated by the
+/// same kernel rules, and the peak score is a pure function of a session's scored missions — the
+/// predicted-vs-actual pairs, the player's stated uncertainty, the stakes, and the divergence class.
+/// [`mission`] scores a single prediction and [`essence`] aggregates a career into `E_cal`; this
+/// module detects the session's best moment and returns the golden-hour lighting parameter that
+/// fires the ending choreography. See [`epistemic::epistemic_peak`] and [`epistemic::EpistemicPeak`].
+pub mod epistemic;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

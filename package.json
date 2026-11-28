@@ -33,6 +33,7 @@
     "check:mission": "node tools/check-mission.mjs",
     "check:essence": "node tools/check-essence.mjs",
     "check:competence": "node tools/check-competence.mjs",
+    "check:epistemic": "node tools/check-epistemic.mjs",
     "check:anomaly": "node tools/check-anomaly.mjs",
     "check:survey": "node tools/check-survey.mjs"
   },

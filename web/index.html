@@ -364,6 +364,15 @@
   <div class="row"><span>mirror · lean</span><span id="m-mirror-lean">—</span></div>
   <div class="row"><span>mirror · status</span><span id="m-mirror-prov">—</span></div>
   <div class="row big" id="m-mirror-debrief">no point predictions yet.</div>
+  <div class="muted" style="margin-top:6px">the epistemic peak (§9.5): the session's ending is not authored — it fires on a measured property of your own play. the peak score (|δ|/σ × convergence × stakes × novelty) detects the highest-value moment, and when it crosses the threshold the golden-hour lighting fires the ending choreography. the kernel owns the score; the page writes the session's sample log and reads the peak back.</div>
+  <div class="row"><span>peak · score</span><span id="m-peak-score">—</span></div>
+  <div class="row"><span>peak · surprise</span><span id="m-peak-surprise">—</span></div>
+  <div class="row"><span>peak · convergence</span><span id="m-peak-convergence">—</span></div>
+  <div class="row"><span>peak · stakes</span><span id="m-peak-stakes">—</span></div>
+  <div class="row"><span>peak · novelty</span><span id="m-peak-novelty">—</span></div>
+  <div class="row"><span>peak · golden hour</span><span id="m-peak-golden">—</span></div>
+  <div class="row"><span>peak · status</span><span id="m-peak-prov">—</span></div>
+  <div class="row big" id="m-peak-debrief">no scored missions yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1721,6 +1730,12 @@ async function loadKernel() {
                     // Δv) into the kernel's memory and reads the summary back. The continuous
                     // point-prediction counterpart to the Esse ledger above.
                     'competence_summary', 'competence_design_hash',
+                    // Block 10: the Epistemic Peak (§9.5). The session-ending ritual. The peak score
+                    // (|delta|/sigma x convergence x stakes x novelty) and the golden-hour lighting
+                    // parameter are the kernel's. The page writes the session's sample log (each
+                    // mission's predicted-vs-actual pair, stated uncertainty, stakes, and divergence
+                    // class) into the kernel's memory and reads the summary back.
+                    'epistemic_summary', 'epistemic_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4659,6 +4674,7 @@ function missionScore() {
   renderMission();
   renderEssence();
   renderMirror();
+  renderPeak();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4713,6 +4729,7 @@ function renderMission() {
   }
   renderEssence();
   renderMirror();
+  renderPeak();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -4927,6 +4944,152 @@ function renderMirror() {
     ? `across your ${m.n} prediction${m.n === 1 ? '' : 's'}, your mean error is ${(m.meanError * 100).toFixed(1)}% and your bias is ${(m.bias * 100).toFixed(1)}%${m.overestimates ? ' (you consistently overestimate)' : (Number.isFinite(m.bias) && m.bias < 0 ? ' (you consistently underestimate)' : '')}. that bias is your next lesson.`
     : '';
   set('m-mirror-debrief', m.n > 0 ? `${lastPart} ${aggPart}` : lastPart);
+}
+
+// --------------------------------------------------------------------------------------------
+// the epistemic peak and the golden hour (Block 10: GAME-DESIGN-BIBLE.md §9.5)
+// --------------------------------------------------------------------------------------------
+//
+// The session's ending is not authored content; it is a reaction to a measured property of the
+// player's own session (§9.5 — "it cannot be exploited, it fires on real δ"). The peak score
+// (|δ|/σ × convergence × stakes × novelty) detects the highest-value moment, and when it crosses
+// the threshold the golden-hour lighting fires the ending choreography. The peak is the kernel's:
+// the page builds the session's sample log from the archive (the verified replay), writes it into
+// the kernel's linear memory, and reads the summary back. The page computes no peak score and no
+// lighting parameter of its own — a verifier, given the same mission log, calls the same export and
+// gets the same peak, which is what makes it recomputable.
+//
+// Each archive mission becomes one EpistemicSample: the predicted value is the committed Δv budget
+// (the player's point estimate), the actual is the Δv the rocket achieved (read through the
+// kernel), the uncertainty is the player's stated probability band (the committed probability,
+// scaled to a relative uncertainty), the stakes are the mission's mass, energy, and irreversibility
+// (derived from the contract price and the risk), and the divergence class is the mission's
+// risk-tier index so novelty can distinguish classes of divergence.
+
+/// The Epistemic Peak (§9.5): aggregate the archive's scored missions into the session's peak score
+/// and the golden-hour lighting parameter.
+///
+/// Returns { source, valid, ... } so a missing kernel is a refusal, not a 0.
+function epistemicPeak() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent' };
+
+  // The session sample log: each scored mission's seven epistemic fields. A mission whose
+  // achieved Δv was refused (NaN) has no actual, so it is not a scored sample and is skipped, the
+  // same way the mirror and the ledger skip unscored missions.
+  const preds = [], acts = [], uncs = [], masses = [], energies = [], irrs = [], classes = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings || !e.params) continue;
+    if (e.readings.score === null || e.readings.score === undefined) continue;
+    const predicted = e.params.dv;
+    const actual = e.readings.dv;
+    if (predicted === null || predicted === undefined || !Number.isFinite(predicted)) continue;
+    if (!Number.isFinite(actual)) continue;
+    // The stated uncertainty: the player's committed probability, converted to a relative
+    // uncertainty band. A 0.8 commitment means the player was 20% uncertain — the uncertainty is
+    // (1 - p) as a fraction of the predicted value, so it is in the same units as the delta.
+    const p = e.params.p;
+    if (p === null || p === undefined || !Number.isFinite(p)) continue;
+    const uncertainty = Math.abs(predicted) * (1 - Math.max(0, Math.min(1, p)));
+    if (uncertainty === 0) continue; // a zero uncertainty refuses the sample, the same way a zero actual does.
+    // The stakes: mass (kg) from the contract, energy from the contract price (mcu — money is
+    // physics, §12.1), and irreversibility from the mission's risk (a higher-risk mission is more
+    // irreversible). All three are read from the mission record, never computed on the page.
+    const mass = e.params.mass;
+    const energy = e.readings.price || 0;
+    const irreversibility = Math.max(0, Math.min(1, e.params.risk || 0));
+    // The divergence class: the mission's risk-tier index. Missions with the same risk tier share a
+    // class, so repeating a risk tier decays novelty while a new tier scores full novelty.
+    const divergenceClass = Math.round(e.params.risk || 0);
+    preds.push(predicted); acts.push(actual); uncs.push(uncertainty);
+    masses.push(mass); energies.push(energy); irrs.push(irreversibility); classes.push(divergenceClass);
+  }
+  const n = preds.length;
+
+  // Write the seven field arrays into the kernel's memory past its data segments, growing the memory
+  // if the log is large. The buffers are laid out: pred[n], act[n], unc[n], mass[n], energy[n],
+  // irr[n], class[n], summary[10].
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = n * 8 * 7 + 10 * 8;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
+  }
+  // The grow replaces the backing buffer, so the DataView is created after it.
+  const dv = new DataView(mem.buffer);
+  const predOff = base;
+  const actOff = predOff + n * 8;
+  const uncOff = actOff + n * 8;
+  const massOff = uncOff + n * 8;
+  const energyOff = massOff + n * 8;
+  const irrOff = energyOff + n * 8;
+  const classOff = irrOff + n * 8;
+  const sumOff = classOff + n * 8;
+  for (let i = 0; i < n; i++) {
+    dv.setFloat64(predOff + i * 8, preds[i], true);
+    dv.setFloat64(actOff + i * 8, acts[i], true);
+    dv.setFloat64(uncOff + i * 8, uncs[i], true);
+    dv.setFloat64(massOff + i * 8, masses[i], true);
+    dv.setFloat64(energyOff + i * 8, energies[i], true);
+    dv.setFloat64(irrOff + i * 8, irrs[i], true);
+    dv.setFloat64(classOff + i * 8, classes[i], true);
+  }
+  if (k.epistemic_summary(predOff, actOff, uncOff, massOff, energyOff, irrOff, classOff, n, sumOff) !== 10) {
+    return { source: 'wasm kernel', valid: false, reason: 'summary refused' };
+  }
+  return {
+    source: 'wasm kernel', valid: true,
+    n: Math.round(dv.getFloat64(sumOff, true)),
+    peakScore: dv.getFloat64(sumOff + 8, true),
+    bestIndex: Math.round(dv.getFloat64(sumOff + 16, true)),
+    surprise: dv.getFloat64(sumOff + 24, true),
+    convergence: dv.getFloat64(sumOff + 32, true),
+    stakes: dv.getFloat64(sumOff + 40, true),
+    novelty: dv.getFloat64(sumOff + 48, true),
+    goldenHour: dv.getFloat64(sumOff + 56, true),
+    thresholdCrossed: dv.getFloat64(sumOff + 64, true) === 1,
+    provisional: dv.getFloat64(sumOff + 72, true) === 1,
+  };
+}
+
+/// Render the Epistemic Peak rows and the debrief. A `NaN` reading is shown as `—`, the convention
+/// every panel uses. The debrief is the §9.5 statement: the session's best moment, its four factors,
+/// and whether the golden hour has fired — never an authored ending, a measured one.
+function renderPeak() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const p = epistemicPeak();
+  if (!p.valid) {
+    set('m-peak-score', '—');
+    set('m-peak-surprise', '—');
+    set('m-peak-convergence', '—');
+    set('m-peak-stakes', '—');
+    set('m-peak-novelty', '—');
+    set('m-peak-golden', '—');
+    set('m-peak-prov', p.source === 'absent' ? 'no kernel' : 'refused');
+    set('m-peak-debrief', p.source === 'absent'
+      ? 'the kernel is not built, so there is no peak.'
+      : 'the peak refused the session log.');
+    return;
+  }
+  set('m-peak-score', f(p.peakScore, 4));
+  set('m-peak-surprise', f(p.surprise, 4));
+  set('m-peak-convergence', f(p.convergence, 4));
+  set('m-peak-stakes', f(p.stakes, 4));
+  set('m-peak-novelty', f(p.novelty, 4));
+  set('m-peak-golden', p.thresholdCrossed ? 'amber (threshold crossed)' : 'clear');
+  set('m-peak-prov', p.provisional ? `provisional (N < 5)` : `measured (N ≥ 5)`);
+  // The debrief: the session's best moment, its factors, and the golden-hour state. The peak is a
+  // measured property of the player's own session, not an authored ending.
+  const momentPart = p.n > 0
+    ? `your session's sharpest moment: a peak score of ${f(p.peakScore, 4)} (surprise ${f(p.surprise, 4)}, convergence ${f(p.convergence, 4)}, stakes ${f(p.stakes, 4)}, novelty ${f(p.novelty, 4)}).`
+    : 'no scored missions yet, so there is no peak to measure.';
+  const endingPart = p.thresholdCrossed
+    ? 'the golden hour has fired — the session ends at its highest point, with one loop open.'
+    : 'the golden hour has not fired; the peak is below the threshold.';
+  set('m-peak-debrief', `${momentPart} ${endingPart}`);
 }
 
 // --------------------------------------------------------------------------------------------

@@ -262,6 +262,14 @@ jobs:
       - name: competence mirror boundary (the felt-learning-paradox debrief is the kernel's)
         run: node tools/check-competence.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Epistemic Peak boundary, against the same binary: a high-stakes surprise on a first-sighting
+      # divergence crosses the threshold and fires the golden hour, a low-stakes routine mission does
+      # not, novelty decays on repeat, different divergence classes do not decay each other, the peak
+      # is provisional below N=5 and measured at N>=5, an empty, poisoned, or zero-uncertainty batch
+      # refuses with NaN, and the design hash is stable. Static half in `shell-claims`.
+      - name: epistemic peak boundary (the session-ending detector is the kernel's)
+        run: node tools/check-epistemic.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -536,6 +544,17 @@ jobs:
         run: node tools/check-competence.mjs
       - name: competence mirror verifier self-test (log, debrief, refusal sound)
         run: node tools/check-competence.mjs --selftest
+
+      # The Epistemic Peak (Block 10: the session-ending ritual, §9.5). The peak score (|δ|/σ ×
+      # convergence × stakes × novelty) and the golden-hour lighting parameter are the kernel's, not a
+      # page-kept score; the peak is recomputable from the mission log (each mission's predicted Δv
+      # budget against the achieved Δv, the stated uncertainty, the stakes, and the divergence class);
+      # it is provisional until N>=5; the four factors are reported; and the golden hour fires at the
+      # threshold.
+      - name: "the peak - the epistemic session-ending, checked"
+        run: node tools/check-epistemic.mjs
+      - name: epistemic peak verifier self-test (log, peak, refusal sound)
+        run: node tools/check-epistemic.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not
