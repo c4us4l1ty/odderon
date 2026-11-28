@@ -254,6 +254,14 @@ jobs:
       - name: essence ledger boundary (the calibration curve is the kernel's, proper and physical)
         run: node tools/check-essence.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Competence Mirror boundary, against the same binary: a consistent overestimate reads as
+      # overestimating with a positive bias, an underestimate as underestimating, the mirror is
+      # provisional below N=9 and measured at N>=9, the bible's debrief example reproduces, an empty,
+      # poisoned, or zero-actual log refuses with NaN, and the design hash is stable. Static half in
+      # `shell-claims`.
+      - name: competence mirror boundary (the felt-learning-paradox debrief is the kernel's)
+        run: node tools/check-competence.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -518,6 +526,16 @@ jobs:
         run: node tools/check-essence.mjs
       - name: essence ledger verifier self-test (log, curve, refusal sound)
         run: node tools/check-essence.mjs --selftest
+
+      # The Competence Mirror (Block 9: the felt-learning-paradox fix, §2.2a). The debrief's three
+      # numbers -- the last prediction's relative error, the mean error, and the signed bias -- are
+      # the kernel's, not a page-kept running mean; the mirror is recomputable from the mission log
+      # (each mission's committed Δv budget against the achieved Δv); it is provisional until N>=9;
+      # and the bias carries its sign (overestimate, underestimate, or balanced).
+      - name: "the mirror - the competence debrief, checked"
+        run: node tools/check-competence.mjs
+      - name: competence mirror verifier self-test (log, debrief, refusal sound)
+        run: node tools/check-competence.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not

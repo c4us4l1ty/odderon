@@ -180,6 +180,20 @@ pub mod essence;
 /// rack (§5.5). See [`anomaly::anomaly_from_mission`].
 pub mod anomaly;
 
+/// The Competence Mirror: the felt-learning-paradox fix.
+///
+/// Not astrodynamics, for the same reason [`mission`], [`essence`], [`cryo`], [`thermal`] and
+/// [`rocket`] are here: `odderon-astro` is the only `no_std`, `forbid(unsafe_code)` crate in the
+/// workspace, gated by the same kernel rules, and the mirror is a pure function of a sequence of
+/// point predictions (§2.2a). [`mission`] scores a single prediction and [`essence`] aggregates a
+/// career's *categorical probability* predictions into the `E_cal` curve; this module aggregates a
+/// career's *point* predictions — a committed value against the value that actually occurred — into
+/// the debrief's three numbers: the last prediction's relative error, the mean error, and the signed
+/// bias. The two are complements: Esse answers "are your probability calls calibrated?", the mirror
+/// answers "are your point estimates calibrated, and in which direction do you lean?" See
+/// [`competence::competence_mirror`].
+pub mod competence;
+
 /// The protégé's teaching arc: the progression that turns a junior who replays your errors into a
 /// colleague who can catch what you missed.
 ///
