@@ -336,10 +336,7 @@ fn the_mirror_is_a_pure_function_of_the_slice() {
     let preds = [pred(42.0, 43.1), pred(110.0, 100.0), pred(9.0, 10.0)];
     let a = competence_mirror(&preds);
     let b = competence_mirror(&preds);
-    assert_eq!(
-        a, b,
-        "the same predictions give the same mirror every call"
-    );
+    assert_eq!(a, b, "the same predictions give the same mirror every call");
 }
 
 #[test]
