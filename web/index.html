@@ -354,6 +354,16 @@
   <div class="row"><span>essence · 95% interval</span><span id="m-essence-ci">—</span></div>
   <div class="row"><span>essence · status</span><span id="m-essence-prov">—</span></div>
   <div class="row big" id="m-essence-curve">no scored missions yet.</div>
+  <div class="muted" style="margin-top:6px">the competence mirror (§2.2a): the felt-learning-paradox fix. after every point prediction, the debrief reports the last prediction's error, the mean error across your predictions, and the signed bias — a specific, numeric, personal statement of growing competence, never praise. the kernel owns the aggregate; the page writes the point-prediction log and reads the debrief back.</div>
+  <div class="row"><span>mirror · N</span><span id="m-mirror-n">—</span></div>
+  <div class="row"><span>mirror · last predicted</span><span id="m-mirror-pred">—</span></div>
+  <div class="row"><span>mirror · last actual</span><span id="m-mirror-act">—</span></div>
+  <div class="row"><span>mirror · last error</span><span id="m-mirror-err">—</span></div>
+  <div class="row"><span>mirror · mean error</span><span id="m-mirror-mean">—</span></div>
+  <div class="row"><span>mirror · bias</span><span id="m-mirror-bias">—</span></div>
+  <div class="row"><span>mirror · lean</span><span id="m-mirror-lean">—</span></div>
+  <div class="row"><span>mirror · status</span><span id="m-mirror-prov">—</span></div>
+  <div class="row big" id="m-mirror-debrief">no point predictions yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1704,6 +1714,13 @@ async function loadKernel() {
                     // page writes the mission log into the kernel's memory and reads the rating
                     // back. A verifier, given the same log, calls the same exports (§4.3 rule 4).
                     'essence_summary', 'essence_reliability', 'essence_design_hash',
+                    // Block 9: the Competence Mirror (§2.2a). The felt-learning-paradox fix. The
+                    // debrief's three numbers -- the last prediction's relative error, the mean
+                    // error, and the signed bias -- are the kernel's. The page writes the
+                    // point-prediction log (each mission's committed Δv budget against the achieved
+                    // Δv) into the kernel's memory and reads the summary back. The continuous
+                    // point-prediction counterpart to the Esse ledger above.
+                    'competence_summary', 'competence_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4641,6 +4658,7 @@ function missionScore() {
   recordMission();
   renderMission();
   renderEssence();
+  renderMirror();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4694,6 +4712,7 @@ function renderMission() {
     }
   }
   renderEssence();
+  renderMirror();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -4799,6 +4818,115 @@ function renderEssence() {
   set('m-essence-curve', cells.length
     ? `reliability curve — ${cells.length} bin(s) filled: ${cells.join('  ·  ')}`
     : 'no scored missions yet.');
+}
+
+/// The Competence Mirror (§2.2a): aggregate the archive's point predictions into the debrief's three
+/// numbers — the last prediction's relative error, the mean error, and the signed bias.
+///
+/// The aggregate is the kernel's. The page builds the point-prediction log from the recorded
+/// missions -- each one's committed Δv budget (the predicted value) against the achieved Δv (the
+/// actual) -- writes it into the kernel's linear memory, and reads the summary back. The page
+/// computes no error and no bias of its own: a verifier, given the same mission log, calls the same
+/// export and gets the same debrief, which is what makes it recomputable. This is the continuous
+/// point-prediction counterpart to the Esse ledger above: Esse asks whether the probability calls
+/// are calibrated, the mirror asks whether the point estimates are calibrated and in which
+/// direction the player leans.
+///
+/// Returns { source, valid, ... } so a missing kernel is a refusal, not a 0.
+function competenceMirror() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent' };
+
+  // The point-prediction log: each scored mission's (predicted Δv budget, achieved Δv). The
+  // predicted value is the Δv budget the contract asked for -- the player's point estimate of what
+  // the mission needs -- and the actual is the Δv the rocket actually achieved, read through the
+  // kernel. A mission whose achieved Δv was refused (NaN) has no actual, so it is not a scored point
+  // prediction and is skipped, the same way the Esse ledger skips unscored missions.
+  const preds = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings || !e.params) continue;
+    if (e.readings.score === null || e.readings.score === undefined) continue;
+    const predicted = e.params.dv;
+    const actual = e.readings.dv;
+    if (predicted === null || predicted === undefined || !Number.isFinite(predicted)) continue;
+    if (!Number.isFinite(actual)) continue;
+    preds.push([predicted, actual]);
+  }
+  const n = preds.length;
+
+  // Write the predictions into the kernel's memory past its data segments, growing the memory if the
+  // log is large. The buffers are laid out: pred[n], act[n], summary[8].
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = n * 8 * 2 + 8 * 8;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
+  }
+  // The grow replaces the backing buffer, so the DataView is created after it.
+  const dv = new DataView(mem.buffer);
+  const predOff = base;
+  const actOff = base + n * 8;
+  const sumOff = actOff + n * 8;
+  for (let i = 0; i < n; i++) {
+    dv.setFloat64(predOff + i * 8, preds[i][0], true);
+    dv.setFloat64(actOff + i * 8, preds[i][1], true);
+  }
+  if (k.competence_summary(predOff, actOff, n, sumOff) !== 8) {
+    return { source: 'wasm kernel', valid: false, reason: 'summary refused' };
+  }
+  return {
+    source: 'wasm kernel', valid: true,
+    n: Math.round(dv.getFloat64(sumOff, true)),
+    lastPredicted: dv.getFloat64(sumOff + 8, true),
+    lastActual: dv.getFloat64(sumOff + 16, true),
+    lastError: dv.getFloat64(sumOff + 24, true),
+    meanError: dv.getFloat64(sumOff + 32, true),
+    bias: dv.getFloat64(sumOff + 40, true),
+    overestimates: dv.getFloat64(sumOff + 48, true) === 1,
+    provisional: dv.getFloat64(sumOff + 56, true) === 1,
+  };
+}
+
+/// Render the Competence Mirror rows and the debrief. A `NaN` reading is shown as `—`, the
+/// convention every panel uses. The debrief is the bible's §2.2a statement: the specific last
+/// prediction first, then the personal aggregate -- never praise, a number the player can read as a
+/// lesson.
+function renderMirror() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const m = competenceMirror();
+  if (!m.valid) {
+    set('m-mirror-n', '—');
+    set('m-mirror-pred', '—');
+    set('m-mirror-act', '—');
+    set('m-mirror-err', '—');
+    set('m-mirror-mean', '—');
+    set('m-mirror-bias', '—');
+    set('m-mirror-lean', '—');
+    set('m-mirror-prov', m.source === 'absent' ? 'no kernel' : 'refused');
+    set('m-mirror-debrief', m.source === 'absent'
+      ? 'the kernel is not built, so there is no mirror.'
+      : 'the mirror refused the prediction log.');
+    return;
+  }
+  set('m-mirror-n', String(m.n));
+  set('m-mirror-pred', f(m.lastPredicted, 3));
+  set('m-mirror-act', f(m.lastActual, 3));
+  set('m-mirror-err', Number.isFinite(m.lastError) ? `${(m.lastError * 100).toFixed(1)}%` : '—');
+  set('m-mirror-mean', Number.isFinite(m.meanError) ? `${(m.meanError * 100).toFixed(1)}%` : '—');
+  set('m-mirror-bias', Number.isFinite(m.bias) ? `${(m.bias * 100).toFixed(1)}%` : '—');
+  set('m-mirror-lean', m.overestimates ? 'overestimate' : (Number.isFinite(m.bias) && m.bias < 0 ? 'underestimate' : 'balanced'));
+  set('m-mirror-prov', m.provisional ? `provisional (N < 9)` : `measured (N ≥ 9)`);
+  // The debrief: the specific last prediction, then the personal aggregate. The bias is the lesson.
+  const lastPart = Number.isFinite(m.lastError)
+    ? `you predicted ${f(m.lastPredicted, 1)}. actual: ${f(m.lastActual, 1)}. error ${(m.lastError * 100).toFixed(1)}%.`
+    : 'no scored point prediction yet.';
+  const aggPart = (m.n > 0 && Number.isFinite(m.meanError))
+    ? `across your ${m.n} prediction${m.n === 1 ? '' : 's'}, your mean error is ${(m.meanError * 100).toFixed(1)}% and your bias is ${(m.bias * 100).toFixed(1)}%${m.overestimates ? ' (you consistently overestimate)' : (Number.isFinite(m.bias) && m.bias < 0 ? ' (you consistently underestimate)' : '')}. that bias is your next lesson.`
+    : '';
+  set('m-mirror-debrief', m.n > 0 ? `${lastPart} ${aggPart}` : lastPart);
 }
 
 // --------------------------------------------------------------------------------------------

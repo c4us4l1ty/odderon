@@ -1028,6 +1028,7 @@ you `git pull` and play, then we iterate.** So each block must be *complete enou
 | **6** | *The Orbit* | First orbital mission; light-time comms; the first real rendezvous. | Prove the astro kernel and the light-cone ledger. | Simulation depth, async presence |
 | **7** | *The Museum* | See your career as a place. | Prove the archive. | Legacy, the ending |
 | **8** | *The Ghost Run* | Fly a launch, then re-fly it with exactly one input changed, the counterfactual played back beside the real flight in China-marker yellow, and read what that single change did. | Prove the counterfactual replay — the fastest intuition-building mechanic, nearly free once the kernel is deterministic and replayable. | Counterfactual; desirable difficulty; the P3 replay claim extended to a changed input |
+| **9** | *The Competence Mirror* | After every scored mission, read the debrief: the last prediction's error, the mean error across your predictions, and the signed bias — a specific, numeric, personal statement of growing competence, never praise. | Prove the felt-learning-paradox fix — the antidote to "active learning produces better transfer and lower felt learning," and the seed of Esse. It costs nothing to compute because the prediction curves already exist. | Felt-learning paradox fix; the point-prediction counterpart to the Esse calibration curve |
 | **N** | … | | | |
 
 Blocks 1–3 are the ones that decide whether this game exists. Everything after is expansion of a
