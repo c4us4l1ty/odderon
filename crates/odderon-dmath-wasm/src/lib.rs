@@ -1091,10 +1091,16 @@ fn ghost_inputs(
     real_v: f64,
     change_code: u32,
     change_value: f64,
-) -> Option<(odderon_astro::rocket::LaunchParams, odderon_astro::ghost::GhostChange)> {
+) -> Option<(
+    odderon_astro::rocket::LaunchParams,
+    odderon_astro::ghost::GhostChange,
+)> {
     let real = launch_params(real_lat, real_az, real_el, real_v);
     let input = odderon_astro::ghost::GhostInput::from_code(change_code as u8)?;
-    let change = odderon_astro::ghost::GhostChange { input, value: change_value };
+    let change = odderon_astro::ghost::GhostChange {
+        input,
+        value: change_value,
+    };
     Some((real, change))
 }
 
@@ -1113,7 +1119,14 @@ pub extern "C" fn ghost_state_x(
     change_value: f64,
     t: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => {
             let cf = odderon_astro::ghost::ghost_params(&real, &change);
             odderon_astro::rocket::rocket_state_at(&cf, t).r.x
@@ -1134,7 +1147,14 @@ pub extern "C" fn ghost_state_y(
     change_value: f64,
     t: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => {
             let cf = odderon_astro::ghost::ghost_params(&real, &change);
             odderon_astro::rocket::rocket_state_at(&cf, t).r.y
@@ -1155,7 +1175,14 @@ pub extern "C" fn ghost_state_z(
     change_value: f64,
     t: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => {
             let cf = odderon_astro::ghost::ghost_params(&real, &change);
             odderon_astro::rocket::rocket_state_at(&cf, t).r.z
@@ -1174,8 +1201,19 @@ pub extern "C" fn ghost_cf_apogee_km(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
-        Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).counterfactual.apogee_km,
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
+        Some((real, change)) => {
+            odderon_astro::ghost::ghost_run(&real, &change)
+                .counterfactual
+                .apogee_km
+        }
         None => f64::NAN,
     }
 }
@@ -1190,9 +1228,18 @@ pub extern "C" fn ghost_cf_time_to_apogee_s(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => {
-            odderon_astro::ghost::ghost_run(&real, &change).counterfactual.time_to_apogee_s
+            odderon_astro::ghost::ghost_run(&real, &change)
+                .counterfactual
+                .time_to_apogee_s
         }
         None => f64::NAN,
     }
@@ -1209,9 +1256,18 @@ pub extern "C" fn ghost_cf_impact_time_s(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => {
-            odderon_astro::ghost::ghost_run(&real, &change).counterfactual.impact_time_s
+            odderon_astro::ghost::ghost_run(&real, &change)
+                .counterfactual
+                .impact_time_s
         }
         None => f64::NAN,
     }
@@ -1228,8 +1284,19 @@ pub extern "C" fn ghost_cf_range_km(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
-        Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).counterfactual.range_km,
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
+        Some((real, change)) => {
+            odderon_astro::ghost::ghost_run(&real, &change)
+                .counterfactual
+                .range_km
+        }
         None => f64::NAN,
     }
 }
@@ -1245,8 +1312,18 @@ pub extern "C" fn ghost_cf_verdict(
     change_code: u32,
     change_value: f64,
 ) -> u32 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
-        Some((real, change)) => match odderon_astro::ghost::ghost_run(&real, &change).counterfactual.verdict {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
+        Some((real, change)) => match odderon_astro::ghost::ghost_run(&real, &change)
+            .counterfactual
+            .verdict
+        {
             odderon_astro::rocket::RocketVerdict::Suborbital => 0,
             odderon_astro::rocket::RocketVerdict::Orbital => 1,
             odderon_astro::rocket::RocketVerdict::Escape => 2,
@@ -1267,7 +1344,14 @@ pub extern "C" fn ghost_d_apogee_km(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).apogee_delta_km,
         None => f64::NAN,
     }
@@ -1283,8 +1367,17 @@ pub extern "C" fn ghost_d_time_to_apogee_s(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
-        Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).time_to_apogee_delta_s,
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
+        Some((real, change)) => {
+            odderon_astro::ghost::ghost_run(&real, &change).time_to_apogee_delta_s
+        }
         None => f64::NAN,
     }
 }
@@ -1299,7 +1392,14 @@ pub extern "C" fn ghost_d_impact_time_s(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).impact_delta_s,
         None => f64::NAN,
     }
@@ -1315,7 +1415,14 @@ pub extern "C" fn ghost_d_range_km(
     change_code: u32,
     change_value: f64,
 ) -> f64 {
-    match ghost_inputs(real_lat, real_az, real_el, real_v, change_code, change_value) {
+    match ghost_inputs(
+        real_lat,
+        real_az,
+        real_el,
+        real_v,
+        change_code,
+        change_value,
+    ) {
         Some((real, change)) => odderon_astro::ghost::ghost_run(&real, &change).range_delta_km,
         None => f64::NAN,
     }

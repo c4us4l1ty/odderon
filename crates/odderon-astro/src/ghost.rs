@@ -49,7 +49,7 @@
 //! is `NaN`. The ghost module adds no second degeneracy rule: it delegates to the rocket module's, so
 //! a counterfactual is refused for exactly the same reasons a real launch is.
 
-use crate::rocket::{LaunchParams, RocketFlight, rocket_flight};
+use crate::rocket::{rocket_flight, LaunchParams, RocketFlight};
 
 /// Which of the four launch inputs a Ghost Run changes.
 ///
@@ -248,7 +248,10 @@ mod tests {
         assert!(run.counterfactual.apogee_km > run_real_apogee());
         assert!(run.apogee_delta_km > 0.0);
         // The verdict is unchanged: both flights are suborbital.
-        assert_eq!(run.counterfactual.verdict, crate::rocket::RocketVerdict::Suborbital);
+        assert_eq!(
+            run.counterfactual.verdict,
+            crate::rocket::RocketVerdict::Suborbital
+        );
     }
 
     fn run_real_apogee() -> f64 {
@@ -298,7 +301,10 @@ mod tests {
         assert_eq!(params.elevation_rad, PI / 4.0);
         // And the flight from those parameters is the counterfactual flight ghost_run reports.
         let run = ghost_run(&real_p, &change);
-        assert_eq!(rocket_flight(&params).apogee_km, run.counterfactual.apogee_km);
+        assert_eq!(
+            rocket_flight(&params).apogee_km,
+            run.counterfactual.apogee_km
+        );
     }
 
     #[test]
@@ -328,8 +334,14 @@ mod tests {
         // Azimuth is a direction in the launch frame. On a point-mass spherical Earth the orbit's
         // shape depends only on the velocity magnitude and elevation, so azimuth changes *where*
         // the flight goes, not how high or how far: the apogee and range magnitudes are unchanged.
-        assert!(fabs(run.apogee_delta_km) < 1e-9, "azimuth must not change the apogee");
-        assert!(fabs(run.range_delta_km) < 1e-9, "azimuth must not change the range magnitude");
+        assert!(
+            fabs(run.apogee_delta_km) < 1e-9,
+            "azimuth must not change the apogee"
+        );
+        assert!(
+            fabs(run.range_delta_km) < 1e-9,
+            "azimuth must not change the range magnitude"
+        );
         // But the trajectory itself does move: the counterfactual rocket is in a different place at
         // the same time than the real one. The Ghost Run is honest about this -- the yellow path is
         // where the rocket would have gone, even though the scalar readings are identical.
@@ -358,8 +370,14 @@ mod tests {
         // Latitude moves the launch point around the Earth, but the orbit's shape (energy and
         // angular-momentum magnitude) is independent of where on the spherical Earth it starts, so
         // the apogee and range magnitudes are unchanged. What moves is the ground track.
-        assert!(fabs(run.apogee_delta_km) < 1e-9, "latitude must not change the apogee");
-        assert!(fabs(run.range_delta_km) < 1e-9, "latitude must not change the range magnitude");
+        assert!(
+            fabs(run.apogee_delta_km) < 1e-9,
+            "latitude must not change the apogee"
+        );
+        assert!(
+            fabs(run.range_delta_km) < 1e-9,
+            "latitude must not change the range magnitude"
+        );
         // The trajectory still differs -- the launch site moved, so the counterfactual rocket is in
         // a different place at the same time.
         let t = rocket_flight(&real_p).time_to_apogee_s;
@@ -383,7 +401,10 @@ mod tests {
         let a = ghost_run(&real(), &change);
         let b = ghost_run(&real(), &change);
         assert_eq!(a.counterfactual.apogee_km, b.counterfactual.apogee_km);
-        assert_eq!(a.counterfactual.impact_time_s, b.counterfactual.impact_time_s);
+        assert_eq!(
+            a.counterfactual.impact_time_s,
+            b.counterfactual.impact_time_s
+        );
         assert_eq!(a.apogee_delta_km, b.apogee_delta_km);
         assert_eq!(a.impact_delta_s, b.impact_delta_s);
         assert_eq!(a.range_delta_km, b.range_delta_km);
@@ -399,7 +420,10 @@ mod tests {
                 value: -1.0,
             },
         );
-        assert_eq!(run.counterfactual.verdict, crate::rocket::RocketVerdict::Refused);
+        assert_eq!(
+            run.counterfactual.verdict,
+            crate::rocket::RocketVerdict::Refused
+        );
         assert!(run.counterfactual.apogee_km.is_nan());
         // Every delta is NaN: the counterfactual has no readings to difference against.
         assert!(run.apogee_delta_km.is_nan());
@@ -416,7 +440,10 @@ mod tests {
                 value: f64::NAN,
             },
         );
-        assert_eq!(run.counterfactual.verdict, crate::rocket::RocketVerdict::Refused);
+        assert_eq!(
+            run.counterfactual.verdict,
+            crate::rocket::RocketVerdict::Refused
+        );
         assert!(run.apogee_delta_km.is_nan());
     }
 
@@ -430,7 +457,10 @@ mod tests {
                 value: PI,
             },
         );
-        assert_eq!(run.counterfactual.verdict, crate::rocket::RocketVerdict::Refused);
+        assert_eq!(
+            run.counterfactual.verdict,
+            crate::rocket::RocketVerdict::Refused
+        );
         assert!(run.apogee_delta_km.is_nan());
     }
 
@@ -443,10 +473,13 @@ mod tests {
         let real_p = LaunchParams {
             latitude_rad: 0.0,
             azimuth_rad: 0.0,
-            elevation_rad: 0.0, // horizontal
+            elevation_rad: 0.0,         // horizontal
             burnout_velocity_km_s: 7.0, // below circular: suborbital
         };
-        assert_eq!(rocket_flight(&real_p).verdict, crate::rocket::RocketVerdict::Suborbital);
+        assert_eq!(
+            rocket_flight(&real_p).verdict,
+            crate::rocket::RocketVerdict::Suborbital
+        );
         let run = ghost_run(
             &real_p,
             &GhostChange {
@@ -454,7 +487,10 @@ mod tests {
                 value: 8.5, // above circular: orbital
             },
         );
-        assert_eq!(run.counterfactual.verdict, crate::rocket::RocketVerdict::Orbital);
+        assert_eq!(
+            run.counterfactual.verdict,
+            crate::rocket::RocketVerdict::Orbital
+        );
         // The real flight is suborbital (impact defined); the counterfactual is orbital (impact
         // NaN), so the impact delta is NaN -- a refusal, not a made-up number.
         assert!(run.counterfactual.impact_time_s.is_nan());
@@ -475,9 +511,18 @@ mod tests {
                 value: 4.0,
             },
         );
-        assert!(fabs(run.apogee_delta_km - (run.counterfactual.apogee_km - real_flight.apogee_km)) < 1e-12);
-        assert!(fabs(run.impact_delta_s - (run.counterfactual.impact_time_s - real_flight.impact_time_s)) < 1e-12);
-        assert!(fabs(run.range_delta_km - (run.counterfactual.range_km - real_flight.range_km)) < 1e-12);
+        assert!(
+            fabs(run.apogee_delta_km - (run.counterfactual.apogee_km - real_flight.apogee_km))
+                < 1e-12
+        );
+        assert!(
+            fabs(
+                run.impact_delta_s - (run.counterfactual.impact_time_s - real_flight.impact_time_s)
+            ) < 1e-12
+        );
+        assert!(
+            fabs(run.range_delta_km - (run.counterfactual.range_km - real_flight.range_km)) < 1e-12
+        );
     }
 
     #[test]
