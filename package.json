@@ -22,6 +22,7 @@
     "check:cache": "node tools/check-cache.mjs",
     "check:classes": "node tools/check-classes.mjs && node tools/check-classes-selftest.mjs",
     "check:rocket": "node tools/check-rocket.mjs",
+    "check:ghost": "node tools/check-ghost.mjs",
     "check:orbit-mission": "node tools/check-orbit-mission.mjs",
     "check:lighttime": "node tools/check-lighttime.mjs",
     "check:rendezvous": "node tools/check-rendezvous.mjs",

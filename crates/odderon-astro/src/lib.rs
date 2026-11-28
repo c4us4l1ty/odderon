@@ -137,6 +137,15 @@ pub mod clipboard;
 /// the surface-relative readings that turn an orbit into a flight. See [`rocket::rocket_flight`].
 pub mod rocket;
 
+/// The Ghost Run: one counterfactual, played back against the real flight.
+///
+/// Not a separate model of the rocket, for the same reason [`rocket`] is here: the counterfactual is
+/// the *same* rocket trajectory function called with exactly one launch input changed. This module
+/// owns the "only the input you changed" semantics (which input, the counterfactual parameters, and
+/// the per-reading deltas) so the page never computes a counterfactual locally. See [`ghost::ghost_run`],
+/// [`ghost::GhostChange`], [`ghost::GhostRun`].
+pub mod ghost;
+
 /// The mission economy and the Esse calibration score.
 ///
 /// Not astrodynamics in the orbital sense, for the same reason [`cryo`], [`thermal`], [`rocket`] and
