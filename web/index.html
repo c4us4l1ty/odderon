@@ -373,6 +373,14 @@
   <div class="row"><span>peak · golden hour</span><span id="m-peak-golden">—</span></div>
   <div class="row"><span>peak · status</span><span id="m-peak-prov">—</span></div>
   <div class="row big" id="m-peak-debrief">no scored missions yet.</div>
+  <div class="muted" style="margin-top:6px">the ending (§9.2): every session ends with the player leaving — not a menu. a walk, a climb, or a curtain, and the one open loop shown once, in-world. the ending is the kernel's: the page writes the session's open loops and scored missions into the kernel's memory and reads the exit type, the chosen loop, and the summary back.</div>
+  <div class="row"><span>ending · exit</span><span id="m-ending-exit">—</span></div>
+  <div class="row"><span>ending · open loops</span><span id="m-ending-loops">—</span></div>
+  <div class="row"><span>ending · chosen loop</span><span id="m-ending-chosen">—</span></div>
+  <div class="row"><span>ending · peak</span><span id="m-ending-peak">—</span></div>
+  <div class="row"><span>ending · missions</span><span id="m-ending-n">—</span></div>
+  <div class="row"><span>ending · status</span><span id="m-ending-clean">—</span></div>
+  <div class="row big" id="m-ending-debrief">no session ending yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1736,6 +1744,11 @@ async function loadKernel() {
                     // mission's predicted-vs-actual pair, stated uncertainty, stakes, and divergence
                     // class) into the kernel's memory and reads the summary back.
                     'epistemic_summary', 'epistemic_design_hash',
+                    // Block 11: the Ending Ritual (§9.2). The diegetic exit. The exit type (climb,
+                    // walk, or curtain), the one open loop, and the session summary are the kernel's.
+                    // The page writes the session's open loops and scored missions into the kernel's
+                    // memory and reads the ending back.
+                    'ending_summary', 'ending_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4675,6 +4688,7 @@ function missionScore() {
   renderEssence();
   renderMirror();
   renderPeak();
+  renderEnding();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4730,6 +4744,7 @@ function renderMission() {
   renderEssence();
   renderMirror();
   renderPeak();
+  renderEnding();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -5090,6 +5105,131 @@ function renderPeak() {
     ? 'the golden hour has fired — the session ends at its highest point, with one loop open.'
     : 'the golden hour has not fired; the peak is below the threshold.';
   set('m-peak-debrief', `${momentPart} ${endingPart}`);
+}
+
+// --------------------------------------------------------------------------------------------
+// the ending ritual (Block 11: GAME-DESIGN-BIBLE.md §9.2)
+// --------------------------------------------------------------------------------------------
+//
+// The session ends with the player *leaving*. Not with a menu. The diegetic exit is a walk, a
+// climb, or a curtain, and the one open loop is shown once, in-world. The ending is the kernel's:
+// the page builds the session's open loops and scored missions from the archive (the verified
+// replay), writes them into the kernel's linear memory, and reads the exit type, the chosen loop,
+// and the summary back. The page picks no loop and computes no exit type of its own — a verifier,
+// given the same records, calls the same export and gets the same ending, which is what makes it
+// recomputable (§9.2 — "the save is an input log, so it always exists").
+
+/// The Ending Ritual (§9.2): compute the session's diegetic exit from the archive's open loops and
+/// scored missions.
+///
+/// Returns { source, valid, ... } so a missing kernel is a refusal, not a 0.
+function endingState() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent' };
+
+  // The open loops: each unresolved anomaly in the drawer, with its depth and stakes read from the
+  // anomaly record. The archive's anomaly entries carry the depth and stakes the kernel derived;
+  // the page reads them, never computes them.
+  const loopDepths = [], loopStakes = [];
+  for (const e of archive) {
+    if (e.type !== 'anomaly') continue;
+    if (e.resolved) continue;
+    const depth = e.depth !== undefined && e.depth !== null ? e.depth : 0;
+    const stakes = e.stakes !== undefined && e.stakes !== null ? e.stakes : 0;
+    loopDepths.push(depth);
+    loopStakes.push(stakes);
+  }
+  const nLoops = loopDepths.length;
+
+  // The scored missions: each mission's class (0 suborbital, 1 orbital) and its peak score
+  // contribution. The class is derived from the mission's type — orbital missions are class 1,
+  // suborbital are class 0. The peak score is the mission's individual peak, read from the mission
+  // record (the page does not recompute it — the peak is the kernel's, from epistemicPeak).
+  const missionClasses = [], missionPeaks = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings || !e.params) continue;
+    if (e.readings.score === null || e.readings.score === undefined) continue;
+    const cls = e.params.orbital ? 1 : 0;
+    const peak = e.readings.peak !== undefined && e.readings.peak !== null ? e.readings.peak : 0;
+    missionClasses.push(cls);
+    missionPeaks.push(peak);
+  }
+  const nMissions = missionClasses.length;
+
+  // Write the four field arrays into the kernel's memory past its data segments, growing the memory
+  // if the log is large. The buffers are laid out: depth[n], stakes[n], class[n], peak[n], summary[6].
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = nLoops * 8 * 2 + nMissions * 8 * 2 + 6 * 8;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
+  }
+  // The grow replaces the backing buffer, so the DataView is created after it.
+  const dv = new DataView(mem.buffer);
+  const depthOff = base;
+  const stakesOff = depthOff + nLoops * 8;
+  const classOff = stakesOff + nLoops * 8;
+  const peakOff = classOff + nMissions * 8;
+  const sumOff = peakOff + nMissions * 8;
+  for (let i = 0; i < nLoops; i++) {
+    dv.setFloat64(depthOff + i * 8, loopDepths[i], true);
+    dv.setFloat64(stakesOff + i * 8, loopStakes[i], true);
+  }
+  for (let i = 0; i < nMissions; i++) {
+    dv.setFloat64(classOff + i * 8, missionClasses[i], true);
+    dv.setFloat64(peakOff + i * 8, missionPeaks[i], true);
+  }
+  if (k.ending_summary(depthOff, stakesOff, nLoops, classOff, peakOff, nMissions, sumOff) !== 6) {
+    return { source: 'wasm kernel', valid: false, reason: 'summary refused' };
+  }
+  return {
+    source: 'wasm kernel', valid: true,
+    hasOpenLoops: dv.getFloat64(sumOff, true) === 1,
+    chosenLoop: Math.round(dv.getFloat64(sumOff + 8, true)),
+    exitType: dv.getFloat64(sumOff + 16, true),
+    clean: dv.getFloat64(sumOff + 24, true) === 1,
+    summaryPeak: dv.getFloat64(sumOff + 32, true),
+    summaryN: dv.getFloat64(sumOff + 40, true),
+  };
+}
+
+/// Render the Ending Ritual rows and the debrief. A `NaN` reading is shown as `—`, the convention
+/// every panel uses. The debrief is the §9.2 statement: the exit, the chosen open loop, and the
+/// session summary — never a menu, a diegetic exit.
+function renderEnding() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const e = endingState();
+  if (!e.valid) {
+    set('m-ending-exit', '—');
+    set('m-ending-loops', '—');
+    set('m-ending-chosen', '—');
+    set('m-ending-peak', '—');
+    set('m-ending-n', '—');
+    set('m-ending-clean', e.source === 'absent' ? 'no kernel' : 'refused');
+    set('m-ending-debrief', e.source === 'absent'
+      ? 'the kernel is not built, so there is no ending.'
+      : 'the ending refused the session records.');
+    return;
+  }
+  const exitName = e.exitType === 2 ? 'climb' : (e.exitType === 1 ? 'walk' : 'curtain');
+  set('m-ending-exit', exitName);
+  set('m-ending-loops', String(e.hasOpenLoops ? 'yes' : 'none'));
+  set('m-ending-chosen', e.hasOpenLoops ? String(e.chosenLoop + 1) : '—');
+  set('m-ending-peak', f(e.summaryPeak, 4));
+  set('m-ending-n', String(Math.round(e.summaryN)));
+  set('m-ending-clean', e.clean ? 'clean exit' : 'open loop');
+  // The debrief: the diegetic exit, the one open loop (or the clean exit), and the session summary.
+  const exitPart = `the session ends with a ${exitName}.`;
+  const loopPart = e.hasOpenLoops
+    ? `one open loop, shown once: loop ${e.chosenLoop + 1}.`
+    : 'no open loops — a clean exit.';
+  const summaryPart = e.summaryN > 0
+    ? `across ${Math.round(e.summaryN)} scored mission${Math.round(e.summaryN) === 1 ? '' : 's'}, your peak was ${f(e.summaryPeak, 4)}.`
+    : 'no scored missions this session.';
+  set('m-ending-debrief', `${exitPart} ${loopPart} ${summaryPart}`);
 }
 
 // --------------------------------------------------------------------------------------------
