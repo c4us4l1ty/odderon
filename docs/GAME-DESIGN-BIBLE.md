@@ -1027,6 +1027,7 @@ you `git pull` and play, then we iterate.** So each block must be *complete enou
 | **5** | *The Drawer* | Persist anomalies across sessions; rescue a failed test; automate a procedure with the logic rack. | Prove failure design and the session architecture. | P5, peak-end, Zeigarnik budget |
 | **6** | *The Orbit* | First orbital mission; light-time comms; the first real rendezvous. | Prove the astro kernel and the light-cone ledger. | Simulation depth, async presence |
 | **7** | *The Museum* | See your career as a place. | Prove the archive. | Legacy, the ending |
+| **8** | *The Ghost Run* | Fly a launch, then re-fly it with exactly one input changed, the counterfactual played back beside the real flight in China-marker yellow, and read what that single change did. | Prove the counterfactual replay — the fastest intuition-building mechanic, nearly free once the kernel is deterministic and replayable. | Counterfactual; desirable difficulty; the P3 replay claim extended to a changed input |
 | **N** | … | | | |
 
 Blocks 1–3 are the ones that decide whether this game exists. Everything after is expansion of a

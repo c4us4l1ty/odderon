@@ -173,6 +173,15 @@ jobs:
       - name: rocket boundary (suborbital, bound radial, reproducible)
         run: node tools/check-rocket.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Ghost Run's §6.3 counterfactual boundary, against the same binary: the delta is
+      # counterfactual minus real, a velocity change reshapes the orbit while an azimuth change only
+      # rotates it (the observable "only the input you changed"), a degenerate or unknown change is
+      # refused, the same triple replays to the same numbers, and the design hash is stable. Static
+      # half (no local solver, all exports required, no silent fallback, same-clock playback) in
+      # `shell-claims`.
+      - name: ghost-run boundary (counterfactual delta, one-input rule, refusal, replay)
+        run: node tools/check-ghost.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The orbit mission's P3 boundary, against the same binary: a station inside the inclination band
       # has a pass (rise < culmination < set, elevation above the mask, range below the orbit), the
       # window is reproducible, and a station outside the band is honestly refused -- the replay gate.
@@ -401,6 +410,18 @@ jobs:
 
       - name: rocket verifier self-test (accepts good exports, rejects bad)
         run: node tools/check-rocket.mjs --selftest
+
+      # P3 Block 8: the Ghost Run (bible §6.3). The page must render the counterfactual from the
+      # kernel's `ghost_*` exports and read every counterfactual number and delta from the kernel --
+      # no local counterfactual solver, no local delta arithmetic, no substitute counterfactual when
+      # the kernel is absent or the ghost is off, and the counterfactual rocket flies on the real
+      # rocket's clock. This is the gate that makes the §6.3 counterfactual replay claim mechanically
+      # true rather than a label on a stub, the same way check-rocket guards the real flight.
+      - name: the ghost run replays a counterfactual from the kernel, not from a JS solver
+        run: node tools/check-ghost.mjs
+
+      - name: ghost-run verifier self-test (accepts good exports, rejects bad)
+        run: node tools/check-ghost.mjs --selftest
 
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
