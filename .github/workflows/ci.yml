@@ -284,6 +284,13 @@ jobs:
       - name: eidos lens boundary (the sensitivity is the kernel's)
         run: node tools/check-eidos.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The E_par Pareto boundary, against the same binary: the two-point and three-point staircases
+      # match the hypervolume formula, a dominated point contributes zero, the reference bounds the
+      # hypervolume, an empty set is a valid zero, a poisoned point or the cap refuses with 0, and
+      # the design hash is stable. Static half in `shell-claims`.
+      - name: e_par pareto boundary (the hypervolume is the kernel's)
+        run: node tools/check-pareto.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -588,6 +595,15 @@ jobs:
         run: node tools/check-eidos.mjs
       - name: eidos lens verifier self-test (contract, fields, refusal sound)
         run: node tools/check-eidos.mjs --selftest
+
+      # The E_par Pareto rating (Block 13: the hypervolume improvement, §4.3). The front, the
+      # hypervolume, and the marginal contributions are the kernel's, not a page-computed sum; the
+      # rating is recomputable from the contract points built from the archive; the render shows the
+      # rating and the best contributor; and a poisoned point or the cap refuses.
+      - name: "the e_par rating - the Pareto hypervolume, checked"
+        run: node tools/check-pareto.mjs
+      - name: e_par pareto verifier self-test (contracts, summary, refusal sound)
+        run: node tools/check-pareto.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not

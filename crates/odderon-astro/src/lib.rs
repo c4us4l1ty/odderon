@@ -190,6 +190,9 @@ pub mod eidos;
 /// show, the exit type (climb, walk, or curtain), and the session summary. See
 /// [`ending::ending_state`] and [`ending::EndingState`].
 pub mod ending;
+/// E_par — the Pareto rating (§4.3). The hypervolume improvement a set of contracts contributes to
+/// the global front.
+pub mod pareto;
 
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).

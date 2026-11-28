@@ -390,6 +390,14 @@
   <div class="row"><span>eidos · ∂/∂risk</span><span id="m-eidos-risk">—</span></div>
   <div class="row"><span>eidos · ∂/∂window</span><span id="m-eidos-window">—</span></div>
   <div class="row big" id="m-eidos-debrief">no contract authored yet.</div>
+  <!-- Block 13: E_par — the Pareto rating (§4.3). The hypervolume improvement a set of contracts
+  contributes to the global front. The page builds the contract points from the archive and the
+  kernel computes the Pareto front, the hypervolume, and each point's marginal contribution. -->
+  <div class="row"><span>e_par · points</span><span id="m-pareto-n">—</span></div>
+  <div class="row"><span>e_par · front</span><span id="m-pareto-front">—</span></div>
+  <div class="row"><span>e_par · hypervolume</span><span id="m-pareto-hv">—</span></div>
+  <div class="row"><span>e_par · best contributor</span><span id="m-pareto-best">—</span></div>
+  <div class="row big" id="m-pareto-debrief">no scored contracts yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1762,6 +1770,11 @@ async function loadKernel() {
                     // price to each of its inputs. The page reads the contract's four inputs and the
                     // kernel produces the exact partial derivatives on demand.
                     'eidos_sensitivity', 'eidos_design_hash',
+                    // Block 13: E_par - the Pareto rating (§4.3). The hypervolume improvement a
+                    // set of contracts contributes to the global front. The page builds the contract
+                    // points from the archive and the kernel computes the front, the hypervolume,
+                    // and each point's marginal contribution.
+                    'pareto_summary', 'pareto_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4703,6 +4716,7 @@ function missionScore() {
   renderPeak();
   renderEnding();
   renderEidos();
+  renderPareto();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4760,6 +4774,7 @@ function renderMission() {
   renderPeak();
   renderEnding();
   renderEidos();
+  renderPareto();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -5325,6 +5340,114 @@ function renderEidos() {
     `window: +1 day -> ${f(e.dWindow, 1)} mcu ${e.dWindow < 0 ? 'less' : 'more'}`,
   ];
   set('m-eidos-debrief', parts.join('  '));
+}
+
+/**
+ * The E_par Pareto rating (Block 13, §4.3): the hypervolume improvement a set of contracts
+ * contributes to the global front. §4.3: "Hypervolume improvement contributed to the global front
+ * on weekly contracts... Zero-sum-ish, floor-published, so the metric cannot inflate." The page
+ * builds the contract points from the archive — each scored mission's achieved Δv (maximised) and
+ * its contract price (minimised, so the kernel sees the negated price as a maximised objective)
+ * — and the kernel computes the Pareto front, the hypervolume bounded by the reference, and each
+ * point's marginal contribution. The page computes no front and no hypervolume of its own.
+ *
+ * @returns {{source:string, valid:boolean, n:number, nFront:number, hypervolume:number, best:number, contributions:number[]}}
+ */
+function paretoState() {
+  const k = kernelState.module;
+  if (!k) return { source: 'absent', valid: false, n: 0, nFront: 0, hypervolume: NaN, best: -1, contributions: [] };
+  // Build the contract points from the archive's scored missions: x = achieved Δv (maximised),
+  // y = -price (maximised, so minimising price is a maximisation). The reference is (0, -maxPrice)
+  // — the worst possible price, so the floor is the most expensive contract.
+  const points = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings) continue;
+    // A mission is a contract point: x = achieved Δv (maximised), y = -price (maximised, so
+    // minimising price is a maximisation). Both are read from the mission's readings — the
+    // kernel's own record of the launch, never recomputed on the page.
+    const dv = e.readings.dv;
+    const price = e.readings.price;
+    if (!Number.isFinite(dv) || dv <= 0) continue;
+    if (!Number.isFinite(price) || price <= 0) continue;
+    points.push({ x: dv, y: -price });
+  }
+  const n = points.length;
+  if (n === 0) return { source: 'wasm kernel', valid: true, n: 0, nFront: 0, hypervolume: 0.0, best: -1, contributions: [] };
+  const PARETO_MAX = 64;
+  if (n > PARETO_MAX) {
+    return { source: 'refused', valid: false, n: 0, nFront: 0, hypervolume: NaN, best: -1, contributions: [] };
+  }
+  // Reference: (0, -maxPrice) — the floor. x is bounded below by 0 (Δv is positive), y is bounded
+  // below by the most expensive contract's negation.
+  let maxPrice = 0;
+  for (const p of points) { if (-p.y > maxPrice) maxPrice = -p.y; }
+  const rx = 0.0, ry = -maxPrice;
+  const xOff = 1024 * 1024;
+  const yOff = xOff + PARETO_MAX * 8;
+  const outOff = yOff + PARETO_MAX * 8;
+  const need = (outOff + (PARETO_MAX + 3) * 8) - k.memory.buffer.byteLength;
+  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
+  const dvv = new DataView(k.memory.buffer);
+  for (let i = 0; i < n; i++) {
+    dvv.setFloat64(xOff + i * 8, points[i].x, true);
+    dvv.setFloat64(yOff + i * 8, points[i].y, true);
+  }
+  const rc = k.pareto_summary(xOff, yOff, n, rx, ry, outOff);
+  if (rc !== 3 + n) {
+    return { source: 'refused', valid: false, n: 0, nFront: 0, hypervolume: NaN, best: -1, contributions: [] };
+  }
+  const contributions = [];
+  for (let i = 0; i < n; i++) contributions.push(dvv.getFloat64(outOff + (3 + i) * 8, true));
+  let best = -1, bestVal = 0;
+  for (let i = 0; i < n; i++) {
+    if (contributions[i] > bestVal) { bestVal = contributions[i]; best = i; }
+  }
+  return {
+    source: 'wasm kernel',
+    valid: true,
+    n: dvv.getFloat64(outOff, true),
+    nFront: dvv.getFloat64(outOff + 8, true),
+    hypervolume: dvv.getFloat64(outOff + 16, true),
+    best,
+    contributions,
+  };
+}
+
+/**
+ * Render the E_par Pareto rating (Block 13, §4.3): the point count, the front size, the total
+ * hypervolume, and the best contributor. The page does not compute the front or the hypervolume; it
+ * asks the kernel and reads the summary back. The debrief states the rating in plain language.
+ */
+function renderPareto() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const p = paretoState();
+  if (!p.valid) {
+    set('m-pareto-n', '—');
+    set('m-pareto-front', '—');
+    set('m-pareto-hv', '—');
+    set('m-pareto-best', '—');
+    set('m-pareto-debrief', p.source === 'absent'
+      ? 'the kernel is not built, so there is no Pareto rating.'
+      : 'the contract set is refused, so the Pareto rating has nothing to measure.');
+    return;
+  }
+  set('m-pareto-n', String(Math.round(p.n)));
+  set('m-pareto-front', String(Math.round(p.nFront)));
+  set('m-pareto-hv', f(p.hypervolume, 2));
+  set('m-pareto-best', p.best >= 0 ? `point ${p.best + 1} (${f(p.contributions[p.best], 2)})` : 'none');
+  // The debrief: the hypervolume is the area of the space the contracts dominate, and the best
+  // contributor is the contract that alone adds the most to the front.
+  const parts = [
+    `${Math.round(p.n)} contracts, ${Math.round(p.nFront)} on the front.`,
+    `the global front dominates ${f(p.hypervolume, 2)} units of objective space.`,
+  ];
+  if (p.best >= 0) {
+    parts.push(`your strongest contract, point ${p.best + 1}, alone adds ${f(p.contributions[p.best], 2)}.`);
+  } else {
+    parts.push('no contract clears the front on its own.');
+  }
+  set('m-pareto-debrief', parts.join('  '));
 }
 
 // --------------------------------------------------------------------------------------------
