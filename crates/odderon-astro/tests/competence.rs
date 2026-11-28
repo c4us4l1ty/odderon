@@ -63,12 +63,18 @@ const fn pred(predicted: f64, actual: f64) -> PointPrediction {
 fn empty_sequence_is_a_refusal() {
     let m = competence_mirror(&[]);
     assert_eq!(m.n, 0);
-    assert!(m.last_predicted.is_nan(), "an empty sequence has no last prediction");
+    assert!(
+        m.last_predicted.is_nan(),
+        "an empty sequence has no last prediction"
+    );
     assert!(m.last_actual.is_nan());
     assert!(m.last_error.is_nan());
     assert!(m.mean_error.is_nan());
     assert!(m.bias.is_nan());
-    assert!(!m.overestimates, "a NaN bias has no sign, so it does not read as overestimating");
+    assert!(
+        !m.overestimates,
+        "a NaN bias has no sign, so it does not read as overestimating"
+    );
     assert!(m.provisional, "an empty sequence is provisional");
 }
 
@@ -78,8 +84,14 @@ fn a_non_finite_prediction_refuses_the_whole_mirror() {
     // over the valid half. A mirror with a poisoned entry is not a mirror.
     let preds = [pred(42.0, 43.1), pred(f64::NAN, 43.1)];
     let m = competence_mirror(&preds);
-    assert_eq!(m.n, 2, "n echoes the input length so the refusal is visible");
-    assert!(m.last_predicted.is_nan(), "a poisoned entry refuses the last field");
+    assert_eq!(
+        m.n, 2,
+        "n echoes the input length so the refusal is visible"
+    );
+    assert!(
+        m.last_predicted.is_nan(),
+        "a poisoned entry refuses the last field"
+    );
     assert!(m.last_error.is_nan());
     assert!(m.mean_error.is_nan());
     assert!(m.bias.is_nan());
@@ -91,7 +103,10 @@ fn a_non_finite_prediction_refuses_the_whole_mirror() {
 fn a_non_finite_actual_refuses_the_mirror() {
     let preds = [pred(42.0, f64::NAN), pred(42.0, 43.1)];
     let m = competence_mirror(&preds);
-    assert!(m.mean_error.is_nan(), "a non-finite actual refuses the mean");
+    assert!(
+        m.mean_error.is_nan(),
+        "a non-finite actual refuses the mean"
+    );
     assert!(m.bias.is_nan());
 }
 
@@ -142,7 +157,10 @@ fn the_three_numbers_match_an_independent_computation() {
     assert!((m.last_error - le).abs() < 1e-12, "last error");
     assert!((m.mean_error - me).abs() < 1e-12, "mean error");
     assert!((m.bias - b).abs() < 1e-12, "bias");
-    assert!(m.provisional, "n=8 is below the threshold, so it is provisional");
+    assert!(
+        m.provisional,
+        "n=8 is below the threshold, so it is provisional"
+    );
 }
 
 #[test]
@@ -159,7 +177,10 @@ fn the_bible_example_numbers_are_reproduced() {
     // an underestimate.
     let expected_bias = (42.0f64 - 43.1) / 43.1f64;
     assert!((m.bias - expected_bias).abs() < 1e-12);
-    assert!(!m.overestimates, "a negative bias is an underestimate, not an overestimate");
+    assert!(
+        !m.overestimates,
+        "a negative bias is an underestimate, not an overestimate"
+    );
 }
 
 #[test]
@@ -169,9 +190,15 @@ fn a_single_prediction_mirror_is_the_prediction_itself() {
     let expected_error = (100.0f64 - 90.0).abs() / 90.0f64;
     let expected_bias = (100.0f64 - 90.0) / 90.0f64;
     assert!((m.last_error - expected_error).abs() < 1e-12);
-    assert!((m.mean_error - expected_error).abs() < 1e-12, "mean equals last for n=1");
+    assert!(
+        (m.mean_error - expected_error).abs() < 1e-12,
+        "mean equals last for n=1"
+    );
     assert!((m.bias - expected_bias).abs() < 1e-12);
-    assert!(m.overestimates, "predicting 100 against an actual 90 is an overestimate");
+    assert!(
+        m.overestimates,
+        "predicting 100 against an actual 90 is an overestimate"
+    );
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -184,7 +211,10 @@ fn a_consistent_overestimate_reads_as_overestimating() {
     // and the mirror reads as overestimating. This is the debrief's "you consistently overestimate."
     let preds = [pred(110.0, 100.0), pred(120.0, 100.0), pred(105.0, 100.0)];
     let m = competence_mirror(&preds);
-    assert!(m.bias > 0.0, "every term overshoots, so the bias is positive");
+    assert!(
+        m.bias > 0.0,
+        "every term overshoots, so the bias is positive"
+    );
     assert!(m.overestimates, "a positive bias reads as overestimating");
 }
 
@@ -194,8 +224,14 @@ fn a_consistent_underestimate_reads_as_not_overestimating() {
     // overestimating. The sign is the lesson.
     let preds = [pred(90.0, 100.0), pred(80.0, 100.0), pred(95.0, 100.0)];
     let m = competence_mirror(&preds);
-    assert!(m.bias < 0.0, "every term undershoots, so the bias is negative");
-    assert!(!m.overestimates, "a negative bias does not read as overestimating");
+    assert!(
+        m.bias < 0.0,
+        "every term undershoots, so the bias is negative"
+    );
+    assert!(
+        !m.overestimates,
+        "a negative bias does not read as overestimating"
+    );
 }
 
 #[test]
@@ -300,7 +336,10 @@ fn the_mirror_is_a_pure_function_of_the_slice() {
     let preds = [pred(42.0, 43.1), pred(110.0, 100.0), pred(9.0, 10.0)];
     let a = competence_mirror(&preds);
     let b = competence_mirror(&preds);
-    assert_eq!(a, b, "the same predictions give the same mirror every call");
+    assert_eq!(
+        a, b,
+        "the same predictions give the same mirror every call"
+    );
 }
 
 #[test]
