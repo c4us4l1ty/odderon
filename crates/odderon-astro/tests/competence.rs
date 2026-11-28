@@ -205,7 +205,10 @@ fn a_balanced_sequence_has_a_zero_bias() {
     let preds = [pred(110.0, 100.0), pred(90.0, 100.0)];
     let m = competence_mirror(&preds);
     assert!(m.bias.abs() < 1e-12, "the biases cancel");
-    assert!(!m.overestimates, "a zero bias reads as neither over nor under");
+    assert!(
+        !m.overestimates,
+        "a zero bias reads as neither over nor under"
+    );
 }
 
 #[test]
@@ -215,9 +218,18 @@ fn the_bias_is_relative_not_absolute() {
     // error; the same miss on a 20-unit actual is a 50% error. The mirror must reflect that.
     let small = competence_mirror(&[pred(30.0, 20.0)]);
     let large = competence_mirror(&[pred(110.0, 100.0)]);
-    assert!((small.last_error - 0.5).abs() < 1e-12, "30 vs 20 is a 50% error");
-    assert!((large.last_error - 0.1).abs() < 1e-12, "110 vs 100 is a 10% error");
-    assert!(small.last_error > large.last_error, "the same absolute miss is a larger relative error");
+    assert!(
+        (small.last_error - 0.5).abs() < 1e-12,
+        "30 vs 20 is a 50% error"
+    );
+    assert!(
+        (large.last_error - 0.1).abs() < 1e-12,
+        "110 vs 100 is a 10% error"
+    );
+    assert!(
+        small.last_error > large.last_error,
+        "the same absolute miss is a larger relative error"
+    );
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -230,14 +242,20 @@ fn the_last_prediction_is_the_most_recent_not_the_first() {
     // not the first, so the specific opening of the debrief is current.
     let preds = [pred(10.0, 20.0), pred(42.0, 43.1), pred(99.0, 98.0)];
     let m = competence_mirror(&preds);
-    assert_eq!(m.last_predicted, 99.0, "the last field is the most recent prediction");
+    assert_eq!(
+        m.last_predicted, 99.0,
+        "the last field is the most recent prediction"
+    );
     assert_eq!(m.last_actual, 98.0);
     let expected_last_error = (99.0f64 - 98.0).abs() / 98.0f64;
     assert!((m.last_error - expected_last_error).abs() < 1e-12);
     // The aggregate is over all three, not just the last.
     assert_eq!(m.n, 3);
     let (_, _, _, me, _) = expected_summary(&preds);
-    assert!((m.mean_error - me).abs() < 1e-12, "the mean is over the whole sequence");
+    assert!(
+        (m.mean_error - me).abs() < 1e-12,
+        "the mean is over the whole sequence"
+    );
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -249,7 +267,10 @@ fn the_mirror_is_provisional_below_the_threshold() {
     let below = vec![pred(42.0, 43.1); MIRROR_PROVISIONAL_N - 1];
     let m = competence_mirror(&below);
     assert_eq!(m.n, MIRROR_PROVISIONAL_N - 1);
-    assert!(m.provisional, "one short of the threshold is still provisional");
+    assert!(
+        m.provisional,
+        "one short of the threshold is still provisional"
+    );
 }
 
 #[test]
@@ -257,7 +278,10 @@ fn the_mirror_is_measured_at_the_threshold() {
     let at = vec![pred(42.0, 43.1); MIRROR_PROVISIONAL_N];
     let m = competence_mirror(&at);
     assert_eq!(m.n, MIRROR_PROVISIONAL_N);
-    assert!(!m.provisional, "at the threshold the mirror is a measurement");
+    assert!(
+        !m.provisional,
+        "at the threshold the mirror is a measurement"
+    );
 }
 
 #[test]
