@@ -516,6 +516,20 @@ jobs:
       - name: ghost-run verifier self-test (accepts good exports, rejects bad)
         run: node tools/check-ghost.mjs --selftest
 
+      # Block 22: the ghost run IN THE SESSION (bible §6.3 + §3.2). The standalone ghost panel
+      # (check-ghost) is fully kernel-backed, but the session loop did not trigger it -- the player
+      # could not re-fly a scored mission with one input changed from the playable game. This gate
+      # verifies the session wiring: a ghost button in the session console, disabled until a mission
+      # is scored, wired to a sessionGhost() function that reads the kernel's counterfactual
+      # readings and presents the deltas -- and that enabling the ghost does not advance the beat
+      # (it is a reading of the last mission, not a new mission). The counterfactual is the kernel's;
+      # the page computes no ghost constant and no counterfactual arithmetic of its own.
+      - name: the ghost run is wired into the session, not just the panel
+        run: node tools/check-ghost-session.mjs
+
+      - name: ghost-session verifier self-test
+        run: node tools/check-ghost-session.mjs --selftest
+
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
       # substitute schedule when the kernel is absent. This is the gate that makes the orbital mission's
