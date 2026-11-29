@@ -325,8 +325,17 @@ function selftest() {
     awe_design_hash: () => 888n,
   };
 
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
-    "const awe = { designedSpent: 0, roomPresent: false, skyPresent: false, roomReturns: 0 };",
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",    "const awe = { designedSpent: 0, roomPresent: false, skyPresent: false, roomReturns: 0 };",
     extract("aweState"),
     extract("renderAwe"),
   ].join("\n");

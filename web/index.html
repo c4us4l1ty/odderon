@@ -1924,6 +1924,11 @@ async function loadKernel() {
     kernelState.module = ex;
     updateAkashiHash();
     kernelState.status = 'wasm';
+    // Allocate a fixed scratch buffer for kernel ABI calls. Growing memory on every call and
+    // writing at the end of memory corrupts the wasm stack (which lives at the top of the initial
+    // memory), because the end-of-memory region is exactly where the stack lives. A fixed buffer
+    // past the initial memory + stack avoids both the per-call grow and the stack corruption.
+    allocateKernelScratch();
     refreshClipboard();
     return ex;
   } catch (e) {
@@ -1932,6 +1937,37 @@ async function loadKernel() {
     kernelState.lastError = e && e.message ? e.message : String(e);
     return null;
   }
+}
+
+// Fixed scratch buffer for kernel ABI calls. All state functions (cityState, companyState, etc.)
+// write their inputs and read their outputs through this buffer instead of growing memory on every
+// call. Growing memory per call and writing at the end of memory corrupts the wasm stack, which
+// lives at the top of the initial memory — after hundreds of calls the stack is overwritten and
+// pure kernel functions like `contract_generate` begin returning refusals.
+const KERNEL_SCRATCH_OFFSET = 4 * 1024 * 1024; // 4 MB, well past the initial memory + stack
+const KERNEL_SCRATCH_SIZE = 256 * 1024;       // 256 KB of scratch
+
+function allocateKernelScratch() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return;
+  const mem = k.memory;
+  const target = KERNEL_SCRATCH_OFFSET + KERNEL_SCRATCH_SIZE;
+  while (mem.buffer.byteLength < target) {
+    try { mem.grow(256); } catch (e) { return; }
+  }
+}
+
+// Return a DataView positioned at the scratch buffer for a call that needs `bytes`.
+// All calls share the same scratch region; calls are sequential (not concurrent), so
+// overlapping use is safe. A fresh DataView is created each call because `mem.grow()`
+// elsewhere detaches any previously created DataView. Returns null if not ready.
+function kernelScratch(bytes) {
+  const k = kernelState.module;
+  if (!k || !k.memory) return null;
+  if (KERNEL_SCRATCH_OFFSET + bytes > KERNEL_SCRATCH_OFFSET + KERNEL_SCRATCH_SIZE) return null;
+  // Ensure the scratch region is within the current memory (it only grows, never shrinks).
+  if (k.memory.buffer.byteLength < KERNEL_SCRATCH_OFFSET + bytes) return null;
+  return { dv: new DataView(k.memory.buffer), off: KERNEL_SCRATCH_OFFSET };
 }
 
 /// Scene units per kilometre. The camera sits 1.6 units up and the orbit is deliberately large, so this
@@ -3849,19 +3885,14 @@ function museumGallery() {
   const n = archive.length;
   if (n === 0) return { source: 'wasm kernel', valid: true, exhibits: [] };
 
-  // Write the entry descriptors into linear memory past the data segments.
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the entry descriptors into the fixed scratch buffer (growing memory per call corrupts the stack).
   const descFloats = 4;       // [kind, size, orient, id] per entry
   const exhibitFloats = 6;    // [x, z, scale, rotation, kind, id] per exhibit
   const need = n * descFloats + n * exhibitFloats;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  const dv = new DataView(mem.buffer);
-  const descOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const descOff = sc.off;
   const outOff = descOff + n * descFloats * 8;
 
   for (let i = 0; i < n; i++) {
@@ -4835,10 +4866,11 @@ function economyState() {
   const k = kernelState.module;
   if (!k) return { source: 'absent', valid: false, cost: null, margin: NaN };
   readMissionInputs();
-  const outOff = 1024 * 1024;
-  const need = (outOff + 5 * 8) - k.memory.buffer.byteLength;
-  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
-  const dvv = new DataView(k.memory.buffer);
+  const need = 5 * 8;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'refused', valid: false, cost: null, margin: NaN };
+  const outOff = sc.off;
+  const dvv = sc.dv;
   const rc = k.mission_cost(missionState.dvBudget, missionState.mass, missionState.window, outOff);
   if (rc !== 5) {
     return { source: 'refused', valid: false, cost: null, margin: NaN };
@@ -4917,19 +4949,12 @@ function companyState() {
   }
   const n = margins.length;
 
-  // Write the margins into the kernel's memory past its data segments, growing the memory if the
-  // log is large. The buffers are laid out: margins[n], balance[1], state[2].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the margins into the fixed scratch buffer. Growing memory per call corrupts the wasm stack.
   const need = n * 8 + 1 * 8 + 2 * 4;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, balance: NaN, pathCode: null, bankrupt: false }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const marginsOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, balance: NaN, pathCode: null, bankrupt: false };
+  const dv = sc.dv;
+  const marginsOff = sc.off;
   const balanceOff = marginsOff + n * 8;
   const stateOff = balanceOff + 8;
   for (let i = 0; i < n; i++) {
@@ -5028,19 +5053,12 @@ function visorState() {
   }
   const n = outcomes.length;
 
-  // Write the outcomes into the kernel's memory past its data segments, growing the memory if the
-  // log is large. The buffers are laid out: outcomes[n], help[3].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the outcomes into the fixed scratch buffer (growing memory per call corrupts the stack).
   const need = n * 1 + 3 * 4;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const outOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak };
+  const dv = sc.dv;
+  const outOff = sc.off;
   const helpOff = outOff + n;
   for (let i = 0; i < n; i++) {
     dv.setUint8(outOff + i, outcomes[i], true);
@@ -5102,16 +5120,12 @@ function cityState() {
   }
 
   // The contract buffer: 5 f64 (dv, mass, risk, window, price) then 1 u32 (channel code).
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Uses the fixed scratch buffer — growing memory per call corrupts the wasm stack.
   const need = 5 * 8 + 1 * 4;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, contract: null, reason: 'memory grow failed' }; }
-  }
-  const dv = new DataView(mem.buffer);
-  const outOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, contract: null, reason: 'memory grow failed' };
+  const dv = sc.dv;
+  const outOff = sc.off;
 
   // The seed is a player input (the next job requested); the path code is the company's economic
   // state. The kernel generates the contract deterministically from these two.
@@ -5179,18 +5193,12 @@ function aweState() {
   if (!k || !k.memory) return { source: 'absent', valid: false, verdict: null, reason: 'no kernel' };
 
   // The verdict buffer: contrast (f64), awe_value (f64), permits_designed (u32),
-  // designed_spent (u32), overview_earned (u32) -- 28 bytes. The two f64 fields come first,
-  // 8-byte aligned, then the three u32 fields -- the same alignment discipline the kernel uses.
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // designed_spent (u32), overview_earned (u32) -- 28 bytes. Uses the fixed scratch buffer.
   const need = 2 * 8 + 3 * 4;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, verdict: null, reason: 'memory grow failed' }; }
-  }
-  const dv = new DataView(mem.buffer);
-  const outOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, verdict: null, reason: 'memory grow failed' };
+  const dv = sc.dv;
+  const outOff = sc.off;
 
   // The kernel derives the contrast, the budget, the overview, and the value from these inputs.
   const rc = k.awe_verdict(awe.designedSpent, awe.roomPresent ? 1 : 0, awe.skyPresent ? 1 : 0, awe.roomReturns, outOff);
@@ -5413,16 +5421,11 @@ function sessionState() {
   if (!k || !k.memory) return { source: 'absent', valid: false, arc: null, reason: 'no kernel' };
 
   // The arc buffer: phase (u32), missions (u32), met (u32), ends_session (u32) -- 16 bytes.
-  const mem = k.memory;
-  const pageBytes = 65536;
   const need = 4 * 4;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, arc: null, reason: 'memory grow failed' }; }
-  }
-  const dv = new DataView(mem.buffer);
-  const outOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, arc: null, reason: 'memory grow failed' };
+  const dv = sc.dv;
+  const outOff = sc.off;
 
   // The kernel derives the arc from the session's outcomes. The missions and met counts are page
   // session facts (the player's history); the arc verdict is the kernel's rule.
@@ -5501,6 +5504,54 @@ function renderSession() {
 }
 
 /**
+ * Load the next contract into the mission (Block 20, §3.2 brief beat).
+ *
+ * The city is the quest board (§11.1): requesting a contract advances the seed -- a player
+ * input, the next job requested -- and the kernel generates the contract deterministically
+ * from the seed and the company's economic state. The contract's four parameters (Δv, mass,
+ * risk, window) are then loaded into the mission form, so the mission the player designs is the
+ * contract that actually arrived. The rocket's burnout is set to the contract's Δv budget as a
+ * starting design: the player tunes it to try to meet the budget, and the achieved Δv is the
+ * kernel's, so the flight is the real test of the design. The page computes no contract and no
+ * price of its own -- it asks the kernel and reads them back.
+ *
+ * Returns the contract, or null if the kernel refused it (no company state, or a bad seed).
+ */
+function loadContract() {
+  // Request the next contract: advance the seed (player input) and re-render the city.
+  city.seed += 1;
+  renderCity();
+  const c = cityState();
+  if (!c.valid) {
+    $('mission-note').textContent =
+      'the city could not produce a contract -- the company has no economic state yet.';
+    return null;
+  }
+  const ct = c.contract;
+  // Load the contract's parameters into the mission form. These are inputs: the contract asks
+  // for this Δv, this mass, this risk, this window. The price is the kernel's, priced on demand.
+  const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
+  setVal('mission-dv', ct.dv_km_s);
+  setVal('mission-mass', ct.mass_kg);
+  setVal('mission-risk', ct.risk);
+  setVal('mission-window', ct.window_days);
+  // Reset the mission's derived state: no price yet, no committed prediction, no achieved Δv,
+  // no score. A fresh contract is a fresh mission.
+  missionState.price = null;
+  missionState.committed = null;
+  missionState.achievedDv = null;
+  missionState.score = null;
+  // Set the rocket's burnout to the contract's Δv budget as a starting design. The player tunes
+  // it (and the launch geometry) to try to meet the budget; the achieved Δv is the kernel's.
+  rocketParams.burnoutVelocity = ct.dv_km_s;
+  const rv = $('rocket-vel');
+  if (rv) rv.value = ct.dv_km_s;
+  renderMission();
+  renderEconomy();
+  return ct;
+}
+
+/**
  * Advance the session one beat (Block 20, §3.2).
  *
  * The primary "do it" control. It performs the current beat's action -- calling the kernel-backed
@@ -5513,12 +5564,23 @@ function renderSession() {
 function sessionAdvance() {
   const note = (txt) => { $('mission-note').textContent = txt; };
   switch (session.beat) {
-    case 'brief':
-      // The brief is the contract itself, already shown. Move to design.
+    case 'brief': {
+      // The brief's action: request the next contract from the city (the kernel's quest board,
+      // §11.1) and load its parameters into the mission form. The contract is the kernel's; the
+      // page asks for it and reads it back. Without a contract there is nothing to design, so
+      // this beat is where the session becomes playable.
+      const ct = loadContract();
+      if (!ct) {
+        note('the city could not produce a contract -- the session cannot advance without one.');
+        return;
+      }
       session.beat = 'design';
-      renderSession(); renderMission();
-      note('the contract is set. set the mission to meet it and price it.');
+      renderSession(); renderMission(); renderCity();
+      note(`the contract is set: ${ct.dv_km_s.toFixed(2)} km/s for ${ct.mass_kg.toFixed(0)} kg, ` +
+        `risk ${ct.risk.toFixed(2)}, ${ct.window_days.toFixed(1)} d, paying ${ct.price_mcu.toFixed(0)} mcu. ` +
+        'set the mission to meet it and price it.');
       break;
+    }
     case 'design': {
       // The design beat's action: price the contract (the kernel's price model, §12.1).
       const p = missionPrice();
@@ -5571,9 +5633,10 @@ function sessionAdvance() {
       // The onboarding note (§8) clears once the first mission has been flown and scored: the
       // player has met the loop, so the guidance steps back and the ledger takes over.
       session.onboarded = true;
-      // The peak: the epistemic peak fires when the session's peak score crosses its threshold.
-      // The peak score is the kernel's (peakState); the page reads whether it fired.
-      const peak = peakState();
+      // The peak: the epistemic peak fires when the session's peak score crosses its threshold
+      // (§9.5). The peak score and the golden-hour flag are the kernel's (epistemicPeak); the page
+      // reads whether it fired and folds that into the session's arc inputs.
+      const peak = epistemicPeak();
       if (peak && peak.valid && peak.goldenHour) session.peakFired = true;
       session.beat = 'record';
       renderSession(); renderMission(); renderEssence(); renderMirror(); renderPeak();
@@ -5591,15 +5654,12 @@ function sessionAdvance() {
         renderSession(); renderEnding();
         note('the session arc is complete. the ending is the kernel\'s, from the session\'s records.');
       } else {
-        // A new mission: a fresh contract from the city.
-        city.seed += 1;
-        missionState.price = null;
-        missionState.committed = null;
-        missionState.achievedDv = null;
-        missionState.score = null;
+        // A new mission: return to the brief. The brief beat owns loading the contract (§3.2:
+        // every mission contains all six beats, and the brief is where the contract is requested
+        // and loaded into the mission). The next "do the next thing" press does that.
         session.beat = 'brief';
         renderCity(); renderMission(); renderSession();
-        note('a new contract has arrived. the session continues.');
+        note('the mission is recorded. the next contract is ready at the brief.');
       }
       break;
     }
@@ -5640,21 +5700,14 @@ function essenceLedger() {
   }
   const n = preds.length;
 
-  // Write the predictions into the kernel's memory past its data segments, growing the memory if the
-  // log is large. The buffers are laid out: p[n], occ[n], summary[7], reliability[BIN_COUNT*4].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the predictions into the fixed scratch buffer (growing memory per call corrupts the stack).
   const BIN_COUNT = 10;
   const need = n * 8 + n * 4 + 7 * 8 + BIN_COUNT * 4 * 8;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const pOff = base;
-  const occOff = base + n * 8;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const pOff = sc.off;
+  const occOff = pOff + n * 8;
   const sumOff = occOff + n * 4;
   const relOff = sumOff + 7 * 8;
   for (let i = 0; i < n; i++) {
@@ -5753,20 +5806,13 @@ function competenceMirror() {
   }
   const n = preds.length;
 
-  // Write the predictions into the kernel's memory past its data segments, growing the memory if the
-  // log is large. The buffers are laid out: pred[n], act[n], summary[8].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the predictions into the fixed scratch buffer (growing memory per call corrupts the stack).
   const need = n * 8 * 2 + 8 * 8;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const predOff = base;
-  const actOff = base + n * 8;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const predOff = sc.off;
+  const actOff = predOff + n * 8;
   const sumOff = actOff + n * 8;
   for (let i = 0; i < n; i++) {
     dv.setFloat64(predOff + i * 8, preds[i][0], true);
@@ -5888,20 +5934,12 @@ function epistemicPeak() {
   }
   const n = preds.length;
 
-  // Write the seven field arrays into the kernel's memory past its data segments, growing the memory
-  // if the log is large. The buffers are laid out: pred[n], act[n], unc[n], mass[n], energy[n],
-  // irr[n], class[n], summary[10].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the seven field arrays into the fixed scratch buffer (growing memory per call corrupts the stack).
   const need = n * 8 * 7 + 10 * 8;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const predOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const predOff = sc.off;
   const actOff = predOff + n * 8;
   const uncOff = actOff + n * 8;
   const massOff = uncOff + n * 8;
@@ -6023,19 +6061,12 @@ function endingState() {
   }
   const nMissions = missionClasses.length;
 
-  // Write the four field arrays into the kernel's memory past its data segments, growing the memory
-  // if the log is large. The buffers are laid out: depth[n], stakes[n], class[n], peak[n], summary[6].
-  const mem = k.memory;
-  const pageBytes = 65536;
+  // Write the four field arrays into the fixed scratch buffer (growing memory per call corrupts the stack).
   const need = nLoops * 8 * 2 + nMissions * 8 * 2 + 6 * 8;
-  const base = mem.buffer.byteLength;
-  const pages = Math.ceil(need / pageBytes);
-  if (pages > 0) {
-    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  // The grow replaces the backing buffer, so the DataView is created after it.
-  const dv = new DataView(mem.buffer);
-  const depthOff = base;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const depthOff = sc.off;
   const stakesOff = depthOff + nLoops * 8;
   const classOff = stakesOff + nLoops * 8;
   const peakOff = classOff + nMissions * 8;
@@ -6118,8 +6149,9 @@ function eidosState() {
   const window = missionState.window;
   const EIDOS_FLOATS = 5;
   const need = EIDOS_FLOATS * 8;
-  while (k.memory.buffer.byteLength < 1024 * 1024 + need) k.memory.grow(256);
-  const dvOff = 1024 * 1024;
+  const sc = kernelScratch(need);
+  if (!sc) return { source: 'absent', valid: false, price: NaN, dV: NaN, dMass: NaN, dRisk: NaN, dWindow: NaN };
+  const dvOff = sc.off;
   let rc;
   try {
     rc = k.eidos_sensitivity(dv, mass, risk, window, dvOff);
@@ -6219,12 +6251,12 @@ function paretoState() {
   let maxPrice = 0;
   for (const p of points) { if (-p.y > maxPrice) maxPrice = -p.y; }
   const rx = 0.0, ry = -maxPrice;
-  const xOff = 1024 * 1024;
+  const sc = kernelScratch(PARETO_MAX * 8 * 2 + (PARETO_MAX + 3) * 8);
+  if (!sc) return { source: 'absent', valid: false, n: 0, nFront: 0, hypervolume: NaN, best: -1, contributions: [] };
+  const dvv = sc.dv;
+  const xOff = sc.off;
   const yOff = xOff + PARETO_MAX * 8;
   const outOff = yOff + PARETO_MAX * 8;
-  const need = (outOff + (PARETO_MAX + 3) * 8) - k.memory.buffer.byteLength;
-  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
-  const dvv = new DataView(k.memory.buffer);
   for (let i = 0; i < n; i++) {
     dvv.setFloat64(xOff + i * 8, points[i].x, true);
     dvv.setFloat64(yOff + i * 8, points[i].y, true);
@@ -6323,13 +6355,13 @@ function proofState() {
   }
   const n = Math.min(missions.length, PROOF_MAX_CP);
   // Memory layout: state words (n slots of 8 words), then the checkpoint array (n * 16 bytes),
-  // then the verify tick out-slot.
-  const stateOff = 1024 * 1024;
+  // then the verify tick out-slot. Uses the fixed scratch buffer.
+  const sc = kernelScratch(PROOF_MAX_CP * PROOF_MAX_WORDS * 8 + PROOF_MAX_CP * 16 + 8);
+  if (!sc) return { source: 'absent', valid: false, n: 0, bundleHash: 0n, verdict: 'refused', tick: -1 };
+  const dvv = sc.dv;
+  const stateOff = sc.off;
   const cpOff = stateOff + PROOF_MAX_CP * PROOF_MAX_WORDS * 8;
   const outOff = cpOff + PROOF_MAX_CP * 16;
-  const need = (outOff + 8) - k.memory.buffer.byteLength;
-  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
-  const dvv = new DataView(k.memory.buffer);
   const cps = [];
   for (let i = 0; i < n; i++) {
     const m = missions[i];
@@ -6471,13 +6503,11 @@ function anomalyLedger() {
 
   // Grow the memory past the data segments for the anomaly buffers. The wasm data segments live at
   // the start; the drawer's buffers are written well past them.
-  const mem = k.memory;
-  const NEED = 1 << 20;
-  while (mem.buffer.byteLength < NEED + (1 << 20)) {
-    try { mem.grow(256); } catch (err) { return { source: 'wasm kernel', valid: false, reason: 'memory' }; }
-  }
-  const dv = new DataView(mem.buffer);
-  const OFF = NEED;
+  const NEED = 5 * 8;
+  const sc = kernelScratch(NEED);
+  if (!sc) return { source: 'wasm kernel', valid: false, reason: 'memory' };
+  const dv = sc.dv;
+  const OFF = sc.off;
 
   // Derive an anomaly from a mission entry. Writes the 5-float Anomaly struct and reads it back.
   const derive = (entry) => {
@@ -6535,11 +6565,11 @@ function openAnomaly() {
   const p = last.params.p;
   if (p === null || p === undefined || !Number.isFinite(p)) return null;
   const met = (last.readings.dv >= last.params.dv) ? 1 : 0;
-  const mem = k.memory;
-  const NEED = 1 << 20;
-  while (mem.buffer.byteLength < NEED + (1 << 20)) { try { mem.grow(256); } catch (e) { return null; } }
-  const dv = new DataView(mem.buffer);
-  const OFF = NEED;
+  const NEED = 5 * 8;
+  const sc = kernelScratch(NEED);
+  if (!sc) return null;
+  const dv = sc.dv;
+  const OFF = sc.off;
   const rc = k.anomaly_from_mission(last.id, p, met, last.params.risk, last.params.window, OFF);
   if (rc !== 5) return null; // the mission did not diverge enough
   const anomaly = {
@@ -6597,11 +6627,11 @@ function rackCompile() {
   const action = parseInt($('rack-action').value, 10);
   if (!Number.isInteger(sensor) || !Number.isInteger(op) || !Number.isInteger(action)) return null;
   if (!Number.isFinite(threshold)) return null;
-  const mem = k.memory;
-  const NEED = 1 << 20;
-  while (mem.buffer.byteLength < NEED + (1 << 20)) { try { mem.grow(256); } catch (e) { return null; } }
-  const dv = new DataView(mem.buffer);
-  const OFF = NEED;
+  const NEED = 4 * 8;
+  const sc = kernelScratch(NEED);
+  if (!sc) return null;
+  const dv = sc.dv;
+  const OFF = sc.off;
   const rc = k.rack_compile(sensor, op, threshold, action, OFF);
   if (rc !== 4) return null; // the kernel refused the rule
   const rule = {
@@ -6623,11 +6653,11 @@ function rackFire() {
   if (!k || !k.memory) return [];
   const reading = parseFloat($('rack-reading').value);
   if (!Number.isFinite(reading)) return [];
-  const mem = k.memory;
-  const NEED = 1 << 20;
-  while (mem.buffer.byteLength < NEED + (1 << 20)) { try { mem.grow(256); } catch (e) { return []; } }
-  const dv = new DataView(mem.buffer);
-  const OFF = NEED;
+  const NEED = 4 * 8;
+  const sc = kernelScratch(NEED);
+  if (!sc) return [];
+  const dv = sc.dv;
+  const OFF = sc.off;
   const fired = [];
   for (const rule of anomalyState.rack) {
     // Write the rule back into memory and ask the kernel whether it fires.

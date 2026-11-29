@@ -277,8 +277,17 @@ function selftest() {
   // The company state the page reads: a solvent rocket company (path 0).
   const companyState = () => ({ source: "wasm kernel", valid: true, balance: 0, pathCode: 0, bankrupt: false });
 
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
-    "const city = { seed: 0 };",
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",    "const city = { seed: 0 };",
     extract("cityState"),
     extract("renderCity"),
   ].join("\n");

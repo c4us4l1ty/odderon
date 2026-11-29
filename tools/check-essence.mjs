@@ -343,8 +343,18 @@ function selftest() {
   };
 
   const archive = [];
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
     "function $(id) { return { textContent: '' }; }",
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",
     extract("essenceLedger"),
     extract("renderEssence"),
   ].join("\n");

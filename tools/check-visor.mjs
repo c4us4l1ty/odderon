@@ -312,8 +312,17 @@ function selftest() {
     { type: "mission", params: { dv: 7.8 }, readings: { dv: 7.0, score: 0.1 } },
     { type: "pad" },
   ];
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
-    "const archive = " + JSON.stringify(archive) + ";",
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",    "const archive = " + JSON.stringify(archive) + ";",
     "const visor = { position: 0 };",
     extract("visorState"),
     extract("renderVisor"),

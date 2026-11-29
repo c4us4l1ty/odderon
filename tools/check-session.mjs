@@ -291,6 +291,12 @@ function selftest() {
     session_design_hash: () => 999n,
     contract_price: () => 100000,
     log_score: () => 0.5,
+    epistemic_summary(predOff, actOff, uncOff, massOff, energyOff, irrOff, classOff, n, sumOff) {
+      const dv = new DataView(mem.buffer);
+      dv.setUint32(classOff, 0, true);
+      dv.setFloat64(sumOff, 0, true);
+      return 10;
+    },
   };
   // The mission functions the beats call. In the real page these call the kernel; here they read
   // from the shim so the session can advance through every beat.
@@ -320,13 +326,27 @@ function selftest() {
   const stubEl = new Proxy({}, { get: () => noop, set: () => true });
   const $ = () => stubEl;
 
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",
     "const kernelState = { module: shimKernel };",
     "const missionState = { dvBudget: 7.8, mass: 500, risk: 0, window: 30, price: null, committed: null, achievedDv: null, score: null, scored: 0 };",
     "const city = { seed: 0 };",
     "const session = { beat: 'brief', arc: null, peakFired: false, onboarded: false, missions: 0, met: 0 };",
+    "const rocketParams = { burnoutVelocity: 7.8, launchAngle: 45 };",
+    "const archive = [];",
     extract("sessionState"),
     extract("renderSession"),
+    extract("loadContract"),
+    extract("epistemicPeak"),
     extract("sessionAdvance"),
   ].join("\n");
 
@@ -335,6 +355,7 @@ function selftest() {
     renderSession, renderMission, renderEconomy, renderEssence, renderMirror, renderPeak,
     renderEnding, renderEidos, renderPareto, renderProof, renderCompany, renderVisor, renderCity,
     renderAwe, openAnomaly, $,
+    cityState: () => ({ valid: true, seed: 0, contract: { dv_km_s: 7.8, mass_kg: 500, risk: 0.5, window_days: 30, price_mcu: 100000 } }),
   };
   const fn = new Function(...Object.keys(sandbox), fnSource + "\nreturn { session, sessionState, sessionAdvance };");
   const { session: innerSession, sessionState, sessionAdvance } = fn(...Object.values(sandbox));
@@ -370,6 +391,7 @@ function selftest() {
     renderSession, renderMission, renderEconomy, renderEssence, renderMirror, renderPeak,
     renderEnding, renderEidos, renderPareto, renderProof, renderCompany, renderVisor, renderCity,
     renderAwe, openAnomaly, $,
+    cityState: () => ({ valid: true, seed: 0, contract: { dv_km_s: 7.8, mass_kg: 500, risk: 0.5, window_days: 30, price_mcu: 100000 } }),
   };
   const fn2 = new Function(...Object.keys(sandbox2), fnSource + "\nreturn { sessionState };");
   const { sessionState: sessionState2 } = fn2(...Object.values(sandbox2));
