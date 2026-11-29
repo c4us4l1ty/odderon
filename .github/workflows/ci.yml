@@ -561,6 +561,21 @@ jobs:
       - name: panels-session verifier self-test
         run: node tools/check-panels-session.mjs --selftest
 
+      # Block 25: the clipboard IN THE SESSION (bible §3.1-§3.2). The clipboard is the mission's
+      # input log -- the checklist a tired human wrote, with one item deliberately wrong. The
+      # standalone clipboard panel (check-clipboard) is fully kernel-backed, but the session loop
+      # did not read it -- the player could not read the checklist from the playable game. This gate
+      # verifies the session wiring: a clipboard button in the session console, disabled until the
+      # kernel is loaded, wired to a sessionClipboard() function that reads the kernel's checklist
+      # (item count, wrong-item index, debrief) and presents it in the session context. The clipboard
+      # does not advance the session beat -- it is a reading of the mission's input log. The page
+      # computes no checklist constant and holds no wrong-item rule of its own.
+      - name: the clipboard is wired into the session, not just the panel
+        run: node tools/check-clipboard-session.mjs
+
+      - name: clipboard-session verifier self-test
+        run: node tools/check-clipboard-session.mjs --selftest
+
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
       # substitute schedule when the kernel is absent. This is the gate that makes the orbital mission's

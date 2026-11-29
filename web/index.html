@@ -214,12 +214,14 @@
   <div class="row big" id="m-session-onboard"></div>
   <div class="pad-inputs">
     <button id="session-advance" type="button">do the next thing</button>
+    <button id="session-clipboard" type="button" disabled>read the clipboard</button>
     <button id="session-ghost" type="button" disabled>run ghost</button>
     <button id="session-protege" type="button" disabled>ask the junior</button>
     <button id="session-survey" type="button" disabled>search the sky</button>
     <button id="session-museum" type="button" disabled>view the museum</button>
     <button id="session-mail" type="button" disabled>check the sky</button>
   </div>
+  <div class="row" id="m-session-clipboard-status"></div>
   <div class="row" id="m-session-ghost-status"></div>
   <div class="row" id="m-session-protege-status"></div>
   <div class="row" id="m-session-survey-status"></div>
@@ -5627,6 +5629,9 @@ function renderSession() {
   // Block 24: the survey, museum, and causal-mail buttons. The survey and mail need the kernel
   // loaded; the museum needs at least one archive entry. The button states are page-side
   // orchestration (game flow), not kernel claims.
+  // Block 25: the clipboard button. It needs the kernel loaded to read the checklist.
+  const clipboardBtn = $('session-clipboard');
+  if (clipboardBtn) clipboardBtn.disabled = !kernelState.module;
   const surveyBtn = $('session-survey');
   if (surveyBtn) surveyBtn.disabled = !kernelState.module;
   const museumBtn = $('session-museum');
@@ -5857,10 +5862,12 @@ function sessionAdvance() {
         // every mission contains all six beats, and the brief is where the contract is requested
         // and loaded into the mission). The next "do the next thing" press does that.
         session.beat = 'brief';
-        // Clear all five session-reading status rows -- they were readings of the session just
+        // Clear all six session-reading status rows -- they were readings of the session just
         // recorded; the next mission starts fresh. The archive keeps the self-explanation (if any
         // was recorded). The ghost status is cleared here too, not just the protege/survey/museum/
         // mail rows, so a stale ghost reading does not persist into the next mission.
+        const clipboardStatus = $('m-session-clipboard-status');
+        if (clipboardStatus) { clipboardStatus.textContent = ''; clipboardStatus.dataset.keep = ''; }
         const ghostStatus = $('m-session-ghost-status');
         if (ghostStatus) { ghostStatus.textContent = ''; ghostStatus.dataset.keep = ''; }
         const protegeStatus = $('m-session-protege-status');
@@ -6129,6 +6136,54 @@ function sessionMail() {
   }
   note(`the sky: ${inbox.delivered.length} message${inbox.delivered.length === 1 ? '' : 's'} delivered, ${inbox.inTransit.length} in transit.`);
   renderCausalMail(nowS);
+}
+
+/**
+ * The clipboard in the session (Block 25, §3.1-§3.2): read the mission's input log.
+ *
+ * The clipboard is the checklist a tired human wrote -- the input log the mission is designed
+ * against. One item is deliberately wrong, and the kernel's `clipboard_validate` identifies it.
+ * The checklist's labels, quantities, expected values, and tolerances are the kernel's
+ * (`clipboard_item_*`); the wrong item and the debrief (what the checklist says vs what the
+ * kernel says) are the kernel's (`clipboard_debrief`, `clipboard_debrief_wrong`). The page
+ * computes no checklist constant and holds no wrong-item rule of its own.
+ *
+ * This is a reading, not a mission step: it does not advance the session beat. The player reads
+ * the checklist during the design beat to know what to design toward, and the wrong item is the
+ * thing the mission's debrief will measure against. Available only when the kernel is loaded.
+ */
+function sessionClipboard() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-clipboard-status');
+  const k = kernelState.module;
+  if (!k) {
+    if (statusEl) { statusEl.textContent = 'the kernel is not built, so the clipboard cannot be read.'; statusEl.dataset.keep = '1'; }
+    note('the kernel is not built, so the clipboard cannot be read.');
+    return;
+  }
+  // Read the checklist from the kernel and render it in the session context.
+  renderClipboard();
+  const n = k.clipboard_item_count();
+  const wrong = k.clipboard_validate();
+  if (statusEl) {
+    if (wrong < 0) {
+      statusEl.textContent = `the clipboard holds ${n} item${n === 1 ? '' : 's'}; none is wrong.`;
+    } else {
+      const label = ptrToString(k.clipboard_item_label(wrong));
+      const wrongVal = k.clipboard_debrief_wrong(wrong);
+      const remedyVal = k.clipboard_debrief(wrong);
+      const dv = Number.isFinite(wrongVal) && Number.isFinite(remedyVal)
+        ? ` (${wrongVal.toFixed(1)} → ${remedyVal.toFixed(1)})`
+        : '';
+      const itemN = n === 1 ? '' : 's';
+      statusEl.innerHTML =
+        `the clipboard holds <b>${n}</b> item${itemN}; item <b>${wrong + 1}</b> (${label}) is wrong${dv}.`;
+    }
+    statusEl.dataset.keep = '1';
+  }
+  note(wrong >= 0
+    ? `the clipboard's item ${wrong + 1} is wrong -- read the checklist before you design the mission.`
+    : `the clipboard holds ${n} items; read it before you design the mission.`);
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -8832,6 +8887,13 @@ $('session-ghost').addEventListener('click', () => {
 // asks why it went wrong. Available only when there is a failed launch to replay.
 $('session-protege').addEventListener('click', () => {
   sessionProtege();
+});
+
+// BLOCK 25: the clipboard in the session. The player reads the mission's input log -- the
+// checklist with one deliberately wrong item -- from the session, not just the standalone panel.
+// Available only when the kernel is loaded. Does not advance the session beat.
+$('session-clipboard').addEventListener('click', () => {
+  sessionClipboard();
 });
 
 // BLOCK 24: the survey, museum, and causal mail in the session. The survey searches a cone of
