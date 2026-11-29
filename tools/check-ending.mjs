@@ -364,6 +364,7 @@ function selftest() {
     "  if (k.memory.buffer.byteLength < off + bytes) return null;",
     "  return { dv: new DataView(k.memory.buffer), off: off };",
     "}",    "function $(id) { return { textContent: '' }; }",
+    "function epistemicPeak() { return { source: 'stub', valid: true, bestIndex: 0, peakScore: 0.5 }; }",
     extract("endingState"),
     extract("renderEnding"),
   ].join("\n");
@@ -382,7 +383,7 @@ function selftest() {
   results.push(["an empty session has N=0", empty.summaryN === 0]);
 
   // A scored orbital mission: exit type climb.
-  archive.push({ type: "mission", params: { orbital: true }, readings: { score: 0.2, peak: 0.5 } });
+  archive.push({ type: "mission", params: { missionType: "orbital", dv: 8.0, p: 0.5, mass: 100, risk: 0.3 }, readings: { score: 0.2, dv: 7.0, price: 1000 } });
   const orb = endingState();
   results.push(["an orbital mission exits with a climb", orb.exitType === 2]);
   results.push(["the ending reports the summary peak", orb.summaryPeak === 0.5]);
