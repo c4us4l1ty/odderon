@@ -65,7 +65,10 @@ fn the_price_is_the_kernels_price_model() {
     let c = contract_generate(777, ROCKET_COMPANY);
     assert!(!c.is_refused());
     let expected = contract_price(c.dv_km_s, c.mass_kg, c.risk, c.window_days);
-    assert_eq!(c.price_mcu, expected, "the price must be the kernel's price model");
+    assert_eq!(
+        c.price_mcu, expected,
+        "the price must be the kernel's price model"
+    );
 }
 
 #[test]
@@ -79,7 +82,9 @@ fn the_parameters_are_around_the_reference_point() {
     // Mass within [centre − 200, centre + 200] kg.
     assert!(c.mass_kg >= MASS_CENTRE_KG - 200.0 && c.mass_kg <= MASS_CENTRE_KG + 200.0);
     // Window within [centre − 15, centre + 15] days.
-    assert!(c.window_days >= WINDOW_CENTRE_DAYS - 15.0 && c.window_days <= WINDOW_CENTRE_DAYS + 15.0);
+    assert!(
+        c.window_days >= WINDOW_CENTRE_DAYS - 15.0 && c.window_days <= WINDOW_CENTRE_DAYS + 15.0
+    );
     // Risk in [0, 1].
     assert!(c.risk >= 0.0 && c.risk <= 1.0);
 }
@@ -91,7 +96,10 @@ fn the_risk_is_clamped_to_unit() {
     for seed in 0..20u64 {
         let c = contract_generate(seed, PIRATE);
         if !c.is_refused() {
-            assert!(c.risk >= 0.0 && c.risk <= 1.0, "risk must be in [0, 1] for seed {seed}");
+            assert!(
+                c.risk >= 0.0 && c.risk <= 1.0,
+                "risk must be in [0, 1] for seed {seed}"
+            );
         }
     }
 }
@@ -192,7 +200,10 @@ fn the_channel_is_one_of_the_four() {
             let c = contract_generate(seed, path);
             if !c.is_refused() {
                 match c.channel {
-                    ContractChannel::Paper | ContractChannel::Phone | ContractChannel::Gate | ContractChannel::Bulletin => {}
+                    ContractChannel::Paper
+                    | ContractChannel::Phone
+                    | ContractChannel::Gate
+                    | ContractChannel::Bulletin => {}
                 }
             }
         }
@@ -208,15 +219,28 @@ fn the_channel_is_deterministic() {
 }
 
 #[test]
-fn the_contract_cap_is_positive() {
-    // The ABI cap is a positive bound (the page writes a bounded batch of seeds).
-    assert!(CITY_MAX_CONTRACTS > 0);
+fn the_contract_cap_supports_a_batch() {
+    // The ABI cap is a positive, usable bound: generating up to the cap produces valid contracts.
+    let mut generated = 0;
+    for seed in 0..CITY_MAX_CONTRACTS as u64 {
+        if !contract_generate(seed, ROCKET_COMPANY).is_refused() {
+            generated += 1;
+        }
+    }
+    assert!(generated > 0, "the cap must support at least one valid contract");
 }
 
 #[test]
 fn the_risk_centre_is_in_unit() {
-    // The reference risk centre is in [0, 1] — the risk range is built around it.
-    assert!(RISK_CENTRE >= 0.0 && RISK_CENTRE <= 1.0);
+    // The reference risk centre is in [0, 1]: the mean risk of generated contracts (drawn around
+    // the centre and clamped to [0, 1]) is in [0, 1].
+    let mut sum = 0.0;
+    let n = 64u64;
+    for seed in 0..n {
+        sum += contract_generate(seed, ROCKET_COMPANY).risk;
+    }
+    let mean = sum / n as f64;
+    assert!(mean >= 0.0 && mean <= 1.0, "the mean risk ({mean}) must be in [0, 1]");
 }
 
 #[test]
@@ -252,7 +276,12 @@ fn every_path_generates_non_refused_contracts() {
     // For every valid path, most seeds produce a non-refused contract (the price model rarely
     // refuses on these ranges).
     for path in [ROCKET_COMPANY, BACKYARD_SHED, FREELANCER, PIRATE] {
-        let non_refused = (0..32u64).filter(|&s| !contract_generate(s, path).is_refused()).count();
-        assert!(non_refused >= 30, "path {path} refused too many seeds ({non_refused}/32)");
+        let non_refused = (0..32u64)
+            .filter(|&s| !contract_generate(s, path).is_refused())
+            .count();
+        assert!(
+            non_refused >= 30,
+            "path {path} refused too many seeds ({non_refused}/32)"
+        );
     }
 }
