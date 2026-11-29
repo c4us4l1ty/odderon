@@ -717,7 +717,7 @@ jobs:
       # claims 4's 1.25 ms comes from real hardware (Reference B). What is gated here is the *behaviour*:
       # that the shader compiles, that the page renders, and that it stops drawing when idle.
       - name: shell instrument (render-on-demand + claim 1 + claim 3)
-        run: node tools/unpack-chromium.mjs && node tools/check-shell.mjs
+        run: bash ci/annotate.sh "shell instrument" bash -c "node tools/unpack-chromium.mjs && node tools/check-shell.mjs"
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       # `tools/check-cache.mjs` is the standing test for the temporal cache, and it was not in CI. It
@@ -728,7 +728,7 @@ jobs:
       # It is also purely behavioural -- 0 shades vs 1 shade, does the cache follow a resize -- so it is
       # safe on a CPU rasteriser. Nothing in it reads a timing number.
       - name: temporal cache (blit when unchanged, shade on change)
-        run: node tools/check-cache.mjs
+        run: bash ci/annotate.sh "temporal cache" node tools/check-cache.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       # The saved PNG's instrument panel has to be the panel a person sees. It was not: `capturePicture()`
@@ -781,7 +781,7 @@ jobs:
         # The capture is uploaded rather than committed: R5 forbids binary assets in the tree, and
         # `.artifacts/` is gitignored for exactly this purpose.
         if: always()
-        run: node tools/screenshot.mjs --width 1600 --height 1000 --out .artifacts/shell.png
+        run: bash ci/annotate.sh "screenshot the frame" node tools/screenshot.mjs --width 1600 --height 1000 --out .artifacts/shell.png
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       - uses: actions/upload-artifact@v4
