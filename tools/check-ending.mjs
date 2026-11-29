@@ -90,7 +90,7 @@ check("the ending is recomputable from the session records", (src) => {
   // The page reads each anomaly's depth and stakes, and each mission's class and peak.
   if (!/e\.depth/.test(ending)) throw new Error("endingState does not read each anomaly's depth");
   if (!/e\.stakes/.test(ending)) throw new Error("endingState does not read each anomaly's stakes");
-  if (!/e\.params\.orbital/.test(ending)) throw new Error("endingState does not read each mission's class (orbital flag)");
+  if (!/e\.params\.(?:orbital|missionType)/.test(ending)) throw new Error("endingState does not read each mission's class (orbital/missionType flag)");
   // The page hands the records to the kernel's memory and reads the ending back.
   if (!/ending_summary\(/.test(ending)) throw new Error("endingState does not hand the records to the kernel");
   // The page must not compute the exit type, the chosen loop, or the significance ranking itself.
