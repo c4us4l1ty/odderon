@@ -308,6 +308,14 @@ jobs:
       - name: mission cost and margin boundary (the cost and the margin are the kernel's)
         run: node tools/check-economy.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 16: the company balance sheet and the bankruptcy ending boundary, against the same
+      # binary: the reference balance is the sum of the margins (62416.96), an empty log is zero, a
+      # non-finite margin or an over-cap log or an overflowing sum refuses with 0, the state derives
+      # solvent / shed / freelancer / pirate by debt depth and refuses a non-finite balance, and the
+      # design hash is stable. Static half in `shell-claims`.
+      - name: company balance and bankruptcy boundary (the balance and the path are the kernel's)
+        run: node tools/check-company.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -669,6 +677,19 @@ jobs:
         run: node tools/check-economy.mjs
       - name: mission cost and margin verifier self-test (cost from the kernel, not the page)
         run: node tools/check-economy.mjs --selftest
+      # Block 16: the company balance sheet and the bankruptcy ending (§12.2). The running balance is
+      # the kernel's fold of the missions' margins and the recovery path is the kernel's function of
+      # the balance -- the page writes the archive's margins into linear memory and reads the balance,
+      # the bankrupt flag and the path back. The gate checks that the page does not compute the balance
+      # (no running total on the page), that it builds the balance from the archive's margins, that it
+      # asks the kernel for the state, that it shows the balance, the path and the debrief, that it
+      # states the bankruptcy and the recovery path, and that the kernel model is proper and refusing
+      # (the sum, the refusals, the state derivation, the tiers, the design hash). The wasm half
+      # verifies the boundary.
+      - name: "the company balance and bankruptcy - the company state, checked"
+        run: node tools/check-company.mjs
+      - name: company balance and bankruptcy verifier self-test (balance from the kernel, not the page)
+        run: node tools/check-company.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only

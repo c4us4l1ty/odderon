@@ -212,6 +212,17 @@ pub mod proof;
 /// physics rather than a difficulty knob (§12.1). See [`economy::mission_cost`].
 pub mod economy;
 
+/// The company balance sheet and the bankruptcy ending (§12.2).
+///
+/// [`economy::mission_margin`] is the per-mission balance sheet; this module is the *company* that
+/// accumulates those margins into a running balance, derives the bankruptcy a negative balance is,
+/// and picks the recovery path — the backyard shed, the freelancer, the pirate. The balance is a
+/// kernel fold of the missions' margins and the path is a function of the balance, so the company
+/// state is recomputable from the verified replay and the recovery cannot be a page-side choice.
+/// Knowledge and the Akashi survive bankruptcy by construction: the path is derived from the
+/// balance, not from resetting the record. See [`company::company_balance`].
+pub mod company;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///
