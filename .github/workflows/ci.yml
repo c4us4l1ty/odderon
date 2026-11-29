@@ -356,6 +356,13 @@ jobs:
       - name: survey seam boundary (the cone search is the kernel's)
         run: node tools/check-survey.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 26: the session ending and restart, against the real kernel binary. The session arc
+      # (session_arc) reaches the return phase and ends_session=1 at ARC_COMPLETE_MISSIONS (3)
+      # missions, and the kernel exports ending_summary and epistemic_summary for the ending ritual.
+      # Static half in `shell-claims`.
+      - name: session ending boundary (the arc and the ending are the kernel's)
+        run: node tools/check-ending-session.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       - name: stage wasm artifacts
         run: |
           mkdir -p dist
@@ -575,6 +582,19 @@ jobs:
 
       - name: clipboard-session verifier self-test
         run: node tools/check-clipboard-session.mjs --selftest
+
+      # Block 26: the session ending and restart. The session arc (§3.3) completes after
+      # ARC_COMPLETE_MISSIONS missions (the kernel's session_arc); when arc.ends is true the
+      # session transitions to the ending beat and the ending ritual (§9.2) is presented in the
+      # session context from the kernel's ending_summary. The record beat presents the ending
+      # immediately, disables the advance button on the ending beat, and shows a restart button.
+      # sessionRestart() resets the session state (beat, arc counters, peak) and returns to the
+      # brief of a new arc on top of the same career -- the archive is not cleared (§3.5).
+      - name: the session ending and restart are wired into the session
+        run: node tools/check-ending-session.mjs
+
+      - name: ending-session verifier self-test
+        run: node tools/check-ending-session.mjs --selftest
 
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
