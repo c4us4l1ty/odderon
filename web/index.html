@@ -5857,10 +5857,12 @@ function sessionAdvance() {
         // every mission contains all six beats, and the brief is where the contract is requested
         // and loaded into the mission). The next "do the next thing" press does that.
         session.beat = 'brief';
-        // Clear the protégé's pending question -- it was about the mission just recorded, and the
-        // next mission starts fresh. The archive keeps the self-explanation (if any was recorded).
-        // Also clear the survey, museum, and mail status rows -- they were readings of the session
-        // just recorded; the next mission starts fresh.
+        // Clear all five session-reading status rows -- they were readings of the session just
+        // recorded; the next mission starts fresh. The archive keeps the self-explanation (if any
+        // was recorded). The ghost status is cleared here too, not just the protege/survey/museum/
+        // mail rows, so a stale ghost reading does not persist into the next mission.
+        const ghostStatus = $('m-session-ghost-status');
+        if (ghostStatus) { ghostStatus.textContent = ''; ghostStatus.dataset.keep = ''; }
         const protegeStatus = $('m-session-protege-status');
         if (protegeStatus) { protegeStatus.textContent = ''; protegeStatus.dataset.keep = ''; }
         const surveyStatus = $('m-session-survey-status');
