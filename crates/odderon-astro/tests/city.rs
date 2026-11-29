@@ -4,9 +4,8 @@
 //! arriving through a channel derived from the contract's own properties.
 
 use odderon_astro::city::{
-    city_design_hash, contract_generate, ContractChannel, CITY_MAX_CONTRACTS,
-    DV_CENTRE_KM_S, MASS_CENTRE_KG, PHONE_PRICE_THRESHOLD_MCU, PHONE_RISK_THRESHOLD,
-    RISK_CENTRE, WINDOW_CENTRE_DAYS,
+    city_design_hash, contract_generate, ContractChannel, CITY_MAX_CONTRACTS, DV_CENTRE_KM_S,
+    MASS_CENTRE_KG, PHONE_PRICE_THRESHOLD_MCU, PHONE_RISK_THRESHOLD, WINDOW_CENTRE_DAYS,
 };
 use odderon_astro::mission::contract_price;
 
@@ -227,7 +226,10 @@ fn the_contract_cap_supports_a_batch() {
             generated += 1;
         }
     }
-    assert!(generated > 0, "the cap must support at least one valid contract");
+    assert!(
+        generated > 0,
+        "the cap must support at least one valid contract"
+    );
 }
 
 #[test]
@@ -240,7 +242,10 @@ fn the_risk_centre_is_in_unit() {
         sum += contract_generate(seed, ROCKET_COMPANY).risk;
     }
     let mean = sum / n as f64;
-    assert!(mean >= 0.0 && mean <= 1.0, "the mean risk ({mean}) must be in [0, 1]");
+    assert!(
+        (0.0..=1.0).contains(&mean),
+        "the mean risk ({mean}) must be in [0, 1]"
+    );
 }
 
 #[test]
