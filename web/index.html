@@ -474,6 +474,7 @@
   <div class="row"><span>proof · checkpoints</span><span id="m-proof-n">—</span></div>
   <div class="row"><span>proof · verify</span><span id="m-proof-verdict">—</span></div>
   <div class="row big" id="m-proof-debrief">no replay to verify yet.</div>
+  <div class="row"><span>mission type</span><span id="m-mission-type">—</span></div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -4764,12 +4765,34 @@ const missionState = {
   mass: 500,
   risk: 0,
   window: 30,
+  // The mission type: 'sounding' (a suborbital rocket launch) or 'orbital' (a rendezvous transfer
+  // with lightcone and comms). Derived from the contract's Δv by loadContract(): a contract whose
+  // Δv budget is at or above the orbital threshold (7.8 km/s, the LEO reference) asks for work a
+  // sounding rocket cannot deliver, so the session flies the orbital mission type instead.
+  // The type is a page-side branch on the kernel's contract, not a kernel output: the kernel owns
+  // the contract and the transfer math; the page decides which mission mechanic consumes it.
+  missionType: 'sounding',
+  // The rendezvous parameters for an orbital mission. For a sounding mission these are unused.
+  // r1/r2 are the departure/arrival orbit radii (km), authored by the player from the form.
+  // thetaDeg is the lead angle (deg), also authored. All three feed the kernel's rendezvous
+  // functions; the page holds no transfer constant of its own.
+  r1: 6778.137,
+  r2: 42164.0,
+  thetaDeg: 0,
   // The kernel's price for the current contract, or null if not yet priced.
   price: null,
   // The committed prediction: { p, atMs }. Frozen once set.
   committed: null,
-  // The achieved Δv from the last flight, or null.
+  // The achieved Δv from the last flight, or null. For a sounding mission this is the rocket's
+  // achieved Δv; for an orbital mission this is the kernel's rendezvous transfer Δv.
   achievedDv: null,
+  // The orbital mission's lightcone reading at execution time, or null. The kernel owns the
+  // lightcone radius, reachability, Doppler, and signal power; the page reads them back and
+  // stores them so the debrief can present them without re-querying.
+  lightcone: null,
+  // The comms arrival at execution time, or null. The kernel predicts when a sent message lands;
+  // the page stores the arrival so the debrief can present it.
+  commsArrivalS: null,
   // The kernel's score of the committed prediction against the achieved Δv, or null.
   score: null,
   // The count of missions scored in this session. The Esse ledger's N is not this counter -- it is
@@ -4777,6 +4800,13 @@ const missionState = {
   // (§4.3 rule 4), not from a session-local tally the page could let drift.
   scored: 0,
 };
+
+// The Δv threshold (km/s) above which a contract is an orbital mission. This is the LEO reference
+// Δv: a contract asking for at least this much Δv is work a suborbital sounding rocket cannot
+// deliver (it would need to reach orbital velocity), so the session flies the orbital mission type
+// (rendezvous transfer + lightcone + comms) instead. The threshold is the same reference the price
+// model uses (`DV_REF_KM_S`), so a contract at the reference point is exactly the boundary.
+const ORBITAL_DV_THRESHOLD_KM_S = 7.8;
 
 // The visor position (§13.1) -- a player input, a physical object the player flips. The position
 // itself lives here on the page, the same way the mission's Δv budget does. What each position
@@ -5269,6 +5299,8 @@ function missionCommit() {
 function missionFly() {
   const k = kernelState.module;
   if (!k) { $('mission-note').textContent = 'the kernel is not built, so the mission cannot fly.'; return null; }
+  if (missionState.missionType === 'orbital') return orbitalFly();
+  // SOUNDING ROCKET: the achieved Δv is the kernel's, from the authored launch parameters.
   const lat = rocketParams.latitudeDeg * Math.PI / 180;
   const az = rocketParams.azimuthDeg * Math.PI / 180;
   const el = rocketParams.elevationDeg * Math.PI / 180;
@@ -5284,6 +5316,53 @@ function missionFly() {
   $('mission-note').textContent = `the mission flew: ${dv.toFixed(3)} km/s of Δv achieved.`;
   renderMission();
   return dv;
+}
+
+/// Fly an ORBITAL mission (Block 21): the achieved Δv is the kernel's rendezvous transfer Δv,
+/// computed from the authored departure/arrival radii and the lead angle. The lightcone and comms
+/// readings are also the kernel's, read at execution time and stored for the debrief. The page
+/// computes no transfer Δv, no lightcone radius, and no arrival time of its own.
+///
+/// The rendezvous radii and lead angle are read from the form (the player authored them in the
+/// design beat); the kernel computes the transfer Δv, transfer time, phase angle, and window. A
+/// kernel refusal (non-positive radii, non-finite result) produces no achieved Δv -- the same
+/// refusal path the sounding rocket's `achieved_dv` follows.
+function orbitalFly() {
+  const k = kernelState.module;
+  if (!k) { $('mission-note').textContent = 'the kernel is not built, so the mission cannot fly.'; return null; }
+  // Read the authored rendezvous parameters from the form (same source the standalone rendezvous
+  // panel uses, so the session and the panel agree on what was authored).
+  const r1 = parseFloat($('rendezvous-r1').value);
+  const r2 = parseFloat($('rendezvous-r2').value);
+  const thetaDeg = parseFloat($('rendezvous-theta').value);
+  missionState.r1 = r1;
+  missionState.r2 = r2;
+  missionState.thetaDeg = thetaDeg;
+  const r = rendezvousReadings(r1, r2, thetaDeg);
+  if (!r.valid) {
+    missionState.achievedDv = null;
+    $('mission-note').textContent = 'the rendezvous was refused -- check the orbit radii.';
+    renderMission();
+    return null;
+  }
+  missionState.achievedDv = r.dv;
+  // The lightcone and comms at execution time: the kernel's readings, stored for the debrief so
+  // the debrief can present them without re-querying. The lightcone runs on the orbit clock
+  // (the same timeline the orbit body and comms are rendered on), not the rocket clock -- a
+  // rocket that has not been launched has an empty rocket clock, but the orbit clock advances
+  // with wall time from page load.
+  const nowS = performance.now() / 1000;
+  const lc = lightconeReadings(nowS);
+  missionState.lightcone = lc.source === 'wasm kernel'
+    ? { valid: true, radius: lc.radius, reachable: lc.reachable, doppler: lc.doppler, power: lc.power }
+    : { valid: false, radius: NaN, reachable: false, doppler: NaN, power: NaN };
+  missionState.commsArrivalS = commsState.arrivalS;
+  $('mission-note').textContent =
+    `the transfer flew: ${r.dv.toFixed(4)} km/s of Δv, ${r.transferTime.toFixed(0)} s to the rendezvous. ` +
+    `light cone ${missionState.lightcone.reachable ? 'reachable' : 'unreachable'}.`;
+  renderMission();
+  renderLightcone(nowS);
+  return r.dv;
 }
 
 /// Score the committed prediction against the achieved Δv with the kernel's log score (§4.3). The
@@ -5345,22 +5424,36 @@ function missionScore() {
 /// score from the kernel and confirms they match what was recorded.
 function recordMission() {
   if (missionState.score === null) return null;
+  const isOrbital = missionState.missionType === 'orbital';
   const entry = {
     type: 'mission',
     params: {
       dv: missionState.dvBudget, mass: missionState.mass,
       risk: missionState.risk, window: missionState.window,
       p: missionState.committed ? missionState.committed.p : null,
-      // The launch parameters the achieved Δv was actually derived from. Without these the
-      // entry is not self-contained: a verifier cannot re-derive the achieved Δv from the
-      // entry alone, and verification would depend on the page's current rocket params.
+      missionType: missionState.missionType,
+      // The launch parameters the achieved Δv was actually derived from. For a sounding mission
+      // these are the rocket's authored launch; for an orbital mission they are the rendezvous
+      // radii and lead angle. Without these the entry is not self-contained: a verifier cannot
+      // re-derive the achieved Δv from the entry alone.
       lat: rocketParams.latitudeDeg, az: rocketParams.azimuthDeg,
       el: rocketParams.elevationDeg, v: rocketParams.burnoutVelocity,
+      // Block 21: the orbital mission's authored rendezvous parameters. Recorded so a verifier
+      // re-derives the transfer Δv from the archived radii, not from the page's current form.
+      r1: isOrbital ? missionState.r1 : null,
+      r2: isOrbital ? missionState.r2 : null,
+      thetaDeg: isOrbital ? missionState.thetaDeg : null,
     },
     readings: {
       price: missionState.price,
       dv: missionState.achievedDv,
       score: missionState.score,
+      // The orbital mission's lightcone and comms readings at execution time (Block 21). The
+      // kernel owns both; recorded so the debrief and any verifier can present them from the
+      // archive rather than re-querying the page's current state.
+      lightconeReachable: isOrbital && missionState.lightcone ? missionState.lightcone.reachable : null,
+      lightconeRadiusKm: isOrbital && missionState.lightcone ? missionState.lightcone.radius : null,
+      commsArrivalS: isOrbital ? missionState.commsArrivalS : null,
       // The mission's balance sheet (§12.1), the kernel's price − cost. Stored so the company
       // balance (§12.2) is a function of the verified replay, not of the page's current state: a
       // verifier re-derives the margin from the archived price and mission parameters and confirms
@@ -5376,9 +5469,16 @@ function renderMission() {
   const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
   const priceEl = $('m-mission-price');
   const dvEl = $('m-mission-dv');
+  const typeEl = $('m-mission-type');
   const statusEl = $('m-mission-status');
   if (priceEl) priceEl.textContent = missionState.price === null ? '—' : f(missionState.price, 0);
   if (dvEl) dvEl.textContent = missionState.achievedDv === null ? '—' : f(missionState.achievedDv, 3);
+  // Block 21: the mission type is a page-side branch on the kernel's contract (see loadContract).
+  // Shown so the player knows which mechanic the session will fly: a sounding rocket launch or an
+  // orbital rendezvous transfer with lightcone and comms.
+  if (typeEl) {
+    typeEl.textContent = missionState.missionType === 'orbital' ? 'orbital (rendezvous)' : 'sounding rocket';
+  }
   // The essence rows are the kernel's ledger, rendered by renderEssence() -- not a value the page
   // keeps. The status line reports the per-mission score; the ledger below reports the career.
   if (statusEl) {
@@ -5528,6 +5628,12 @@ function loadContract() {
     return null;
   }
   const ct = c.contract;
+  // Derive the mission type from the contract's Δv budget. A contract asking for at least the
+  // orbital threshold (7.8 km/s, the LEO reference) is work a suborbital sounding rocket cannot
+  // deliver, so the session flies the orbital mission type. This is a page-side branch on the
+  // kernel's contract, not a kernel output: the kernel owns the contract and the transfer math;
+  // the page decides which mission mechanic consumes it.
+  missionState.missionType = ct.dv_km_s >= ORBITAL_DV_THRESHOLD_KM_S ? 'orbital' : 'sounding';
   // Load the contract's parameters into the mission form. These are inputs: the contract asks
   // for this Δv, this mass, this risk, this window. The price is the kernel's, priced on demand.
   const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
@@ -5535,11 +5641,22 @@ function loadContract() {
   setVal('mission-mass', ct.mass_kg);
   setVal('mission-risk', ct.risk);
   setVal('mission-window', ct.window_days);
+  // For an orbital mission, seed the rendezvous form from the contract's Δv budget: the contract's
+  // Δv is the target transfer Δv, and the player authors the radii that produce it. The default
+  // radii are LEO (400 km) to GEO, the canonical rendezvous the kernel's rendezvous functions are
+  // validated against. The player tunes them; the achieved transfer Δv is the kernel's.
+  if (missionState.missionType === 'orbital') {
+    setVal('rendezvous-r1', missionState.r1);
+    setVal('rendezvous-r2', missionState.r2);
+    setVal('rendezvous-theta', missionState.thetaDeg);
+  }
   // Reset the mission's derived state: no price yet, no committed prediction, no achieved Δv,
   // no score. A fresh contract is a fresh mission.
   missionState.price = null;
   missionState.committed = null;
   missionState.achievedDv = null;
+  missionState.lightcone = null;
+  missionState.commsArrivalS = null;
   missionState.score = null;
   // Set the rocket's burnout to the contract's Δv budget as a starting design. The player tunes
   // it (and the launch geometry) to try to meet the budget; the achieved Δv is the kernel's.
@@ -5576,9 +5693,12 @@ function sessionAdvance() {
       }
       session.beat = 'design';
       renderSession(); renderMission(); renderCity();
+      const typeNote = missionState.missionType === 'orbital'
+        ? 'this is an orbital mission: author the rendezvous radii and lead angle, then price it.'
+        : 'set the mission to meet it and price it.';
       note(`the contract is set: ${ct.dv_km_s.toFixed(2)} km/s for ${ct.mass_kg.toFixed(0)} kg, ` +
         `risk ${ct.risk.toFixed(2)}, ${ct.window_days.toFixed(1)} d, paying ${ct.price_mcu.toFixed(0)} mcu. ` +
-        'set the mission to meet it and price it.');
+        typeNote);
       break;
     }
     case 'design': {
@@ -5606,15 +5726,24 @@ function sessionAdvance() {
       break;
     }
     case 'execute': {
-      // The execute beat's action: fly the mission (the achieved Δv is the kernel's).
+      // The execute beat's action: fly the mission (the achieved Δv is the kernel's). For a
+      // sounding mission this is a rocket launch; for an orbital mission it is a rendezvous
+      // transfer (Block 21). The gating is the same either way: a refusal means no achieved Δv.
       const dv = missionFly();
       if (dv === null) {
-        note('the launch was refused, so there is no achieved Δv. fix the launch and fly again.');
+        const why = missionState.missionType === 'orbital'
+          ? 'the rendezvous was refused, so there is no achieved Δv. fix the orbit radii and fly again.'
+          : 'the launch was refused, so there is no achieved Δv. fix the launch and fly again.';
+        note(why);
         return;
       }
       session.beat = 'debrief';
       renderSession(); renderMission();
-      note(`the mission flew: ${dv.toFixed(3)} km/s achieved. score your prediction.`);
+      if (missionState.missionType === 'orbital') {
+        note(`the orbital transfer flew: ${dv.toFixed(4)} km/s of Δv achieved. score your prediction.`);
+      } else {
+        note(`the mission flew: ${dv.toFixed(3)} km/s achieved. score your prediction.`);
+      }
       break;
     }
     case 'debrief': {
@@ -5642,7 +5771,19 @@ function sessionAdvance() {
       renderSession(); renderMission(); renderEssence(); renderMirror(); renderPeak();
       renderEnding(); renderEidos(); renderPareto(); renderProof(); renderEconomy();
       renderCompany(); renderVisor(); renderCity(); renderAwe(); openAnomaly();
-      note(`scored: ${score.toFixed(4)}. the mission is recorded; the ledger recomputes from it.`);
+      if (missionState.missionType === 'orbital') {
+        // The orbital debrief (Block 21): present the rendezvous transfer and the lightcone/comms
+        // readings the kernel produced at execution time. The score is the same kernel log score;
+        // what differs is the context the player reads it in.
+        const lc = missionState.lightcone;
+        const lcText = lc && lc.valid
+          ? `light cone ${lc.reachable ? 'reachable' : 'unreachable'} at ${lc.radius.toFixed(0)} km`
+          : 'light cone not recorded';
+        note(`scored: ${score.toFixed(4)}. the orbital transfer is recorded; ${lcText}. ` +
+          'the ledger recomputes from it.');
+      } else {
+        note(`scored: ${score.toFixed(4)}. the mission is recorded; the ledger recomputes from it.`);
+      }
       break;
     }
     case 'record': {
