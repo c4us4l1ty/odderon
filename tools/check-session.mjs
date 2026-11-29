@@ -344,6 +344,11 @@ function selftest() {
     "const session = { beat: 'brief', arc: null, peakFired: false, onboarded: false, missions: 0, met: 0 };",
     "const rocketParams = { burnoutVelocity: 7.8, launchAngle: 45 };",
     "const archive = [];",
+    "const protegeState = { active: false, reputation: 0, current: null, notice: null };",
+    "const PROTEGE_TIER_NAMES = ['novice', 'junior', 'analyst', 'peer'];",
+    "const PROTEGE_DEPTH_NAMES = ['verdict', 'parameter', 'margin', 'counterfactual'];",
+    "const PROTEGE_NOTICE_NAMES = ['nothing', 'mismatched record', 'stale record', 'tampered record'];",
+    "function protegeReadings() { return { source: 'absent', tier: 0, depth: 0, notice: 0, hash: 0 }; }",
     extract("sessionState"),
     extract("renderSession"),
     extract("loadContract"),
@@ -357,6 +362,7 @@ function selftest() {
     renderEnding, renderEidos, renderPareto, renderProof, renderCompany, renderVisor, renderCity,
     renderAwe, openAnomaly, $,
     cityState: () => ({ valid: true, seed: 0, contract: { dv_km_s: 7.8, mass_kg: 500, risk: 0.5, window_days: 30, price_mcu: 100000 } }),
+    protegeErrorEntry: () => null,
   };
   const fn = new Function(...Object.keys(sandbox), fnSource + "\nreturn { session, sessionState, sessionAdvance };");
   const { session: innerSession, sessionState, sessionAdvance } = fn(...Object.values(sandbox));
@@ -393,6 +399,7 @@ function selftest() {
     renderEnding, renderEidos, renderPareto, renderProof, renderCompany, renderVisor, renderCity,
     renderAwe, openAnomaly, $,
     cityState: () => ({ valid: true, seed: 0, contract: { dv_km_s: 7.8, mass_kg: 500, risk: 0.5, window_days: 30, price_mcu: 100000 } }),
+    protegeErrorEntry: () => null,
   };
   const fn2 = new Function(...Object.keys(sandbox2), fnSource + "\nreturn { sessionState };");
   const { sessionState: sessionState2 } = fn2(...Object.values(sandbox2));
