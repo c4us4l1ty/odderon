@@ -530,6 +530,22 @@ jobs:
       - name: ghost-session verifier self-test
         run: node tools/check-ghost-session.mjs --selftest
 
+      # Block 23: the protégé IN THE SESSION (bible §5.6, the learning-by-teaching mechanic). The
+      # standalone protégé panel (check-protege) is fully kernel-backed, but the session loop did
+      # not trigger it -- the player could not ask the junior to replay a failed launch and answer
+      # the kernel-driven diagnosis from the playable game. This gate verifies the session wiring:
+      # a protégé button in the session console, disabled until there is a failed launch to replay,
+      # wired to a sessionProtege() function that asks the kernel-driven question and reads the
+      # kernel's tier/depth/notice readings, and a sessionProtegeAnswer() function that records the
+      # self-explanation. The protégé does not advance the session beat -- it is a debrief of the
+      # last failure, not a new mission. The diagnosis is the kernel's; the page computes no
+      # diagnosis and holds no protégé threshold of its own.
+      - name: the protégé is wired into the session, not just the panel
+        run: node tools/check-protege-session.mjs
+
+      - name: protege-session verifier self-test
+        run: node tools/check-protege-session.mjs --selftest
+
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
       # substitute schedule when the kernel is absent. This is the gate that makes the orbital mission's

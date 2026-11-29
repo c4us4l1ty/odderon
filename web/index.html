@@ -215,8 +215,10 @@
   <div class="pad-inputs">
     <button id="session-advance" type="button">do the next thing</button>
     <button id="session-ghost" type="button" disabled>run ghost</button>
+    <button id="session-protege" type="button" disabled>ask the junior</button>
   </div>
   <div class="row" id="m-session-ghost-status"></div>
+  <div class="row" id="m-session-protege-status"></div>
 
   <div class="sep"></div>
   <h2>the pad</h2>
@@ -5609,6 +5611,38 @@ function renderSession() {
   // page-side orchestration (game flow), not a kernel claim.
   const ghostBtn = $('session-ghost');
   if (ghostBtn) ghostBtn.disabled = missionState.score === null;
+
+  // Block 23: the protégé button. Enabled only when there is a failed launch in the archive --
+  // the junior replays the player's own error, so there must be an error to replay. The button
+  // state is page-side orchestration (game flow), not a kernel claim.
+  const protegeBtn = $('session-protege');
+  if (protegeBtn) protegeBtn.disabled = protegeErrorEntry() === null;
+
+  // Block 23: the protégé status in the session. If a question is pending, render the kernel's
+  // readings (tier, depth) and the answer options in the session context, so the player can
+  // answer from the session, not just from the standalone panel. The question and the options are
+  // the kernel-driven ones (protegeAsk built them); the page only presents them. When no question
+  // is pending, the status is left to sessionProtege's note (or cleared on a new mission).
+  const protegeStatus = $('m-session-protege-status');
+  if (protegeStatus) {
+    if (protegeState.active && protegeState.current) {
+      const q = protegeState.current;
+      const r = protegeReadings();
+      const tierName = r.source === 'wasm kernel' ? (PROTEGE_TIER_NAMES[r.tier] || '—') : '—';
+      const depthName = r.source === 'wasm kernel' ? (PROTEGE_DEPTH_NAMES[r.depth] || '—') : '—';
+      const label = r.source === 'wasm kernel'
+        ? `the junior replays your failed launch -- tier ${tierName}, depth ${depthName}.`
+        : 'the junior replays your failed launch.';
+      const opts = q.options.map((o, i) =>
+        `<button class="session-protege-opt" data-i="${i}" type="button">${o}</button>`).join('');
+      protegeStatus.innerHTML = label + ' ' + opts;
+      protegeStatus.querySelectorAll('.session-protege-opt').forEach((b) => {
+        b.onclick = () => sessionProtegeAnswer(parseInt(b.dataset.i, 10));
+      });
+    } else if (!protegeStatus.dataset.keep) {
+      protegeStatus.textContent = '';
+    }
+  }
 }
 
 /**
@@ -5807,6 +5841,10 @@ function sessionAdvance() {
         // every mission contains all six beats, and the brief is where the contract is requested
         // and loaded into the mission). The next "do the next thing" press does that.
         session.beat = 'brief';
+        // Clear the protégé's pending question -- it was about the mission just recorded, and the
+        // next mission starts fresh. The archive keeps the self-explanation (if any was recorded).
+        const protegeStatus = $('m-session-protege-status');
+        if (protegeStatus) { protegeStatus.textContent = ''; protegeStatus.dataset.keep = ''; }
         renderCity(); renderMission(); renderSession();
         note('the mission is recorded. the next contract is ready at the brief.');
       }
@@ -5883,6 +5921,67 @@ function sessionGhost() {
     `the yellow path is what the flight would have done. read the deltas above.`);
   refreshGhost();
   renderSession();
+}
+
+/**
+ * The protégé in the session (Block 23, §5.6): the junior replays your last failure and asks why it
+ * went wrong. This is the learning-by-teaching mechanic -- the deepest progression in the game
+ * (§5.6: "preparing to teach, and teaching, improves the teacher's own understanding"). The
+ * question, the correct diagnosis, and the tier/depth/notice readings are all the kernel's: the
+ * correct answer is derived from the kernel's own verdict and apogee readings for the failed
+ * launch, and the tier and notice level come from the kernel's `protege_*` exports. The page
+ * computes no diagnosis and holds no threshold of its own.
+ *
+ * Available only when there is a failed launch to replay (the protégé replays the player's own
+ * error). Enabling the question does not advance the session beat -- it is a debrief of the last
+ * failure, not a new mission. The answer, when given, records a self-explanation in the archive
+ * (the Akashi entry) and gains reputation; a wrong answer means the junior will make the mistake
+ * back to you.
+ */
+function sessionProtege() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-protege-status');
+  // The protégé needs a failed launch to replay. Without one, there is no error to teach from.
+  const err = protegeErrorEntry();
+  if (!err) {
+    if (statusEl) { statusEl.textContent = 'the junior has no error of yours to replay yet.'; statusEl.dataset.keep = '1'; }
+    note('the junior has no failure to replay yet -- fly a vehicle that falls short, then ask.');
+    return;
+  }
+  // Ask the protégé: this builds the kernel-driven question and the diagnosis options.
+  const q = protegeAsk();
+  if (!q) {
+    if (statusEl) { statusEl.textContent = 'the junior has nothing to ask about.'; statusEl.dataset.keep = '1'; }
+    return;
+  }
+  // Read the kernel's protégé readings: the tier, the question depth, and the notice level.
+  const r = protegeReadings();
+  if (statusEl) statusEl.dataset.keep = '1';
+  note(`the junior asks: "${q.question}" answer from the session -- the correct one is the kernel's.`);
+  renderSession();
+  renderProtege();
+}
+
+/**
+ * Answer the protégé's question from the session (Block 23). The answer index is the option the
+ * player chose from the session's question. A correct answer -- the one matching the kernel's own
+ * diagnosis -- records a self-explanation in the archive and gains reputation; a wrong one means
+ * the junior will make the mistake back to you. Does not advance the session beat.
+ */
+function sessionProtegeAnswer(idx) {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-protege-status');
+  const r = protegeAnswer(idx);
+  if (statusEl) {
+    statusEl.dataset.keep = '';
+    statusEl.textContent = r.ok
+      ? `self-explanation recorded. the junior's reputation is now ${protegeState.reputation}.`
+      : 'the junior will make this mistake back to you.';
+    statusEl.dataset.keep = '1';
+  }
+  note(r.detail);
+  renderSession();
+  renderProtege();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -8580,6 +8679,12 @@ $('session-advance').addEventListener('click', () => {
 // and reads the kernel's counterfactual. Available only after a mission is scored.
 $('session-ghost').addEventListener('click', () => {
   sessionGhost();
+});
+
+// BLOCK 23: the protégé in the session. The junior replays the player's last failed launch and
+// asks why it went wrong. Available only when there is a failed launch to replay.
+$('session-protege').addEventListener('click', () => {
+  sessionProtege();
 });
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
