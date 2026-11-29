@@ -179,7 +179,10 @@ impl HelpKind {
     /// This is the rule that help is diegetic, carried on the type so a popup cannot be
     /// represented.
     pub fn arrives_as_person(self) -> bool {
-        matches!(self, HelpKind::Colleague | HelpKind::Protege | HelpKind::DrawerNote)
+        matches!(
+            self,
+            HelpKind::Colleague | HelpKind::Protege | HelpKind::DrawerNote
+        )
     }
 }
 
@@ -257,7 +260,11 @@ pub fn help_state(outcomes: &[u8]) -> HelpState {
     } else {
         HelpKind::Colleague
     };
-    HelpState { stuck, kind, streak }
+    HelpState {
+        stuck,
+        kind,
+        streak,
+    }
 }
 
 /// The design hash of the visor and help model's constants: the stuck and escalation thresholds

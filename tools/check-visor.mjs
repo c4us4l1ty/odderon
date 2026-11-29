@@ -158,7 +158,7 @@ check("the kernel visor/help model is proper and refusing", (rust) => {
   if (!/HelpKind::None/.test(rust)) throw new Error("visor.rs does not derive the no-help state");
   // The help arrives as a person (§13.2) -- a type, not a convention.
   if (!/arrives_as_person/.test(rust)) throw new Error("visor.rs does not carry that the help arrives as a person");
-  if (!/matches!\(self, HelpKind::Colleague \| HelpKind::Protege \| HelpKind::DrawerNote\)/.test(rust)) {
+  if (!/matches!\(\s*self,\s*HelpKind::Colleague \| HelpKind::Protege \| HelpKind::DrawerNote\s*\)/.test(rust)) {
     throw new Error("visor.rs does not mark every real help as arriving as a person");
   }
   // The design hash pins the thresholds.
