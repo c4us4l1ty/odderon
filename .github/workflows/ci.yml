@@ -381,6 +381,15 @@ jobs:
         run: node tools/check-serve-dist.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # The saved picture's panel must match the page. This compares the live page's screenshot to the
+      # panel `capturePicture()` composites over the rendered scene, so it needs the kernel (the scene
+      # driver) and a browser -- both of which this job has. It was in `shell-claims`, where the kernel
+      # is absent, the scene cannot render, and the frame comparison is a borderline pixel-noise
+      # measurement a panel change can tip under; here the scene renders and the check is meaningful.
+      - name: saved picture's panel matches the page
+        run: node tools/check-hud-capture.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - uses: actions/upload-artifact@v4
         with:
           name: wasm
@@ -750,10 +759,12 @@ jobs:
       # without waiting for the wasm job.
       - name: the room cools, and the page's clock is derived (source contract)
         run: node tools/check-room-clock.mjs --static
-      - name: saved picture's panel matches the page
-        run: node tools/check-hud-capture.mjs
-        env:
-          LD_LIBRARY_PATH: /tmp/al2023/lib
+      # `tools/check-hud-capture.mjs` moved to the `build (wasm32)` job. It compares the live page's
+      # screenshot to the panel composited by `capturePicture()` over a rendered *scene*, and the scene
+      # is driven by the kernel. This job is the no-kernel degradation test, so the scene cannot render
+      # here and the frame comparison is a borderline pixel-noise measurement (~79% against an 80% bar)
+      # that a panel change can tip under. It runs in `build (wasm32)`, where the kernel is built and
+      # the scene renders, which is where the comparison is meaningful.
       # `tools/check-ablation.mjs` tests the ablation report's *judgement* rather than a measurement: it
       # feeds `summarise()` known matrices and asserts that the page refuses to call a set of deltas
       # findings when its own control disagrees. This is the test for the 43% self-disagreement that
