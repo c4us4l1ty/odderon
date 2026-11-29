@@ -157,7 +157,7 @@ fn the_design_hash_pins_the_tiers() {
     // The hash is a pure function of the pinned debt tiers and the margin cap; pinning the value
     // means a change to any tier or cap changes the hash and fails this assertion. A runtime
     // function call compared to a literal, not a constant-folded assertion.
-    assert_eq!(company_design_hash(), 0x1febe8_986c_0d7cb_7);
+    assert_eq!(company_design_hash(), 0x1feb_e898_6c0d_7cb7);
     // Deterministic across calls.
     assert_eq!(company_design_hash(), company_design_hash());
 }
