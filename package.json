@@ -41,6 +41,7 @@
     "check:economy": "node tools/check-economy.mjs",
     "check:company": "node tools/check-company.mjs",
     "check:visor": "node tools/check-visor.mjs",
+    "check:city": "node tools/check-city.mjs",
     "check:anomaly": "node tools/check-anomaly.mjs",
     "check:survey": "node tools/check-survey.mjs"
   },

@@ -239,6 +239,23 @@ pub mod company;
 /// carries that it arrives as a person). See [`visor::visor_mode`] and [`visor::help_state`].
 pub mod visor;
 
+/// The city is the quest board — contract generation (§11.1).
+///
+/// §11.1: *"No quest markers. Contracts arrive as paper, phone calls, people at the gate, and
+/// bulletin boards. Jobs are generated from real catalogs and real economics, so they are infinite
+/// without being random nonsense."* The **contract generation rule** is the kernel's, not the
+/// page's: [`city::contract_generate`] takes a seed and the company's economic state (Block 16's
+/// [`company::CompanyPath`]) and produces a contract deterministically — the same seed and path
+/// give the same contract on every platform, every run. The parameters are drawn from ranges around
+/// the price model's reference point and **modulated by the company's path** ("real economics": the
+/// quest board is a function of the company's balance sheet). The price is
+/// [`mission::contract_price`] — the kernel's price model. The arrival channel
+/// ([`city::ContractChannel`]: paper, phone call, at the gate, bulletin board) is **derived** from
+/// the contract's own price and risk, not chosen by the page. The page writes a seed and the path
+/// code into linear memory and reads the contract back; it holds no catalog, no generation rule,
+/// and no channel-picking logic. See [`city::contract_generate`].
+pub mod city;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///
