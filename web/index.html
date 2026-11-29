@@ -216,9 +216,15 @@
     <button id="session-advance" type="button">do the next thing</button>
     <button id="session-ghost" type="button" disabled>run ghost</button>
     <button id="session-protege" type="button" disabled>ask the junior</button>
+    <button id="session-survey" type="button" disabled>search the sky</button>
+    <button id="session-museum" type="button" disabled>view the museum</button>
+    <button id="session-mail" type="button" disabled>check the sky</button>
   </div>
   <div class="row" id="m-session-ghost-status"></div>
   <div class="row" id="m-session-protege-status"></div>
+  <div class="row" id="m-session-survey-status"></div>
+  <div class="row" id="m-session-museum-status"></div>
+  <div class="row" id="m-session-mail-status"></div>
 
   <div class="sep"></div>
   <h2>the pad</h2>
@@ -4083,14 +4089,14 @@ const SURVEY_MAX_N = 256;
 // fixture agrees with the code that wrote it. The point is the seam, not the sky.
 const SURVEY_STARS = [
   // id,         x,          y,          z,          dist,   dist_sig,  mag,   mag_sig,  pm,     pm_sig
-  [1,           0.866,      0.500,      0.000,      12.0,   0.3,       4.2,   0.02,     NaN,    NaN],
-  [2,           0.707,      0.707,      0.000,      48.0,   1.5,       6.1,   0.07,     NaN,    NaN],
-  [3,           0.500,      0.866,      0.000,      120.0,  8.0,       7.8,   0.10,     NaN,    NaN],
-  [4,           0.000,      0.000,      1.000,      8.0,    0.1,       3.5,   0.01,     NaN,    NaN],
-  [5,          -0.866,      0.500,      0.000,      55.0,   2.0,       5.5,   0.03,     NaN,    NaN],
-  [6,           0.000,      1.000,      0.000,      200.0,  15.0,      8.5,   0.15,     NaN,    NaN],
-  [7,           0.316,      0.949,      0.000,      35.0,   0.8,       5.0,   0.04,     NaN,    NaN],
-  [8,          -0.500,     -0.866,      0.000,      90.0,   6.0,       7.2,   0.08,     NaN,    NaN],
+  [1,           0.8660254037844387, 0.49999999999999994, 0.000, 12.0,  0.3,       4.2,   0.02,     NaN,    NaN],
+  [2,           0.7071067811865476,  0.7071067811865476,  0.000, 48.0,  1.5,       6.1,   0.07,     NaN,    NaN],
+  [3,           0.49999999999999994, 0.8660254037844387,  0.000, 120.0, 8.0,       7.8,   0.10,     NaN,    NaN],
+  [4,           0.000,               0.000,               1.000, 8.0,    0.1,       3.5,   0.01,     NaN,    NaN],
+  [5,          -0.8660254037844387,  0.49999999999999994,  0.000, 55.0,  2.0,       5.5,   0.03,     NaN,    NaN],
+  [6,           0.000,               1.000,               0.000, 200.0,  15.0,      8.5,   0.15,     NaN,    NaN],
+  [7,           0.31622776601683794, 0.9486832980505138,  0.000, 35.0,  0.8,       5.0,   0.04,     NaN,    NaN],
+  [8,          -0.49999999999999994, -0.8660254037844387,  0.000, 90.0,  6.0,       7.2,   0.08,     NaN,    NaN],
 ];
 
 // Build the flat f64 star buffer from SURVEY_STARS. Returns a Float64Array the kernel can read.
@@ -5618,6 +5624,16 @@ function renderSession() {
   const protegeBtn = $('session-protege');
   if (protegeBtn) protegeBtn.disabled = protegeErrorEntry() === null;
 
+  // Block 24: the survey, museum, and causal-mail buttons. The survey and mail need the kernel
+  // loaded; the museum needs at least one archive entry. The button states are page-side
+  // orchestration (game flow), not kernel claims.
+  const surveyBtn = $('session-survey');
+  if (surveyBtn) surveyBtn.disabled = !kernelState.module;
+  const museumBtn = $('session-museum');
+  if (museumBtn) museumBtn.disabled = archive.length === 0;
+  const mailBtn = $('session-mail');
+  if (mailBtn) mailBtn.disabled = !kernelState.module;
+
   // Block 23: the protégé status in the session. If a question is pending, render the kernel's
   // readings (tier, depth) and the answer options in the session context, so the player can
   // answer from the session, not just from the standalone panel. The question and the options are
@@ -5843,8 +5859,16 @@ function sessionAdvance() {
         session.beat = 'brief';
         // Clear the protégé's pending question -- it was about the mission just recorded, and the
         // next mission starts fresh. The archive keeps the self-explanation (if any was recorded).
+        // Also clear the survey, museum, and mail status rows -- they were readings of the session
+        // just recorded; the next mission starts fresh.
         const protegeStatus = $('m-session-protege-status');
         if (protegeStatus) { protegeStatus.textContent = ''; protegeStatus.dataset.keep = ''; }
+        const surveyStatus = $('m-session-survey-status');
+        if (surveyStatus) { surveyStatus.textContent = ''; surveyStatus.dataset.keep = ''; }
+        const museumStatus = $('m-session-museum-status');
+        if (museumStatus) { museumStatus.textContent = ''; museumStatus.dataset.keep = ''; }
+        const mailStatus = $('m-session-mail-status');
+        if (mailStatus) { mailStatus.textContent = ''; mailStatus.dataset.keep = ''; }
         renderCity(); renderMission(); renderSession();
         note('the mission is recorded. the next contract is ready at the brief.');
       }
@@ -5982,6 +6006,127 @@ function sessionProtegeAnswer(idx) {
   note(r.detail);
   renderSession();
   renderProtege();
+}
+
+/**
+ * The survey in the session (Block 24, §11.1): search a patch of sky and read what the kernel
+ * admits. The cone search, the star count, the truncation flag, and the release-rule verdict are
+ * the kernel's -- `survey_cone_search`, `survey_admits`, and `survey_design_hash`. The star data
+ * lives in the page's memory and never enters the binary; the kernel validates the request and
+ * the reply. The page computes no cone math and holds no release rule of its own.
+ *
+ * Available only when the kernel is loaded. Enabling the search does not advance the session beat
+ * -- it is a reading of the sky, not a new mission.
+ */
+function sessionSurvey() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-survey-status');
+  const k = kernelState.module;
+  if (!k) {
+    if (statusEl) { statusEl.textContent = 'the kernel is not built, so the sky cannot be searched.'; statusEl.dataset.keep = '1'; }
+    note('the kernel is not built, so the sky cannot be searched.');
+    return;
+  }
+  // Search the cone with a default center and radius. The cone parameters are a player input;
+  // the kernel validates the request and returns only the stars inside it.
+  const raRad = 0.0, decRad = 0.0, radiusRad = Math.PI / 12.0; // 15° cone
+  const r = surveyConeSearch(raRad, decRad, radiusRad);
+  if (r.error) {
+    if (statusEl) { statusEl.textContent = 'the cone search was refused: ' + r.error; statusEl.dataset.keep = '1'; }
+    note('the cone search was refused -- ' + r.error);
+    return;
+  }
+  // Read the kernel's release-rule verdict for this backend.
+  const admits = surveyAdmits(true, false);
+  const hash = k_surveyHash();
+  if (statusEl) {
+    const s = r.count;
+    const trunc = r.truncated ? ' <span class="muted">(truncated)</span>' : '';
+    const rel = admits === null ? '—' : (admits ? 'admits' : 'refuses');
+    const h = hash === null ? '—' : '0x' + hash.toString(16);
+    statusEl.innerHTML =
+      `cone 15 deg at (ra 0, dec 0): <b>${s}</b> star${s === 1 ? '' : 's'}${trunc}. release: ${rel}. hash ${h}.`;
+    statusEl.dataset.keep = '1';
+  }
+  const relNote = admits === null ? 'is unknown' : (admits ? 'admits' : 'refuses');
+  note(`the sky returned ${r.count} star${r.count === 1 ? '' : 's'} in the cone. the release rule ${relNote} it.`);
+  renderSurvey();
+}
+
+/**
+ * The museum in the session (Block 24, §11.4): view the career as a place. The gallery layout --
+ * each exhibit's position in the spiral, its scale, and its rotation -- is the kernel's
+ * (`museum_layout`). The page reads the positions and draws; it computes no placement rule. The
+ * gallery grows from the archive, so it is available once there is at least one recorded entry.
+ *
+ * Available only when the archive is non-empty. Enabling the view does not advance the session
+ * beat -- it is a view of the career, not a new mission.
+ */
+function sessionMuseum() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-museum-status');
+  if (archive.length === 0) {
+    if (statusEl) { statusEl.textContent = 'the museum is empty -- record a mission to grow it.'; statusEl.dataset.keep = '1'; }
+    note('the museum is empty -- record a mission to grow the gallery.');
+    return;
+  }
+  const g = museumGallery();
+  if (g.source !== 'wasm kernel' || !g.valid) {
+    if (statusEl) { statusEl.textContent = 'the gallery could not be laid out by the kernel.'; statusEl.dataset.keep = '1'; }
+    note('the gallery could not be laid out -- the kernel refused the layout.');
+    return;
+  }
+  const hash = k_museumHash();
+  if (statusEl) {
+    const n = g.exhibits.length;
+    const h = hash === null ? '—' : '0x' + hash.toString(16);
+    statusEl.innerHTML =
+      `the gallery has <b>${n}</b> exhibit${n === 1 ? '' : 's'} in the kernel's spiral. hash ${h}.`;
+    statusEl.dataset.keep = '1';
+  }
+  note(`the museum holds ${g.exhibits.length} exhibit${g.exhibits.length === 1 ? '' : 's'} -- each at its kernel-computed place in the spiral.`);
+  renderMuseum();
+}
+
+/**
+ * The causal mail in the session (Block 24, §11.2): check the sky for peer messages. The inbox is
+ * a pure function of the orbit clock -- each peer sends on a deterministic schedule, and the
+ * message arrives at `sendS + light_time`, where the light-time is the kernel's own primitive. The
+ * page computes no light-time and holds no speed-of-light constant. Arrived messages are recorded
+ * in the archive as `mail` entries, so a verifier can re-derive the arrival from the peer's
+ * elements and the station.
+ *
+ * Available only when the kernel is loaded. Enabling the check does not advance the session beat
+ * -- it is a reading of the sky, not a new mission.
+ */
+function sessionMail() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  const statusEl = $('m-session-mail-status');
+  const k = kernelState.module;
+  if (!k) {
+    if (statusEl) { statusEl.textContent = 'the kernel is not built, so the sky cannot be read.'; statusEl.dataset.keep = '1'; }
+    note('the kernel is not built, so the sky cannot be read.');
+    return;
+  }
+  const nowS = performance.now() / 1000.0;
+  const inbox = causalMailInbox(nowS);
+  // Record the arrived messages in the archive.
+  const recorded = recordMailInbox(nowS);
+  if (statusEl) {
+    const deliveredN = inbox.delivered.length;
+    const transitN = inbox.inTransit.length;
+    const parts = [`<b>${deliveredN}</b> delivered`];
+    if (transitN > 0) {
+      const next = inbox.inTransit.reduce((a, b) => a.countdown < b.countdown ? a : b);
+      parts.push(`<b>${transitN}</b> in transit`);
+      parts.push(`next in ${Math.ceil(next.countdown)}s`);
+    }
+    if (recorded > 0) parts.push(`${recorded} recorded`);
+    statusEl.innerHTML = 'the sky: ' + parts.join(', ') + '.';
+    statusEl.dataset.keep = '1';
+  }
+  note(`the sky: ${inbox.delivered.length} message${inbox.delivered.length === 1 ? '' : 's'} delivered, ${inbox.inTransit.length} in transit.`);
+  renderCausalMail(nowS);
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -8685,6 +8830,19 @@ $('session-ghost').addEventListener('click', () => {
 // asks why it went wrong. Available only when there is a failed launch to replay.
 $('session-protege').addEventListener('click', () => {
   sessionProtege();
+});
+
+// BLOCK 24: the survey, museum, and causal mail in the session. The survey searches a cone of
+// sky (kernel-validated); the museum views the career as a place (kernel-laid-out); the mail
+// checks the sky for peer messages (kernel light-time). None advance the session beat.
+$('session-survey').addEventListener('click', () => {
+  sessionSurvey();
+});
+$('session-museum').addEventListener('click', () => {
+  sessionMuseum();
+});
+$('session-mail').addEventListener('click', () => {
+  sessionMail();
 });
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
