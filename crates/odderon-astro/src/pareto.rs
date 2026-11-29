@@ -106,11 +106,9 @@ fn hypervolume(front: &[ParetoPoint], rx: f64, ry: f64) -> f64 {
     let mut prev_x = rx;
     for p in front {
         // A point at or below the reference on either axis clears no area past the floor.
-        if p.x > rx && p.y > ry {
-            if prev_x < p.x {
-                hv += (p.x - prev_x) * (p.y - ry);
-                prev_x = p.x;
-            }
+        if p.x > rx && p.y > ry && prev_x < p.x {
+            hv += (p.x - prev_x) * (p.y - ry);
+            prev_x = p.x;
         }
     }
     hv
@@ -175,8 +173,8 @@ pub fn pareto_summary(points: &[ParetoPoint], n: usize, rx: f64, ry: f64) -> Par
         return ParetoSummary::refused();
     }
     // Refusal: a non-finite point or a non-finite reference poisons the whole set.
-    for i in 0..n {
-        if !is_finite(points[i].x) || !is_finite(points[i].y) {
+    for p in points.iter().take(n) {
+        if !is_finite(p.x) || !is_finite(p.y) {
             return ParetoSummary::refused();
         }
     }
@@ -189,12 +187,12 @@ pub fn pareto_summary(points: &[ParetoPoint], n: usize, rx: f64, ry: f64) -> Par
     // The marginal contribution of each point: recompute the front without it and take the
     // difference. A point not on the front leaves the front unchanged, so its contribution is 0.
     let mut contributions = [0.0f64; PARETO_MAX_POINTS];
-    for i in 0..n {
+    for (i, contribution) in contributions.iter_mut().enumerate().take(n) {
         let mut without = [ParetoPoint { x: 0.0, y: 0.0 }; PARETO_MAX_POINTS];
         let mut count = 0;
-        for j in 0..n {
+        for (j, pt) in points.iter().enumerate().take(n) {
             if j != i {
-                without[count] = points[j];
+                without[count] = *pt;
                 count += 1;
             }
         }
@@ -202,14 +200,14 @@ pub fn pareto_summary(points: &[ParetoPoint], n: usize, rx: f64, ry: f64) -> Par
         let nw = pareto_front(&without[..count], count, &mut front_without);
         let hv_without = hypervolume(&front_without[..nw], rx, ry);
         if is_finite(hv_without) {
-            contributions[i] = total - hv_without;
+            *contribution = total - hv_without;
         } else {
-            contributions[i] = total;
+            *contribution = total;
         }
         // A negative contribution is impossible (removing a point cannot increase the front's
         // hypervolume); clamp to zero so a rounding artefact cannot make a contribution negative.
-        if contributions[i] < 0.0 {
-            contributions[i] = 0.0;
+        if *contribution < 0.0 {
+            *contribution = 0.0;
         }
     }
     ParetoSummary {

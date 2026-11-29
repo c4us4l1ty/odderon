@@ -128,8 +128,8 @@ fn contributions_are_non_negative() {
     // No contribution can be negative: removing a point cannot increase the front's hypervolume.
     let points = [pt(1.0, 10.0), pt(3.0, 8.0), pt(2.0, 1.0), pt(5.0, 6.0)];
     let s = pareto_summary(&points, 4, REF.0, REF.1);
-    for i in 0..4 {
-        assert!(s.contributions[i] >= 0.0, "contribution {i} is negative");
+    for c in s.contributions.iter().take(4) {
+        assert!(*c >= 0.0, "contribution is negative");
     }
 }
 
