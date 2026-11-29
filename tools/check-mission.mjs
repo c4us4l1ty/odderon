@@ -244,6 +244,7 @@ function selftest() {
     "function renderEnding() {}",
     "function renderEidos() {}",
     "function renderPareto() {}",
+    "function renderProof() {}",
     "function saveArchive() {}",
     // The mission score opens an anomaly in the drawer (P5 Block 5); the drawer is the anomaly
     // gate's contract, so this gate stubs it as a no-op. The score itself is still the kernel's.
