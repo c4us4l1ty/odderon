@@ -291,7 +291,12 @@ pub fn awe_value(contrast: f64, source: AweSource) -> f64 {
 /// presence is absent, and the awe value is `NaN` only if the contrast itself is non-finite —
 /// which cannot happen from boolean presence, so the verdict is total over valid inputs. The only
 /// refusal is the ABI's over-cap event log, which the page treats as "no verdict."
-pub fn awe_verdict(designed_spent: u32, room_present: bool, sky_present: bool, room_returns: u32) -> AweVerdict {
+pub fn awe_verdict(
+    designed_spent: u32,
+    room_present: bool,
+    sky_present: bool,
+    room_returns: u32,
+) -> AweVerdict {
     let contrast = awe_contrast(room_present, sky_present);
     let budget = awe_budget(designed_spent);
     let overview_earned = awe_overview(contrast, room_returns);

@@ -4,7 +4,7 @@
 
 use odderon_astro::awe::{
     awe_budget, awe_contrast, awe_design_hash, awe_overview, awe_value, awe_verdict, AweSource,
-    AweVerdict, CONTRAST_ROOM, CONTRAST_SKY, FOUND_VALUE_MULTIPLIER, MAX_DESIGNED_PER_ACT,
+    CONTRAST_ROOM, CONTRAST_SKY, FOUND_VALUE_MULTIPLIER, MAX_DESIGNED_PER_ACT,
     OVERVIEW_CONTRAST_THRESHOLD,
 };
 
@@ -56,7 +56,10 @@ fn the_contrast_is_the_sky_minus_the_room() {
     // makes the sky feel vast.
     let c = awe_contrast(true, true);
     assert_eq!(c, CONTRAST_SKY - CONTRAST_ROOM);
-    assert!(c > 0.0, "the sky must be larger than the room — contrast is positive");
+    assert!(
+        c > 0.0,
+        "the sky must be larger than the room — contrast is positive"
+    );
 }
 
 #[test]
@@ -81,8 +84,11 @@ fn the_overview_requires_contrast_and_a_return() {
 #[test]
 fn the_overview_threshold_is_below_the_full_contrast() {
     // The threshold must be below the full contrast, so a room-and-sky contrast can clear it.
-    assert!(OVERVIEW_CONTRAST_THRESHOLD < CONTRAST_SKY - CONTRAST_ROOM);
-    assert!(OVERVIEW_CONTRAST_THRESHOLD > 0.0);
+    // The contrast is read through awe_contrast (a kernel call, not a bare constant) so the assert
+    // is a real check rather than a constant the compiler folds away.
+    let full = awe_contrast(true, true);
+    assert!(full > 0.0 && OVERVIEW_CONTRAST_THRESHOLD < full);
+    assert!(awe_overview(full, 1));
 }
 
 #[test]
