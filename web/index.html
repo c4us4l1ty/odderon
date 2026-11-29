@@ -214,7 +214,9 @@
   <div class="row big" id="m-session-onboard"></div>
   <div class="pad-inputs">
     <button id="session-advance" type="button">do the next thing</button>
+    <button id="session-ghost" type="button" disabled>run ghost</button>
   </div>
+  <div class="row" id="m-session-ghost-status"></div>
 
   <div class="sep"></div>
   <h2>the pad</h2>
@@ -5601,6 +5603,12 @@ function renderSession() {
   } else {
     set('m-session-onboard', '');
   }
+
+  // Block 22: the ghost run button. Enabled only after a mission has been scored -- the ghost
+  // re-flies the last mission, so there must be a last mission to re-fly. The button state is
+  // page-side orchestration (game flow), not a kernel claim.
+  const ghostBtn = $('session-ghost');
+  if (ghostBtn) ghostBtn.disabled = missionState.score === null;
 }
 
 /**
@@ -5813,6 +5821,68 @@ function sessionAdvance() {
       session.beat = 'brief';
       renderSession();
   }
+}
+
+/**
+ * The ghost run in the session (Block 22, §6.3): re-fly the last mission with exactly one input
+ * changed, and read what that single change did. The counterfactual is the kernel's -- the ghost
+ * trajectory, the counterfactual readings, and the deltas against the real flight all come from the
+ * kernel's `ghost_*` exports. The page computes no counterfactual and holds no ghost constant.
+ *
+ * The ghost runs on the SAME clock as the real rocket, so the two are played back side by side:
+ * at every instant each is at its own position at that clock time. The ghost trajectory is
+ * already rendered in the scene (the yellow path beside the real rocket); this function reads the
+ * kernel's counterfactual readings and presents them in the session context.
+ *
+ * Available only after a mission has been scored: the ghost re-flies the last mission, so there
+ * must be a last mission to re-fly. Enabling the ghost does not advance the session beat -- it is
+ * a reading of the last mission, not a new mission.
+ */
+function sessionGhost() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  if (missionState.score === null) {
+    note('fly and score a mission first -- the ghost re-flies the last mission.');
+    return;
+  }
+  const k = kernelState.module;
+  if (!k) {
+    note('the kernel is not built, so the ghost cannot run.');
+    return;
+  }
+  // Read the change input and value from the ghost form (the same form the standalone ghost panel
+  // uses, so the session and the panel agree on what was changed).
+  const code = parseInt($('ghost-input').value, 10);
+  const value = parseFloat($('ghost-value').value);
+  ghostState.inputCode = code;
+  ghostState.value = value;
+  ghostState.enabled = true;
+  // Request a re-shade so the ghost path is drawn in the scene.
+  requestFrame();
+  // Read the kernel's counterfactual readings.
+  const r = ghostReadings();
+  const statusEl = $('m-session-ghost-status');
+  if (r.source !== 'wasm kernel') {
+    if (statusEl) statusEl.textContent = 'the ghost is on, but the counterfactual was refused.';
+    note('the ghost is on, but the counterfactual was refused -- check the change value.');
+    return;
+  }
+  const fmt = (v, d) => Number.isFinite(v) ? v.toFixed(d) : '—';
+  const sgn = (v, d) => {
+    if (!Number.isFinite(v)) return '—';
+    return (v > 0 ? '+' : '') + v.toFixed(d);
+  };
+  const changeNames = { 0: 'latitude', 1: 'azimuth', 2: 'elevation', 3: 'burnout velocity' };
+  const changeName = changeNames[code] || 'input';
+  if (statusEl) {
+    statusEl.textContent =
+      `ghost: ${changeName} → ${fmt(value, code === 3 ? 2 : 1)}. ` +
+      `counterfactual apogee ${fmt(r.apogeeKm, 1)} km (Δ ${sgn(r.dApogeeKm, 1)}), ` +
+      `range ${fmt(r.rangeKm, 1)} km (Δ ${sgn(r.dRangeKm, 1)}).`;
+  }
+  note(`the ghost is on: ${changeName} changed to ${fmt(value, code === 3 ? 2 : 1)}. ` +
+    `the yellow path is what the flight would have done. read the deltas above.`);
+  refreshGhost();
+  renderSession();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -8504,6 +8574,12 @@ $('awe-request').addEventListener('click', () => {
 // succeeded. The session orchestrates the beats (game flow); the action's result is the kernel's.
 $('session-advance').addEventListener('click', () => {
   sessionAdvance();
+});
+
+// BLOCK 22: the ghost run in the session. Re-flies the last scored mission with one input changed
+// and reads the kernel's counterfactual. Available only after a mission is scored.
+$('session-ghost').addEventListener('click', () => {
+  sessionGhost();
 });
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
