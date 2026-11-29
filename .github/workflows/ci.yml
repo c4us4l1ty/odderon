@@ -578,9 +578,9 @@ jobs:
       # physics), the prediction is committed before execution, Esse is a proper scoring rule (never
       # an accuracy %), and a scored mission is recorded and verifiable against the kernel.
       - name: "the contract - the economy and Esse, checked"
-        run: node tools/check-mission.mjs
+        run: bash ci/annotate.sh "check-mission" node tools/check-mission.mjs
       - name: mission verifier self-test (price, commit, score, verification sound)
-        run: node tools/check-mission.mjs --selftest
+        run: bash ci/annotate.sh "check-mission selftest" node tools/check-mission.mjs --selftest
 
       # The Esse career ledger (P5 Block 9: the calibration rating). The aggregate is a reliability
       # curve, not a running mean (§4.3 rule 1); it is recomputable from the mission log (§4.3 rule
@@ -696,9 +696,9 @@ jobs:
       # (the sum, the refusals, the state derivation, the tiers, the design hash). The wasm half
       # verifies the boundary.
       - name: "the company balance and bankruptcy - the company state, checked"
-        run: node tools/check-company.mjs
+        run: bash ci/annotate.sh "check-company" node tools/check-company.mjs
       - name: company balance and bankruptcy verifier self-test (balance from the kernel, not the page)
-        run: node tools/check-company.mjs --selftest
+        run: bash ci/annotate.sh "check-company selftest" node tools/check-company.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only
