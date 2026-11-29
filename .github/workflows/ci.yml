@@ -331,6 +331,13 @@ jobs:
       - name: city contract generation boundary (the contract is the kernel's)
         run: node tools/check-city.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 19: the awe budgeting boundary, against the same binary: the verdict derives the contrast
+      # (the sky's minus the room's when both are present), the budget (rationed by act), the earned
+      # overview, and the awe value (a function of contrast and source, found doubling designed) from
+      # the session's awe state, and the design hash is stable. Static half in `shell-claims`.
+      - name: awe budgeting boundary (the budget, contrast, overview, and value are the kernel's)
+        run: node tools/check-awe.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -731,6 +738,15 @@ jobs:
         run: bash ci/annotate.sh "check-city" node tools/check-city.mjs
       - name: city quest board verifier self-test (the contract from the kernel, not the page)
         run: bash ci/annotate.sh "check-city selftest" node tools/check-city.mjs --selftest
+      # Block 19: the awe budgeting verifier. Static: the verdict is the kernel's (not a page-computed
+      # draw), the verdict is built from the session's awe state, the render shows the contrast, the
+      # budget, the overview, and the value, the kernel awe model is proper and refusing, and the design
+      # hash pins the constants. Self-test: the page writes the session's state to the kernel and reads
+      # the contrast, the budget, the overview, and the value back.
+      - name: awe budgeting verifier (the verdict is the kernel's, not a page value)
+        run: bash ci/annotate.sh "check-awe" node tools/check-awe.mjs
+      - name: awe budgeting verifier self-test (the verdict from the kernel, not the page)
+        run: bash ci/annotate.sh "check-awe selftest" node tools/check-awe.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only

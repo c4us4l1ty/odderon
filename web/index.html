@@ -384,6 +384,17 @@
   <div class="row"><span>contract · price</span><span id="m-city-price">—</span></div>
   <div class="row"><span>contract · arrives</span><span id="m-city-channel">—</span></div>
   <div class="row big" id="m-city-debrief">no contract generated yet.</div>
+  <!-- Block 19: awe budgeting (10). The budget (rationed by act), the contrast (the mechanism that
+  makes the sky large), the earned overview, and the awe value (a function of contrast and source,
+  never a fake number) are the kernel's rules. The page writes the session's awe state into the
+  kernel and reads the verdict back; it holds no awe counter, no contrast rule, and no overview
+  rule. -->
+  <div class="row"><span>awe · contrast</span><span id="m-awe-contrast">—</span></div>
+  <div class="row"><span>awe · budget</span><span id="m-awe-budget">—</span></div>
+  <div class="row"><span>awe · designed spent</span><span id="m-awe-spent">—</span></div>
+  <div class="row"><span>awe · overview</span><span id="m-awe-overview">—</span></div>
+  <div class="row"><span>awe · value</span><span id="m-awe-value">—</span></div>
+  <div class="row big" id="m-awe-debrief">no awe verdict yet.</div>
   <div class="muted" style="margin-top:6px">the Esse ledger (§4.3): the calibration rating aggregated over your scored missions — a reliability curve, not an average. the kernel owns the aggregate; the page writes the mission log and reads the rating back.</div>
   <div class="row"><span>essence · N</span><span id="m-essence-n">—</span></div>
   <div class="row"><span>essence · mean log score</span><span id="m-essence-mean">—</span></div>
@@ -471,6 +482,13 @@
     from the kernel — deterministic from the seed and the company's economic state, arriving
     through a channel the kernel derives. The page generates no contract of its own. -->
     <button id="city-request" type="button">request a contract</button>
+  </div>
+  <div class="pad-inputs">
+    <!-- Block 19 (10): awe budgeting. Requesting an awe verdict writes the session's awe state
+    (the designed events spent, whether the player is in the room, whether the sky is visible, and
+    the room's return count) into the kernel and reads the contrast, the budget, the overview, and
+    the value back. The page computes no awe of its own. -->
+    <button id="awe-request" type="button">read the awe verdict</button>
   </div>
   <div id="mission-note" class="muted"></div>
 
@@ -1859,6 +1877,10 @@ async function loadKernel() {
                     // channel the kernel derives. The page writes a seed and reads the contract back;
                     // it holds no catalog, no generation rule, and no channel-picking logic.
                     'contract_generate', 'city_design_hash',
+                    // Block 19: awe budgeting (10). The budget, the contrast, the earned overview,
+                    // and the awe value are the kernel's rules. The page writes the session's awe
+                    // state and reads the verdict back; it computes no awe of its own.
+                    'awe_verdict', 'awe_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4713,6 +4735,13 @@ const visor = { position: 0 };
 // kernel and reads the contract back; the page decides nothing about what a contract is.
 const city = { seed: 0 };
 
+// The awe state (10) -- the session's awe inputs. The designed events spent in the current act,
+// whether the player is in the cramped room, whether the sky is visible, and how many times the
+// room has been returned to. These are page-side session facts (the player's presence and history),
+// but what the kernel derives from them -- the budget, the contrast, the overview, and the value --
+// is the kernel's rule: aweState() writes them into linear memory and reads the verdict back.
+const awe = { designedSpent: 0, roomPresent: false, skyPresent: false, roomReturns: 0 };
+
 /// Read the contract's parameters from the form. Inputs only -- no price, no Δv, no score.
 function readMissionInputs() {
   const num = (id, fallback) => {
@@ -5080,6 +5109,79 @@ function renderCity() {
     `risk ${f(ct.risk, 2)}, paying ${f(ct.price_mcu, 0)} mcu.`);
 }
 
+/**
+ * The awe verdict (10).
+ *
+ * Writes the session's awe state -- the designed events spent in the current act, whether the
+ * player is in the cramped room, whether the sky is visible, and the room's return count -- into
+ * linear memory and asks the kernel for the verdict. The page computes no budget, no contrast, no
+ * overview, and no value of its own: it writes the state, hands it to the kernel, and reads the
+ * contrast, the budget, the overview, and the awe value back.
+ */
+function aweState() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent', valid: false, verdict: null, reason: 'no kernel' };
+
+  // The contract buffer: contrast (f64), permits_designed (u32), designed_spent (u32),
+  // overview_earned (u32), awe_value (f64) -- 28 bytes.
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = 2 * 8 + 3 * 4;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, verdict: null, reason: 'memory grow failed' }; }
+  }
+  const dv = new DataView(mem.buffer);
+  const outOff = base;
+
+  // The kernel derives the contrast, the budget, the overview, and the value from these inputs.
+  const rc = k.awe_verdict(awe.designedSpent, awe.roomPresent ? 1 : 0, awe.skyPresent ? 1 : 0, awe.roomReturns, outOff);
+  if (rc !== 5) {
+    return { source: 'wasm kernel', valid: false, verdict: null, reason: 'verdict refused' };
+  }
+  const verdict = {
+    contrast: dv.getFloat64(outOff, true),
+    permitsDesigned: dv.getUint32(outOff + 8, true) === 1,
+    designedSpent: dv.getUint32(outOff + 12, true),
+    overviewEarned: dv.getUint32(outOff + 16, true) === 1,
+    aweValue: dv.getFloat64(outOff + 20, true),
+  };
+  return { source: 'wasm kernel', valid: true, verdict };
+}
+
+/**
+ * Render the awe verdict (Block 19, 10): the contrast, the budget, the designed events spent, the
+ * overview, and the awe value, plus the debrief. The page does not compute the budget, the
+ * contrast, the overview, or the value; it asks the kernel and reads them back. The debrief states
+ * whether the overview is earned and the awe value -- the two things 10 promises.
+ */
+function renderAwe() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const v = aweState();
+  if (!v.valid) {
+    set('m-awe-contrast', '—');
+    set('m-awe-budget', '—');
+    set('m-awe-spent', '—');
+    set('m-awe-overview', '—');
+    set('m-awe-value', '—');
+    set('m-awe-debrief', v.source === 'absent'
+      ? 'the kernel is not built, so there is no awe verdict.'
+      : 'the awe verdict refused the session state.');
+    return;
+  }
+  const a = v.verdict;
+  set('m-awe-contrast', f(a.contrast, 2));
+  set('m-awe-budget', a.permitsDesigned ? 'one designed left' : 'rationed');
+  set('m-awe-spent', String(a.designedSpent));
+  set('m-awe-overview', a.overviewEarned ? 'earned' : 'not earned');
+  set('m-awe-value', f(a.aweValue, 2));
+  set('m-awe-debrief', `the contrast is ${f(a.contrast, 2)} -- ` +
+    `${a.overviewEarned ? 'the overview is earned: the room was returned to and the sky is large.' : 'the overview is not yet earned.'} ` +
+    `the awe value is ${f(a.aweValue, 2)}, from being here, never a number label.`);
+}
+
 /// Commit the prediction: the probability the mission meets its Δv budget. Frozen at the instant
 /// of commitment -- a prediction cannot be retro-fitted after the sim advances (§4.3 rule 2). The
 /// commitment is a pure input; the score is the kernel's, computed later against the achieved Δv.
@@ -5160,6 +5262,9 @@ function missionScore() {
   renderCompany();
   renderVisor();
   renderCity();
+  // The awe budget (10): the budget, the contrast, the overview, and the awe value are the kernel's
+  // rules; the page only asks the kernel for the verdict on the session's awe state.
+  renderAwe();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -5228,6 +5333,7 @@ function renderMission() {
   renderCompany();
   renderVisor();
   renderCity();
+  renderAwe();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -7934,6 +8040,14 @@ $('visor-flip').addEventListener('click', () => {
 $('city-request').addEventListener('click', () => {
   city.seed += 1;
   renderCity();
+});
+
+// Block 19 (10): the awe verdict button. Reading the verdict asks the kernel to derive the contrast,
+// the budget, the overview, and the awe value from the session's awe state (the designed events
+// spent, whether the player is in the room, whether the sky is visible, and the room's return count).
+// The page computes no awe of its own; the kernel does, and the page renders the verdict.
+$('awe-request').addEventListener('click', () => {
+  renderAwe();
 });
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's

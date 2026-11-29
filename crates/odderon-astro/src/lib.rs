@@ -256,6 +256,20 @@ pub mod visor;
 /// and no channel-picking logic. See [`city::contract_generate`].
 pub mod city;
 
+/// Awe budgeting (§10).
+///
+/// §10: *"Awe is the most valuable and most easily spent resource in the game."* The five rules —
+/// ration by act, never announce it, the overview is earned, contrast is the mechanism, and never
+/// fake scale with numbers — are all kernel rules, not page-side presentation. [`awe::awe_budget`]
+/// rations the one designed awe event per act (§10 rule 1); [`awe::awe_contrast`] is the contrast
+/// between the cramped room and the sky — the mechanism that makes the sky large (§10 rule 4);
+/// [`awe::awe_overview`] derives whether the overview moment is earned from the contrast and the
+/// room's return count (§10 rule 3); [`awe::awe_value`] is the awe value, a function of the
+/// contrast and the event's source (found > designed), never a fabricated number (§10 rules 2, 5).
+/// The page writes the session's awe state into linear memory and reads the verdict back; it
+/// computes no budget, no contrast, no overview, and no value of its own. See [`awe::awe_verdict`].
+pub mod awe;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

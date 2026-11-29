@@ -249,6 +249,9 @@ function selftest() {
     "function renderCompany() {}",
     "function renderVisor() {}",
     "function renderCity() {}",
+    // Block 19: missionScore now renders the awe verdict; the mission gate stubs it as a no-op.
+    // The awe verdict is its own gate's contract (tools/check-awe.mjs).
+    "function renderAwe() {}",
     "function saveArchive() {}",
     "function economyState() { return { valid: true, margin: 23414.04 }; }",
     // The mission score opens an anomaly in the drawer (P5 Block 5); the drawer is the anomaly
