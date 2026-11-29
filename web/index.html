@@ -363,6 +363,15 @@
   <div class="row"><span>company balance (mcu)</span><span id="m-company-balance">—</span></div>
   <div class="row"><span>company path</span><span id="m-company-path">—</span></div>
   <div class="row big" id="m-company-debrief">no company balance yet.</div>
+  <!-- Block 17: the two visors and the adaptive help (§13.1, §13.2). The visor position is a
+  player input — a physical object flipped — but what each visor shows (annotated / raw) is the
+  kernel's rule. The adaptive help is the kernel's fold of the missions' outcomes: it counts the
+  trailing run of identical failures and derives whether the player is stuck and which help fires
+  (a colleague, the protégé, a note in the drawer). The page writes the outcomes into the kernel
+  and reads the verdict back; it holds no stuckness counter and no help rule. -->
+  <div class="row"><span>visor</span><span id="m-visor-mode">—</span></div>
+  <div class="row"><span>help</span><span id="m-visor-help">—</span></div>
+  <div class="row big" id="m-visor-debrief">visor down, annotated. no help needed.</div>
   <div class="muted" style="margin-top:6px">the Esse ledger (§4.3): the calibration rating aggregated over your scored missions — a reliability curve, not an average. the kernel owns the aggregate; the page writes the mission log and reads the rating back.</div>
   <div class="row"><span>essence · N</span><span id="m-essence-n">—</span></div>
   <div class="row"><span>essence · mean log score</span><span id="m-essence-mean">—</span></div>
@@ -439,6 +448,11 @@
   <div class="pad-inputs">
     <button id="mission-fly" type="button">fly the mission</button>
     <button id="mission-score" type="button">score the prediction</button>
+  </div>
+  <div class="pad-inputs">
+    <!-- Block 17 (§13.1): the visor is a physical object the player flips -- not a mode-selection
+    menu. Flipping it changes the lens (annotated / raw), never the physics. -->
+    <button id="visor-flip" type="button">flip the visor</button>
   </div>
   <div id="mission-note" class="muted"></div>
 
@@ -1816,6 +1830,12 @@ async function loadKernel() {
                     // margins into linear memory and reads the balance, the bankrupt flag and the path
                     // back. It holds no running total and no bankruptcy rule.
                     'company_balance', 'company_state', 'company_design_hash',
+                    // Block 17: the two visors and the adaptive help (§13.1, §13.2). What each
+                    // visor shows (annotated / raw) is the kernel's rule, and the stuck verdict +
+                    // help kind are the kernel's fold of the missions' outcomes -- the page writes
+                    // the outcomes into linear memory and reads the mode and the help verdict back.
+                    // It holds no stuckness counter and no help rule.
+                    'visor_mode', 'help_state', 'visor_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4658,6 +4678,12 @@ const missionState = {
   scored: 0,
 };
 
+// The visor position (§13.1) -- a player input, a physical object the player flips. The position
+// itself lives here on the page, the same way the mission's Δv budget does. What each position
+// SHOWS (annotated / raw) is the kernel's rule: visorState() asks the kernel and reads the mode
+// back; the page decides nothing about what a visor displays. 0 = down, 1 = up.
+const visor = { position: 0 };
+
 /// Read the contract's parameters from the form. Inputs only -- no price, no Δv, no score.
 function readMissionInputs() {
   const num = (id, fallback) => {
@@ -4839,6 +4865,108 @@ function renderCompany() {
   set('m-company-debrief', debrief);
 }
 
+/**
+ * The visor mode and the adaptive help (Block 17, §13.1, §13.2).
+ *
+ * §13.1: "visor down (annotated, Eidos, cause-and-effect language) and visor up (raw instruments,
+ * ranked)." The visor POSITION is a player input -- a physical object flipped -- so it lives in
+ * `visor.position`. What each position SHOWS is the kernel's rule: the page asks
+ * `visor_mode` and reads the mode back. Same physics either way -- the visor changes the lens,
+ * never the model.
+ *
+ * §13.2: "when the player is stuck (repeated identical failure), help arrives as a person." The
+ * stuck verdict and the help kind are the kernel's fold of the missions' outcomes: the page reads
+ * each mission's outcome from the archive (whether its achieved Δv met its budget), writes them
+ * into linear memory, hands them to `help_state`, and reads the stuck flag, the help kind and the
+ * streak back. The page computes no stuckness and no help rule of its own.
+ *
+ * @returns {{source:string, valid:boolean, mode:number, modeName:string, stuck:boolean, help:number, helpName:string, streak:number}}
+ */
+function visorState() {
+  const k = kernelState.module;
+  // The visor mode: what the current visor shows. The position is the page's input; the mode is
+  // the kernel's rule.
+  let modeCode = 2, modeName = '—';
+  if (k) {
+    try {
+      modeCode = k.visor_mode(visor.position);
+    } catch (err) {
+      modeCode = 2;
+    }
+  }
+  if (modeCode === 0) modeName = 'annotated';
+  else if (modeCode === 1) modeName = 'raw';
+
+  // The adaptive help: the kernel's fold of the missions' outcomes.
+  let stuck = false, helpCode = 0, helpName = 'no help', streak = 0;
+  if (!k || !k.memory) {
+    return { source: 'absent', valid: false, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak };
+  }
+
+  // The outcome log: each scored mission's result -- 1 if its achieved Δv met the budget, 0 if it
+  // missed (a failure). "Repeated identical failure" is the kernel's count of the trailing run.
+  const outcomes = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings || !e.params) continue;
+    if (e.readings.score === null || e.readings.score === undefined) continue;
+    const met = (e.readings.dv >= e.params.dv) ? 1 : 0;
+    outcomes.push(met);
+  }
+  const n = outcomes.length;
+
+  // Write the outcomes into the kernel's memory past its data segments, growing the memory if the
+  // log is large. The buffers are laid out: outcomes[n], help[3].
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = n * 1 + 3 * 4;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak }; }
+  }
+  // The grow replaces the backing buffer, so the DataView is created after it.
+  const dv = new DataView(mem.buffer);
+  const outOff = base;
+  const helpOff = outOff + n;
+  for (let i = 0; i < n; i++) {
+    dv.setUint8(outOff + i, outcomes[i], true);
+  }
+  if (k.help_state(outOff, n, helpOff) !== 3) {
+    return { source: 'wasm kernel', valid: false, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak };
+  }
+  stuck = dv.getUint32(helpOff, true) === 1;
+  helpCode = dv.getUint32(helpOff + 4, true);
+  streak = dv.getUint32(helpOff + 8, true);
+  const HELP_NAMES = { 0: 'no help', 1: 'a colleague walks over', 2: 'the protégé asks a question', 3: 'a note in the drawer' };
+  helpName = HELP_NAMES[helpCode] || 'no help';
+  return { source: 'wasm kernel', valid: true, mode: modeCode, modeName, stuck, help: helpCode, helpName, streak };
+}
+
+/**
+ * Render the visor and the adaptive help (Block 17, §13.1, §13.2): the mode the visor shows, the
+ * help that has arrived, and the debrief. The page does not decide what a visor displays or when
+ * help fires; it asks the kernel and reads both back. The debrief states the visor mode and, when
+ * the player is stuck, the help that arrives as a person -- never a popup, never a "hint"
+ * (§13.2).
+ */
+function renderVisor() {
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const v = visorState();
+  set('m-visor-mode', v.modeName);
+  set('m-visor-help', v.helpName);
+  let debrief;
+  if (!v.valid && v.source === 'absent') {
+    debrief = 'the kernel is not built, so there is no visor mode.';
+  } else if (!v.valid) {
+    debrief = `visor ${v.modeName}, but the help verdict refused the outcome log.`;
+  } else if (!v.stuck) {
+    debrief = `visor ${v.modeName}. no help needed: ${v.streak} consecutive miss${v.streak === 1 ? '' : 'es'}, not yet stuck.`;
+  } else {
+    debrief = `visor ${v.modeName}. stuck: ${v.streak} consecutive misses, and ${v.helpName}. the help arrives as a person, never a popup.`;
+  }
+  set('m-visor-debrief', debrief);
+}
+
 /// Commit the prediction: the probability the mission meets its Δv budget. Frozen at the instant
 /// of commitment -- a prediction cannot be retro-fitted after the sim advances (§4.3 rule 2). The
 /// commitment is a pure input; the score is the kernel's, computed later against the achieved Δv.
@@ -4917,6 +5045,7 @@ function missionScore() {
   renderProof();
   renderEconomy();
   renderCompany();
+  renderVisor();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4983,6 +5112,7 @@ function renderMission() {
   renderProof();
   renderEconomy();
   renderCompany();
+  renderVisor();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -7673,6 +7803,14 @@ $('mission-price-btn').addEventListener('click', () => {
 $('mission-commit').addEventListener('click', () => { missionCommit(); });
 $('mission-fly').addEventListener('click', () => { missionFly(); });
 $('mission-score').addEventListener('click', () => { missionScore(); });
+
+// Block 17 (§13.1): the visor is a physical object the player flips -- not a mode-selection menu.
+// Flipping it toggles the visor position (a page input) and re-renders: the kernel derives what
+// the new position shows, the page reads the mode back. Same physics either way.
+$('visor-flip').addEventListener('click', () => {
+  visor.position = visor.position === 0 ? 1 : 0;
+  renderVisor();
+});
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
 // rack exports; the anomaly resolve buttons are delegated, because the drawer list is rendered

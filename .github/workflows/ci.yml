@@ -316,6 +316,14 @@ jobs:
       - name: company balance and bankruptcy boundary (the balance and the path are the kernel's)
         run: node tools/check-company.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 17: the two visors and the adaptive help boundary, against the same binary: the visor
+      # mode maps down/up to annotated/raw and refuses an invalid code, the help derives
+      # not-stuck / colleague / protégé / drawer-note by streak depth, a met mission breaks the
+      # streak, an over-cap log refuses with 0, and the design hash is stable. Static half in
+      # `shell-claims`.
+      - name: visor and adaptive help boundary (the mode and the help are the kernel's)
+        run: node tools/check-visor.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -699,6 +707,19 @@ jobs:
         run: bash ci/annotate.sh "check-company" node tools/check-company.mjs
       - name: company balance and bankruptcy verifier self-test (balance from the kernel, not the page)
         run: bash ci/annotate.sh "check-company selftest" node tools/check-company.mjs --selftest
+      # Block 17: the two visors and the adaptive help (§13.1, §13.2). What each visor shows
+      # (annotated / raw) is the kernel's rule, and the stuck verdict + help kind are the kernel's
+      # fold of the missions' outcomes -- the page writes the outcomes into linear memory and reads
+      # the mode and the help verdict back. The gate checks that the page does not compute the mode
+      # or the stuckness, that it builds the help from the archive's outcomes, that it asks the
+      # kernel for both, that it shows the mode, the help and the debrief, that the help arrives as
+      # a person and never a popup, and that the kernel model is proper and refusing (the mode
+      # mapping and refusal, the streak fold, the escalation tiers, the design hash). The wasm half
+      # verifies the boundary.
+      - name: "the two visors and the adaptive help - the lens and the help, checked"
+        run: bash ci/annotate.sh "check-visor" node tools/check-visor.mjs
+      - name: visor and adaptive help verifier self-test (the mode and the help from the kernel, not the page)
+        run: bash ci/annotate.sh "check-visor selftest" node tools/check-visor.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only

@@ -223,6 +223,22 @@ pub mod economy;
 /// balance, not from resetting the record. See [`company::company_balance`].
 pub mod company;
 
+/// The two visors and the adaptive help (§13.1, §13.2).
+///
+/// §13.1's *"visor down (annotated, Eidos, cause-and-effect language) and visor up (raw
+/// instruments, ranked)"* and §13.2's *"when the player is stuck (repeated identical failure),
+/// help arrives as a person"* are both kernel rules, not page-side presentation. The visor
+/// *position* is a player input — a physical object flipped — but **what each visor shows** is
+/// [`visor::visor_mode`]: annotated (the Eidos lens, progressive disclosure) or raw (instruments
+/// ranked). **Same physics either way** — the visor changes the lens, never the model. The
+/// adaptive help is [`visor::help_state`]: the kernel folds the missions' outcomes, counts the
+/// trailing run of identical failures, and derives whether the player is stuck and which help
+/// fires — a colleague, the protégé, or a note in the drawer — escalating with the streak depth.
+/// The page writes the outcomes into linear memory and reads the verdict back; it computes no
+/// stuckness and no help rule of its own, and the help is diegetic by type ([`visor::HelpKind`]
+/// carries that it arrives as a person). See [`visor::visor_mode`] and [`visor::help_state`].
+pub mod visor;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///
