@@ -450,7 +450,7 @@
     <button id="mission-score" type="button">score the prediction</button>
   </div>
   <div class="pad-inputs">
-    <!-- Block 17 (§13.1): the visor is a physical object the player flips -- not a mode-selection
+    <!-- Block 17 (§13.1): the visor is a physical object the player flips — not a mode-selection
     menu. Flipping it changes the lens (annotated / raw), never the physics. -->
     <button id="visor-flip" type="button">flip the visor</button>
   </div>
@@ -8132,8 +8132,20 @@ async function capturePicture() {
       // ultimately TALLER layout, and since the SVG's height was still the height measured on the page,
       // the bottom of the panel was silently cropped -- `R1` and `orbit source` disappeared. Pinning the
       // width makes the raster use the layout that was measured, so the picture matches the page.
+      // The drawing-buffer scale, computed here because the SVG's height depends on it (below).
+      const scale = raw.width / window.innerWidth;
       const w = Math.ceil(r.width);
-      const h = Math.ceil(r.height);
+      // THE SVG IS CLIPPED TO THE PORTION OF THE PANEL THE FRAME CAN ACTUALLY SHOW.
+      // `#hud` has no `max-height`: it grows with every block's rows, and on this tree it stands
+      // 8800+ px tall. Only its top is ever visible -- the body clips at the viewport -- but the SVG
+      // was built at the panel's FULL height, and an `<img>` that tall (340 x 8807) is past what the
+      // rasteriser will load: `img.onerror` fires, the `try/catch` below drops the panel, and the saved
+      // picture is scene-only with no panel at all. The picture can only contain what the frame holds,
+      // so the SVG is cut to the visible slice: the panel is drawn from `r.top` downward and the frame
+      // ends at `raw.height / scale` CSS pixels. The top of the panel -- what a person sees on screen --
+      // is rasterised exactly as it is on the page.
+      const frameH = raw.height / scale;
+      const h = Math.max(0, Math.min(r.height, frameH - r.top));
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
         '<foreignObject x="0" y="0" width="100%" height="100%">' +
@@ -8176,7 +8188,6 @@ async function capturePicture() {
       // The scale is derived from the frame that was captured rather than read from `devicePixelRatio`,
       // because `state.scale` and the MAX_PIXELS cap both alter the drawing buffer independently of the
       // device's ratio. The frame is what the panel has to fit.
-      const scale = raw.width / window.innerWidth;
       ctx.save();
       ctx.scale(scale, scale);
       ctx.drawImage(img, r.left, r.top);
