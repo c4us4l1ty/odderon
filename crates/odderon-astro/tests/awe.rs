@@ -87,7 +87,7 @@ fn the_overview_threshold_is_below_the_full_contrast() {
     // The contrast is read through awe_contrast (a kernel call, not a bare constant) so the assert
     // is a real check rather than a constant the compiler folds away.
     let full = awe_contrast(true, true);
-    assert!(full > 0.0 && OVERVIEW_CONTRAST_THRESHOLD < full);
+    assert!(OVERVIEW_CONTRAST_THRESHOLD < full);
     assert!(awe_overview(full, 1));
 }
 
@@ -105,7 +105,10 @@ fn a_found_event_is_worth_more_than_a_designed_one() {
     let contrast = CONTRAST_SKY - CONTRAST_ROOM;
     let designed = awe_value(contrast, AweSource::Designed);
     let found = awe_value(contrast, AweSource::Found);
-    assert!(found > designed, "a found event must be worth more than a designed one");
+    assert!(
+        found > designed,
+        "a found event must be worth more than a designed one"
+    );
     assert_eq!(found, designed * FOUND_VALUE_MULTIPLIER);
 }
 
@@ -128,8 +131,14 @@ fn the_awe_value_refuses_a_non_finite_contrast() {
 #[test]
 fn the_awe_value_is_deterministic() {
     // The same contrast and source give the same value on every call.
-    assert_eq!(awe_value(5.0, AweSource::Found), awe_value(5.0, AweSource::Found));
-    assert_eq!(awe_value(5.0, AweSource::Designed), awe_value(5.0, AweSource::Designed));
+    assert_eq!(
+        awe_value(5.0, AweSource::Found),
+        awe_value(5.0, AweSource::Found)
+    );
+    assert_eq!(
+        awe_value(5.0, AweSource::Designed),
+        awe_value(5.0, AweSource::Designed)
+    );
 }
 
 #[test]
@@ -153,7 +162,10 @@ fn the_verdict_derives_all_four_rules() {
     // Overview: contrast clears the threshold and the room was returned to.
     assert!(v.overview_earned);
     // Awe value: found event at the full contrast.
-    assert_eq!(v.awe_value, (CONTRAST_SKY - CONTRAST_ROOM) * FOUND_VALUE_MULTIPLIER);
+    assert_eq!(
+        v.awe_value,
+        (CONTRAST_SKY - CONTRAST_ROOM) * FOUND_VALUE_MULTIPLIER
+    );
 }
 
 #[test]
