@@ -299,6 +299,15 @@ jobs:
       - name: proof-of-flight verifier boundary (the replay bundle and verdict are the kernel's)
         run: node tools/check-proof.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 15: the mission cost and margin boundary, against the same binary: the reference cost is
+      # the rocket equation at the pinned constants (propellant 6585.957 kg, materials 10000, labour
+      # 60000, total 76585.957), the propellant grows with Δv, a non-positive or overflowing input
+      # refuses with 0, the margin is price − cost, a too-ambitious mission gives a negative margin,
+      # the margin refuses a non-finite input, and the design hash is stable. Static half in
+      # `shell-claims`.
+      - name: mission cost and margin boundary (the cost and the margin are the kernel's)
+        run: node tools/check-economy.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -647,6 +656,19 @@ jobs:
         run: node tools/check-survey.mjs
       - name: survey seam verifier self-test (boundary, radius, admit, hash)
         run: node tools/check-survey.mjs --selftest
+      # Block 15: the mission cost and margin (§12.1). The cost the contract pays and the cost of
+      # executing it are the kernel's -- the rocket equation for the propellant, the pinned rates for
+      # the materials and the labour, and the margin is price − cost. The page computes no cost and no
+      # margin of its own: it writes the mission's Δv, mass and window into linear memory and reads the
+      # breakdown and the margin back. The gate checks that the page does not compute the cost (no
+      # exp/ln/cost assignment on the page), that it builds the cost from the mission inputs, that it
+      # shows the cost, the propellant and the margin, that it states the margin is the balance sheet,
+      # and that the kernel model is proper and refusing (rocket equation, the three cost components,
+      # the margin, the refusals, the design hash). The wasm half verifies the boundary.
+      - name: "the mission cost and margin - the balance sheet, checked"
+        run: node tools/check-economy.mjs
+      - name: mission cost and margin verifier self-test (cost from the kernel, not the page)
+        run: node tools/check-economy.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only

@@ -204,6 +204,14 @@ pub mod pareto;
 /// rather than a page one. See [`proof::replay_verify`].
 pub mod proof;
 
+/// The mission cost and margin model — the other half of §12.1's economy.
+///
+/// [`mission::contract_price`] is what a contract pays; this module is what a mission costs to
+/// execute (materials, propellant, labour, from the rocket equation) and the margin between the
+/// two. The balance sheet is a kernel function, not a page-side subtraction, so the economy is
+/// physics rather than a difficulty knob (§12.1). See [`economy::mission_cost`].
+pub mod economy;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

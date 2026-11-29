@@ -3025,6 +3025,71 @@ pub extern "C" fn proof_design_hash() -> u64 {
 }
 
 // =============================================================================================
+// The mission cost and margin model (Block 15: the other half of §12.1's economy)
+// =============================================================================================
+//
+// `odderon_astro::economy` is the cost half of §12.1: what a mission costs to execute (materials,
+// propellant from the rocket equation, and labour) and the margin between that cost and the
+// contract price. [`odderon_astro::mission::contract_price`] is what a contract pays; this is what
+// it costs, and the balance sheet is the difference. These exports are the ABI the page calls:
+//
+// * `mission_cost` reads the mission's Δv (km/s), dry mass (kg) and window (days), computes the
+//   cost breakdown, and writes 5 f64 to `out_off`:
+//   `[propellant_mass_kg, propellant_cost, materials_cost, labour_cost, total_cost]`.
+//   Returns 5 on success, 0 if any input is non-finite or non-positive, or the Δv overflows the
+//   rocket equation (a refusal — the page must treat 0 as "no cost," not read a partial result).
+// * `mission_margin` returns the margin `price − total_cost`, or NaN if either is non-finite.
+// * `economy_design_hash` pins the economy constants.
+
+/// The number of f64 fields written by [`mission_cost`]: the propellant mass, the three cost
+/// components, and the total.
+const ECONOMY_COST_FLOATS: usize = 5;
+
+/// The mission cost of executing a mission, §12.1.
+///
+/// Reads the mission's Δv (km/s), dry mass (kg) and window (days), computes the rocket-equation
+/// propellant and the materials and labour costs, and writes 5 f64 to `out_off`:
+/// `[propellant_mass_kg, propellant_cost, materials_cost, labour_cost, total_cost]`. Returns 5 on
+/// success, 0 if any input is non-finite or non-positive or the Δv overflows (a refusal).
+#[unsafe(no_mangle)]
+pub extern "C" fn mission_cost(
+    dv_km_s: f64,
+    dry_mass_kg: f64,
+    window_days: f64,
+    out_off: u32,
+) -> u32 {
+    let c = odderon_astro::economy::mission_cost(dv_km_s, dry_mass_kg, window_days);
+    // A refusal is a refusal: the kernel returns NaN in the total, and the ABI reports 0.
+    if c.total_cost.is_nan() {
+        return 0;
+    }
+    // SAFETY: the caller guarantees `out_off` points to ECONOMY_COST_FLOATS f64 in linear memory.
+    let out = unsafe { core::slice::from_raw_parts_mut(out_off as *mut f64, ECONOMY_COST_FLOATS) };
+    out[0] = c.propellant_mass_kg;
+    out[1] = c.propellant_cost;
+    out[2] = c.materials_cost;
+    out[3] = c.labour_cost;
+    out[4] = c.total_cost;
+    ECONOMY_COST_FLOATS as u32
+}
+
+/// The margin of a mission: the contract price minus the total cost, §12.1.
+///
+/// Returns the margin, or NaN if either input is non-finite (a refusal — the page must treat NaN
+/// as "no margin," not read a partial result).
+#[unsafe(no_mangle)]
+pub extern "C" fn mission_margin(price_mcu: f64, total_cost_mcu: f64) -> f64 {
+    odderon_astro::economy::mission_margin(price_mcu, total_cost_mcu)
+}
+
+/// The design hash of the economy constants: the engine `Isp`, standard gravity, the propellant and
+/// material costs, and the labour rate and team.
+#[unsafe(no_mangle)]
+pub extern "C" fn economy_design_hash() -> u64 {
+    odderon_astro::economy::economy_design_hash()
+}
+
+// =============================================================================================
 // The Anomaly Drawer and the logic rack (P5 Block 5: the failure-design and session layer)
 // =============================================================================================
 //

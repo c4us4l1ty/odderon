@@ -347,6 +347,15 @@
   <div class="muted">a mission is a contract: the price is the kernel's, a function of the Δv, mass, risk and window it asks for (money is physics, not a difficulty knob). commit a prediction before you fly, and the kernel scores it with a proper rule -- never an accuracy percentage.</div>
   <div class="row"><span>contract price (mcu)</span><span id="m-mission-price">—</span></div>
   <div class="row"><span>achieved Δv (km/s)</span><span id="m-mission-dv">—</span></div>
+  <!-- Block 15: the mission cost and margin model (§12.1). The price is what a contract pays; the
+  cost is what the mission costs to execute (propellant from the rocket equation, materials,
+  labour), and the margin is the balance sheet. The page writes the mission's Δv, mass and window
+  into the kernel and reads the cost breakdown and the margin back; it computes no cost and no
+  margin of its own. -->
+  <div class="row"><span>mission cost (mcu)</span><span id="m-economy-cost">—</span></div>
+  <div class="row"><span>propellant (kg)</span><span id="m-economy-prop">—</span></div>
+  <div class="row"><span>balance sheet (mcu)</span><span id="m-economy-margin">—</span></div>
+  <div class="row big" id="m-economy-debrief">no mission costed yet.</div>
   <div class="muted" style="margin-top:6px">the Esse ledger (§4.3): the calibration rating aggregated over your scored missions — a reliability curve, not an average. the kernel owns the aggregate; the page writes the mission log and reads the rating back.</div>
   <div class="row"><span>essence · N</span><span id="m-essence-n">—</span></div>
   <div class="row"><span>essence · mean log score</span><span id="m-essence-mean">—</span></div>
@@ -1789,6 +1798,11 @@ async function loadKernel() {
                     // bundle hash and the verify verdict back.
                     'replay_state_hash', 'replay_checkpoint_hash', 'replay_bundle_hash',
                     'replay_verify', 'proof_design_hash',
+                    // Block 15: the mission cost and margin model (§12.1). The cost breakdown and the
+                    // margin are the kernel's -- the page writes the mission's Δv, mass and window into
+                    // linear memory and reads the cost and the margin back. The balance sheet is not a
+                    // page-side subtraction.
+                    'mission_cost', 'mission_margin', 'economy_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4656,6 +4670,75 @@ function missionPrice() {
   return { source: 'wasm kernel', valid: true, price };
 }
 
+/**
+ * The mission cost and margin, §12.1: what the mission costs to execute and the balance sheet.
+ *
+ * Reads the mission's Δv budget, dry mass and window, writes them to the kernel, and reads the
+ * cost breakdown (propellant from the rocket equation, materials, labour, total) back. The margin
+ * is the kernel's: the contract price minus the total cost. The page computes no cost and no
+ * margin of its own — the balance sheet is a kernel function, not a page-side subtraction.
+ */
+function economyState() {
+  const k = kernelState.module;
+  if (!k) return { source: 'absent', valid: false, cost: null, margin: NaN };
+  readMissionInputs();
+  const outOff = 1024 * 1024;
+  const need = (outOff + 5 * 8) - k.memory.buffer.byteLength;
+  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
+  const dvv = new DataView(k.memory.buffer);
+  const rc = k.mission_cost(missionState.dvBudget, missionState.mass, missionState.window, outOff);
+  if (rc !== 5) {
+    return { source: 'refused', valid: false, cost: null, margin: NaN };
+  }
+  const cost = {
+    propellantMass: dvv.getFloat64(outOff, true),
+    propellantCost: dvv.getFloat64(outOff + 8, true),
+    materialsCost: dvv.getFloat64(outOff + 16, true),
+    labourCost: dvv.getFloat64(outOff + 24, true),
+    totalCost: dvv.getFloat64(outOff + 32, true),
+  };
+  // The margin is the kernel's: price minus cost. Without a priced contract there is no margin.
+  const price = missionState.price;
+  const margin = Number.isFinite(price) ? k.mission_margin(price, cost.totalCost) : NaN;
+  return { source: 'wasm kernel', valid: true, cost, margin };
+}
+
+/**
+ * Render the mission cost and margin (Block 15, §12.1): the total cost, the propellant mass, and
+ * the balance sheet. The page does not compute the cost or the margin; it asks the kernel and reads
+ * them back. The debrief states the breakdown and whether the contract is profitable.
+ */
+function renderEconomy() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const e = economyState();
+  if (!e.valid) {
+    set('m-economy-cost', '—');
+    set('m-economy-prop', '—');
+    set('m-economy-margin', '—');
+    set('m-economy-debrief', e.source === 'absent'
+      ? 'the kernel is not built, so there is no mission cost.'
+      : 'the mission inputs are refused, so there is no cost to compute.');
+    return;
+  }
+  set('m-economy-cost', f(e.cost.totalCost, 0));
+  set('m-economy-prop', f(e.cost.propellantMass, 0));
+  set('m-economy-margin', f(e.margin, 0));
+  const parts = [
+    `the mission costs ${f(e.cost.totalCost, 0)} mcu: `
+      + `${f(e.cost.propellantCost, 0)} propellant, ${f(e.cost.materialsCost, 0)} materials, `
+      + `${f(e.cost.labourCost, 0)} labour.`,
+  ];
+  if (Number.isFinite(e.margin)) {
+    parts.push(e.margin >= 0
+      ? `the contract pays ${f(missionState.price, 0)}, so the margin is ${f(e.margin, 0)}.`
+      : `the contract pays ${f(missionState.price, 0)}, so the margin is ${f(e.margin, 0)} — the balance sheet is negative.`);
+  } else {
+    parts.push('price the contract to see the margin.');
+  }
+  set('m-economy-debrief', parts.join('  '));
+}
+
 /// Commit the prediction: the probability the mission meets its Δv budget. Frozen at the instant
 /// of commitment -- a prediction cannot be retro-fitted after the sim advances (§4.3 rule 2). The
 /// commitment is a pure input; the score is the kernel's, computed later against the achieved Δv.
@@ -4732,6 +4815,7 @@ function missionScore() {
   renderEidos();
   renderPareto();
   renderProof();
+  renderEconomy();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4791,6 +4875,7 @@ function renderMission() {
   renderEidos();
   renderPareto();
   renderProof();
+  renderEconomy();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
