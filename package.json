@@ -37,6 +37,7 @@
     "check:ending": "node tools/check-ending.mjs",
     "check:eidos": "node tools/check-eidos.mjs",
     "check:pareto": "node tools/check-pareto.mjs",
+    "check:proof": "node tools/check-proof.mjs",
     "check:anomaly": "node tools/check-anomaly.mjs",
     "check:survey": "node tools/check-survey.mjs"
   },

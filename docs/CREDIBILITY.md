@@ -305,6 +305,19 @@ Two implementations, because one is not credible:
 
 Both compare checkpoint hashes and refuse on mismatch, reporting the first divergent tick.
 
+**Implemented in the kernel (Block 14).** The hashing and the verifier are not page-side: they live
+in `crates/odderon-astro/src/proof.rs` and cross the WASM ABI as `replay_state_hash`,
+`replay_checkpoint_hash`, `replay_bundle_hash`, `replay_verify` and `proof_design_hash`. The state
+hash is a pure FNV-1a fold over the checkpoint's state words (refusing a non-finite word or an
+over-cap chain); the bundle hash folds the epoch, kernel, design, prediction, seeds and result hashes
+plus every checkpoint's own hash, so editing any field is detectable; and `replay_verify` compares
+the recorded chain against the recomputed one and returns the *first* divergent tick. A hash is a
+number, and a page-computed hash is a number any page can rewrite — so the bundle hash and the
+verdict are computed in the same `no_std` kernel that produced the rating, pinned by
+`proof_design_hash`, and the page only writes the chain and reads the result back. The static gate
+(`tools/check-proof.mjs`) proves the page computes no hash of its own; the `--wasm` boundary proves
+the exports are deterministic, tamper-evident and refusing.
+
 ### 5.4 What this solves, and what it does not
 
 | Solved | Not solved |

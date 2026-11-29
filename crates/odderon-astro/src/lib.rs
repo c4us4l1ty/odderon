@@ -194,6 +194,16 @@ pub mod ending;
 /// the global front.
 pub mod pareto;
 
+/// The Proof-of-Flight verifier (CREDIBILITY.md §5, §4.3 rule 4): the replay bundle and the
+/// verifier that makes every rating recomputable.
+///
+/// Not astrodynamics, for the same reason [`mission`], [`essence`], [`cryo`] and [`pareto`] are
+/// here: `odderon-astro` is the only `no_std` crate in the workspace, gated by the same kernel
+/// rules, and a replay hash is a pure function of the simulation state — which is what makes the
+/// §4.3 rule 4 promise ("Anyone can download the input log and re-simulate") a kernel property
+/// rather than a page one. See [`proof::replay_verify`].
+pub mod proof;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

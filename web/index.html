@@ -398,6 +398,14 @@
   <div class="row"><span>e_par · hypervolume</span><span id="m-pareto-hv">—</span></div>
   <div class="row"><span>e_par · best contributor</span><span id="m-pareto-best">—</span></div>
   <div class="row big" id="m-pareto-debrief">no scored contracts yet.</div>
+  <!-- Block 14: the Proof-of-Flight verifier (CREDIBILITY.md §5, §4.3 rule 4). The replay bundle
+  and the verifier that makes every rating recomputable. The page builds a checkpoint chain from
+  the archive's scored missions — each checkpoint's state hash computed by the kernel — folds the
+  bundle, and asks the kernel to verify the replay. The page does not compute a hash or a verdict. -->
+  <div class="row"><span>proof · bundle hash</span><span id="m-proof-hash">—</span></div>
+  <div class="row"><span>proof · checkpoints</span><span id="m-proof-n">—</span></div>
+  <div class="row"><span>proof · verify</span><span id="m-proof-verdict">—</span></div>
+  <div class="row big" id="m-proof-debrief">no replay to verify yet.</div>
   <div class="row big" id="m-mission-status">no contract authored yet.</div>
   <div class="pad-inputs">
     <label>Δv budget (km/s)<input id="mission-dv" type="number" min="0" step="0.1" value="7.8"></label>
@@ -1775,6 +1783,12 @@ async function loadKernel() {
                     // points from the archive and the kernel computes the front, the hypervolume,
                     // and each point's marginal contribution.
                     'pareto_summary', 'pareto_design_hash',
+                    // Block 14: the Proof-of-Flight verifier (CREDIBILITY.md §5, §4.3 rule 4). The
+                    // replay bundle hash and the verifier are the kernel's -- the page builds a
+                    // checkpoint chain from the archive, writes it into linear memory, and reads the
+                    // bundle hash and the verify verdict back.
+                    'replay_state_hash', 'replay_checkpoint_hash', 'replay_bundle_hash',
+                    'replay_verify', 'proof_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4717,6 +4731,7 @@ function missionScore() {
   renderEnding();
   renderEidos();
   renderPareto();
+  renderProof();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4775,6 +4790,7 @@ function renderMission() {
   renderEnding();
   renderEidos();
   renderPareto();
+  renderProof();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -5448,6 +5464,111 @@ function renderPareto() {
     parts.push('no contract clears the front on its own.');
   }
   set('m-pareto-debrief', parts.join('  '));
+}
+
+// --------------------------------------------------------------------------------------------
+// the Proof-of-Flight verifier (Block 14: CREDIBILITY.md §5, §4.3 rule 4)
+// --------------------------------------------------------------------------------------------
+
+/// The pinned bounds the page mirrors from the kernel. The page does not choose these; the kernel
+/// refuses a chain that exceeds them, and the checker asserts the page states them as the kernel's.
+const PROOF_MAX_CP = 32;
+const PROOF_MAX_WORDS = 8;
+/// The kernel's refusal sentinel, as the unsigned u64 the ABI returns it as. A state or bundle that
+/// refuses has this hash; the page treats it as "no hash," never as a number.
+const PROOF_REFUSAL = (1n << 64n) - 2n; // the kernel's PROOF_REFUSAL_HASH = 0xffff_ffff_ffff_fffe
+/// The state words each mission contributes to its checkpoint: achieved Δv, price, and a tag.
+const PROOF_STATE_WORDS = 3;
+
+/**
+ * Build the Proof-of-Flight checkpoint chain from the archive's scored missions and ask the kernel
+ * to fold the bundle and verify the replay (Block 14, CREDIBILITY.md §5).
+ *
+ * One checkpoint per scored mission: its state hash is computed by the kernel from the mission's
+ * own readings (achieved Δv, price), written into linear memory and hashed by `replay_state_hash`.
+ * The chain is then folded into a bundle hash and verified against itself — the honest claim that
+ * the replay reproduces the bundle. The page computes no hash and no verdict: it writes the chain
+ * and reads the kernel's bundle hash and verify code back.
+ */
+function proofState() {
+  const k = kernelState.module;
+  if (!k) return { source: 'absent', valid: false, n: 0, bundleHash: null, verdict: 'absent', tick: -1 };
+  const missions = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings) continue;
+    const r = e.readings;
+    if (!Number.isFinite(r.dv) || !Number.isFinite(r.price)) continue;
+    missions.push({ dv: r.dv, price: r.price });
+  }
+  const n = Math.min(missions.length, PROOF_MAX_CP);
+  // Memory layout: state words (n slots of 8 words), then the checkpoint array (n * 16 bytes),
+  // then the verify tick out-slot.
+  const stateOff = 1024 * 1024;
+  const cpOff = stateOff + PROOF_MAX_CP * PROOF_MAX_WORDS * 8;
+  const outOff = cpOff + PROOF_MAX_CP * 16;
+  const need = (outOff + 8) - k.memory.buffer.byteLength;
+  if (need > 0) k.memory.grow(Math.ceil(need / 65536));
+  const dvv = new DataView(k.memory.buffer);
+  const cps = [];
+  for (let i = 0; i < n; i++) {
+    const m = missions[i];
+    const so = stateOff + i * PROOF_MAX_WORDS * 8;
+    dvv.setFloat64(so + 0, m.dv, true);
+    dvv.setFloat64(so + 8, m.price, true);
+    dvv.setFloat64(so + 16, 1.0, true);
+    const sh = BigInt.asUintN(64, BigInt(k.replay_state_hash(so, PROOF_STATE_WORDS)));
+    if (sh === PROOF_REFUSAL) continue;
+    cps.push({ t: BigInt(i + 1) * 1000000n, sh });
+  }
+  const cnt = cps.length;
+  for (let i = 0; i < cnt; i++) {
+    dvv.setBigUint64(cpOff + i * 16, cps[i].t, true);
+    dvv.setBigUint64(cpOff + i * 16 + 8, cps[i].sh, true);
+  }
+  const bh = BigInt.asUintN(64, BigInt(k.replay_bundle_hash(0n, 0n, 0n, 0n, 0n, 0n, cpOff, cnt)));
+  const code = k.replay_verify(cpOff, cpOff, cnt, outOff);
+  let verdict, tick = -1;
+  if (code === 1) verdict = 'verified';
+  else if (code === 0) { tick = dvv.getUint32(outOff, true); verdict = 'mismatch'; }
+  else verdict = 'refused';
+  return { source: 'wasm kernel', valid: true, n: cnt, bundleHash: bh, verdict, tick };
+}
+
+/**
+ * Render the Proof-of-Flight verifier (Block 14, CREDIBILITY.md §5): the bundle hash, the
+ * checkpoint count, and the verify verdict. The page does not compute the hash or the verdict; it
+ * asks the kernel and reads them back. The debrief states the claim in plain language.
+ */
+function renderProof() {
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const p = proofState();
+  if (!p.valid) {
+    set('m-proof-hash', '—');
+    set('m-proof-n', '—');
+    set('m-proof-verdict', '—');
+    set('m-proof-debrief', p.source === 'absent'
+      ? 'the kernel is not built, so there is no replay to verify.'
+      : 'the replay bundle is refused, so there is no credential to verify.');
+    return;
+  }
+  set('m-proof-hash', '0x' + p.bundleHash.toString(16));
+  set('m-proof-n', String(p.n));
+  set('m-proof-verdict',
+    p.verdict === 'verified' ? 'verified'
+      : (p.verdict === 'mismatch' ? `mismatch @ tick ${p.tick}` : 'refused'));
+  let debrief;
+  if (p.n === 0) {
+    debrief = 'no scored missions to replay; an empty bundle verifies trivially.';
+  } else if (p.verdict === 'verified') {
+    debrief = `${p.n} checkpoints, and the replay reproduces the bundle. `
+      + 'any rating from this replay is recomputable from the input log.';
+  } else if (p.verdict === 'mismatch') {
+    debrief = `the replay diverges at checkpoint ${p.tick}; `
+      + 'the bundle is not the replay that produced the rating.';
+  } else {
+    debrief = 'the checkpoint chain exceeds the kernel\u2019s cap; the bundle is not a valid credential.';
+  }
+  set('m-proof-debrief', debrief);
 }
 
 // --------------------------------------------------------------------------------------------

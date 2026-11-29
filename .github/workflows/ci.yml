@@ -291,6 +291,14 @@ jobs:
       - name: e_par pareto boundary (the hypervolume is the kernel's)
         run: node tools/check-pareto.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The Proof-of-Flight verifier boundary, against the same binary: the state hash is deterministic
+      # and refuses a non-finite word and the word cap, the checkpoint hash distinguishes tick and
+      # state, the bundle hash is deterministic and changes when a field or a checkpoint is edited, the
+      # verifier accepts a matching replay, refuses at the first divergent tick, and refuses over the
+      # cap, and the design hash is stable. Static half in `shell-claims`.
+      - name: proof-of-flight verifier boundary (the replay bundle and verdict are the kernel's)
+        run: node tools/check-proof.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -604,6 +612,15 @@ jobs:
         run: node tools/check-pareto.mjs
       - name: e_par pareto verifier self-test (contracts, summary, refusal sound)
         run: node tools/check-pareto.mjs --selftest
+
+      # The Proof-of-Flight verifier (Block 14: CREDIBILITY.md §5, §4.3 rule 4). The bundle hash and
+      # the verify verdict are the kernel's, not a page-computed hash; the checkpoint chain is built
+      # from the archive's scored missions; the render shows the bundle hash, the count, and the
+      # verdict; and the debrief states the verifier refuses on divergence.
+      - name: "the proof-of-flight verifier - the replay bundle, checked"
+        run: node tools/check-proof.mjs
+      - name: proof-of-flight verifier self-test (chain, bundle, refusal sound)
+        run: node tools/check-proof.mjs --selftest
 
       # The Anomaly Drawer and logic rack (P5 Block 5: the failure-design and session layer). The
       # drawer cap is the kernel's (not a page-side rule), the anomaly is derived by the kernel (not
