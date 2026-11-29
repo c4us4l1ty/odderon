@@ -197,6 +197,26 @@
   <div id="measure-note" class="muted"></div>
 
   <div class="sep"></div>
+  <!-- Block 20: the playable session (§3.2, §3.3, §8). This is the game. The session console
+  shows the player's goal (the live contract), where they are in the mission loop (§3.2:
+  BRIEF → DESIGN → PREDICT → EXECUTE → DEBRIEF → RECORD), what to do now, and the session arc
+  (§3.3) the kernel derived from the outcomes. The session orchestrates the beats (game flow) but
+  every mechanical claim it displays is the kernel's: the arc, the contract, the price, the
+  achieved Δv, the score, and the ending are read back from the kernel. The page computes no arc,
+  no score, and no end rule of its own. -->
+  <h2>the session</h2>
+  <div class="muted" id="session-intro">a mission, flown inside a session. the loop is brief, design, predict, execute, debrief, record -- and the session arc rises through first contact, struggle, the moment it works, and the return. every number is the kernel's; your job is the judgement.</div>
+  <div class="row big" id="m-session-guide">a contract has arrived. read what it asks for, then set up the mission.</div>
+  <div class="row"><span>beat</span><span id="m-session-beat">brief</span></div>
+  <div class="row"><span>arc</span><span id="m-session-arc">—</span></div>
+  <div class="row"><span>missions</span><span id="m-session-missions">—</span></div>
+  <div class="row"><span>session</span><span id="m-session-end">—</span></div>
+  <div class="row big" id="m-session-onboard"></div>
+  <div class="pad-inputs">
+    <button id="session-advance" type="button">do the next thing</button>
+  </div>
+
+  <div class="sep"></div>
   <h2>the pad</h2>
   <div class="muted" id="pad-intro">fill the line from the checklist. the first load is under-specified on purpose.</div>
 
@@ -1881,6 +1901,10 @@ async function loadKernel() {
                     // and the awe value are the kernel's rules. The page writes the session's awe
                     // state and reads the verdict back; it computes no awe of its own.
                     'awe_verdict', 'awe_design_hash',
+                    // Block 20: the playable session (3.2, 3.3, 8). The session arc -- where the
+                    // player is in the arc and whether the session ends -- is the kernel's. The
+                    // page writes the missions' outcomes and the peak state and reads the arc back.
+                    'session_arc', 'session_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4742,6 +4766,38 @@ const city = { seed: 0 };
 // is the kernel's rule: aweState() writes them into linear memory and reads the verdict back.
 const awe = { designedSpent: 0, roomPresent: false, skyPresent: false, roomReturns: 0 };
 
+// The playable session (Block 20: §3.2, §3.3, §8). The mission loop is BRIEF → DESIGN → PREDICT →
+// EXECUTE → DEBRIEF → RECORD (§3.2), inside a session arc that rises through first contact →
+// struggle → the moment it works → a quiet return (§3.3). The page orchestrates the beats -- which
+// contract is live, what the player does next, what gates the next beat -- and that orchestration
+// is game flow, the same way the mission's Δv budget is a page input. But every mechanical claim
+// the session displays is the kernel's: the arc verdict (sessionState), the contract (cityState),
+// the price (missionPrice), the achieved Δv (missionFly), the score (missionScore), and the
+// ending (endingState) are all read back from the kernel. The page holds no arc counter, no score,
+// and no end rule of its own.
+//
+// `beat` is where the player is in the mission loop. `arc` is the kernel's session-arc verdict
+// (read back, never computed here). `peakFired` is whether the epistemic peak has fired, tracked
+// here as a session fact and folded into the arc the kernel derives.
+const session = {
+  // The mission-loop beat (§3.2): brief, design, predict, execute, debrief, record, ending.
+  beat: 'brief',
+  // The kernel's session-arc verdict, or null before it is read: { phase, missions, met, ends }.
+  arc: null,
+  // Whether the epistemic peak (§9.5) has fired in this session. A session fact the page tracks
+  // and hands to the kernel; the peak score itself is the kernel's.
+  peakFired: false,
+  // Whether the onboarding guidance (§8) is still showing. Cleared once the first mission is
+  // flown, so the guidance is the first session only.
+  onboarded: false,
+  // The session's mission count, for the arc inputs. The arc's own missions count is the kernel's
+  // (read back); this is the page's running tally of missions flown, handed to the kernel.
+  missions: 0,
+  // How many of those missions met their committed prediction. A page-side session fact, handed
+  // to the kernel; the kernel derives the arc from it.
+  met: 0,
+};
+
 /// Read the contract's parameters from the form. Inputs only -- no price, no Δv, no score.
 function readMissionInputs() {
   const num = (id, fallback) => {
@@ -5266,6 +5322,9 @@ function missionScore() {
   // The awe budget (10): the budget, the contrast, the overview, and the awe value are the kernel's
   // rules; the page only asks the kernel for the verdict on the session's awe state.
   renderAwe();
+  // The playable session (Block 20): re-render the console so the beat and the arc reflect the
+  // scored mission.
+  renderSession();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -5335,6 +5394,224 @@ function renderMission() {
   renderVisor();
   renderCity();
   renderAwe();
+  // The playable session (Block 20): the session console is the game. Render it whenever the
+  // mission state changes, so the beat and the arc reflect the latest outcome.
+  renderSession();
+}
+
+/**
+ * The session arc (Block 20, §3.3).
+ *
+ * Reads the kernel's session-arc verdict: where the player is in the arc (first contact →
+ * struggle → works → return) and whether the session should end on the designed ending. The page
+ * writes the session's outcomes -- the missions flown, how many met their prediction, and whether
+ * the peak has fired -- into linear memory and asks the kernel for the verdict. The page computes
+ * no arc and holds no end rule of its own: the arc is the kernel's, recomputable from the replay.
+ */
+function sessionState() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent', valid: false, arc: null, reason: 'no kernel' };
+
+  // The arc buffer: phase (u32), missions (u32), met (u32), ends_session (u32) -- 16 bytes.
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = 4 * 4;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, arc: null, reason: 'memory grow failed' }; }
+  }
+  const dv = new DataView(mem.buffer);
+  const outOff = base;
+
+  // The kernel derives the arc from the session's outcomes. The missions and met counts are page
+  // session facts (the player's history); the arc verdict is the kernel's rule.
+  const rc = k.session_arc(session.missions, session.met, session.peakFired ? 1 : 0, outOff);
+  if (rc !== 4) {
+    return { source: 'wasm kernel', valid: false, arc: null, reason: 'arc refused' };
+  }
+  const arc = {
+    phase: dv.getUint32(outOff, true),
+    missions: dv.getUint32(outOff + 4, true),
+    met: dv.getUint32(outOff + 8, true),
+    ends: dv.getUint32(outOff + 12, true) === 1,
+  };
+  return { source: 'wasm kernel', valid: true, arc };
+}
+
+/**
+ * The session console (Block 20, §3.2, §3.3, §8) -- the playable layer.
+ *
+ * This is the game. It shows the player's goal (the live contract), where they are in the mission
+ * loop (§3.2: BRIEF → DESIGN → PREDICT → EXECUTE → DEBRIEF → RECORD), what to do now, and the
+ * session arc (§3.3) the kernel derived from the outcomes. The session orchestrates the beats --
+ * which contract is live, what gates the next beat -- but every mechanical claim it displays is
+ * the kernel's: the arc (sessionState), the contract (cityState), the price (missionPrice), the
+ * achieved Δv (missionFly), the score (missionScore), and the ending (endingState) are read back
+ * from the kernel. The page computes no arc, no score, and no end rule of its own.
+ *
+ * Onboarding (§8): the first session is guided -- the console states each beat in plain language,
+ * with no jargon (§8: "deliberately absent: any mention of delta-v, orbit, apogee, TWR, or the
+ * word 'tutorial'"). The guidance clears once the first mission is flown.
+ */
+function renderSession() {
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const arcRes = sessionState();
+  session.arc = arcRes.valid ? arcRes.arc : null;
+
+  // The beat name and the "what to do now" guidance, in plain language (§8).
+  const beatGuide = {
+    brief: 'a contract has arrived. read what it asks for, then set up the mission.',
+    design: 'set the mission to meet the contract, and price it.',
+    predict: 'commit a prediction -- how likely the mission meets its budget -- before you fly.',
+    execute: 'fly the mission. the achieved Δv is the kernel\'s, from the launch.',
+    debrief: 'score your prediction against what actually happened. the debrief is about you.',
+    record: 'the mission is recorded. the ledger and the bundle recompute from it.',
+    ending: 'the session ends here -- a designed exit, and one open loop.',
+  };
+  const beatNames = {
+    brief: 'brief', design: 'design', predict: 'predict',
+    execute: 'execute', debrief: 'debrief', record: 'record', ending: 'the ending',
+  };
+
+  set('m-session-beat', beatNames[session.beat] || '—');
+  set('m-session-guide', beatGuide[session.beat] || '');
+
+  // The arc: the kernel's verdict on where the session is.
+  if (arcRes.valid && session.arc) {
+    const phaseNames = ['first contact', 'struggle', 'it works', 'the return'];
+    set('m-session-arc', phaseNames[session.arc.phase] || '—');
+    set('m-session-missions', `${session.arc.missions} flown, ${session.arc.met} met`);
+    set('m-session-end', session.arc.ends ? 'the session ends on the designed ending' : 'the session continues');
+  } else {
+    set('m-session-arc', '—');
+    set('m-session-missions', '—');
+    set('m-session-end', arcRes.source === 'absent'
+      ? 'the kernel is not built, so there is no session arc.'
+      : 'the session arc refused the session state.');
+  }
+
+  // The onboarding note (§8): guided until the first mission is flown.
+  if (!session.onboarded) {
+    set('m-session-onboard', 'your first session: read the contract, set the mission, commit a ' +
+      'prediction, fly it, and read the debrief. the numbers are the kernel\'s -- your job is the judgement.');
+  } else {
+    set('m-session-onboard', '');
+  }
+}
+
+/**
+ * Advance the session one beat (Block 20, §3.2).
+ *
+ * The primary "do it" control. It performs the current beat's action -- calling the kernel-backed
+ * mission function that owns that beat's mechanic -- and, if the action succeeded, moves to the
+ * next beat. The gating is the session's orchestration (game flow); the action's result is the
+ * kernel's. A beat whose prerequisite is not met does not advance and states why.
+ *
+ * brief → design → predict → execute → debrief → record → (brief for a new mission, or ending).
+ */
+function sessionAdvance() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
+  switch (session.beat) {
+    case 'brief':
+      // The brief is the contract itself, already shown. Move to design.
+      session.beat = 'design';
+      renderSession(); renderMission();
+      note('the contract is set. set the mission to meet it and price it.');
+      break;
+    case 'design': {
+      // The design beat's action: price the contract (the kernel's price model, §12.1).
+      const p = missionPrice();
+      if (!p.valid) {
+        note('the contract could not be priced -- check the mission inputs.');
+        return;
+      }
+      session.beat = 'predict';
+      renderSession(); renderMission(); renderEconomy();
+      note(`the contract is priced at ${p.price.toFixed(0)} mcu. commit a prediction before you fly.`);
+      break;
+    }
+    case 'predict': {
+      // The predict beat's action: commit the prediction (frozen, §3.2 rule 2).
+      const c = missionCommit();
+      if (!c) {
+        note('commit a prediction -- a probability between 0 and 1 -- before you can fly.');
+        return;
+      }
+      session.beat = 'execute';
+      renderSession(); renderMission();
+      note('the prediction is committed and frozen. fly the mission.');
+      break;
+    }
+    case 'execute': {
+      // The execute beat's action: fly the mission (the achieved Δv is the kernel's).
+      const dv = missionFly();
+      if (dv === null) {
+        note('the launch was refused, so there is no achieved Δv. fix the launch and fly again.');
+        return;
+      }
+      session.beat = 'debrief';
+      renderSession(); renderMission();
+      note(`the mission flew: ${dv.toFixed(3)} km/s achieved. score your prediction.`);
+      break;
+    }
+    case 'debrief': {
+      // The debrief beat's action: score the prediction (the kernel's log score, §4.3). This also
+      // records the mission and recomputes the ledger, the peak, and the ending.
+      const score = missionScore();
+      if (score === null) {
+        note('the prediction cannot be scored yet -- fly the mission first.');
+        return;
+      }
+      // The mission is scored and recorded. Update the session's outcome tally (page session
+      // facts, handed to the kernel for the arc) and check whether the peak fired.
+      session.missions += 1;
+      const met = missionState.achievedDv >= missionState.dvBudget ? 1 : 0;
+      session.met += met;
+      // The onboarding note (§8) clears once the first mission has been flown and scored: the
+      // player has met the loop, so the guidance steps back and the ledger takes over.
+      session.onboarded = true;
+      // The peak: the epistemic peak fires when the session's peak score crosses its threshold.
+      // The peak score is the kernel's (peakState); the page reads whether it fired.
+      const peak = peakState();
+      if (peak && peak.valid && peak.goldenHour) session.peakFired = true;
+      session.beat = 'record';
+      renderSession(); renderMission(); renderEssence(); renderMirror(); renderPeak();
+      renderEnding(); renderEidos(); renderPareto(); renderProof(); renderEconomy();
+      renderCompany(); renderVisor(); renderCity(); renderAwe(); openAnomaly();
+      note(`scored: ${score.toFixed(4)}. the mission is recorded; the ledger recomputes from it.`);
+      break;
+    }
+    case 'record': {
+      // The record beat: the mission is already recorded (missionScore did it). Move to the next
+      // mission, or to the ending if the arc says the session ends.
+      const arc = sessionState();
+      if (arc.valid && arc.arc && arc.arc.ends) {
+        session.beat = 'ending';
+        renderSession(); renderEnding();
+        note('the session arc is complete. the ending is the kernel\'s, from the session\'s records.');
+      } else {
+        // A new mission: a fresh contract from the city.
+        city.seed += 1;
+        missionState.price = null;
+        missionState.committed = null;
+        missionState.achievedDv = null;
+        missionState.score = null;
+        session.beat = 'brief';
+        renderCity(); renderMission(); renderSession();
+        note('a new contract has arrived. the session continues.');
+      }
+      break;
+    }
+    case 'ending': {
+      // The ending is the kernel's (endingState). The session is over.
+      note('the session has ended on the kernel\'s designed ending. start a new session to play again.');
+      break;
+    }
+    default:
+      session.beat = 'brief';
+      renderSession();
+  }
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -8051,6 +8328,13 @@ $('awe-request').addEventListener('click', () => {
   renderAwe();
 });
 
+// Block 20 (3.2, 3.3, 8): the session console's primary control. "do the next thing" advances the
+// mission loop one beat, performing the current beat's kernel-backed action and moving on if it
+// succeeded. The session orchestrates the beats (game flow); the action's result is the kernel's.
+$('session-advance').addEventListener('click', () => {
+  sessionAdvance();
+});
+
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
 // rack exports; the anomaly resolve buttons are delegated, because the drawer list is rendered
 // dynamically and a per-button listener would not survive a re-render.
@@ -8217,6 +8501,10 @@ loadKernel().then(() => {
   // The contract. Render the mission panel so it is present from the first frame; the price is the
   // kernel's, computed on demand, so the panel is correct before any contract is authored.
   renderMission();
+  // The playable session (Block 20). Render the session console from the first frame so the game is
+  // present before any action: the beat starts at brief, the arc is the kernel's from the empty
+  // session, and the onboarding guidance (§8) shows until the first mission is flown.
+  renderSession();
   // The archive. Restore the persisted verified replay (§9.2: the save is an input log, so it always
   // exists) BEFORE the drawer — the anomaly drawer derives anomalies from the archive, so the archive
   // must be in place before the drawer state is loaded and rendered.
