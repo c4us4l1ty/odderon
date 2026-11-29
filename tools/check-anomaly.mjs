@@ -244,8 +244,17 @@ function selftest() {
 
   const archive = [];
   const anomalyState = { elo: 1000.0, open: [], rack: [] };
+  // Grow the shim memory to cover the page's kernelScratch offset (4 MB + 256 KB scratch).
+  while (mem.buffer.byteLength < 4 * 1024 * 1024 + 256 * 1024) mem.grow(256);
+
   const fnSource = [
-    // The page's persistence and render helpers are stubbed: saveAnomalyState writes to localStorage
+    "function kernelScratch(bytes) {",
+    "  const k = kernelState.module;",
+    "  if (!k || !k.memory) return null;",
+    "  const off = 4 * 1024 * 1024;",
+    "  if (k.memory.buffer.byteLength < off + bytes) return null;",
+    "  return { dv: new DataView(k.memory.buffer), off: off };",
+    "}",    // The page's persistence and render helpers are stubbed: saveAnomalyState writes to localStorage
     // (not available in the sandbox), loadAnomalyState reads it back (no-op on first run), and the
     // render functions touch the DOM ($ is already stubbed). The logic under test -- open, resolve,
     // compile, fire -- is the page's own, calling the kernel's exports.
