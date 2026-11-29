@@ -546,6 +546,21 @@ jobs:
       - name: protege-session verifier self-test
         run: node tools/check-protege-session.mjs --selftest
 
+      # Block 24: the survey, museum, and causal mail IN THE SESSION (bible §11.1, §11.2, §11.4).
+      # Each standalone panel (check-survey, check-museum, check-causal-mail) is fully kernel-backed,
+      # but the session loop did not trigger them -- the player could not search a cone of sky, view
+      # the career as a place, or check the sky for peer messages from the playable game. This gate
+      # verifies the session wiring: three buttons in the session console, gated by the right
+      # conditions (kernel loaded for survey/mail, archive non-empty for museum), wired to session
+      # functions that read the kernel's readings and present them in the session context. None of
+      # the three advance the session beat -- they are readings of the sky and the career. The page
+      # computes no cone math, no gallery layout, and no light-time; the kernel owns all three.
+      - name: the survey, museum, and mail are wired into the session
+        run: node tools/check-panels-session.mjs
+
+      - name: panels-session verifier self-test
+        run: node tools/check-panels-session.mjs --selftest
+
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
       # substitute schedule when the kernel is absent. This is the gate that makes the orbital mission's
