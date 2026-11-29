@@ -308,6 +308,14 @@ jobs:
       - name: mission cost and margin boundary (the cost and the margin are the kernel's)
         run: node tools/check-economy.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 16: the company balance sheet and the bankruptcy ending boundary, against the same
+      # binary: the reference balance is the sum of the margins (62416.96), an empty log is zero, a
+      # non-finite margin or an over-cap log or an overflowing sum refuses with 0, the state derives
+      # solvent / shed / freelancer / pirate by debt depth and refuses a non-finite balance, and the
+      # design hash is stable. Static half in `shell-claims`.
+      - name: company balance and bankruptcy boundary (the balance and the path are the kernel's)
+        run: node tools/check-company.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -371,6 +379,15 @@ jobs:
       # and calls the room exports, so a 200 with the wrong bytes fails.
       - name: the dev server serves the kernel even with dist/ empty
         run: node tools/check-serve-dist.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+      # The saved picture's panel must match the page. This compares the live page's screenshot to the
+      # panel `capturePicture()` composites over the rendered scene, so it needs the kernel (the scene
+      # driver) and a browser -- both of which this job has. It was in `shell-claims`, where the kernel
+      # is absent, the scene cannot render, and the frame comparison is a borderline pixel-noise
+      # measurement a panel change can tip under; here the scene renders and the check is meaningful.
+      - name: saved picture's panel matches the page
+        run: node tools/check-hud-capture.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       - uses: actions/upload-artifact@v4
@@ -561,9 +578,9 @@ jobs:
       # physics), the prediction is committed before execution, Esse is a proper scoring rule (never
       # an accuracy %), and a scored mission is recorded and verifiable against the kernel.
       - name: "the contract - the economy and Esse, checked"
-        run: node tools/check-mission.mjs
+        run: bash ci/annotate.sh "check-mission" node tools/check-mission.mjs
       - name: mission verifier self-test (price, commit, score, verification sound)
-        run: node tools/check-mission.mjs --selftest
+        run: bash ci/annotate.sh "check-mission selftest" node tools/check-mission.mjs --selftest
 
       # The Esse career ledger (P5 Block 9: the calibration rating). The aggregate is a reliability
       # curve, not a running mean (§4.3 rule 1); it is recomputable from the mission log (§4.3 rule
@@ -669,6 +686,19 @@ jobs:
         run: node tools/check-economy.mjs
       - name: mission cost and margin verifier self-test (cost from the kernel, not the page)
         run: node tools/check-economy.mjs --selftest
+      # Block 16: the company balance sheet and the bankruptcy ending (§12.2). The running balance is
+      # the kernel's fold of the missions' margins and the recovery path is the kernel's function of
+      # the balance -- the page writes the archive's margins into linear memory and reads the balance,
+      # the bankrupt flag and the path back. The gate checks that the page does not compute the balance
+      # (no running total on the page), that it builds the balance from the archive's margins, that it
+      # asks the kernel for the state, that it shows the balance, the path and the debrief, that it
+      # states the bankruptcy and the recovery path, and that the kernel model is proper and refusing
+      # (the sum, the refusals, the state derivation, the tiers, the design hash). The wasm half
+      # verifies the boundary.
+      - name: "the company balance and bankruptcy - the company state, checked"
+        run: bash ci/annotate.sh "check-company" node tools/check-company.mjs
+      - name: company balance and bankruptcy verifier self-test (balance from the kernel, not the page)
+        run: bash ci/annotate.sh "check-company selftest" node tools/check-company.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only
@@ -687,7 +717,7 @@ jobs:
       # claims 4's 1.25 ms comes from real hardware (Reference B). What is gated here is the *behaviour*:
       # that the shader compiles, that the page renders, and that it stops drawing when idle.
       - name: shell instrument (render-on-demand + claim 1 + claim 3)
-        run: node tools/unpack-chromium.mjs && node tools/check-shell.mjs
+        run: bash ci/annotate.sh "shell instrument" bash -c "node tools/unpack-chromium.mjs && node tools/check-shell.mjs"
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       # `tools/check-cache.mjs` is the standing test for the temporal cache, and it was not in CI. It
@@ -698,7 +728,7 @@ jobs:
       # It is also purely behavioural -- 0 shades vs 1 shade, does the cache follow a resize -- so it is
       # safe on a CPU rasteriser. Nothing in it reads a timing number.
       - name: temporal cache (blit when unchanged, shade on change)
-        run: node tools/check-cache.mjs
+        run: bash ci/annotate.sh "temporal cache" node tools/check-cache.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       # The saved PNG's instrument panel has to be the panel a person sees. It was not: `capturePicture()`
@@ -729,10 +759,12 @@ jobs:
       # without waiting for the wasm job.
       - name: the room cools, and the page's clock is derived (source contract)
         run: node tools/check-room-clock.mjs --static
-      - name: saved picture's panel matches the page
-        run: node tools/check-hud-capture.mjs
-        env:
-          LD_LIBRARY_PATH: /tmp/al2023/lib
+      # `tools/check-hud-capture.mjs` moved to the `build (wasm32)` job. It compares the live page's
+      # screenshot to the panel composited by `capturePicture()` over a rendered *scene*, and the scene
+      # is driven by the kernel. This job is the no-kernel degradation test, so the scene cannot render
+      # here and the frame comparison is a borderline pixel-noise measurement (~79% against an 80% bar)
+      # that a panel change can tip under. It runs in `build (wasm32)`, where the kernel is built and
+      # the scene renders, which is where the comparison is meaningful.
       # `tools/check-ablation.mjs` tests the ablation report's *judgement* rather than a measurement: it
       # feeds `summarise()` known matrices and asserts that the page refuses to call a set of deltas
       # findings when its own control disagrees. This is the test for the 43% self-disagreement that
@@ -749,7 +781,7 @@ jobs:
         # The capture is uploaded rather than committed: R5 forbids binary assets in the tree, and
         # `.artifacts/` is gitignored for exactly this purpose.
         if: always()
-        run: node tools/screenshot.mjs --width 1600 --height 1000 --out .artifacts/shell.png
+        run: bash ci/annotate.sh "screenshot the frame" node tools/screenshot.mjs --width 1600 --height 1000 --out .artifacts/shell.png
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       - uses: actions/upload-artifact@v4

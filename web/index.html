@@ -356,6 +356,13 @@
   <div class="row"><span>propellant (kg)</span><span id="m-economy-prop">—</span></div>
   <div class="row"><span>balance sheet (mcu)</span><span id="m-economy-margin">—</span></div>
   <div class="row big" id="m-economy-debrief">no mission costed yet.</div>
+  <!-- Block 16: the company balance sheet and the bankruptcy ending (§12.2). The running balance is
+  the kernel's fold of the missions' margins, and the recovery path is the kernel's function of the
+  balance. The page writes the archive's margins into the kernel and reads the balance, the bankrupt
+  flag and the path back; it holds no running total and no bankruptcy rule. -->
+  <div class="row"><span>company balance (mcu)</span><span id="m-company-balance">—</span></div>
+  <div class="row"><span>company path</span><span id="m-company-path">—</span></div>
+  <div class="row big" id="m-company-debrief">no company balance yet.</div>
   <div class="muted" style="margin-top:6px">the Esse ledger (§4.3): the calibration rating aggregated over your scored missions — a reliability curve, not an average. the kernel owns the aggregate; the page writes the mission log and reads the rating back.</div>
   <div class="row"><span>essence · N</span><span id="m-essence-n">—</span></div>
   <div class="row"><span>essence · mean log score</span><span id="m-essence-mean">—</span></div>
@@ -1803,6 +1810,12 @@ async function loadKernel() {
                     // linear memory and reads the cost and the margin back. The balance sheet is not a
                     // page-side subtraction.
                     'mission_cost', 'mission_margin', 'economy_design_hash',
+                    // Block 16: the company balance sheet and the bankruptcy ending (§12.2). The
+                    // running balance is the kernel's fold of the missions' margins, and the recovery
+                    // path is the kernel's function of the balance -- the page writes the archive's
+                    // margins into linear memory and reads the balance, the bankrupt flag and the path
+                    // back. It holds no running total and no bankruptcy rule.
+                    'company_balance', 'company_state', 'company_design_hash',
                     // P5 Block 5: the Anomaly Drawer and the logic rack. The E_an rating, the drawer
                     // cap, and the rack rule are the kernel's -- the page writes the mission's raw
                     // facts and a sensor reading into the kernel's memory and reads the results back.
@@ -4739,6 +4752,93 @@ function renderEconomy() {
   set('m-economy-debrief', parts.join('  '));
 }
 
+/**
+ * The company balance sheet and the bankruptcy state, §12.2.
+ *
+ * Reads each mission's margin from the archive, writes them into linear memory, and folds them in
+ * the kernel: the running balance is the kernel's sum, never a page-side total. Then asks the
+ * kernel for the state at that balance -- the recovery path and the bankrupt flag -- which are a
+ * function of the balance, not a page-side rule. The page computes no balance, no bankruptcy and
+ * no path of its own.
+ */
+function companyState() {
+  const k = kernelState.module;
+  if (!k || !k.memory) return { source: 'absent', valid: false, balance: NaN, pathCode: null, bankrupt: false };
+
+  // The margin log: each scored mission's balance sheet (price − cost). A mission with no finite
+  // margin is skipped, the same way the Esse ledger skips an unscored mission -- the balance is a
+  // function of the margins that exist, not of a page-side tally.
+  const margins = [];
+  for (const e of archive) {
+    if (e.type !== 'mission' || !e.readings) continue;
+    const m = e.readings.margin;
+    if (m === null || m === undefined || !Number.isFinite(m)) continue;
+    margins.push(m);
+  }
+  const n = margins.length;
+
+  // Write the margins into the kernel's memory past its data segments, growing the memory if the
+  // log is large. The buffers are laid out: margins[n], balance[1], state[2].
+  const mem = k.memory;
+  const pageBytes = 65536;
+  const need = n * 8 + 1 * 8 + 2 * 4;
+  const base = mem.buffer.byteLength;
+  const pages = Math.ceil(need / pageBytes);
+  if (pages > 0) {
+    try { mem.grow(pages); } catch (err) { return { source: 'wasm kernel', valid: false, balance: NaN, pathCode: null, bankrupt: false }; }
+  }
+  // The grow replaces the backing buffer, so the DataView is created after it.
+  const dv = new DataView(mem.buffer);
+  const marginsOff = base;
+  const balanceOff = marginsOff + n * 8;
+  const stateOff = balanceOff + 8;
+  for (let i = 0; i < n; i++) {
+    dv.setFloat64(marginsOff + i * 8, margins[i], true);
+  }
+  if (k.company_balance(marginsOff, n, balanceOff) !== 1) {
+    return { source: 'wasm kernel', valid: false, balance: NaN, pathCode: null, bankrupt: false, reason: 'balance refused' };
+  }
+  const balance = dv.getFloat64(balanceOff, true);
+  if (k.company_state(balance, stateOff) !== 2) {
+    return { source: 'wasm kernel', valid: false, balance: NaN, pathCode: null, bankrupt: false, reason: 'state refused' };
+  }
+  const pathCode = dv.getUint32(stateOff, true);
+  return { source: 'wasm kernel', valid: true, balance, pathCode, bankrupt: dv.getUint32(stateOff + 4, true) === 1 };
+}
+
+/**
+ * Render the company balance sheet and the bankruptcy state (Block 16, §12.2): the running
+ * balance, the path the company is on, and the debrief. The page does not compute the balance or
+ * the path; it asks the kernel and reads them back. The debrief states whether the company is
+ * solvent or bankrupt, and on which recovery path -- the two outcomes §12.2 promises.
+ */
+function renderCompany() {
+  const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  const PATH_NAMES = { 0: 'rocket company', 1: 'backyard shed', 2: 'freelancer', 3: 'pirate' };
+  const c = companyState();
+  if (!c.valid) {
+    set('m-company-balance', '—');
+    set('m-company-path', '—');
+    set('m-company-debrief', c.source === 'absent'
+      ? 'the kernel is not built, so there is no company balance.'
+      : 'the company balance refused the margin log.');
+    return;
+  }
+  set('m-company-balance', f(c.balance, 0));
+  set('m-company-path', PATH_NAMES[c.pathCode] || '—');
+  let debrief;
+  if (!c.bankrupt) {
+    debrief = `the company's balance is ${f(c.balance, 0)} mcu — solvent, on the rocket company. ` +
+      `bankruptcy is recoverable: a negative balance moves you to a recovery path, and a profitable ` +
+      `mission again returns you here.`;
+  } else {
+    debrief = `the company's balance is ${f(c.balance, 0)} mcu — bankrupt, on the ${PATH_NAMES[c.pathCode]}. ` +
+      `you keep your knowledge and your Akashi; only the balance sheet is lost.`;
+  }
+  set('m-company-debrief', debrief);
+}
+
 /// Commit the prediction: the probability the mission meets its Δv budget. Frozen at the instant
 /// of commitment -- a prediction cannot be retro-fitted after the sim advances (§4.3 rule 2). The
 /// commitment is a pure input; the score is the kernel's, computed later against the achieved Δv.
@@ -4816,6 +4916,7 @@ function missionScore() {
   renderPareto();
   renderProof();
   renderEconomy();
+  renderCompany();
   // The mission may have diverged enough to open an anomaly in the drawer (§7.3). The kernel derives
   // the anomaly from the mission's raw facts and the drawer cap is the kernel's; the page only asks
   // whether it opened. A mission that did not diverge, or a full drawer, opens nothing.
@@ -4844,6 +4945,11 @@ function recordMission() {
       price: missionState.price,
       dv: missionState.achievedDv,
       score: missionState.score,
+      // The mission's balance sheet (§12.1), the kernel's price − cost. Stored so the company
+      // balance (§12.2) is a function of the verified replay, not of the page's current state: a
+      // verifier re-derives the margin from the archived price and mission parameters and confirms
+      // it matches. The page computes no margin of its own -- economyState asks the kernel.
+      margin: economyState().margin,
     },
   };
   return archivePush(entry);
@@ -4876,6 +4982,7 @@ function renderMission() {
   renderPareto();
   renderProof();
   renderEconomy();
+  renderCompany();
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
