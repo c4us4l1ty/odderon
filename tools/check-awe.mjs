@@ -41,6 +41,7 @@ import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
 const KERNEL = new URL("../crates/odderon-astro/src/awe.rs", import.meta.url);
+const WASM_ABI = new URL("../crates/odderon-dmath-wasm/src/lib.rs", import.meta.url);
 
 /** Strip comments so documentation about the verdict does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -153,6 +154,45 @@ check("the kernel awe model is proper and refusing", (rust) => {
 });
 
 /**
+ * The ABI layout discipline: every f64 field is 8-byte aligned, every u32 field is 4-byte aligned.
+ *
+ * A regression guard. The awe verdict interleaves f64 and u32 fields, and an f64 written at a
+ * 4-mod-8 offset is misaligned -- Rust UB via `from_raw_parts_mut`, and a trap on some
+ * architectures. The layout must group the two f64 fields first (contrast at byte 0, awe_value at
+ * byte 8), then the three u32 fields (16, 20, 24). This check pins that layout in the wasm writer
+ * AND the page reader, so a future reorder that puts an f64 at offset 20 fails here.
+ */
+check("the ABI layout keeps every f64 field 8-byte aligned", (_arg) => {
+  const wasm = liveRust(readFileSync(WASM_ABI, "utf8"));
+  // The writer's f64 offsets. The slice is written as `from_raw_parts_mut((out_off + N) as *mut
+  // f64` or `from_raw_parts_mut(out_off as *mut f64`; capture the literal offset (default 0).
+  const f64Offsets = [...wasm.matchAll(/from_raw_parts_mut\(\(?out_off(?: \+ ([0-9]+))?\)? as \*mut f64/g)]
+    .map((m) => (m[1] !== undefined ? parseInt(m[1], 10) : 0));
+  for (const off of f64Offsets) {
+    if (off % 8 !== 0) throw new Error(`the wasm writer places an f64 at offset ${off}, which is not 8-byte aligned`);
+  }
+  // The writer's u32 offsets.
+  const u32Offsets = [...wasm.matchAll(/from_raw_parts_mut\(\(?out_off \+ ([0-9]+)\)? as \*mut u32/g)]
+    .map((m) => parseInt(m[1], 10));
+  for (const off of u32Offsets) {
+    if (off % 4 !== 0) throw new Error(`the wasm writer places a u32 at offset ${off}, which is not 4-byte aligned`);
+  }
+  // The reader (page) must read f64 only at 8-aligned offsets and u32 only at 4-aligned offsets.
+  const src = liveSource(readFileSync(PAGE, "utf8"));
+  const state = fnBody(src, "aweState");
+  const readerF64 = [...state.matchAll(/getFloat64\(outOff(?: \+ ([0-9]+))?, true\)/g)]
+    .map((m) => (m[1] !== undefined ? parseInt(m[1], 10) : 0));
+  for (const off of readerF64) {
+    if (off % 8 !== 0) throw new Error(`the page reads an f64 at offset ${off}, which is not 8-byte aligned`);
+  }
+  const readerU32 = [...state.matchAll(/getUint32\(outOff \+ ([0-9]+), true\)/g)]
+    .map((m) => parseInt(m[1], 10));
+  for (const off of readerU32) {
+    if (off % 4 !== 0) throw new Error(`the page reads a u32 at offset ${off}, which is not 4-byte aligned`);
+  }
+});
+
+/**
  * The exports the verdict depends on. `awe_verdict` derives the contrast, the budget, the overview,
  * and the awe value from the session's awe state; `awe_design_hash` pins the awe constants. The
  * boundary must be physical: the contrast is the sky's minus the room's when both are present and
@@ -182,10 +222,10 @@ function verifyExports(ex) {
       rc,
       verdict: {
         contrast: dv.getFloat64(off, true),
-        permitsDesigned: dv.getUint32(off + 8, true) === 1,
-        designedSpent: dv.getUint32(off + 12, true),
-        overviewEarned: dv.getUint32(off + 16, true) === 1,
-        aweValue: dv.getFloat64(off + 20, true),
+        aweValue: dv.getFloat64(off + 8, true),
+        permitsDesigned: dv.getUint32(off + 16, true) === 1,
+        designedSpent: dv.getUint32(off + 20, true),
+        overviewEarned: dv.getUint32(off + 24, true) === 1,
       },
     };
   };
@@ -276,10 +316,10 @@ function selftest() {
       const overview = contrast >= 5.0 && roomReturns > 0 ? 1 : 0;
       const value = contrast * (designedSpent === 0 ? 2.0 : 1.0);
       dv.setFloat64(outOff, contrast, true);
-      dv.setUint32(outOff + 8, permits, true);
-      dv.setUint32(outOff + 12, designedSpent, true);
-      dv.setUint32(outOff + 16, overview, true);
-      dv.setFloat64(outOff + 20, value, true);
+      dv.setFloat64(outOff + 8, value, true);
+      dv.setUint32(outOff + 16, permits, true);
+      dv.setUint32(outOff + 20, designedSpent, true);
+      dv.setUint32(outOff + 24, overview, true);
       return 5;
     },
     awe_design_hash: () => 888n,
