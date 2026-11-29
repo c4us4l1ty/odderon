@@ -3466,12 +3466,7 @@ const SESSION_ARC_U32S: usize = 4;
 /// `out_off + 4`), met (u32 at `out_off + 8`), ends_session (u32 at `out_off + 12`). Returns 4
 /// on success, 0 on refusal (the page must treat 0 as "no arc," not read a partial result).
 #[unsafe(no_mangle)]
-pub extern "C" fn session_arc(
-    missions: u32,
-    met: u32,
-    peak_fired: u32,
-    out_off: u32,
-) -> u32 {
+pub extern "C" fn session_arc(missions: u32, met: u32, peak_fired: u32, out_off: u32) -> u32 {
     let a = odderon_astro::session::session_arc(missions, met, peak_fired != 0);
     // A refusal is a refusal: the kernel returns a refused arc (an out-of-range phase code), and
     // the ABI reports 0. The arc is total over valid inputs, but the check is the contract.

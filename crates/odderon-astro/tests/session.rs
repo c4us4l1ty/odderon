@@ -3,7 +3,7 @@
 //! recomputable from the replay.
 
 use odderon_astro::session::{
-    session_arc, session_design_hash, ARC_COMPLETE_MISSIONS, SessionPhase,
+    session_arc, session_design_hash, SessionPhase, ARC_COMPLETE_MISSIONS,
 };
 
 #[test]
@@ -38,7 +38,10 @@ fn meeting_every_prediction_turns_the_arc_to_works() {
     // §3.3: the player has met every prediction so far. The arc has turned — the moment it works.
     let a = session_arc(1, 1, false);
     assert_eq!(a.phase, SessionPhase::Works);
-    assert!(!a.ends_session, "the works phase is not the end — the quiet return is still to come");
+    assert!(
+        !a.ends_session,
+        "the works phase is not the end — the quiet return is still to come"
+    );
 }
 
 #[test]

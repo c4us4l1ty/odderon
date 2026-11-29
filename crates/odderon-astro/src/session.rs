@@ -31,8 +31,6 @@
 //! "two or three missions, or one large one." The bound is pinned and folded into
 //! [`session_design_hash`], so an arc computed under different rules is detectable.
 
-use odderon_dmath::is_finite;
-
 // =============================================================================================
 // The pinned constants
 // =============================================================================================
@@ -103,7 +101,7 @@ impl SessionArc {
     pub fn is_refused(self) -> bool {
         // The phase code must be one of the four; the counts are u32 and always finite. The check
         // is the contract: a phase code outside the enum is a refusal, not a phase.
-        !(self.phase.code() <= 3)
+        self.phase.code() > 3
     }
 }
 
