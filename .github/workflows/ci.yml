@@ -324,6 +324,13 @@ jobs:
       - name: visor and adaptive help boundary (the mode and the help are the kernel's)
         run: node tools/check-visor.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # The city (quest board) boundary, against the same binary: a contract is generated
+      # deterministically from a seed and the company's path code, the same seed and path give the
+      # same contract, different paths modulate the generation, an invalid path code refuses with 0,
+      # the channel is one of the four, and the design hash is stable. Static half in `shell-claims`.
+      - name: city contract generation boundary (the contract is the kernel's)
+        run: node tools/check-city.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
       # caps at five, the E_an rating moves by the kernel's duel-style Elo (weighted by depth and
@@ -720,6 +727,10 @@ jobs:
         run: bash ci/annotate.sh "check-visor" node tools/check-visor.mjs
       - name: visor and adaptive help verifier self-test (the mode and the help from the kernel, not the page)
         run: bash ci/annotate.sh "check-visor selftest" node tools/check-visor.mjs --selftest
+      - name: city quest board verifier (the contract is the kernel's, not a page draw)
+        run: bash ci/annotate.sh "check-city" node tools/check-city.mjs
+      - name: city quest board verifier self-test (the contract from the kernel, not the page)
+        run: bash ci/annotate.sh "check-city selftest" node tools/check-city.mjs --selftest
       # On 2026-11-24 this job failed on a condition the page handles correctly: the optional wasm
       # artifact is absent on a clean checkout, the browser logs a 404, and `tools/screenshot.mjs` treats
       # any console error as an untrustworthy frame. The capture now exempts that one error -- but only

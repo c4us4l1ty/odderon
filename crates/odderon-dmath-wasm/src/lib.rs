@@ -3060,6 +3060,18 @@ pub extern "C" fn proof_design_hash() -> u64 {
 //   `outcomes_off`, folds the trailing run of identical failures, and writes the `HelpState` to
 //   `out_off` as 3 u32: `[stuck, kind, streak]`. Returns 3 on success, 0 if `n` exceeds the cap.
 // * `visor_design_hash` pins the visor and help constants (the stuck and escalation thresholds).
+//
+// Block 18 extends the layer into §11.1 — the city is the quest board. The contract generation
+// exports are:
+//
+// * `contract_generate` takes a `seed` (u64) and the company's path code (u32: `0` = rocket
+//   company, `1` = backyard shed, `2` = freelancer, `3` = pirate — Block 16's economic state),
+//   generates a contract deterministically, and writes it to `out_off` as 5 f64 followed by a
+//   u32 channel code: `[dv_km_s, mass_kg, risk, window_days, price_mcu]` then `channel`. Returns
+//   6 on success, 0 on refusal (an invalid path code or a non-finite price — the page treats 0 as
+//   "no contract").
+// * `city_design_hash` pins the city/contract model's constants (the reference centres, range
+//   half-widths, path modulation multipliers, and channel thresholds).
 
 /// The number of f64 fields written by [`mission_cost`]: the propellant mass, the three cost
 /// components, and the total.
@@ -3259,6 +3271,69 @@ pub extern "C" fn help_state(outcomes_off: u32, n: u32, out_off: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn visor_design_hash() -> u64 {
     odderon_astro::visor::visor_design_hash()
+}
+
+// =============================================================================================
+// The city is the quest board (Block 18: §11.1)
+// =============================================================================================
+//
+// `odderon_astro::city` owns the contract generation rule §11.1 makes kernel-owned rather than
+// page-side: contracts arrive through four diegetic channels (paper, phone call, at the gate,
+// bulletin board), but what contract arrives, and through which channel, is the kernel's rule.
+// These exports are the ABI the page calls:
+//
+// * `contract_generate` takes a `seed` (u64) and the company's path code (Block 16's
+//   `CompanyPath`: `0` = rocket company, `1` = backyard shed, `2` = freelancer, `3` = pirate)
+//   and generates a contract deterministically — the same seed and path give the same contract on
+//   every platform, every run. The parameters are drawn from ranges around the price model's
+//   reference point and modulated by the company's path ("real economics"); the price is the
+//   kernel's `contract_price`; the arrival channel is derived from the contract's own price and
+//   risk. Writes the contract to `out_off` as 5 f64 then a u32 channel code. Returns 6 on
+//   success, 0 on refusal (an invalid path code or a non-finite price).
+// * `city_design_hash` pins the city/contract model's constants.
+
+/// The number of f64 fields written by [`contract_generate`]: the Δv, mass, risk, window, and
+/// price. The channel code follows as a u32.
+const CITY_CONTRACT_FLOATS: usize = 5;
+
+/// Generate a contract from a seed and the company's economic state, §11.1.
+///
+/// Takes a `seed` (u64) and the company's path code (u32: `0` = rocket company, `1` = backyard
+/// shed, `2` = freelancer, `3` = pirate), generates a contract deterministically, and writes it to
+/// `out_off` as 5 f64 followed by a u32 channel code: `[dv_km_s, mass_kg, risk, window_days,
+/// price_mcu]` then `channel`. Returns 6 on success, 0 on refusal (an invalid path code or a
+/// non-finite price — the page must treat 0 as "no contract," not read a partial result).
+#[unsafe(no_mangle)]
+pub extern "C" fn contract_generate(seed: u64, path_code: u32, out_off: u32) -> u32 {
+    let c = odderon_astro::city::contract_generate(seed, path_code);
+    // A refusal is a refusal: the kernel returns a refused contract (any field NaN), and the ABI
+    // reports 0.
+    if c.is_refused() {
+        return 0;
+    }
+    // SAFETY: the caller guarantees `out_off` points to CITY_CONTRACT_FLOATS f64 followed by one
+    // u32 in linear memory.
+    let out_f =
+        unsafe { core::slice::from_raw_parts_mut(out_off as *mut f64, CITY_CONTRACT_FLOATS) };
+    out_f[0] = c.dv_km_s;
+    out_f[1] = c.mass_kg;
+    out_f[2] = c.risk;
+    out_f[3] = c.window_days;
+    out_f[4] = c.price_mcu;
+    // The channel code is a u32 written after the five f64 (at byte offset CITY_CONTRACT_FLOATS * 8).
+    let out_u = unsafe {
+        core::slice::from_raw_parts_mut((out_off + CITY_CONTRACT_FLOATS as u32 * 8) as *mut u32, 1)
+    };
+    out_u[0] = c.channel.code();
+    // 6 = the five f64 fields plus the one u32 channel code.
+    6
+}
+
+/// The design hash of the city/contract model's constants: the reference centres, the range
+/// half-widths, the path modulation multipliers, the channel thresholds, and the contract cap.
+#[unsafe(no_mangle)]
+pub extern "C" fn city_design_hash() -> u64 {
+    odderon_astro::city::city_design_hash()
 }
 
 // =============================================================================================
