@@ -23,7 +23,10 @@ fn state() -> [f64; PROOF_MAX_STATE_WORDS] {
 #[test]
 fn state_hash_is_deterministic() {
     let s = state();
-    assert_eq!(replay_state_hash(&s, PROOF_MAX_STATE_WORDS), replay_state_hash(&s, PROOF_MAX_STATE_WORDS));
+    assert_eq!(
+        replay_state_hash(&s, PROOF_MAX_STATE_WORDS),
+        replay_state_hash(&s, PROOF_MAX_STATE_WORDS)
+    );
 }
 
 #[test]
@@ -69,7 +72,10 @@ fn checkpoint_hash_distinguishes_tick_and_state() {
     // Same state hash, different tick: different checkpoint identity.
     assert_ne!(replay_checkpoint_hash(10, h), replay_checkpoint_hash(20, h));
     // Same tick, different state hash: different checkpoint identity.
-    assert_ne!(replay_checkpoint_hash(10, h), replay_checkpoint_hash(10, h + 1));
+    assert_ne!(
+        replay_checkpoint_hash(10, h),
+        replay_checkpoint_hash(10, h + 1)
+    );
     // The same inputs give the same identity.
     assert_eq!(replay_checkpoint_hash(10, h), replay_checkpoint_hash(10, h));
 }
@@ -100,13 +106,22 @@ fn bundle_hash_changes_when_a_checkpoint_changes() {
     let base = replay_bundle_hash(1, 2, 3, 4, 5, 6, &cps, 3).unwrap();
     // Move a checkpoint's tick.
     let moved = [cp(0, 1), cp(999, 2), cp(2000, 3)];
-    assert_ne!(base, replay_bundle_hash(1, 2, 3, 4, 5, 6, &moved, 3).unwrap());
+    assert_ne!(
+        base,
+        replay_bundle_hash(1, 2, 3, 4, 5, 6, &moved, 3).unwrap()
+    );
     // Swap a checkpoint's state hash.
     let swapped = [cp(0, 1), cp(1000, 99), cp(2000, 3)];
-    assert_ne!(base, replay_bundle_hash(1, 2, 3, 4, 5, 6, &swapped, 3).unwrap());
+    assert_ne!(
+        base,
+        replay_bundle_hash(1, 2, 3, 4, 5, 6, &swapped, 3).unwrap()
+    );
     // Delete a checkpoint.
     let truncated = [cp(0, 1), cp(1000, 2)];
-    assert_ne!(base, replay_bundle_hash(1, 2, 3, 4, 5, 6, &truncated, 2).unwrap());
+    assert_ne!(
+        base,
+        replay_bundle_hash(1, 2, 3, 4, 5, 6, &truncated, 2).unwrap()
+    );
 }
 
 #[test]
@@ -141,7 +156,10 @@ fn replay_bundle_assembles_the_credential() {
 #[test]
 fn replay_bundle_refuses_over_cap() {
     let cps = [cp(0, 1); PROOF_MAX_CHECKPOINTS + 1];
-    assert_eq!(replay_bundle(1, 2, 3, 4, 5, 6, &cps, PROOF_MAX_CHECKPOINTS + 1), None);
+    assert_eq!(
+        replay_bundle(1, 2, 3, 4, 5, 6, &cps, PROOF_MAX_CHECKPOINTS + 1),
+        None
+    );
 }
 
 #[test]
@@ -188,7 +206,10 @@ fn verify_ignores_checkpoints_beyond_n() {
     let recorded = [cp(0, 1), cp(1000, 2)];
     // A divergence at tick 2 is beyond n=2 and must not be reported.
     let recomputed = [cp(0, 1), cp(1000, 2), cp(2000, 99)];
-    assert_eq!(replay_verify(&recorded, &recomputed, 2), Verification::Verified);
+    assert_eq!(
+        replay_verify(&recorded, &recomputed, 2),
+        Verification::Verified
+    );
 }
 
 #[test]

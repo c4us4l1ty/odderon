@@ -200,6 +200,10 @@ pub fn replay_checkpoint_hash(t_us: u64, state_hash: u64) -> u64 {
 /// retro-fitted, a checkpoint's tick moved, a tick deleted, a seed changed — changes the hash.
 /// Returns `None` — a refusal — if `n` exceeds [`PROOF_MAX_CHECKPOINTS`]; an over-cap bundle is not
 /// a valid credential under this kernel.
+// The six hash fields are the bundle's pinned identity: epoch, kernel, design, prediction, seeds,
+// result. They are the bundle's own fields, not an arbitrary argument list, so the arity is
+// intentional and not a sign of a function that should be split.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_bundle_hash(
     epoch_hash: u64,
     kernel_hash: u64,
@@ -232,6 +236,8 @@ pub fn replay_bundle_hash(
 /// Copies the first `n` checkpoints into the fixed-size chain and computes the [`bundle_hash`]:
 /// [`ProofBundle::bundle_hash`]. Returns `None` — a refusal — if `n` exceeds
 /// [`PROOF_MAX_CHECKPOINTS`], so an over-cap bundle is never assembled into a credential.
+// Same six pinned identity fields as [`replay_bundle_hash`]; the arity is the bundle's own shape.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_bundle(
     epoch_hash: u64,
     kernel_hash: u64,
