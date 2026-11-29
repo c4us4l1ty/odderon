@@ -220,7 +220,9 @@
     <button id="session-survey" type="button" disabled>search the sky</button>
     <button id="session-museum" type="button" disabled>view the museum</button>
     <button id="session-mail" type="button" disabled>check the sky</button>
+    <button id="session-restart" type="button" hidden>start a new session</button>
   </div>
+  <div class="row big" id="m-session-ending"></div>
   <div class="row" id="m-session-clipboard-status"></div>
   <div class="row" id="m-session-ghost-status"></div>
   <div class="row" id="m-session-protege-status"></div>
@@ -5639,6 +5641,17 @@ function renderSession() {
   const mailBtn = $('session-mail');
   if (mailBtn) mailBtn.disabled = !kernelState.module;
 
+  // Block 26: the restart button. Visible only on the ending beat -- the session is over and
+  // the player can begin a new one. Hidden on every other beat. Page-side orchestration (game
+  // flow), not a kernel claim.
+  const restartBtn = $('session-restart');
+  if (restartBtn) restartBtn.hidden = session.beat !== 'ending';
+
+  // Block 26: the advance button. On the ending beat there is nothing to advance to -- the
+  // session is over and the restart button is the player's next action. Disable it there.
+  const advanceBtn = $('session-advance');
+  if (advanceBtn) advanceBtn.disabled = session.beat === 'ending';
+
   // Block 23: the protégé status in the session. If a question is pending, render the kernel's
   // readings (tier, depth) and the answer options in the session context, so the player can
   // answer from the session, not just from the standalone panel. The question and the options are
@@ -5856,6 +5869,27 @@ function sessionAdvance() {
       if (arc.valid && arc.arc && arc.arc.ends) {
         session.beat = 'ending';
         renderSession(); renderEnding();
+        // Present the ending ritual in the session context (§9.2) immediately -- the player should
+        // see it the moment the arc completes, not after another click.
+        const e = endingState();
+        const endingEl = $('m-session-ending');
+        if (e.valid && endingEl) {
+          const exitNames = { 0: 'a walk', 1: 'a climb', 2: 'a curtain' };
+          const exitName = exitNames[Math.round(e.exitType)] || 'an exit';
+          const nMiss = Math.round(e.summaryN);
+          const miss = nMiss === 1 ? '' : 's';
+          const peakTxt = Number.isFinite(e.summaryPeak) ? e.summaryPeak.toFixed(4) : '—';
+          if (e.hasOpenLoops) {
+            endingEl.textContent =
+              'the session ends with ' + exitName + '. one open loop, shown once: loop ' +
+              (e.chosenLoop + 1) + '. across ' + nMiss + ' scored mission' + miss +
+              ', your peak was ' + peakTxt + '.';
+          } else {
+            endingEl.textContent =
+              'the session ends with ' + exitName + '. no open loops -- a clean exit. across ' +
+              nMiss + ' scored mission' + miss + ', your peak was ' + peakTxt + '.';
+          }
+        }
         note('the session arc is complete. the ending is the kernel\'s, from the session\'s records.');
       } else {
         // A new mission: return to the brief. The brief beat owns loading the contract (§3.2:
@@ -5884,7 +5918,31 @@ function sessionAdvance() {
       break;
     }
     case 'ending': {
-      // The ending is the kernel's (endingState). The session is over.
+      // The ending is the kernel's (endingState). The session is over. Present the ending
+      // ritual in the session context (§9.2): the exit, the one open loop shown once, and the
+      // summary -- not a menu, a diegetic exit. The restart button appears so the player can
+      // begin a new session.
+      const e = endingState();
+      const endingEl = $('m-session-ending');
+      if (e.valid) {
+        const exitNames = { 0: 'a walk', 1: 'a climb', 2: 'a curtain' };
+        const exitName = exitNames[Math.round(e.exitType)] || 'an exit';
+        const nMiss = Math.round(e.summaryN);
+        const miss = nMiss === 1 ? '' : 's';
+        const peakTxt = Number.isFinite(e.summaryPeak) ? e.summaryPeak.toFixed(4) : '—';
+        if (e.hasOpenLoops) {
+          endingEl.textContent =
+            'the session ends with ' + exitName + '. one open loop, shown once: loop ' +
+            (e.chosenLoop + 1) + '. across ' + nMiss + ' scored mission' + miss +
+            ', your peak was ' + peakTxt + '.';
+        } else {
+          endingEl.textContent =
+            'the session ends with ' + exitName + '. no open loops -- a clean exit. across ' +
+            nMiss + ' scored mission' + miss + ', your peak was ' + peakTxt + '.';
+        }
+      } else {
+        endingEl.textContent = "the session has ended on the kernel's designed ending.";
+      }
       note('the session has ended on the kernel\'s designed ending. start a new session to play again.');
       break;
     }
@@ -6184,6 +6242,59 @@ function sessionClipboard() {
   note(wrong >= 0
     ? `the clipboard's item ${wrong + 1} is wrong -- read the checklist before you design the mission.`
     : `the clipboard holds ${n} items; read it before you design the mission.`);
+}
+
+/**
+ * Start a new session (Block 26, §3.3, §9.2). The ending is the kernel's; the restart is the
+ * player's choice. This resets the page-side session state (the beat, the arc inputs, the
+ * onboarding flag, the reading-button states, and the status rows) and returns to the brief
+ * beat of a fresh mission. The archive is NOT cleared -- the museum, the ledger, and the
+ * career panels all read from it, and §3.5 says the save file is the archive. A new session
+ * is a new arc on top of the same career.
+ *
+ * The arc counters (session.missions, session.met, session.peakFired) are reset because they
+ * describe the session that just ended, not the one that is starting. The kernel's own
+ * session_arc is a pure function of those inputs, so resetting them means the next arc starts
+ * from first contact again.
+ */
+function sessionRestart() {
+  // Reset the session state.
+  session.beat = 'brief';
+  session.arc = null;
+  session.peakFired = false;
+  session.onboarded = false;
+  session.missions = 0;
+  session.met = 0;
+  // Clear the reading-button states and status rows.
+  const statusIds = [
+    'm-session-clipboard-status', 'm-session-ghost-status', 'm-session-protege-status',
+    'm-session-survey-status', 'm-session-museum-status', 'm-session-mail-status',
+  ];
+  for (const id of statusIds) {
+    const el = $(id);
+    if (el) { el.textContent = ''; el.innerHTML = ''; el.dataset.keep = ''; }
+  }
+  // The ending row is cleared -- it described the session that just ended.
+  const endingEl = $('m-session-ending');
+  if (endingEl) { endingEl.textContent = ''; endingEl.innerHTML = ''; }
+  // The ghost state is reset -- a new session starts with no ghost running.
+  ghostState.enabled = false;
+  ghostState.pathKey = '';
+  // Reset the mission state for a fresh contract.
+  missionState.price = null;
+  missionState.committed = null;
+  missionState.achievedDv = null;
+  missionState.lightcone = null;
+  missionState.commsArrivalS = null;
+  missionState.score = null;
+  missionState.scored = 0;
+  missionState.missionType = 'sounding';
+  // The city seed is not reset -- the career continues; the next contract is the next request.
+  // Render everything and return to the brief.
+  renderSession();
+  renderMission();
+  renderEnding();
+  $('mission-note').textContent = 'a new session. the next contract is ready at the brief.';
 }
 
 /// The Esse career ledger (§4.3): aggregate the archive's scored missions into the E_cal rating.
@@ -6560,16 +6671,31 @@ function endingState() {
 
   // The scored missions: each mission's class (0 suborbital, 1 orbital) and its peak score
   // contribution. The class is derived from the mission's type — orbital missions are class 1,
-  // suborbital are class 0. The peak score is the mission's individual peak, read from the mission
-  // record (the page does not recompute it — the peak is the kernel's, from epistemicPeak).
+  // suborbital are class 0. The peak score is the kernel's epistemic peak (§9.5): the session's
+  // peak score is attributed to one mission (the best), and the other missions carry 0. The page
+  // reads the peak from the kernel and attributes it, never computes it.
+  const peak = epistemicPeak();
+  const bestIdx = peak.valid ? peak.bestIndex : -1;
   const missionClasses = [], missionPeaks = [];
+  let sampleIdx = 0;
   for (const e of archive) {
     if (e.type !== 'mission' || !e.readings || !e.params) continue;
     if (e.readings.score === null || e.readings.score === undefined) continue;
-    const cls = e.params.orbital ? 1 : 0;
-    const peak = e.readings.peak !== undefined && e.readings.peak !== null ? e.readings.peak : 0;
+    // The same validity filter epistemicPeak uses: a mission with degenerate data is not a
+    // scored sample and does not appear in the peak log, so it does not appear here either.
+    const predicted = e.params.dv;
+    const actual = e.readings.dv;
+    if (predicted === null || predicted === undefined || !Number.isFinite(predicted)) continue;
+    if (!Number.isFinite(actual)) continue;
+    const p = e.params.p;
+    if (p === null || p === undefined || !Number.isFinite(p)) continue;
+    const uncertainty = Math.abs(predicted) * (1 - Math.max(0, Math.min(1, p)));
+    if (uncertainty === 0) continue;
+    const cls = e.params.missionType === 'orbital' ? 1 : 0;
+    const isBest = (sampleIdx === bestIdx);
     missionClasses.push(cls);
-    missionPeaks.push(peak);
+    missionPeaks.push(isBest ? (Number.isFinite(peak.peakScore) ? peak.peakScore : 0) : 0);
+    sampleIdx += 1;
   }
   const nMissions = missionClasses.length;
 
@@ -8907,6 +9033,13 @@ $('session-museum').addEventListener('click', () => {
 });
 $('session-mail').addEventListener('click', () => {
   sessionMail();
+});
+
+// BLOCK 26: the session restart. The ending is the kernel's; the restart is the player's choice.
+// Visible only on the ending beat. Resets the session state and returns to the brief of a new
+// session on top of the same career (the archive is not cleared -- §3.5).
+$('session-restart').addEventListener('click', () => {
+  sessionRestart();
 });
 
 // THE DRAWER AND THE RACK (P5 Block 5). The rack's compile and fire buttons drive the kernel's
