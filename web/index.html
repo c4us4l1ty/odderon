@@ -5122,8 +5122,9 @@ function aweState() {
   const k = kernelState.module;
   if (!k || !k.memory) return { source: 'absent', valid: false, verdict: null, reason: 'no kernel' };
 
-  // The contract buffer: contrast (f64), permits_designed (u32), designed_spent (u32),
-  // overview_earned (u32), awe_value (f64) -- 28 bytes.
+  // The verdict buffer: contrast (f64), awe_value (f64), permits_designed (u32),
+  // designed_spent (u32), overview_earned (u32) -- 28 bytes. The two f64 fields come first,
+  // 8-byte aligned, then the three u32 fields -- the same alignment discipline the kernel uses.
   const mem = k.memory;
   const pageBytes = 65536;
   const need = 2 * 8 + 3 * 4;
@@ -5142,10 +5143,10 @@ function aweState() {
   }
   const verdict = {
     contrast: dv.getFloat64(outOff, true),
-    permitsDesigned: dv.getUint32(outOff + 8, true) === 1,
-    designedSpent: dv.getUint32(outOff + 12, true),
-    overviewEarned: dv.getUint32(outOff + 16, true) === 1,
-    aweValue: dv.getFloat64(outOff + 20, true),
+    aweValue: dv.getFloat64(outOff + 8, true),
+    permitsDesigned: dv.getUint32(outOff + 16, true) === 1,
+    designedSpent: dv.getUint32(outOff + 20, true),
+    overviewEarned: dv.getUint32(outOff + 24, true) === 1,
   };
   return { source: 'wasm kernel', valid: true, verdict };
 }
