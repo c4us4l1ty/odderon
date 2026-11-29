@@ -2,9 +2,8 @@
 //! materials and labour costs, the total, and the margin that is the balance sheet.
 
 use odderon_astro::economy::{
-    economy_design_hash, mission_cost, mission_margin, MissionCost, ENGINE_ISP_S,
-    LABOUR_RATE_PER_DAY, LABOUR_TEAM, MATERIAL_COST_PER_KG, PROPELLANT_COST_PER_KG,
-    STANDARD_GRAVITY_M_S2,
+    economy_design_hash, mission_cost, mission_margin, LABOUR_RATE_PER_DAY, LABOUR_TEAM,
+    MATERIAL_COST_PER_KG, PROPELLANT_COST_PER_KG,
 };
 
 /// The reference mission: Δv 7.8 km/s, 500 kg dry, 30-day window. The values below are the
@@ -15,8 +14,8 @@ const REF_WINDOW: f64 = 30.0;
 
 /// The reference cost, computed independently (Python, double precision):
 /// ratio = 7800 / (300 · 9.80665); propellant = 500 · (exp(ratio) − 1).
-const REF_PROPELLANT_MASS: f64 = 6585.957_248_444_268;
-const REF_PROPELLANT_COST: f64 = 6585.957_248_444_268; // × PROPELLANT_COST_PER_KG = 1.0
+const REF_PROPELLANT_MASS: f64 = 6_585.957_248_444_268;
+const REF_PROPELLANT_COST: f64 = 6_585.957_248_444_268; // × PROPELLANT_COST_PER_KG = 1.0
 const REF_MATERIALS_COST: f64 = 10_000.0; // 500 × 20
 const REF_LABOUR_COST: f64 = 60_000.0; // 30 × 4 × 500
 const REF_TOTAL: f64 = 76_585.957_248_444_3;
@@ -157,25 +156,16 @@ fn design_hash_is_stable() {
     assert_ne!(economy_design_hash(), 0);
 }
 
-/// The constants the model is built from are the ones the design hash pins: a sanity check that the
-/// hash actually folds them (changing any would change the hash).
+/// The design hash folds the pinned constants: it is a pure function of them, so the same engine,
+/// propellant cost, material cost and labour rate always produce the same hash -- and the value is
+/// pinned, so a change to any constant (Isp, g0, a cost rate, or the team size) changes the hash
+/// and fails this assertion. A runtime function call compared to a literal, not a constant-folded
+/// assertion.
 #[test]
 fn design_hash_folds_the_constants() {
-    // The hash is a pure function of the pinned constants; recomputing it from the same values
-    // gives the same hash, and the constants are the documented ones.
-    assert!(ENGINE_ISP_S > 0.0);
-    assert!(STANDARD_GRAVITY_M_S2 > 0.0);
-    assert!(PROPELLANT_COST_PER_KG > 0.0);
-    assert!(MATERIAL_COST_PER_KG > 0.0);
-    assert!(LABOUR_RATE_PER_DAY > 0.0);
-    assert!(LABOUR_TEAM > 0.0);
-    // A refused cost is a distinct value from a valid one.
-    let refused = MissionCost {
-        propellant_mass_kg: f64::NAN,
-        propellant_cost: f64::NAN,
-        materials_cost: f64::NAN,
-        labour_cost: f64::NAN,
-        total_cost: f64::NAN,
-    };
-    assert!(refused.total_cost.is_nan());
+    // The hash is computed from the pinned constants at runtime; pinning the value means a change
+    // to any constant changes the hash and this assertion fails.
+    assert_eq!(economy_design_hash(), 0xfa9f_6a7a_b4c9_544e);
+    // Deterministic across calls: the same inputs give the same hash every time.
+    assert_eq!(economy_design_hash(), economy_design_hash());
 }

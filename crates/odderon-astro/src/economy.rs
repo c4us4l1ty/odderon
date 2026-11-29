@@ -195,4 +195,3 @@ pub fn economy_design_hash() -> u64 {
     mix(&mut hash, LABOUR_TEAM.to_bits());
     hash
 }
-
