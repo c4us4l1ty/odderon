@@ -247,6 +247,7 @@ function selftest() {
     "function renderProof() {}",
     "function renderEconomy() {}",
     "function renderCompany() {}",
+    "function renderVisor() {}",
     "function saveArchive() {}",
     "function economyState() { return { valid: true, margin: 23414.04 }; }",
     // The mission score opens an anomaly in the drawer (P5 Block 5); the drawer is the anomaly
