@@ -270,6 +270,19 @@ pub mod city;
 /// computes no budget, no contrast, no overview, and no value of its own. See [`awe::awe_verdict`].
 pub mod awe;
 
+/// The playable session (§3.2, §3.3, §8).
+///
+/// §3.2 defines the mission loop (`BRIEF → DESIGN → PREDICT → EXECUTE → DEBRIEF → RECORD`) and
+/// §3.3 defines the session arc that contains it: two or three missions, rising through first
+/// contact → struggle → the moment it works → a quiet return, ending on the designed ending and
+/// one open loop. The mission-loop *mechanics* are owned by their own modules (built in earlier
+/// blocks); what this module owns is the **session arc** — the one claim that says where in the
+/// arc the player is and whether the session should end. It is a pure function of the missions'
+/// outcomes, recomputable from a verified replay (§4.3 rule 4). The page orchestrates the beats
+/// (game flow) but reads the arc verdict back from the kernel; it holds no arc counter and no
+/// end rule of its own. See [`session::session_arc`].
+pub mod session;
+
 /// The Anomaly Drawer and the logic rack: the failure-design and session-architecture layer
 /// (bible §7.3, §7.4, §5.5, §4, §9.2).
 ///

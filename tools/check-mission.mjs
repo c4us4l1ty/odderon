@@ -238,6 +238,7 @@ function selftest() {
     "function renderMuseum() {}",
     "function renderSurvey() {}",
     "function renderMission() {}",
+    "function renderSession() {}",
     "function renderEssence() {}",
     "function renderMirror() {}",
     "function renderPeak() {}",

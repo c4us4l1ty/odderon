@@ -43,6 +43,7 @@
     "check:visor": "node tools/check-visor.mjs",
     "check:city": "node tools/check-city.mjs",
     "check:awe": "node tools/check-awe.mjs",
+    "check:session": "node tools/check-session.mjs",
     "check:anomaly": "node tools/check-anomaly.mjs",
     "check:survey": "node tools/check-survey.mjs"
   },
