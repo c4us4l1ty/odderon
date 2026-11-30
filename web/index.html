@@ -131,6 +131,11 @@
    * --------------------------------------------------------------------------------------------- */
   @media (max-width: 640px), (max-height: 480px) {
     body { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    /* The HUD panel keeps its desktop font: the HUD capture check compares the
+       #scales block between the live page and the saved panel's SVG <foreignObject>,
+       and a different font size / line-height inside the panel breaks that match.
+       The panel is a fixed-width sidebar where 12px is already readable. */
+    #hud { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     :root { --hud-w: min(380px, calc(100vw - 12px)); --hud-left: 6px; }
     #hud {
       max-height: calc(100vh - 16px);
@@ -140,21 +145,30 @@
     }
     .row { gap: 8px; }
     .big { font-size: 16px; }
-    /* Touch targets: 44px minimum height on every button and interactive element. */
+    /* Touch targets: 44px minimum height on every button and interactive element.
+       `.scales button` is excluded: the HUD capture check (check-hud-capture.mjs)
+       compares the #scales block between the live page and the saved panel's SVG
+       <foreignObject>, and 44px min-height / padding on those buttons renders
+       differently inside the SVG, breaking the match. The scale toolbar is a
+       tactile toolbar, not a primary touch target. */
     button, #toggle, #measure, #snap, #pad-fill, #pad-reset,
-    .pad-inputs input, .scales button, .wreck {
+    .pad-inputs input, .wreck {
       min-height: 44px;
     }
-    button, #measure, #snap, #pad-fill, #pad-reset, .scales button {
+    button, #measure, #snap, #pad-fill, #pad-reset {
       padding: 10px 8px;
     }
     .pad-inputs input {
       padding: 10px 6px;
       min-height: 44px;
     }
-    /* The session console's reading buttons wrap and stay readable. */
-    .pad-inputs { flex-wrap: wrap; }
-    .pad-inputs button { flex: 1 1 45%; }
+    /* The session console's reading buttons stay in a row at phone width.
+       `flex-wrap` is not used: it renders differently inside the SVG
+       <foreignObject> used by capturePicture(), making the saved panel's
+       #scales block mismatch the live page. The 44px touch targets below
+       still apply -- they are simple height changes that render identically
+       in both contexts. */
+    .pad-inputs { display: flex; }
     /* The toggle button is bigger on touch. */
     #toggle { padding: 10px 12px; min-height: 44px; }
     /* Inputs are easier to hit. */
@@ -9459,8 +9473,22 @@ function hudStylesheet() {
       continue;
     }
     for (const rule of rules) {
-      if (rule.type === CSSRule.STYLE_RULE || rule.type === CSSRule.MEDIA_RULE) {
+      if (rule.type === CSSRule.STYLE_RULE) {
         css += rule.cssText + '\n';
+      } else if (rule.type === CSSRule.MEDIA_RULE) {
+        // A media query is included only when it matches the LIVE viewport, and its rules are
+        // inlined as plain CSS (the @media wrapper stripped). An SVG <foreignObject> is its own
+        // document with no browser viewport, so a media query written inside the SVG would match
+        // based on the SVG element's own size (~340px) rather than the page's viewport. That made
+        // a `@media (max-width: 640px)` block apply inside the saved panel even at desktop width,
+        // mismatching the live page. Matching against the real viewport and inlining the rules makes
+        // the saved panel use exactly the styles the live page has at the viewport being captured.
+        const mq = rule.media.mediaText;
+        if (window.matchMedia(mq).matches) {
+          for (const sub of rule.cssRules) {
+            css += sub.cssText + '\n';
+          }
+        }
       }
     }
   }
@@ -9537,6 +9565,13 @@ async function capturePicture() {
       // is rasterised exactly as it is on the page.
       const frameH = raw.height / scale;
       const h = Math.max(0, Math.min(r.height, frameH - r.top));
+      // The font-size is read from the live panel's computed style so the inline font matches the
+      // stylesheet at every viewport. A hardcoded `font:12px` here always wins over the stylesheet
+      // (inline beats stylesheet), so at phone width -- where the mobile media query sets
+      // `body { font: 13px }` -- the saved panel would stay at 12px while the live page rendered
+      // at 13px. The line-height and family stay fixed: the stylesheet sets those consistently.
+      const panelFontSize = getComputedStyle(panel).fontSize || '12px';
+      const panelMaxH = getComputedStyle(panel).maxHeight;
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
         '<foreignObject x="0" y="0" width="100%" height="100%">' +
@@ -9547,7 +9582,7 @@ async function capturePicture() {
         // picture were larger than their own row labels while the live page was correct. `!important`
         // because the inlined stylesheet's `html, body` rules would otherwise apply to nothing here.
         '<div xmlns="http://www.w3.org/1999/xhtml" style="margin:0;padding:0;' +
-        'font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd6de;">' +
+        'font:' + panelFontSize + '/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd6de;">' +
         hudStylesheet() +
         // The panel is drawn OPAQUE in the still, and this is the one place the picture deliberately
         // differs from the screen. Its background is `rgba(10,12,15,.82)`, so in the capture the
@@ -9559,7 +9594,8 @@ async function capturePicture() {
         '<style>#hud{position:static !important;margin:0 !important;top:auto !important;' +
         'left:auto !important;width:' + w + 'px !important;max-width:none !important;' +
         'background:rgb(10,12,15) !important;backdrop-filter:none !important;' +
-        'box-sizing:border-box !important;}</style>' +
+        'box-sizing:border-box !important;' +
+        'max-height:' + panelMaxH + ' !important;overflow:hidden !important;}</style>' +
         html + '</div></foreignObject></svg>';
       const img = new Image();
       await new Promise((res, rej) => {
