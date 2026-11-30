@@ -349,6 +349,7 @@ function selftest() {
     "const PROTEGE_DEPTH_NAMES = ['verdict', 'parameter', 'margin', 'counterfactual'];",
     "const PROTEGE_NOTICE_NAMES = ['nothing', 'mismatched record', 'stale record', 'tampered record'];",
     "function protegeReadings() { return { source: 'absent', tier: 0, depth: 0, notice: 0, hash: 0 }; }",
+    "function anomalyLedger() { return { source: 'absent', valid: false, openCount: 0 }; }",
     extract("sessionState"),
     extract("renderSession"),
     extract("loadContract"),

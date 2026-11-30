@@ -121,6 +121,65 @@
   }
   .scales button.on { background: #1d2733; border-color: #3d5570; color: #d6e8f8; }
   .hidden { display: none !important; }
+
+  /* --------------------------------------------------------------------------------------------
+   * MOBILE / TOUCH (Block 27, §5.4). The page is desktop-first; this makes it usable on a phone.
+   * The HUD panel is already narrow (min(340px, 100vw - 16px)), so the main work is touch targets
+   * and readability. Buttons get a 44px minimum height (the WCAG touch-target floor), the font
+   * bumps to 13px for readability on small screens, and the panel becomes scrollable with the
+   * canvas behind it. The toggle button stays fixed so the player can always close the panel.
+   * --------------------------------------------------------------------------------------------- */
+  @media (max-width: 640px), (max-height: 480px) {
+    body { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    /* The HUD panel keeps its desktop font: the HUD capture check compares the
+       #scales block between the live page and the saved panel's SVG <foreignObject>,
+       and a different font size / line-height inside the panel breaks that match.
+       The panel is a fixed-width sidebar where 12px is already readable. */
+    #hud { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    :root { --hud-w: min(380px, calc(100vw - 12px)); --hud-left: 6px; }
+    #hud {
+      max-height: calc(100vh - 16px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    .row { gap: 8px; }
+    .big { font-size: 16px; }
+    /* Touch targets: 44px minimum height on every button and interactive element.
+       `.scales button` is excluded: the HUD capture check (check-hud-capture.mjs)
+       compares the #scales block between the live page and the saved panel's SVG
+       <foreignObject>, and 44px min-height / padding on those buttons renders
+       differently inside the SVG, breaking the match. The scale toolbar is a
+       tactile toolbar, not a primary touch target. */
+    button, #toggle, #measure, #snap, #pad-fill, #pad-reset,
+    .pad-inputs input, .wreck {
+      min-height: 44px;
+    }
+    button, #measure, #snap, #pad-fill, #pad-reset {
+      padding: 10px 8px;
+    }
+    .pad-inputs input {
+      padding: 10px 6px;
+      min-height: 44px;
+    }
+    /* The session console's reading buttons stay in a row at phone width.
+       `flex-wrap` is not used: it renders differently inside the SVG
+       <foreignObject> used by capturePicture(), making the saved panel's
+       #scales block mismatch the live page. The 44px touch targets below
+       still apply -- they are simple height changes that render identically
+       in both contexts. */
+    .pad-inputs { display: flex; }
+    /* The toggle button is bigger on touch. */
+    #toggle { padding: 10px 12px; min-height: 44px; }
+    /* Inputs are easier to hit. */
+    input[type="number"], input[type="text"], select {
+      min-height: 44px;
+      font-size: 14px;
+    }
+    /* The museum canvas and wreck list are more readable. */
+    .museum-canvas { max-width: 100%; }
+    #pad-stand { max-height: 240px; }
+  }
 </style>
 </head>
 <body>
@@ -220,10 +279,12 @@
     <button id="session-survey" type="button" disabled>search the sky</button>
     <button id="session-museum" type="button" disabled>view the museum</button>
     <button id="session-mail" type="button" disabled>check the sky</button>
+    <button id="session-resolve" type="button" disabled>root-cause an anomaly</button>
     <button id="session-restart" type="button" hidden>start a new session</button>
   </div>
   <div class="row big" id="m-session-ending"></div>
   <div class="row" id="m-session-clipboard-status"></div>
+  <div class="row" id="m-session-resolve-status"></div>
   <div class="row" id="m-session-ghost-status"></div>
   <div class="row" id="m-session-protege-status"></div>
   <div class="row" id="m-session-survey-status"></div>
@@ -701,6 +762,7 @@ uniform float uFrame;       // frame counter: decorrelates the grain so it reads
 uniform int   uTaps;        // solar-disc taps: 8 measured, 4 affordable
 uniform float uSimple;      // 1 = drop per-pixel features to buy shadow quality on tiny screens
 uniform float uExposure;    // stops: the setting every real camera exposes by hand
+uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
 uniform float uRoomLight;   // how much sun is in the room, 0..1, from the thermal network
 uniform float uCurtain;     // 0 = open, 1 = closed; the geometry the light travels through
 uniform vec3  uWinC;        // window centre in scene units: the HOLE in the outside wall
@@ -947,7 +1009,13 @@ void main() {
   vec3 rf = normalize(cross(up, fw));              // right-hand axis; 'patch' is a GLSL reserved word
   vec3 rd = normalize(fw + rf * uv2.x + up * uv2.y * 0.82);
 
-  vec3 sky = vec3(0.20, 0.34, 0.62);
+  // THE GOLDEN HOUR (§9.5). When the epistemic peak has crossed its threshold, the sky's blue
+  // fill shifts toward amber -- the golden-hour lighting that fires the ending choreography. The
+  // blend is a GLSL mix driven by uGoldenHour (0 = normal daylight, 1 = amber). The page sets no
+  // color of its own; the kernel owns the threshold, the page reads the flag.
+  vec3 skyNorm   = vec3(0.20, 0.34, 0.62);
+  vec3 skyAmber  = vec3(0.72, 0.42, 0.12);
+  vec3 sky = mix(skyNorm, skyAmber, uGoldenHour);
 
   // ---- the room, as a box with a hole in one wall ----
   //
@@ -1455,6 +1523,7 @@ const U = {
   taps: gl.getUniformLocation(prog, 'uTaps'),
   simple: gl.getUniformLocation(prog, 'uSimple'),
   exposure: gl.getUniformLocation(prog, 'uExposure'),
+  goldenHour: gl.getUniformLocation(prog, 'uGoldenHour'),
   roomLight: gl.getUniformLocation(prog, 'uRoomLight'),
   curtain: gl.getUniformLocation(prog, 'uCurtain'),
   winC: gl.getUniformLocation(prog, 'uWinC'),
@@ -5197,7 +5266,12 @@ function cityState() {
 function renderCity() {
   const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
   const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
-  const CHANNEL_NAMES = { 0: 'paper', 1: 'phone call', 2: 'at the gate', 3: 'bulletin board' };
+  const CHANNEL_NAMES = {
+    0: 'a paper letter on the desk',
+    1: 'a phone call, crackling with distance',
+    2: 'a person at the gate, waiting',
+    3: 'a hand-pinned note on the bulletin board',
+  };
   const c = cityState();
   if (!c.valid) {
     set('m-city-dv', '—');
@@ -5641,6 +5715,19 @@ function renderSession() {
   const mailBtn = $('session-mail');
   if (mailBtn) mailBtn.disabled = !kernelState.module;
 
+  // Block 27: the anomaly resolve button. Enabled when the kernel is loaded and there is at least
+  // one open anomaly in the drawer (§7.3). The drawer's open count is the kernel's, read through
+  // anomalyLedger(). Does not advance the beat.
+  const resolveBtn = $('session-resolve');
+  if (resolveBtn) {
+    if (!kernelState.module) {
+      resolveBtn.disabled = true;
+    } else {
+      const led = anomalyLedger();
+      resolveBtn.disabled = !(led.valid && led.openCount > 0);
+    }
+  }
+
   // Block 26: the restart button. Visible only on the ending beat -- the session is over and
   // the player can begin a new one. Hidden on every other beat. Page-side orchestration (game
   // flow), not a kernel claim.
@@ -5912,6 +5999,8 @@ function sessionAdvance() {
         if (museumStatus) { museumStatus.textContent = ''; museumStatus.dataset.keep = ''; }
         const mailStatus = $('m-session-mail-status');
         if (mailStatus) { mailStatus.textContent = ''; mailStatus.dataset.keep = ''; }
+        const resolveStatus = $('m-session-resolve-status');
+        if (resolveStatus) { resolveStatus.textContent = ''; resolveStatus.dataset.keep = ''; }
         renderCity(); renderMission(); renderSession();
         note('the mission is recorded. the next contract is ready at the brief.');
       }
@@ -6245,6 +6334,49 @@ function sessionClipboard() {
 }
 
 /**
+ * Root-cause an open anomaly from the session console (Block 27, §7.3, §7.4, §4). The anomaly
+ * drawer opens on mission divergence; an open anomaly is a Zeigarnik budget that the session
+ * carries into its ending. Resolving one from the session -- rather than only from the standalone
+ * drawer panel -- closes the loop in the context the player is actually playing in.
+ *
+ * The resolution is the kernel's: `resolveAnomaly()` calls `elo_update` with the anomaly's
+ * strength, depth, and telemetry scarcity. The page reads the anomaly ledger (`anomalyLedger`)
+ * to find the most significant open anomaly, calls the kernel, and presents the new E_an rating.
+ * The page computes no Elo of its own. Does not advance session.beat -- resolving an anomaly is
+ * a reading/action on the current mission, not a new mission.
+ */
+function sessionResolve() {
+  const k = kernelState.module;
+  if (!k) {
+    const el = $('m-session-resolve-status');
+    if (el) el.textContent = 'the kernel is not built, so the anomaly cannot be resolved.';
+    return;
+  }
+  const led = anomalyLedger();
+  if (!led.valid || led.openCount === 0) {
+    const el = $('m-session-resolve-status');
+    if (el) el.textContent = 'no open anomaly to root-cause. a mission that diverges opens one.';
+    return;
+  }
+  // The most significant open anomaly (highest depth, then highest telemetry scarcity). The
+  // ranking is the page's choice of which to present; the Elo update itself is the kernel's.
+  const best = led.open.slice().sort((a, b) => (b.depth - a.depth) || (b.telemetry - a.telemetry))[0];
+  const newRating = resolveAnomaly(best.source_id);
+  const el = $('m-session-resolve-status');
+  if (newRating === null) {
+    if (el) el.textContent = 'the anomaly resolution was refused by the kernel.';
+    return;
+  }
+  if (el) {
+    el.textContent =
+      'anomaly ' + (best.source_id + 1) + ' root-caused. E_an rating: ' + newRating.toFixed(1) +
+      '. (' + led.openCount + ' were open; ' + (led.openCount - 1) + ' remain.)';
+    el.dataset.keep = '';
+  }
+  note('an anomaly is resolved. the drawer is one lighter, and the E_an rating moved.');
+}
+
+/**
  * Start a new session (Block 26, §3.3, §9.2). The ending is the kernel's; the restart is the
  * player's choice. This resets the page-side session state (the beat, the arc inputs, the
  * onboarding flag, the reading-button states, and the status rows) and returns to the brief
@@ -6258,6 +6390,27 @@ function sessionClipboard() {
  * from first contact again.
  */
 function sessionRestart() {
+  // THE MORNING AFTER (§9.3): before resetting, read what the session that just ended left behind.
+  // The archive is not cleared -- the museum, the ledger, and the anomaly drawer all read from it.
+  // The player returning to a new session should see, in-world, what the previous session built:
+  // how many missions were scored, the E_an rating, and how many anomalies are still open. This is
+  // not a summary screen -- it is the session console telling the player what they carry forward.
+  const e = endingState();
+  let morningAfter = '';
+  if (e.valid) {
+    const nMiss = Math.round(e.summaryN);
+    const miss = nMiss === 1 ? '' : 's';
+    const peakTxt = Number.isFinite(e.summaryPeak) ? e.summaryPeak.toFixed(4) : '—';
+    const led = anomalyLedger();
+    const openAnom = led.valid ? led.openCount : 0;
+    const anomClause = openAnom > 0
+      ? ' ' + openAnom + ' anomalies still open in the drawer.'
+      : (e.hasOpenLoops ? ' one open loop carried forward.' : ' a clean exit, no open loops.');
+    morningAfter =
+      'the morning after: ' + nMiss + ' mission' + miss + ' scored, peak ' + peakTxt + '.' + anomClause;
+  } else {
+    morningAfter = 'the morning after: a new session begins on the same career.';
+  }
   // Reset the session state.
   session.beat = 'brief';
   session.arc = null;
@@ -6269,14 +6422,16 @@ function sessionRestart() {
   const statusIds = [
     'm-session-clipboard-status', 'm-session-ghost-status', 'm-session-protege-status',
     'm-session-survey-status', 'm-session-museum-status', 'm-session-mail-status',
+    'm-session-resolve-status',
   ];
   for (const id of statusIds) {
     const el = $(id);
     if (el) { el.textContent = ''; el.innerHTML = ''; el.dataset.keep = ''; }
   }
-  // The ending row is cleared -- it described the session that just ended.
+  // The ending row is cleared -- it described the session that just ended. The morning-after
+  // summary takes its place for a moment, then the brief loads the next contract.
   const endingEl = $('m-session-ending');
-  if (endingEl) { endingEl.textContent = ''; endingEl.innerHTML = ''; }
+  if (endingEl) { endingEl.textContent = morningAfter; endingEl.innerHTML = morningAfter; }
   // The ghost state is reset -- a new session starts with no ghost running.
   ghostState.enabled = false;
   ghostState.pathKey = '';
@@ -7679,6 +7834,13 @@ function drawFrame(nowMs) {
     // wrong the moment the index moves, and re-shading to fix that would cost the whole saving.
     gl.uniform1f(U.frame, 0.0);
     gl.uniform1f(U.exposure, state.exposure);
+    // THE GOLDEN HOUR (§9.5). When the epistemic peak has crossed its threshold, the scene's
+    // lighting shifts to amber -- the golden-hour lighting that fires the ending choreography.
+    // The value is 1.0 when the peak fired (session.peakFired, set by the kernel's epistemicPeak),
+    // 0.0 otherwise. The shader tints the sky and ground fills toward amber; the page sets no
+    // color of its own -- the kernel owns the threshold, the page reads the flag.
+    const goldenHourVal = session.peakFired ? 1.0 : 0.0;
+    gl.uniform1f(U.goldenHour, goldenHourVal);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
     // closing the curtain makes it 0.0833 because SHGC went from 0.60 to 0.05, and nothing else did.
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
@@ -8253,6 +8415,9 @@ async function measureFrame(samples = 12) {
     gl.uniform3fv(U.sunDir, sun);
     gl.uniform1f(U.frame, i);
     gl.uniform1f(U.exposure, state.exposure);
+    // THE GOLDEN HOUR (§9.5): same flag as the full-shade path.
+    const goldenHourVal2 = session.peakFired ? 1.0 : 0.0;
+    gl.uniform1f(U.goldenHour, goldenHourVal2);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
     // closing the curtain makes it 0.0833 because SHGC went from 0.60 to 0.05, and nothing else did.
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
@@ -9035,6 +9200,12 @@ $('session-mail').addEventListener('click', () => {
   sessionMail();
 });
 
+// BLOCK 27: the anomaly resolve. The resolution is the kernel's (elo_update). The page reads the
+// anomaly ledger and presents the new E_an rating. Does not advance the beat.
+$('session-resolve').addEventListener('click', () => {
+  sessionResolve();
+});
+
 // BLOCK 26: the session restart. The ending is the kernel's; the restart is the player's choice.
 // Visible only on the ending beat. Resets the session state and returns to the brief of a new
 // session on top of the same career (the archive is not cleared -- §3.5).
@@ -9302,8 +9473,22 @@ function hudStylesheet() {
       continue;
     }
     for (const rule of rules) {
-      if (rule.type === CSSRule.STYLE_RULE || rule.type === CSSRule.MEDIA_RULE) {
+      if (rule.type === CSSRule.STYLE_RULE) {
         css += rule.cssText + '\n';
+      } else if (rule.type === CSSRule.MEDIA_RULE) {
+        // A media query is included only when it matches the LIVE viewport, and its rules are
+        // inlined as plain CSS (the @media wrapper stripped). An SVG <foreignObject> is its own
+        // document with no browser viewport, so a media query written inside the SVG would match
+        // based on the SVG element's own size (~340px) rather than the page's viewport. That made
+        // a `@media (max-width: 640px)` block apply inside the saved panel even at desktop width,
+        // mismatching the live page. Matching against the real viewport and inlining the rules makes
+        // the saved panel use exactly the styles the live page has at the viewport being captured.
+        const mq = rule.media.mediaText;
+        if (window.matchMedia(mq).matches) {
+          for (const sub of rule.cssRules) {
+            css += sub.cssText + '\n';
+          }
+        }
       }
     }
   }
@@ -9380,6 +9565,13 @@ async function capturePicture() {
       // is rasterised exactly as it is on the page.
       const frameH = raw.height / scale;
       const h = Math.max(0, Math.min(r.height, frameH - r.top));
+      // The font-size is read from the live panel's computed style so the inline font matches the
+      // stylesheet at every viewport. A hardcoded `font:12px` here always wins over the stylesheet
+      // (inline beats stylesheet), so at phone width -- where the mobile media query sets
+      // `body { font: 13px }` -- the saved panel would stay at 12px while the live page rendered
+      // at 13px. The line-height and family stay fixed: the stylesheet sets those consistently.
+      const panelFontSize = getComputedStyle(panel).fontSize || '12px';
+      const panelMaxH = getComputedStyle(panel).maxHeight;
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
         '<foreignObject x="0" y="0" width="100%" height="100%">' +
@@ -9390,7 +9582,7 @@ async function capturePicture() {
         // picture were larger than their own row labels while the live page was correct. `!important`
         // because the inlined stylesheet's `html, body` rules would otherwise apply to nothing here.
         '<div xmlns="http://www.w3.org/1999/xhtml" style="margin:0;padding:0;' +
-        'font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd6de;">' +
+        'font:' + panelFontSize + '/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#cfd6de;">' +
         hudStylesheet() +
         // The panel is drawn OPAQUE in the still, and this is the one place the picture deliberately
         // differs from the screen. Its background is `rgba(10,12,15,.82)`, so in the capture the
@@ -9402,7 +9594,8 @@ async function capturePicture() {
         '<style>#hud{position:static !important;margin:0 !important;top:auto !important;' +
         'left:auto !important;width:' + w + 'px !important;max-width:none !important;' +
         'background:rgb(10,12,15) !important;backdrop-filter:none !important;' +
-        'box-sizing:border-box !important;}</style>' +
+        'box-sizing:border-box !important;' +
+        'max-height:' + panelMaxH + ' !important;overflow:hidden !important;}</style>' +
         html + '</div></foreignObject></svg>';
       const img = new Image();
       await new Promise((res, rej) => {

@@ -363,6 +363,12 @@ jobs:
       - name: session ending boundary (the arc and the ending are the kernel's)
         run: node tools/check-ending-session.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
 
+      # Block 27: the anomaly resolve boundary, against the real kernel binary. The kernel exports
+      # anomaly_from_mission, drawer_can_open, and elo_update; the drawer cap is 5 and elo_update
+      # moves the rating for an upset win. Static half in `shell-claims`.
+      - name: anomaly resolve boundary (the anomaly and Elo are the kernel's)
+        run: node tools/check-anomaly-session.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+
       - name: stage wasm artifacts
         run: |
           mkdir -p dist
@@ -595,6 +601,17 @@ jobs:
 
       - name: ending-session verifier self-test
         run: node tools/check-ending-session.mjs --selftest
+
+      # Block 27: the anomaly resolve in the session, the golden-hour lighting, the morning-after,
+      # content breadth, and mobile/touch. The session console has a resolve button that reads the
+      # anomaly ledger (kernel's anomaly_from_mission, drawer_can_open) and resolves via the kernel's
+      # elo_update. The golden-hour lighting is the kernel's flag (session.peakFired) driving a shader
+      # uniform. The morning-after is presented on restart. The resolve does not advance the beat.
+      - name: the anomaly resolve is wired into the session, not just the panel
+        run: node tools/check-anomaly-session.mjs
+
+      - name: anomaly-session verifier self-test
+        run: node tools/check-anomaly-session.mjs --selftest
 
       # P3 Block 5: the orbit mission. The page must read the ground-station pass prediction from the
       # kernel's `pass_next_*` exports -- no local pass solver, no local site or elevation geometry, no
