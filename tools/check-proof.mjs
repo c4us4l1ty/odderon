@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-proof.mjs            (static: no browser, no wasm needed)
  *        node tools/check-proof.mjs --selftest  (extract the page's verifier, run it on a shim)
- *        node tools/check-proof.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-proof.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the verifier depends on)
  */
 
@@ -40,7 +40,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/proof.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/proof.rs", import.meta.url);
 
 /** Strip comments so documentation about the verifier does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -148,8 +148,8 @@ check("the kernel verifier is proper and refusing", (rust) => {
   // The only transcendental is none: the hashing is pure integer folding.
   if (/\.sqrt\(/.test(rust)) throw new Error("proof.rs uses a host .sqrt");
   if (/\.ln\(/.test(rust)) throw new Error("proof.rs uses a host .ln");
-  if (!/use odderon_dmath::is_finite/.test(rust)) {
-    throw new Error("proof.rs does not import is_finite from odderon_dmath");
+  if (!/use helicity_dmath::is_finite/.test(rust)) {
+    throw new Error("proof.rs does not import is_finite from helicity_dmath");
   }
 });
 

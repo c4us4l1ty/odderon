@@ -28,11 +28,11 @@
  *      The drawer state must be written to localStorage and re-read on load.
  *
  *   6. THE KERNEL IS PROPER. The anomaly derivation, the Elo, and the rack are pure functions with
- *      NaN refusals, and the transcendentals (fabs, pow) come from odderon_dmath (R1).
+ *      NaN refusals, and the transcendentals (fabs, pow) come from helicity_dmath (R1).
  *
  * Usage: node tools/check-anomaly.mjs            (static: no browser, no wasm needed)
  *        node tools/check-anomaly.mjs --selftest  (extract the page's drawer, run it on a shim)
- *        node tools/check-anomaly.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-anomaly.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the drawer depends on)
  */
 
@@ -40,7 +40,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/anomaly.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/anomaly.rs", import.meta.url);
 
 /** Strip comments so documentation about the drawer does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -153,9 +153,9 @@ check("the kernel anomaly module is proper", (rust) => {
   if (!/pub fn elo_update/.test(rust)) throw new Error("elo_update is missing");
   if (!/pub fn rack_compile/.test(rust)) throw new Error("rack_compile is missing");
   if (!/pub fn rack_fires/.test(rust)) throw new Error("rack_fires is missing");
-  // The transcendentals come from odderon_dmath (R1), not host float methods.
-  if (!/use odderon_dmath::\{[^}]*fabs/.test(rust)) throw new Error("fabs is not imported from odderon_dmath");
-  if (!/use odderon_dmath::\{[^}]*pow/.test(rust)) throw new Error("pow is not imported from odderon_dmath");
+  // The transcendentals come from helicity_dmath (R1), not host float methods.
+  if (!/use helicity_dmath::\{[^}]*fabs/.test(rust)) throw new Error("fabs is not imported from helicity_dmath");
+  if (!/use helicity_dmath::\{[^}]*pow/.test(rust)) throw new Error("pow is not imported from helicity_dmath");
   // Refusals: the anomaly derivation returns None on invalid input, the Elo returns NaN.
   if (!/return None/.test(rust)) throw new Error("the anomaly derivation does not refuse with None");
   if (!/f64::NAN/.test(rust)) throw new Error("the Elo does not refuse with NaN");

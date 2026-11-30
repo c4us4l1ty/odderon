@@ -32,7 +32,7 @@
  *      re-derivable from the kernel.
  *
  * Usage: node tools/check-archive.mjs            (static: no browser, no wasm needed)
- *        node tools/check-archive.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-archive.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                             (also check the exports the archive depends on)
  */
 

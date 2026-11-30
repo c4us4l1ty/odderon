@@ -1,8 +1,8 @@
-# Odderon — Platform Performance Doctrine
+# Helicity — Platform Performance Doctrine
 
 **What this file is, and what it is not.**
 
-`GRAPHICS.md` is the authoritative specification of how Odderon produces pixels, what the two target
+`GRAPHICS.md` is the authoritative specification of how Helicity produces pixels, what the two target
 GPUs are, and what a frame costs on each. Read that first; it is the newer document and it governs.
 
 This file holds the *platform-level* doctrine that sits underneath the renderer and does not change
@@ -46,7 +46,7 @@ has less work to do.
 
 ### I1 — Decoupled sampling: the frame is a sampler, not a tick
 
-The core inversion. Today's engines do `tick sim → draw frame → tick sim → draw frame`. Odderon:
+The core inversion. Today's engines do `tick sim → draw frame → tick sim → draw frame`. Helicity:
 
 ```
         sim (event-driven, sparse, deterministic)
@@ -93,7 +93,7 @@ This is why idle is genuinely free, and why the battery survives on a phone.
 
 **The honest definition, replacing "0 % CPU":**
 
-> **Odderon's steady state is: no scheduled frames, no timers running, no allocation, no GPU work.**
+> **Helicity's steady state is: no scheduled frames, no timers running, no allocation, no GPU work.**
 > Measured as: `requestAnimationFrame` count per second = 0; package power within noise of the
 > device's desktop-idle floor; the process does nothing until an event arrives.
 

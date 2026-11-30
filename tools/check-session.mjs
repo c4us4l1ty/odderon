@@ -35,7 +35,7 @@
  *
  * Usage: node tools/check-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-session.mjs --selftest  (extract the page's session, run it on a shim)
- *        node tools/check-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the arc depends on)
  */
 
@@ -43,7 +43,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/session.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/session.rs", import.meta.url);
 
 /** Strip comments so documentation about the session does not trip the checks that hunt for locals. */
 function liveSource(html) {

@@ -37,8 +37,8 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const DIST = join(ROOT, "dist");
-const CARGO = join(ROOT, "target", "wasm32-unknown-unknown", "release", "odderon_dmath_wasm.wasm");
-const SERVED = join(DIST, "odderon_dmath_wasm.wasm");
+const CARGO = join(ROOT, "target", "wasm32-unknown-unknown", "release", "helicity_dmath_wasm.wasm");
+const SERVED = join(DIST, "helicity_dmath_wasm.wasm");
 
 const args = process.argv.slice(2);
 const portArg = args.indexOf("--port");
@@ -58,7 +58,7 @@ const exists = async (p) => {
 
 if (!(await exists(CARGO))) {
   console.log(`  skip: no cargo output at ${CARGO.replace(ROOT + "/", "")}`);
-  console.log("        build it with: cargo build --release --target wasm32-unknown-unknown -p odderon-dmath-wasm");
+  console.log("        build it with: cargo build --release --target wasm32-unknown-unknown -p helicity-dmath-wasm");
   console.log("\nserve-dist check INCOMPLETE (not a pass: nothing was verified)");
   process.exit(1);
 }
@@ -103,7 +103,7 @@ try {
 
     const base = `http://127.0.0.1:${port}`;
 
-    const res = await fetch(`${base}/dist/odderon_dmath_wasm.wasm`);
+    const res = await fetch(`${base}/dist/helicity_dmath_wasm.wasm`);
     check("the kernel is served with dist/ empty", res.status === 200, `status ${res.status}`);
     check(
       "it is served as wasm",

@@ -1,4 +1,4 @@
-# Odderon — Game Design Bible
+# Helicity — Game Design Bible
 
 **Living specification for the rebuild.** This is not final. It is the document Block 1 is built
 from, so the most useful thing you can do is disagree with it in specific places.
@@ -52,7 +52,7 @@ Every mechanic in this bible is the same mechanic wearing different clothes.
 
 Call it **the Loop of Consequence**. It is the reward-prediction-error circuit that Schultz, Dayan
 and Montague mapped in dopamine neurons, and it is also precisely how an engineer is actually made.
-Odderon's entire design problem is: *make this loop run in a browser on a 2015 laptop, thirty times
+Helicity's entire design problem is: *make this loop run in a browser on a 2015 laptop, thirty times
 an hour, without ever lying.*
 
 The loop needs four things to fire, and each one is a design pillar:
@@ -72,7 +72,7 @@ once-in-a-generation game:
 | The prediction you committed to, the flight you actually flew, the failure you diagnosed, and the report you wrote **outlive the session and leave the game as something a stranger can verify.** That is what turns a loop into a career, and a game into a credential. |
 
 **The one-sentence design law I will enforce in code review:**
-> **The Law of Odderon.** Never tell the player in words what the physics could have done to their
+> **The Law of Helicity.** Never tell the player in words what the physics could have done to their
 > hands, and never show them a number the kernel cannot defend.
 
 ### The five mechanisms that make the loop cheap
@@ -167,12 +167,12 @@ has failed, and no amount of good middle will save the memory.
 
 This section exists because you asked me to research the tricks rather than invent them. Each
 mechanism below is a real, replicated finding with a citation in Appendix B, followed by the exact
-Odderon mechanic it justifies, followed by the way it *backfires* if used lazily. The failure-mode
+Helicity mechanic it justifies, followed by the way it *backfires* if used lazily. The failure-mode
 column matters more than the mechanism column.
 
 ### 2.1 The thirteen mechanisms
 
-| # | Mechanism | Research | Odderon mechanic it justifies | How it backfires |
+| # | Mechanism | Research | Helicity mechanic it justifies | How it backfires |
 | --- | --- | --- | --- | --- |
 | 1 | **Productive failure** — struggling with a problem before instruction beats instruction-then-practice, especially for transfer | Kapur 2008, 2016; Kapur & Rummel 2012 | The player's first cryo load is under-specified on purpose. It froths, the pump cavitates, the test article dies cheaply on the stand. *Then* the debrief explains chilldown. | Unstructured struggle → frustration, not learning. It needs a *consolidation* step immediately after, and the problem must be within reach. Our debrief is that step. |
 | 2 | **Desirable difficulties** — spacing, interleaving, retrieval, generation all hurt immediate performance and help long-term retention | Bjork & Bjork 2011; Soderstrom & Bjork 2015; Roediger & Karpicke 2006 | The Academy never gives a lecture twice. It gives you a *new situation* that requires the old knowledge, spaced days apart. | Difficulty without feedback is just noise. Every difficulty must emit a legible result. |
@@ -190,13 +190,13 @@ column matters more than the mechanism column.
 
 ### 2.2 The three nobody does well, and how I want to do them
 
-These are the ones I believe can make Odderon feel unprecedented. Everything else in the table is
+These are the ones I believe can make Helicity feel unprecedented. Everything else in the table is
 table stakes for a good educational game; these three are the game-changers.
 
 #### (a) Productive failure, *with* the felt-learning fix
 
 The literature is unambiguous and it is a trap: active, struggle-first learning produces better
-transfer *and* lower felt learning (Deslauriers et al. 2019). If Odderon is built purely on
+transfer *and* lower felt learning (Deslauriers et al. 2019). If Helicity is built purely on
 productive failure, players will quit while learning the most.
 
 So the design has to include a **competence mirror** that is honest and immediate. After every
@@ -212,7 +212,7 @@ the seed of Esse. It costs us nothing to compute, because we already have both c
 
 #### (b) Legitimate peripheral participation, taken literally
 
-Most games simulate a career ladder with ranks and unlocks. Odderon should simulate the *social
+Most games simulate a career ladder with ranks and unlocks. Helicity should simulate the *social
 structure* of an apprenticeship, because that is what actually transfers.
 
 Concretely, Day 1 at the company:
@@ -298,7 +298,7 @@ This one is new. The save file is not a number. It is:
 - a **calendar** of proper time, with people in it who age,
 - a **verification bundle** anyone can replay.
 
-The endgame of Odderon is not a final boss. It is: *someone else can look at what you did and believe
+The endgame of Helicity is not a final boss. It is: *someone else can look at what you did and believe
 it.*
 
 ---
@@ -524,7 +524,7 @@ paragraphs. That constraint is what produced the five mechanisms in §0. This se
 
 Real test pilots, flight engineers and submarine mechanics carry a **China marker**. Before they open
 a valve or throttle up, they put a quick yellow mark on the glass face of the pressure gauge where
-they expect the needle to settle. Odderon's expectation gesture is exactly that, and it costs half a
+they expect the needle to settle. Helicity's expectation gesture is exactly that, and it costs half a
 second:
 
 | Scale | Where you mark | What you mark | Loop frequency |
@@ -572,7 +572,7 @@ argmax over xᵢ of | ∂(Actual − Expected) / ∂xᵢ |
 then draws **one glowing vector arrow on the physical part responsible** — for example, air vectors
 pressing inward on the over-expanded nozzle lip while your ghost rocket pulls ahead of the real one.
 No paragraph. The player sees the atmosphere crushing their exhaust plume relative to their own
-assumption, and the sentence is *unnecessary* — which is why the Law of Odderon forbids writing it.
+assumption, and the sentence is *unnecessary* — which is why the Law of Helicity forbids writing it.
 
 Three rules that keep this honest:
 1. **One arrow, not five.** The single largest contributor. Five arrows is a lecture.
@@ -643,7 +643,7 @@ What this buys, with zero per-number UI work:
 - Uncertainty propagates by construction (`σ_f = √Σ(∂f/∂xᵢ·σ_xᵢ)²`), so a number can never silently
   acquire false precision.
 - The telescope's angular error bars, the exoplanet hypothesis weights, and the atmosphere model's
-  declared validity range are all **the same mechanism**. The Law of Odderon stops being a promise and
+  declared validity range are all **the same mechanism**. The Law of Helicity stops being a promise and
   becomes a type error.
 
 ### 6.7 The apartment is a spacecraft
@@ -669,7 +669,7 @@ physics engine** — and we have shipped one solver instead of two games.
 This is also why the room can be modelled to absurd fidelity without any bespoke content: fidelity is
 a property of the solver, and the solver is the whole game.
 
-*Measured, not quoted.* The numbers above are now produced by `crates/odderon-astro/src/thermal.rs` and
+*Measured, not quoted.* The numbers above are now produced by `crates/helicity-astro/src/thermal.rs` and
 checked in `tests/thermal.rs`: 1440 W open and 120 W closed exactly, a draw of **713 W falling to 304 W**
 (a 57 % drop) on a 12 000 BTU/h unit, and **5.9 K in the first ten minutes** against a 44.4 min time constant. The 5.9 K chose the
 zone's 120 kJ/K heat capacity — a room's air is ~75 kJ/K (75 kg of air at 1005 J/kg·K) and would cool far
@@ -1144,12 +1144,12 @@ threshold — are standard HCI results applied in Section 5.)*
 
 ## Appendix C — vocabulary
 
-| Word | Language | Meaning in Odderon |
+| Word | Language | Meaning in Helicity |
 | --- | --- | --- |
 | **Eidos** | εἶδος, Greek: form, species, the intelligible structure of a thing | The visor. The lens that shows *why* a number is that number. |
 | **Akashi** | 証, Japanese: evidence, proof | The portfolio. Every design and mission becomes a verifiable technical report. |
 | **Esse** | Latin: to be, to exist | The rating. Three numbers: calibration, Pareto contribution, anomaly resolution. |
-| **Odderon** | physics: the C-odd partner of the Pomeron, still unmeasured | The game. The odd one. The trajectory nobody has closed yet. |
+| **Helicity** | physics: the C-odd partner of the Pomeron, still unmeasured | The game. The odd one. The trajectory nobody has closed yet. |
 | **The clipboard** | — | Day 1. Legitimacy. The beginning of belonging. |
 | **The drawer** | — | At most five open anomalies. The hook tomorrow. |
 | **The mirror** | — | The debrief that tells you, numerically, how much better you got. |

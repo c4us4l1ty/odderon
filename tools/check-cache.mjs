@@ -62,12 +62,12 @@ await new Promise((r) => setTimeout(r, 2500));
 
 const counters = () =>
   page.evaluate(() => {
-    const c = window.__odderon?.cache;
+    const c = window.__helicity?.cache;
     return c ? { shades: c.fullShades, blits: c.blits, w: c.w, h: c.h } : null;
   });
 
 if (!(await counters())) {
-  console.error("FAIL: window.__odderon.cache missing - the module did not run, or the cache is gone");
+  console.error("FAIL: window.__helicity.cache missing - the module did not run, or the cache is gone");
   await browser.close();
   server.close();
   process.exit(1);
@@ -86,10 +86,10 @@ async function paths(fn, waitMs = 550) {
 }
 
 // 1. an unchanged frame must be cheap
-let r = await paths(() => page.evaluate(() => window.__odderon.requestFrame()));
+let r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
 check("unchanged frame -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
-r = await paths(() => page.evaluate(() => window.__odderon.requestFrame()));
+r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
 check("unchanged again  -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
 // 2. every real change must be expensive
@@ -100,7 +100,7 @@ r = await paths(() => page.setViewport({ width: 820, height: 520 }), 1200);
 check("resize           -> full shade", r.shades >= 1, JSON.stringify(r));
 
 const dims = await page.evaluate(() => ({
-  cache: [window.__odderon.cache.w, window.__odderon.cache.h],
+  cache: [window.__helicity.cache.w, window.__helicity.cache.h],
   canvas: [document.querySelector("canvas").width, document.querySelector("canvas").height],
 }));
 check(
@@ -112,14 +112,14 @@ check(
 r = await paths(() => page.click('#scales button[data-scale="0.5"]'));
 check("render scale     -> full shade", r.shades >= 1, JSON.stringify(r));
 
-r = await paths(() => page.evaluate(() => window.__odderon.requestFrame()));
+r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
 check("static again     -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
 // 3. the decisive one: the cache must CONTAIN the change, not merely have re-shaded
-const before = await page.evaluate(() => window.__odderon.capturePixels());
+const before = await page.evaluate(() => window.__helicity.capturePixels());
 await page.click('#exposures button[data-ev="0.62"]');
 await new Promise((r) => setTimeout(r, 600));
-const after = await page.evaluate(() => window.__odderon.capturePixels());
+const after = await page.evaluate(() => window.__helicity.capturePixels());
 check(
   "cached image actually updates",
   Math.abs(after.meanLuma - before.meanLuma) > 3,
@@ -232,13 +232,13 @@ check(
   await new Promise((r) => setTimeout(r, 2500));
   const r = await pg.evaluate(async () => {
     const t0 = performance.now();
-    await window.__odderon.measureFrame(12);
+    await window.__helicity.measureFrame(12);
     const wall = performance.now() - t0;
     document.getElementById("m-r2").textContent = document.getElementById("m-r2").textContent;
     return {
       wall,
-      upper: window.__odderon.bench.blitUpperMs,
-      timer: window.__odderon.bench.gpuTimerState,
+      upper: window.__helicity.bench.blitUpperMs,
+      timer: window.__helicity.bench.gpuTimerState,
       applyRun: (() => { document.getElementById("measure").click(); return true; })(),
     };
   });
@@ -286,7 +286,7 @@ check(
   // be a physical duration. What it must never do is return a negative (which it did: the panel read
   // "~-0.1 ms frame"), or a number while its own floor is above the budget it is being judged against.
   const direct = await pg.evaluate(async () => {
-    const r = await window.__odderon.directBlitMs(16);
+    const r = await window.__helicity.directBlitMs(16);
     return { ms: r.ms, reason: r.reason ?? null, floor: r.floor ?? null, np: !Number.isFinite(r.ms) };
   });
   check("the direct measurement either reports a duration or says why not",
@@ -369,7 +369,7 @@ check(
     // before the clock was also frozen, once after). With it, 8 consecutive runs pass.
     await new Promise((r) => setTimeout(r, 600));              // let the kernel and first shade land
     await pg.evaluate(async () => {
-      const od = window.__odderon;
+      const od = window.__helicity;
       if (!od) return;
       // FREEZE THE FRAME INDEX TOO, and this one is new information rather than belt and braces.
       //

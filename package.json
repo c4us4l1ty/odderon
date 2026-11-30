@@ -1,5 +1,5 @@
 {
-  "name": "odderon-tools",
+  "name": "helicity-tools",
   "private": true,
   "type": "module",
   "description": "Development tooling. The game itself is Rust -> wasm; this is only the harness that runs what CI compiles (see tools/README.md).",

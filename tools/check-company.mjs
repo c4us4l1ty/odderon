@@ -31,7 +31,7 @@
  *
  * Usage: node tools/check-company.mjs            (static: no browser, no wasm needed)
  *        node tools/check-company.mjs --selftest  (extract the page's company, run it on a shim)
- *        node tools/check-company.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-company.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the balance depends on)
  */
 
@@ -39,7 +39,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/company.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/company.rs", import.meta.url);
 
 /** Strip comments so documentation about the balance does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -133,8 +133,8 @@ check("the kernel balance model is proper and refusing", (rust) => {
   if (!/return None/.test(rust)) throw new Error("company.rs does not refuse the state with None");
   // The design hash pins the tiers.
   if (!/company_design_hash/.test(rust)) throw new Error("company.rs does not define a design hash");
-  if (!/use odderon_dmath::is_finite/.test(rust)) {
-    throw new Error("company.rs does not import is_finite from odderon_dmath");
+  if (!/use helicity_dmath::is_finite/.test(rust)) {
+    throw new Error("company.rs does not import is_finite from helicity_dmath");
   }
 });
 

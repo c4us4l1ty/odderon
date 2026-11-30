@@ -5,7 +5,7 @@
  * `GAME-DESIGN-BIBLE.md` §17 and `docs/BUILD-PLAN.md` §5 make the gate to leave P1 *a reproducible
  * failure from the input log*: the player's clipboard drives a chilldown, the cryo/fluid network decides
  * whether the pump cavitates, and the same checklist fails the same way every run. `web/index.html` is the
- * clipboard; `odderon_astro::cryo` (exposed through the wasm module) is the network.
+ * clipboard; `helicity_astro::cryo` (exposed through the wasm module) is the network.
  *
  * Three parts, each able to fail against the code as it could be wrong:
  *
@@ -28,13 +28,13 @@
  * here, because a checker whose rejection path has never executed is not yet known to reject anything.
  *
  * Usage: node tools/check-pad.mjs                (static: no browser, no wasm needed)
- *        node tools/check-pad.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-pad.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const WASM = new URL("../dist/odderon_dmath_wasm.wasm", import.meta.url);
+const WASM = new URL("../dist/helicity_dmath_wasm.wasm", import.meta.url);
 
 /** Strip comments so documentation *about* the pad does not trip the checks that hunt a missing call site. */
 function liveSource(html) {

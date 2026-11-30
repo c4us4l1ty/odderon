@@ -1,4 +1,4 @@
-# Odderon — Resolved Contradictions
+# Helicity — Resolved Contradictions
 
 **The single register of contradictions that have been closed, and of which document is authoritative
 for what.** Written because a design document set this large will always develop two answers to the
@@ -57,7 +57,7 @@ a plan, and it must be written as a plan.
 `GAME-DESIGN-BIBLE.md` §17 specified Blocks 1–7 and the decisions table closed on it. Two ladders is
 how a project ends up with a Block 4 that contradicts an M3.
 
-**Decision as asked — the best way to build Odderon:**
+**Decision as asked — the best way to build Helicity:**
 
 > **Keep the block ladder. Delete the milestone ladder.**
 

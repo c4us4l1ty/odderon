@@ -195,7 +195,7 @@ for (const vp of VIEWPORTS) {
   // they answer two different questions and one cannot be cropped out of the other cheaply.
   const liveFull = await page.screenshot({ encoding: "base64" });
   const captured = await page.evaluate(() =>
-    window.__odderon.capturePicture({ measure: false }).then((r) => r.png.split(",")[1]),
+    window.__helicity.capturePicture({ measure: false }).then((r) => r.png.split(",")[1]),
   );
 
   let result;

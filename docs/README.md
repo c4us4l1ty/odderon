@@ -1,4 +1,4 @@
-# Odderon — documentation index
+# Helicity — documentation index
 
 Read in this order. Each link says what the document is *for* and what it is authoritative over.
 
@@ -9,7 +9,7 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | 3 | [`VISION.md`](VISION.md) | The thesis, the flywheel, the eight laws and what enforces each one, crate layout, determinism, data pipeline, the honest tension table. | Architecture. |
 | 4 | [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md) | The playable design: the Loop of Consequence, five pillars with falsifiable tests, the pedagogy machine, failure design, onboarding minute by minute, session architecture, progression without XP, Esse/Akashi/Eidos, **the block ladder (§17)**. | Gameplay and build order. |
 | 5 | [`GRAPHICS.md`](GRAPHICS.md) | The renderer: Analytical Perceptual Reconstruction, the two target GPUs, the five innovations, the memory envelope, and the R1–R3 tests. | **All rendering and frame cost.** |
-| 5b | [`crates/`](../crates/) | The kernel, as it actually exists: `odderon-dmath` (transcendentals, `no_std`, no host libm), `odderon-astro` (two-body propagation), `odderon-dmath-wasm` (the determinism shell). | **What is built.** Every claim in `docs/` about existing code is checked against this directory. |
+| 5b | [`crates/`](../crates/) | The kernel, as it actually exists: `helicity-dmath` (transcendentals, `no_std`, no host libm), `helicity-astro` (two-body propagation), `helicity-dmath-wasm` (the determinism shell). | **What is built.** Every claim in `docs/` about existing code is checked against this directory. |
 | 5c | [`ci/`](../ci/) | The gates: `kernel-policy.sh` (six mechanically enforced laws), `determinism.sh` (native vs wasm32 hash comparison), `annotate.sh` (failure reporting). | **What is enforced.** A rule not in here is a rule that is merely intended. |
 | 6 | [`ART-DIRECTION.md`](ART-DIRECTION.md) | The look and how it is calibrated: art sun, box occluders, fill light, histogram targets, deliberate-looking-wrong choices. | The visual target. |
 | 7 | [`PERFORMANCE.md`](PERFORMANCE.md) | Platform doctrine that survives any renderer: no game loop, events not ticks, audio carries latency, zero allocation, idle = nothing scheduled. | Platform behaviour. |
@@ -37,10 +37,10 @@ described as a file is a **plan** until it is in `git ls-files`.
 tested: `docs/BUILD-PLAN.md` §4b tracks the ladder rung by rung with the measurement that closed each
 one. In one paragraph:
 
-- **`odderon-dmath`** — our own `sin`, `cos`, `exp`, `ln`, `atan2`, `sqrt`, `cosh`, `sinh`, `acos`,
+- **`helicity-dmath`** — our own `sin`, `cos`, `exp`, `ln`, `atan2`, `sqrt`, `cosh`, `sinh`, `acos`,
   `asin`, `pow`, in `no_std`, with no libm symbol anywhere. Errors are measured in the test suite, not
   asserted in a comment.
-- **`odderon-astro`** — the universal-variable two-body propagator, validated against analytic
+- **`helicity-astro`** — the universal-variable two-body propagator, validated against analytic
   invariants rather than against itself: one period returns to the start within 0.17 µm after ten
   periods, and a single propagation over 1000 periods conserves specific energy bit-exactly.
 - **The determinism gate is armed** at `0xde40c5c2bd62aadb` and reproduced by a native x86-64 build

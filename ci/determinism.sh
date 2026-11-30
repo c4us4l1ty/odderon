@@ -6,20 +6,20 @@
 # build with the one computed by the wasm build, in a single job so nothing has to leave CI.
 #
 # Assets required:
-#   crates/odderon-dmath/examples/hash.rs   -> prints the native hash
-#   crates/odderon-dmath-wasm               -> cdylib exporting `golden`
+#   crates/helicity-dmath/examples/hash.rs   -> prints the native hash
+#   crates/helicity-dmath-wasm               -> cdylib exporting `golden`
 set -euo pipefail
 
 echo "== native =="
-NATIVE=$(cargo run -q -p odderon-dmath --example hash)
+NATIVE=$(cargo run -q -p helicity-dmath --example hash)
 echo "native : $NATIVE"
 
 echo "== wasm32 =="
-cargo build -q --release --target wasm32-unknown-unknown -p odderon-dmath-wasm
+cargo build -q --release --target wasm32-unknown-unknown -p helicity-dmath-wasm
 
-WASM_PATH=$(find target/wasm32-unknown-unknown/release -maxdepth 1 -name 'odderon_dmath_wasm.wasm' | head -1)
+WASM_PATH=$(find target/wasm32-unknown-unknown/release -maxdepth 1 -name 'helicity_dmath_wasm.wasm' | head -1)
 if [ -z "$WASM_PATH" ]; then
-  echo "::error::no wasm artifact produced by odderon-dmath-wasm"
+  echo "::error::no wasm artifact produced by helicity-dmath-wasm"
   ls -la target/wasm32-unknown-unknown/release | head -20
   exit 1
 fi
@@ -47,7 +47,7 @@ echo "wasm   : $WASM"
 if [ "$NATIVE" != "$WASM" ]; then
   echo "::error::DETERMINISM FAILURE — native $NATIVE != wasm $WASM"
   echo "A transcendental is behaving differently on the two targets. Bisect the probe set in"
-  echo "odderon_dmath::PROBES to find the first divergent input."
+  echo "helicity_dmath::PROBES to find the first divergent input."
   exit 1
 fi
 

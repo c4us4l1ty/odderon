@@ -54,9 +54,9 @@ log("settled 3s; evaluating...");
 
 const probe = await page.evaluate(async () => {
   const out = {};
-  const k = window.__odderon.kernel.module;
+  const k = window.__helicity.kernel.module;
   out.hasKernel = !!k;
-  out.kernelStatus = window.__odderon.kernel.status;
+  out.kernelStatus = window.__helicity.kernel.status;
   out.ghostExports = k ? [
     typeof k.ghost_state_x, typeof k.ghost_cf_apogee_km, typeof k.ghost_d_apogee_km,
     typeof k.ghost_cf_verdict, typeof k.ghost_design_hash,
@@ -70,7 +70,7 @@ const probe = await page.evaluate(async () => {
   if (k) {
     const lat = 0, az = 0, el = 45 * Math.PI / 180, v = 1.5;
     out.kernelCfApogee = k.ghost_cf_apogee_km(lat, az, el, v, 3, 2.5).toFixed(2);
-    const r = window.__odderon.ghostReadings();
+    const r = window.__helicity.ghostReadings();
     out.pageCfApogee = r.apogeeKm.toFixed(2);
     out.pageMatchesKernel = Math.abs(r.apogeeKm - k.ghost_cf_apogee_km(lat, az, el, v, 3, 2.5)) < 1e-9;
   }

@@ -39,7 +39,7 @@
  *      replays to the same numbers; the design hash is stable.
  *
  * Usage: node tools/check-ghost.mjs            (static: no browser, no wasm needed)
- *        node tools/check-ghost.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-ghost.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                             (also run the exports, if a build is available)
  *        node tools/check-ghost.mjs --selftest
  */

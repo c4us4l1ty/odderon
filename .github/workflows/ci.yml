@@ -49,7 +49,7 @@ jobs:
         # Two deliberate oddities, both about where diagnostics can be read rather than about how
         # strict the gate is:
         #
-        # * `--exclude odderon-dmath-wasm` — that crate is a `no_std` cdylib with a wasm-only panic
+        # * `--exclude helicity-dmath-wasm` — that crate is a `no_std` cdylib with a wasm-only panic
         #   handler, so building it for the host cannot work by construction. Its correctness is
         #   covered by the determinism step, which loads it *as wasm*.
         # * `|| true` followed by an explicit check — a failing step reports one line and keeps its log
@@ -60,7 +60,7 @@ jobs:
         # a warning must not mask that answer. The lint jobs enforce style.
         run: |
           set -o pipefail
-          cargo test --workspace --exclude odderon-dmath-wasm --all-targets 2>&1 \
+          cargo test --workspace --exclude helicity-dmath-wasm --all-targets 2>&1 \
             | tee /tmp/test.log || true
           # Everything below must reach the *annotation*, not just the job log, because the job log
           # is not always readable. Two files, one purpose each: SUMMARY is printed for humans, and
@@ -100,7 +100,7 @@ jobs:
         # never fail — the determinism *gate* is the next step's job.
         run: |
           set +e
-          HASH=$(cargo run -q -p odderon-dmath --example hash 2>/dev/null)
+          HASH=$(cargo run -q -p helicity-dmath --example hash 2>/dev/null)
           echo "computed determinism hash: ${HASH:-UNAVAILABLE}"
           echo "::notice title=determinism hash::${HASH:-UNAVAILABLE}"
       - name: determinism gate (golden.txt)
@@ -109,15 +109,15 @@ jobs:
         # log is out of reach.
         run: |
           set +e
-          OUT=$(cargo test -q -p odderon-dmath determinism_golden -- --nocapture 2>&1)
+          OUT=$(cargo test -q -p helicity-dmath determinism_golden -- --nocapture 2>&1)
           STATUS=$?
           if [ $STATUS -eq 0 ]; then
             echo "golden hash matches committed value"
             echo "$OUT" | grep -oE '0x[0-9a-f]{16}' | head -1 > native-hash.txt
             exit 0
           fi
-          GOT=$(cargo run -q -p odderon-dmath --example hash 2>/dev/null)
-          WANT=$(cat crates/odderon-dmath/tests/golden.txt 2>/dev/null || echo "(absent)")
+          GOT=$(cargo run -q -p helicity-dmath --example hash 2>/dev/null)
+          WANT=$(cat crates/helicity-dmath/tests/golden.txt 2>/dev/null || echo "(absent)")
           echo "::error title=determinism golden mismatch::computed ${GOT:-?}, committed ${WANT}"
           echo "computed: ${GOT:-?}"
           echo "committed: ${WANT}"
@@ -159,19 +159,19 @@ jobs:
       # project where the wasm boundary can be executed at all: the crate is a `cdylib` with a wasm-only
       # panic handler, so it cannot be built or tested on the host.
       - name: orbit boundary (exports agree with physics)
-        run: node tools/check-orbit.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-orbit.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The pad's P1 gate, against the same binary: the under-specified chilldown cavitates, the specified
       # one survives, and the same input log reproduces the same failure time. Static half in `shell-claims`.
       - name: pad boundary (a reproducible failure from the input log)
-        run: node tools/check-pad.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-pad.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The rocket's P3 boundary, against the same binary: the inherited launch is suborbital and short
       # of the Kármán line, the impact time returns the craft to the surface, a radial launch is bound
       # by energy (not misclassified as escape), and the readings are reproducible -- the replay gate.
       # Static half in `shell-claims`.
       - name: rocket boundary (suborbital, bound radial, reproducible)
-        run: node tools/check-rocket.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-rocket.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Ghost Run's §6.3 counterfactual boundary, against the same binary: the delta is
       # counterfactual minus real, a velocity change reshapes the orbit while an azimuth change only
@@ -180,21 +180,21 @@ jobs:
       # half (no local solver, all exports required, no silent fallback, same-clock playback) in
       # `shell-claims`.
       - name: ghost-run boundary (counterfactual delta, one-input rule, refusal, replay)
-        run: node tools/check-ghost.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-ghost.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The orbit mission's P3 boundary, against the same binary: a station inside the inclination band
       # has a pass (rise < culmination < set, elevation above the mask, range below the orbit), the
       # window is reproducible, and a station outside the band is honestly refused -- the replay gate.
       # Static half in `shell-claims`.
       - name: orbit-mission boundary (a predicted pass, honestly refused outside the band)
-        run: node tools/check-orbit-mission.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-orbit-mission.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The light-time comms' P3 boundary, against the same binary: the primitive gives exactly 1.0 s
       # for a one-light-second distance and refuses coincident positions; the composed link gives a
       # finite one-way delay, round-trip = 2 x one-way, arrival = send + one-way, all reproducible, and
       # a refused site is status 2 -- the replay gate. Static half in `shell-claims`.
       - name: lighttime boundary (a real light-time, honestly refused for a bad site)
-        run: node tools/check-lighttime.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-lighttime.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The rendezvous boundary, against the same binary: the LEO-to-GEO Hohmann transfer Δv matches
       # the textbook value, the transfer time is half the ellipse period, the phase angle is a pure
@@ -202,7 +202,7 @@ jobs:
       # same-orbit transfer is refused for time and phase but costs zero Δv, and NaN inputs are refused
       # -- the replay gate. Static half in `shell-claims`.
       - name: rendezvous boundary (the Hohmann transfer is the kernel's, physical and reproducible)
-        run: node tools/check-rendezvous.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-rendezvous.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The protégé's teaching-arc boundary, against the same binary: the tier thresholds are exactly
       # the kernel's (0-1 novice, 2-4 junior, 5-9 analyst, 10+ peer), the question depth never
@@ -210,7 +210,7 @@ jobs:
       # level never exceeds the tier, and the design hash is deterministic and non-zero -- the replay
       # gate. Static half in `shell-claims`.
       - name: protégé arc boundary (the teaching arc is the kernel's, physical and reproducible)
-        run: node tools/check-protege.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-protege.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The deeper light-cone boundary, against the same binary: the radius at 1 s is exactly the
       # speed of light in km, the radius scales linearly with time, reachability is the radius
@@ -219,40 +219,40 @@ jobs:
       # the reference and 1/d^2 elsewhere, and the design hash is deterministic and non-zero -- the
       # replay gate. Static half in `shell-claims`.
       - name: light-cone boundary (the causal structure is the kernel's, physical and reproducible)
-        run: node tools/check-lightcone.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-lightcone.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The museum archive's boundary, against the same binary: the archive adds no new kernel exports,
       # it re-derives every entry from the existing ones (rocket verdict, pad design hash, comms
       # light-time). This confirms those exports are present and physical -- a verifiable archive needs
       # a kernel that can re-derive its records. Static half in `shell-claims`.
       - name: archive boundary (the exports the archive verifies against are physical)
-        run: node tools/check-archive.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-archive.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The protégé's boundary, against the same binary: the diagnosis branches on the kernel's own
       # rocket readings (verdict, apogee), and the inherited launch is suborbital and short of the
       # Kármán line -- exactly the error the junior replays. Static half in `shell-claims`.
       - name: protégé boundary (the diagnosis branches on physical kernel readings)
-        run: node tools/check-protege.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-protege.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The causal mail boundary, against the same binary: a peer ship's position is propagated from
       # real orbital elements, and the message light-time equals the primitive measured between the
       # peer's and the station's positions -- physical, causal, and deterministic. Static half below.
       - name: causal mail boundary (the light-time is the kernel's, measured between real positions)
-        run: node tools/check-causal-mail.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-causal-mail.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The mission economy and Esse boundary, against the same binary: the contract price is a pure
       # function of the work (pinned at the reference point, rising with each factor, refusing
       # degenerate inputs), the achieved Δv is the rocket kernel's, and the log score and CRPS are
       # proper scoring rules. Static half in `shell-claims`.
       - name: mission boundary (the economy and Esse scores are the kernel's, proper and physical)
-        run: node tools/check-mission.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-mission.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Esse career ledger boundary, against the same binary: a calibrated career's reliability
       # curve sits on the diagonal with zero bias, a biased one is off it with a signed bias, the
       # rating is provisional below N=30 and measured at N>=30, and a poisoned or empty ledger refuses
       # with NaN. Static half in `shell-claims`.
       - name: essence ledger boundary (the calibration curve is the kernel's, proper and physical)
-        run: node tools/check-essence.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-essence.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Competence Mirror boundary, against the same binary: a consistent overestimate reads as
       # overestimating with a positive bias, an underestimate as underestimating, the mirror is
@@ -260,7 +260,7 @@ jobs:
       # poisoned, or zero-actual log refuses with NaN, and the design hash is stable. Static half in
       # `shell-claims`.
       - name: competence mirror boundary (the felt-learning-paradox debrief is the kernel's)
-        run: node tools/check-competence.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-competence.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Epistemic Peak boundary, against the same binary: a high-stakes surprise on a first-sighting
       # divergence crosses the threshold and fires the golden hour, a low-stakes routine mission does
@@ -268,28 +268,28 @@ jobs:
       # is provisional below N=5 and measured at N>=5, an empty, poisoned, or zero-uncertainty batch
       # refuses with NaN, and the design hash is stable. Static half in `shell-claims`.
       - name: epistemic peak boundary (the session-ending detector is the kernel's)
-        run: node tools/check-epistemic.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-epistemic.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Ending Ritual boundary, against the same binary: an orbital mission exits with a climb, a
       # suborbital with a walk, no missions with a curtain, the exit type uses the last mission, the
       # most significant open loop is chosen (depth × stakes), a clean session is a valid clean exit,
       # a poisoned record refuses with NaN, and the design hash is stable. Static half in `shell-claims`.
       - name: ending ritual boundary (the diegetic exit is the kernel's)
-        run: node tools/check-ending.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-ending.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Eidos lens boundary, against the same binary: the reference and off-reference partials
       # match the analytic derivatives of the price formula, the signs are correct (Δv, mass, risk
       # positive; window negative), a poisoned input refuses with 0, and the design hash is stable.
       # Static half in `shell-claims`.
       - name: eidos lens boundary (the sensitivity is the kernel's)
-        run: node tools/check-eidos.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-eidos.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The E_par Pareto boundary, against the same binary: the two-point and three-point staircases
       # match the hypervolume formula, a dominated point contributes zero, the reference bounds the
       # hypervolume, an empty set is a valid zero, a poisoned point or the cap refuses with 0, and
       # the design hash is stable. Static half in `shell-claims`.
       - name: e_par pareto boundary (the hypervolume is the kernel's)
-        run: node tools/check-pareto.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-pareto.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Proof-of-Flight verifier boundary, against the same binary: the state hash is deterministic
       # and refuses a non-finite word and the word cap, the checkpoint hash distinguishes tick and
@@ -297,7 +297,7 @@ jobs:
       # verifier accepts a matching replay, refuses at the first divergent tick, and refuses over the
       # cap, and the design hash is stable. Static half in `shell-claims`.
       - name: proof-of-flight verifier boundary (the replay bundle and verdict are the kernel's)
-        run: node tools/check-proof.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-proof.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 15: the mission cost and margin boundary, against the same binary: the reference cost is
       # the rocket equation at the pinned constants (propellant 6585.957 kg, materials 10000, labour
@@ -306,7 +306,7 @@ jobs:
       # the margin refuses a non-finite input, and the design hash is stable. Static half in
       # `shell-claims`.
       - name: mission cost and margin boundary (the cost and the margin are the kernel's)
-        run: node tools/check-economy.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-economy.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 16: the company balance sheet and the bankruptcy ending boundary, against the same
       # binary: the reference balance is the sum of the margins (62416.96), an empty log is zero, a
@@ -314,7 +314,7 @@ jobs:
       # solvent / shed / freelancer / pirate by debt depth and refuses a non-finite balance, and the
       # design hash is stable. Static half in `shell-claims`.
       - name: company balance and bankruptcy boundary (the balance and the path are the kernel's)
-        run: node tools/check-company.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-company.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 17: the two visors and the adaptive help boundary, against the same binary: the visor
       # mode maps down/up to annotated/raw and refuses an invalid code, the help derives
@@ -322,21 +322,21 @@ jobs:
       # streak, an over-cap log refuses with 0, and the design hash is stable. Static half in
       # `shell-claims`.
       - name: visor and adaptive help boundary (the mode and the help are the kernel's)
-        run: node tools/check-visor.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-visor.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The city (quest board) boundary, against the same binary: a contract is generated
       # deterministically from a seed and the company's path code, the same seed and path give the
       # same contract, different paths modulate the generation, an invalid path code refuses with 0,
       # the channel is one of the four, and the design hash is stable. Static half in `shell-claims`.
       - name: city contract generation boundary (the contract is the kernel's)
-        run: node tools/check-city.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-city.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 19: the awe budgeting boundary, against the same binary: the verdict derives the contrast
       # (the sky's minus the room's when both are present), the budget (rationed by act), the earned
       # overview, and the awe value (a function of contrast and source, found doubling designed) from
       # the session's awe state, and the design hash is stable. Static half in `shell-claims`.
       - name: awe budgeting boundary (the budget, contrast, overview, and value are the kernel's)
-        run: node tools/check-awe.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-awe.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Anomaly Drawer and logic rack boundary, against the same binary: a diverged mission opens
       # an anomaly with the kernel's depth/telemetry/elo, a non-diverged mission refuses, the drawer
@@ -344,30 +344,30 @@ jobs:
       # telemetry scarcity), the rack compiles valid rules and refuses invalid ones, every operator
       # fires correctly, and the design hash is stable. Static half in `shell-claims`.
       - name: anomaly drawer + rack boundary (the drawer, E_an, and rack are the kernel's)
-        run: node tools/check-anomaly.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-anomaly.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       - name: museum gallery boundary (the gallery layout is the kernel's)
-        run: node tools/check-museum.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-museum.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # The Survey seam boundary, against the same binary: a cone search returns the right stars
       # for a narrow and a wide cone, refuses a zero/NaN radius and a NaN coordinate with the
       # kernel's error codes, admits only redistributable surveys in release, and the design
       # hash is deterministic. Static half in the `static + self-test` job below.
       - name: survey seam boundary (the cone search is the kernel's)
-        run: node tools/check-survey.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-survey.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 26: the session ending and restart, against the real kernel binary. The session arc
       # (session_arc) reaches the return phase and ends_session=1 at ARC_COMPLETE_MISSIONS (3)
       # missions, and the kernel exports ending_summary and epistemic_summary for the ending ritual.
       # Static half in `shell-claims`.
       - name: session ending boundary (the arc and the ending are the kernel's)
-        run: node tools/check-ending-session.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-ending-session.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       # Block 27: the anomaly resolve boundary, against the real kernel binary. The kernel exports
       # anomaly_from_mission, drawer_can_open, and elo_update; the drawer cap is 5 and elo_update
       # moves the rating for an upset win. Static half in `shell-claims`.
       - name: anomaly resolve boundary (the anomaly and Elo are the kernel's)
-        run: node tools/check-anomaly-session.mjs --wasm target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm
+        run: node tools/check-anomaly-session.mjs --wasm target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm
 
       - name: stage wasm artifacts
         run: |
@@ -980,4 +980,4 @@ jobs:
       # The wasm shell is excluded for the same reason as in the test job: it is a no_std cdylib with
       # a wasm-only panic handler, so it cannot be checked for the host. Its lints are covered as part
       # of the wasm32 build.
-      - run: bash ci/annotate.sh "clippy" cargo clippy --workspace --exclude odderon-dmath-wasm --all-targets -- -D warnings
+      - run: bash ci/annotate.sh "clippy" cargo clippy --workspace --exclude helicity-dmath-wasm --all-targets -- -D warnings

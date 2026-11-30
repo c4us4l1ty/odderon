@@ -1,4 +1,4 @@
-# Odderon — the class-certification gate
+# Helicity — the class-certification gate
 
 **Status: binding, and enforced by a checker rather than by this file.**
 
@@ -100,7 +100,7 @@ the rows, we supply the type" — which is a *feature*, not a gap).
 The kernel currently ships **opaque-body constants only** — `mu`, equatorial radius, `J2`, rotation rate,
 flattening, for four bodies. Those come from JPL/IAU and are class `OPEN` with attribution. No star
 position, no orbital element table for the planets, and no ephemeris is compiled in. This is not a
-placeholder in the list; it is the state of `crates/odderon-astro/src/catalogue.rs`, and R3 makes the
+placeholder in the list; it is the state of `crates/helicity-astro/src/catalogue.rs`, and R3 makes the
 distinction between "we have not built it" and "we decided not to" visible in the diff.
 
 ---

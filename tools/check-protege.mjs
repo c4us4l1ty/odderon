@@ -5,7 +5,7 @@
  *
  * `web/index.html` answers "what tier is the protégé in, how deep is their next question, and what
  * can they notice?" by calling the kernel's `protege_*` exports -- the seam over
- * `odderon_astro::protege`, which maps the reputation count and the kernel's error-entry readings
+ * `helicity_astro::protege`, which maps the reputation count and the kernel's error-entry readings
  * to a tier, a question depth, and a notice level. The same "no substitute" contract the orbit,
  * the rocket, the pad, the pass, the rendezvous and the comms follow: the page computes no tier
  * threshold, holds no arc constant, and shows no progression when the kernel is absent.
@@ -35,7 +35,7 @@
  *
  * Usage: node tools/check-protege.mjs            (static: no browser, no wasm needed)
  *        node tools/check-protege.mjs --selftest  (verify the verifier accepts good exports)
- *        node tools/check-protege.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-protege.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                   (also run the exports, if a build is available)
  */
 

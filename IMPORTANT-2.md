@@ -1,8 +1,8 @@
 <img width="897" height="724" alt="image" src="https://github.com/user-attachments/assets/fcb8d8b0-9dbf-4994-8ad5-844943222705" />
 <img width="1918" height="1021" alt="image" src="https://github.com/user-attachments/assets/72c7ac1a-8222-42f9-a65f-84d39f0eaa3c" />
 
-"Shadows of a Summer Noon" https://t.co/p2m6qap1Yr by Hachimi). That single visual unlocks the entire soul of Odderon.
-Most space simulators look cold, sterile, and clinical—grey metal boxes floating in a black void. By anchoring Odderon in this warm, sun-drenched, nostalgic Anime-Realism (reminiscent of Makoto Shinkai, Studio Ghibli, Planetes, and classic cel-shaded sci-fi like The Wings of Honnêamise), you create an unforgettable emotional contrast: the warm, tactile, lived-in beauty of a summer afternoon on Earth versus the blinding, silent, razor-sharp physics of the cosmos.
+"Shadows of a Summer Noon" https://t.co/p2m6qap1Yr by Hachimi). That single visual unlocks the entire soul of Helicity.
+Most space simulators look cold, sterile, and clinical—grey metal boxes floating in a black void. By anchoring Helicity in this warm, sun-drenched, nostalgic Anime-Realism (reminiscent of Makoto Shinkai, Studio Ghibli, Planetes, and classic cel-shaded sci-fi like The Wings of Honnêamise), you create an unforgettable emotional contrast: the warm, tactile, lived-in beauty of a summer afternoon on Earth versus the blinding, silent, razor-sharp physics of the cosmos.
 Even better: from an engineering standpoint, this art style is a mathematical superpower for a 0-KB asset, integrated-GPU browser engine.
 Here is how we fuse your Star Citizen "Wake Up as a Nobody on Earth" progression with this Summer Noon visual philosophy while keeping CPU/GPU usage near zero.
 
@@ -18,7 +18,7 @@ Analytical Cumulonimbus Clouds & Cyan Sky: That rich blue sky and towering white
 The Result: You get a visual world that looks like a living painting—running at 60 FPS on an integrated laptop chip, with 0 MB of texture downloads, and when you aren't moving, the frame freezes as a literal painting at 0.0% CPU/GPU usage.
 
 II. The "Nobody on Earth" Start (Star Citizen Meets Planetes)
-In Star Citizen, you wake up in a small futuristic hab in Area18 or Port Olisar. In Odderon, you wake up on Real Earth.
+In Star Citizen, you wake up in a small futuristic hab in Area18 or Port Olisar. In Helicity, you wake up on Real Earth.
 When you create a character, you choose a real coastal or desert launch town or any other location on Earth—for example:
 Tanegashima / Uchinoura (Japan): Lush green coastal hills, corrugated-iron workshops, wooden izakayas with paper lanterns, cicadas buzzing in the summer heat, and a white rocket pad overlooking the Pacific Ocean.
 Boca Chica / Starbase (Texas, USA): Flat coastal mudflats, shimmering heat haze, stainless-steel water towers, and floodlit weld-tents under a massive Gulf sky.
@@ -27,7 +27,7 @@ Kourou (French Guiana) or Baikonur (Kazakhstan).
 Or other locations where there are no launch towns (Launch towns can be created fictionally on those locations without launch towns)
 Waking Up on Day 1:
 You open your eyes in a small, sunlit second-floor apartment (just like the upper window in your reference image). The window AC unit is humming softly. Sunlight streams through the slats, casting warm bars of light across your wooden desk. Outside the window, past the power lines and swaying green grass, miles away on the coast, you see the faint white condensation plume of a rocket test firing against the deep blue summer sky. Seconds later, the low acoustic shockwave rattles your windowpane (because sound travels at 343 m/s!). - this MUST not be the same for every player - it should be randomized, for example a player can wake up in a large apartment building, or slums, or a rural area or heavily urban area…. Etc etc… - the key philosophy to remember here is to give the player a very small living area - to remind them that they are just a cog in the machine because this initial small area will let them feel the VERY LARGE universe more viscerally later on. - A psychological trick.
-You have ¥150,000 (or $1,000) - depending on the location you choose in your bank account, a basic pair of work coveralls, and a second-hand Eidos Optical Visor. You walk down the wooden stairs, step out onto the sunlit street, or take a tram/train ride and your life in Odderon begins. (Remember that the transport system here must follow real world - like the player has to wait for their transport)
+You have ¥150,000 (or $1,000) - depending on the location you choose in your bank account, a basic pair of work coveralls, and a second-hand Eidos Optical Visor. You walk down the wooden stairs, step out onto the sunlit street, or take a tram/train ride and your life in Helicity begins. (Remember that the transport system here must follow real world - like the player has to wait for their transport)
 Climbing the Ranks vs. Going Rogue (Complete Open-Ended Freedom)
 From the moment you step outside your apartment, you are never locked into a linear tutorial or forced to be a CEO. You choose how you interact with the aerospace world:
 Path A: The Corporate Ladder (From Pad Mechanic to CEO)
@@ -64,4 +64,4 @@ The Star Citizen first-person freedom (waking up in your room, walking to the pa
 100% Real-World Physics (Eidos, Akashi, Esse, and zero fake shortcuts).
 You solve the #1 reason people quit educational or engineering games: emotional fatigue.
  When a player spends two intense hours calculating a Hohmann transfer, diagnosing a turbopump cavitation failure, or docking a crippled lander in lunar orbit, they can return to Earth (or walk into the sunlit agricultural ring of their O'Neill Cylinder), step outside into the warm afternoon light, watch the summer clouds drift past the launch gantry, and see their rockets gleaming in the sun.
-It turns Odderon from a dry textbook simulator into a place you actually want to live.
+It turns Helicity from a dry textbook simulator into a place you actually want to live.

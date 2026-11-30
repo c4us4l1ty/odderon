@@ -41,7 +41,7 @@ const src = m[1];
 // The HTML holds the script at a line offset; report the page's own line numbers, not the extract's.
 const offset = html.slice(0, m.index).split("\n").length - 1;
 
-const dir = await mkdtemp(join(tmpdir(), "odderon-syntax-"));
+const dir = await mkdtemp(join(tmpdir(), "helicity-syntax-"));
 const file = join(dir, "module.mjs");
 await writeFile(file, src);
 

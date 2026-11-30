@@ -5,7 +5,7 @@
  *
  * `web/index.html` answers "what does it cost to meet two circular orbits, and when can the
  * transfer begin?" by calling the kernel's `rendezvous_*` exports -- the seam over
- * `odderon_astro::rendezvous`, which computes the Hohmann transfer Δv, the transfer time, the
+ * `helicity_astro::rendezvous`, which computes the Hohmann transfer Δv, the transfer time, the
  * phase angle, and the rendezvous window. The same "no substitute" contract the orbit, the rocket,
  * the pad, the pass and the comms follow: the page computes no transfer Δv, holds no Hohmann
  * constant, and shows no window when the kernel is absent.
@@ -35,7 +35,7 @@
  *
  * Usage: node tools/check-rendezvous.mjs            (static: no browser, no wasm needed)
  *        node tools/check-rendezvous.mjs --selftest  (verify the verifier accepts good exports)
- *        node tools/check-rendezvous.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-rendezvous.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also run the exports, if a build is available)
  */
 

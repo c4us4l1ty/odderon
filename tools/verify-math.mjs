@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Verify odderon-dmath's numerics *without Rust*.
+ * Verify helicity-dmath's numerics *without Rust*.
  *
  * JavaScript's `number` is an IEEE-754 binary64, exactly as Rust's `f64`. Every operation this script
  * performs — multiply, add, divide, and the polynomial evaluations — therefore has identical
@@ -20,7 +20,7 @@
  */
 
 // ---------------------------------------------------------------------------------------------
-// The algorithm, transcribed from crates/odderon-dmath/src/lib.rs.
+// The algorithm, transcribed from crates/helicity-dmath/src/lib.rs.
 // Kept deliberately literal: no "improvements" here, or the verification is of the wrong thing.
 // ---------------------------------------------------------------------------------------------
 

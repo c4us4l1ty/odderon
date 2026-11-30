@@ -5,7 +5,7 @@
  *
  * `web/index.html` answers "what is the causal structure of the sky — the light-cone envelope, which
  * peers are reachable, the Doppler shift, and the signal attenuation?" by calling the kernel's
- * `lightcone_*` exports -- the seam over `odderon_astro::lightcone`, which computes the light-cone
+ * `lightcone_*` exports -- the seam over `helicity_astro::lightcone`, which computes the light-cone
  * radius, the reachability predicate, the relativistic Doppler factor, and the inverse-square
  * attenuation. The same "no substitute" contract the orbit, the rocket, the pad, the pass, the
  * rendezvous, the arc and the comms follow: the page computes no causal structure, holds no
@@ -38,7 +38,7 @@
  *
  * Usage: node tools/check-lightcone.mjs            (static: no browser, no wasm needed)
  *        node tools/check-lightcone.mjs --selftest  (verify the verifier accepts good exports)
- *        node tools/check-lightcone.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-lightcone.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                    (also run the exports, if a build is available)
  */
 

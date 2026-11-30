@@ -8,7 +8,7 @@
  * and compares the same golden hash.
  *
  * Usage:
- *   node tools/determinism.mjs [path/to/odderon_dmath.wasm]
+ *   node tools/determinism.mjs [path/to/helicity_dmath_wasm.wasm]
  *
  * Exit code 0 on match, 1 on mismatch or missing artifact. No browser required — Node runs wasm
  * natively, which is why the compile/run split across CI and this sandbox works at all.
@@ -21,8 +21,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 
-const wasmPath = resolve(root, process.argv[2] ?? "dist/odderon_dmath.wasm");
-const goldenPath = resolve(root, "crates/odderon-dmath/tests/golden.txt");
+const wasmPath = resolve(root, process.argv[2] ?? "dist/helicity_dmath_wasm.wasm");
+const goldenPath = resolve(root, "crates/helicity-dmath/tests/golden.txt");
 
 if (!existsSync(wasmPath)) {
   console.error(`no wasm at ${wasmPath}\n  run: npm run fetch:wasm`);

@@ -4,7 +4,7 @@
  *
  * ## Why this exists
  *
- * `odderon_astro::thermal` has measured the bible's §6.7 room for a long time -- 1440 W open, 120 W
+ * `helicity_astro::thermal` has measured the bible's §6.7 room for a long time -- 1440 W open, 120 W
  * with the curtain closed, and an AC draw falling 713 W -> 304 W. **No pixel ever read it.** The claim
  * was true, tested, and invisible: the page rendered a wall and a crate, and the game had no room in it.
  *
@@ -26,7 +26,7 @@
  *     rendered at 0 %.
  *
  * Usage: node tools/check-room.mjs [--port N]
- * Needs --wasm <path> or a wasm at dist/odderon_dmath_wasm.wasm; the kernel numbers are read from the
+ * Needs --wasm <path> or a wasm at dist/helicity_dmath_wasm.wasm; the kernel numbers are read from the
  * real module rather than restated in JavaScript, for the same reason every other check does.
  */
 
@@ -108,14 +108,14 @@ if (STATIC_ONLY) {
 }
 
 // --- 3 & 4: the real numbers, from the real module ---------------------------------------------
-const wasmPath = join(ROOT, "dist", "odderon_dmath_wasm.wasm");
+const wasmPath = join(ROOT, "dist", "helicity_dmath_wasm.wasm");
 let k = null;
 try {
   const bytes = await readFile(wasmPath);
   const { instance } = await WebAssembly.instantiate(bytes, {});
   k = instance.exports;
 } catch (e) {
-  fail(`could not load the kernel at dist/odderon_dmath_wasm.wasm: ${e.message}`);
+  fail(`could not load the kernel at dist/helicity_dmath_wasm.wasm: ${e.message}`);
 }
 
 if (k) {
@@ -204,7 +204,7 @@ try {
     solar: document.getElementById("m-solar").textContent,
     draw: document.getElementById("m-draw").textContent,
     curtain: document.getElementById("m-curtain").textContent,
-    light: window.__odderon.roomState.lightFraction,
+    light: window.__helicity.roomState.lightFraction,
     png: null,
   }));
 
@@ -254,7 +254,7 @@ try {
     solar: document.getElementById("m-solar").textContent,
     draw: document.getElementById("m-draw").textContent,
     curtain: document.getElementById("m-curtain").textContent,
-    light: window.__odderon.roomState.lightFraction,
+    light: window.__helicity.roomState.lightFraction,
   }));
 
   const differing = await page.evaluate(async (a, b) => {

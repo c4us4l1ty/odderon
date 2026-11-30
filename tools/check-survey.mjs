@@ -3,7 +3,7 @@
  * The gate that makes the survey seam a real kernel boundary rather than a page-side star field.
  *
  * `web/index.html` answers "what is in this patch of sky?" by calling the kernel's `survey_*`
- * exports — the seam over `odderon_astro::survey`, which validates the cone request and the
+ * exports — the seam over `helicity_astro::survey`, which validates the cone request and the
  * backend's reply. The page owns the star data (a backend, not a table); the kernel validates
  * the request, checks the reply, and returns only the stars inside the cone. The same
  * "no substitute" contract the orbit, the pad, the rocket, the museum and the light-cone follow:
@@ -35,7 +35,7 @@
  *
  * Usage: node tools/check-survey.mjs            (static: no browser, no wasm needed)
  *        node tools/check-survey.mjs --selftest  (verify the verifier accepts good exports)
- *        node tools/check-survey.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-survey.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                    (also run the exports, if a build exists)
  */
 

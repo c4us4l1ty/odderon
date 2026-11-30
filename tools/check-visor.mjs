@@ -37,7 +37,7 @@
  *
  * Usage: node tools/check-visor.mjs            (static: no browser, no wasm needed)
  *        node tools/check-visor.mjs --selftest  (extract the page's visor, run it on a shim)
- *        node tools/check-visor.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-visor.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the visor depends on)
  */
 
@@ -45,7 +45,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/visor.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/visor.rs", import.meta.url);
 
 /** Strip comments so documentation about the visor does not trip the checks that hunt for locals. */
 function liveSource(html) {

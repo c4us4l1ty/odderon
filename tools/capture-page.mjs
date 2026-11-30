@@ -2,7 +2,7 @@
 /**
  * Turn a PNG a person sent back into a file this repository can talk about.
  *
- * Why this exists: `web/index.html` can now capture its own frame (`window.__odderon.capturePicture()`),
+ * Why this exists: `web/index.html` can now capture its own frame (`window.__helicity.capturePicture()`),
  * which is the only way to see the view on a device that has no debugging cable attached. The person
  * saves that PNG and attaches it. This tool is the other half — it takes what came back and reports the
  * facts that matter for judging it, without asking anyone to trust a description of the image.

@@ -1,4 +1,4 @@
-# Odderon — The Renderer: Analytical Perceptual Reconstruction (APR)
+# Helicity — The Renderer: Analytical Perceptual Reconstruction (APR)
 
 **Status: authoritative for pixels.** This is the newest rendering document and it supersedes the
 pixel-pipeline content of `PERFORMANCE.md`. If any other document disagrees with this one about frame
@@ -25,7 +25,7 @@ disconnected triangles and compressed bitmap textures at the screen, traces one 
 and then uses a neural network to guess where the edges, shadows and bounce light were supposed to be.
 It is an expensive apology for having discarded the maths.
 
-Odderon never discards it. With zero pre-made meshes and zero bitmap textures, the Rust kernel holds
+Helicity never discards it. With zero pre-made meshes and zero bitmap textures, the Rust kernel holds
 the exact, continuous equation of every surface, curve, material and light in the scene. You do not
 need a network to guess where a sub-pixel edge or a shadow penumbra is when you have its analytical
 derivative in closed form.
@@ -68,7 +68,7 @@ Why does the reference look alive rather than flat? Indirect bounce: sunlight hi
 bounces onto the underside of the porch; it hits warm timber eaves and bounces into the shade; the
 blue sky fills every upward-facing shadowed surface.
 
-Lumen-class engines spend a 300 W GPU on this. Odderon gets it for near-zero GPU time, because the
+Lumen-class engines spend a 300 W GPU on this. Helicity gets it for near-zero GPU time, because the
 kernel already models rooms, buildings, spacecraft and habitats as **thermal networks exchanging
 radiative heat via view factors**:
 
@@ -99,7 +99,7 @@ Look at the power-line and leaf shadows in the reference. Where the AC unit meet
 is razor-sharp; where a wire is five metres from the wall the edge is soft — because the Sun is a
 0.53° disc, not a point.
 
-Conventional engines spend 64 MB on a 4096² shadow map and still show pixelated staircasing. Odderon
+Conventional engines spend 64 MB on a 4096² shadow map and still show pixelated staircasing. Helicity
 rasterises **nothing**: every eave, truss, power line (a catenary) and AC box is a primitive, so each
 surface cluster carries a tiny **analytical occluder list** (a few KB of uniform buffer) and the shader
 computes the exact signed solid-angle intersection between the **0.53° solar cone** and the primitive.
@@ -115,7 +115,7 @@ Why do games need TAA or DLSS? Because when a thin wire or a corrugated sine pro
 (`z = A sin(ωx)`) becomes smaller than a pixel, rasterisation point-samples it and you get flicker and
 jaggies.
 
-Odderon integrates instead. Because the pattern is a known function `f(u)` with a known integral
+Helicity integrates instead. Because the pattern is a known function `f(u)` with a known integral
 `F(u)`, and because WebGL2 gives screen-space derivatives free (`dFdx`/`dFdy`), the shader knows the
 exact width `Δu` of the current pixel on the surface and evaluates the exact average across the
 footprint:
@@ -153,7 +153,7 @@ physical state, never by pixels. A material that needs a bitmap is rejected by t
 
 ### Innovation 5 — The "living still" temporal cache (near-zero idle GPU)
 
-In Odderon the screen is usually temporally coherent: a desk, a pad, a console. Conventional engines
+In Helicity the screen is usually temporally coherent: a desk, a pad, a console. Conventional engines
 redraw 100 % of the screen 60 times a second and heat the laptop while you stare at a gauge.
 
 The **spatio-temporal tile scheduler**:
@@ -207,7 +207,7 @@ Both chips share the scene representation and the mathematics, and branch at ini
 
 **Why Path B is the interesting one.** Mali compares a hardware CRC of each finished 16×16 tile
 against the previous frame and skips the write on a match. This normally almost never fires, because
-real renderers dither, jitter and temporally accumulate — every tile differs by a few LSBs. Odderon's
+real renderers dither, jitter and temporally accumulate — every tile differs by a few LSBs. Helicity's
 static surfaces are *noise-free analytical evaluation*, so a tile where nothing moved is **100 %
 bit-identical** and the hardware eliminates it for free, cutting memory-bus power to near zero.
 

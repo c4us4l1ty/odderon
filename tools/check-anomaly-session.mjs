@@ -36,7 +36,7 @@
  *
  * Usage: node tools/check-anomaly-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-anomaly-session.mjs --selftest  (extract the page's resolve path, run it)
- *        node tools/check-anomaly-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-anomaly-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFileSync } from "node:fs";

@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-essence.mjs            (static: no browser, no wasm needed)
  *        node tools/check-essence.mjs --selftest  (extract the page's ledger, run it on a shim)
- *        node tools/check-essence.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-essence.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the ledger depends on)
  */
 
@@ -40,7 +40,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/essence.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/essence.rs", import.meta.url);
 
 /** Strip comments so documentation about the ledger does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -135,10 +135,10 @@ check("the kernel aggregate is proper and refusing", (rust) => {
   // A poisoned or empty ledger refuses the whole rating with NaN, never a fabricated number.
   if (!/f64::NAN/.test(rust)) throw new Error("essence.rs does not refuse with NaN");
   if (!/is_finite/.test(rust)) throw new Error("essence.rs does not validate the predictions");
-  // The only transcendental is the sqrt in the standard error, from odderon_dmath (R1).
-  if (/\.sqrt\(/.test(rust)) throw new Error("essence.rs uses a host .sqrt -- must use odderon_dmath::sqrt");
-  if (!/odderon_dmath::\{[^}]*sqrt/.test(rust) && !/use odderon_dmath::[^;]*sqrt/.test(rust)) {
-    throw new Error("essence.rs does not import sqrt from odderon_dmath");
+  // The only transcendental is the sqrt in the standard error, from helicity_dmath (R1).
+  if (/\.sqrt\(/.test(rust)) throw new Error("essence.rs uses a host .sqrt -- must use helicity_dmath::sqrt");
+  if (!/helicity_dmath::\{[^}]*sqrt/.test(rust) && !/use helicity_dmath::[^;]*sqrt/.test(rust)) {
+    throw new Error("essence.rs does not import sqrt from helicity_dmath");
   }
 });
 

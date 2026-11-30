@@ -29,7 +29,7 @@
  *
  * Usage: node tools/check-panels-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-panels-session.mjs --selftest  (extract the page's panel path, run it)
- *        node tools/check-panels-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-panels-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

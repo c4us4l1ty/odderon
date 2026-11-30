@@ -1,4 +1,4 @@
-# Odderon — Determinism, and the CI-as-compiler loop
+# Helicity — Determinism, and the CI-as-compiler loop
 
 **Status: binding.** Two subjects, because they are the same subject: how we *prove* that a simulation
 can be re-run bit-for-bit, and how we compile Rust when the development environment has no Rust.
@@ -43,7 +43,7 @@ with that paragraph.
 
 | # | Rule | Enforced by |
 | --- | --- | --- |
-| 1 | Transcendentals come from `odderon-dmath`, never from the host. | `kernel-policy` job: `grep` for `.sin(`/`.exp(`/`.ln(`/`.powf(`/`.atan2(` under `crates/` outside `odderon-dmath/src/lib.rs` → build fails. |
+| 1 | Transcendentals come from `helicity-dmath`, never from the host. | `kernel-policy` job: `grep` for `.sin(`/`.exp(`/`.ln(`/`.powf(`/`.atan2(` under `crates/` outside `helicity-dmath/src/lib.rs` → build fails. |
 | 2 | Time is an argument (`t: i64`, µs since J2000 TDB), never a query. | `kernel-policy`: `Instant::now`/`SystemTime`/`std::time` under `crates/` → build fails. |
 | 3 | No hash-order dependence. | `kernel-policy`: `HashMap`/`HashSet` under `crates/` → build fails. `BTreeMap` or indexed vectors instead. |
 | 4 | The kernel never touches the presentation layer. | `kernel-policy`: `web_sys`/`js_sys`/`wasm_bindgen` referenced from a kernel crate → build fails. |
@@ -56,14 +56,14 @@ concurrently, but it is the same class of bug as `HashMap` ordering and is treat
 
 ### 1.4 The golden hash
 
-`odderon_dmath::golden_hash()` folds every function over 34 probe inputs chosen to hit each reduction
+`helicity_dmath::golden_hash()` folds every function over 34 probe inputs chosen to hit each reduction
 branch, and returns one `u64`. It is:
 
 - computed natively by `cargo test` in CI;
 - computed in wasm and compared by `tools/determinism.mjs` in the dev sandbox;
 - later, computed in a headless browser against the full kernel.
 
-The expected value lives in **`crates/odderon-dmath/tests/golden.txt`**, not as a constant in code, so
+The expected value lives in **`crates/helicity-dmath/tests/golden.txt`**, not as a constant in code, so
 that recomputing it is a one-line reviewable diff. **Bootstrap:** the file is absent in the first commit,
 which makes the test print the computed hash and pass — the value is then committed from the first CI
 log. After that the gate is live and a single differing bit fails the build.
@@ -119,7 +119,7 @@ stated method working as intended:
 
 ### 1.5 What determinism does *not* mean
 
-- **Not "correctly rounded".** `odderon-dmath` targets ~1e-15 relative accuracy, tested against the
+- **Not "correctly rounded".** `helicity-dmath` targets ~1e-15 relative accuracy, tested against the
   platform's own implementation. 1-ulp-correct transcendentals are a much harder problem and are not
   required for reproducibility — only for bragging.
 - **Not "same speed everywhere".** Only same results.

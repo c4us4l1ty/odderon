@@ -1,8 +1,8 @@
-# Odderon — Vision Synthesis & First-Principles Architecture
+# Helicity — Vision Synthesis & First-Principles Architecture
 
 Status: **the architecture of record for the rebuild.** Written from `IMPORTANT-1.md` and
 `IMPORTANT-2.md`.
-Purpose: state back what Odderon is, convert the philosophy into mechanisms that can be enforced by a
+Purpose: state back what Helicity is, convert the philosophy into mechanisms that can be enforced by a
 compiler, a test suite, or a CI check, and name the places where the promises fight each other.
 Rendering and frame cost are specified in [`GRAPHICS.md`](GRAPHICS.md), which supersedes the
 pixel-pipeline sections of every earlier document.
@@ -24,7 +24,7 @@ same way.
 
 ## 0. One sentence
 
-> **Odderon is a real aerospace workstation and a real universe, disguised as a summer afternoon.**
+> **Helicity is a real aerospace workstation and a real universe, disguised as a summer afternoon.**
 
 The disguise matters as much as the physics. The simulator is the product; the warm sunlit
 world is the reason anyone stays long enough to *become* an engineer inside it.
@@ -43,7 +43,7 @@ Everything in the design docs reduces to one loop that no game has closed:
 ```
 
 Most "educational" games break at step 3: the skill is real but the artifact is a game score.
-Odderon's whole argument is that the artifact can be **real** — a prediction card, a Pareto point,
+Helicity's whole argument is that the artifact can be **real** — a prediction card, a Pareto point,
 a debrief, a report, an exported GMAT script or CEA input deck. That is the only reason a NASA
 flight director would ever tell a new hire to play it.
 
@@ -73,13 +73,13 @@ written down in [`ART-DIRECTION.md`](ART-DIRECTION.md).
 
 ### The name
 
-"Odderon" is a real object in physics: the C-odd partner of the Pomeron, the odd-parity Regge
+"Helicity" is a real object in physics: the C-odd partner of the Pomeron, the odd-parity Regge
 trajectory, still being pinned down experimentally at the LHC. Fitting for a game whose subject is
 the *odd* state of things — the failure, the asymmetry, the design that shouldn't work but does.
 
 ---
 
-## 2. What Odderon refuses to be
+## 2. What Helicity refuses to be
 
 | Not this | Because |
 | --- | --- |
@@ -154,7 +154,7 @@ WASM guarantees IEEE-754 semantics for `+ − × ÷ √`, but **not** for `sin`,
 `atan2`, or `pow` — those come from the host libm and differ between browsers and native builds.
 Therefore:
 
-- `odderon-dmath`: our own polynomial-approximation transcendentals with fixed coefficients. Same
+- `helicity-dmath`: our own polynomial-approximation transcendentals with fixed coefficients. Same
   bits natively and in every browser.
 - No `f64` NaN-dependent branching, no `HashMap` iteration order in the kernel, no wall-clock reads.
 - Fixed integer tick: `t` in µs since J2000 (TDB), `i64` (±292,000 years) with an `i128` deep-time
@@ -164,17 +164,17 @@ Therefore:
 ### 5.3 Crates
 
 ```
-odderon-dmath      deterministic math, no_std, bit-reproducible transcendentals
-odderon-astro      Kepler/universal-variable solvers, Chebyshev ephemerides, Lambert,
+helicity-dmath      deterministic math, no_std, bit-reproducible transcendentals
+helicity-astro      Kepler/universal-variable solvers, Chebyshev ephemerides, Lambert,
                    J2/J4 secular, IAS15 + RKF45, relativistic corrections
-odderon-thermo     1-D fluid/thermal network, Gibbs equilibrium (CEA-compatible thermo data),
+helicity-thermo     1-D fluid/thermal network, Gibbs equilibrium (CEA-compatible thermo data),
                    materials from a real properties table, structural stress
-odderon-sim        entities, event queue, light-cone signals, actuators, contracts, economy
-odderon-geom       parametric geometry: surfaces of revolution, splines, corrugations, CSG-lite
-odderon-render     WebGL2 via `glow`; analytic shaders, gobos, matte layers, render-on-demand
-odderon-ui         instrument faces (Canvas2D vector), stroke font, diegetic panels, Eidos overlay
-odderon-verify     input logs, hashing, replay bundles, PDF/HTML report generation
-odderon-preprocess NATIVE: Gaia DR3 → octree tiles, Horizons/SPICE → ephemerides,
+helicity-sim        entities, event queue, light-cone signals, actuators, contracts, economy
+helicity-geom       parametric geometry: surfaces of revolution, splines, corrugations, CSG-lite
+helicity-render     WebGL2 via `glow`; analytic shaders, gobos, matte layers, render-on-demand
+helicity-ui         instrument faces (Canvas2D vector), stroke font, diegetic panels, Eidos overlay
+helicity-verify     input logs, hashing, replay bundles, PDF/HTML report generation
+helicity-preprocess NATIVE: Gaia DR3 → octree tiles, Horizons/SPICE → ephemerides,
                    Exoplanet Archive → priors, CEA thermo db, 3D dust map
 web                wasm-bindgen glue, worker, tile streaming (range requests)
 tests/validation   comparisons vs NASA CEA, Horizons, and analytic limits
@@ -268,7 +268,7 @@ Each one is chosen because it serves law #3 (transfer) or law #6 (cost), not bec
    Asynchronous co-op that is *thematically* correct is essentially free here.
 4. **The Export Bridge.** Every artifact leaves the game in a format a real tool consumes: GMAT
    scripting, CEA input decks, SPICE kernels, CCSDS packets for hardware-in-the-loop, STEP-ish CAD.
-   This is the adoption wedge: a university rocket team will adopt Odderon as a *front end* months
+   This is the adoption wedge: a university rocket team will adopt Helicity as a *front end* months
    before anyone calls it a game. "NASA recommends it" is earned this way, not by marketing.
 5. **Inverse-design lens.** Because the model is differentiable, the CAD terminal can show the
    *feasible manifold* — the surface of designs that meet a constraint — without ever highlighting

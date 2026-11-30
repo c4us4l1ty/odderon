@@ -34,7 +34,7 @@
  *
  * Usage: node tools/check-orbital-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-orbital-session.mjs --selftest  (extract the page's orbital path, run it)
- *        node tools/check-orbital-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-orbital-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

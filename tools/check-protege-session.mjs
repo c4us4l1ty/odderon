@@ -35,7 +35,7 @@
  *
  * Usage: node tools/check-protege-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-protege-session.mjs --selftest  (extract the page's protege path, run it)
- *        node tools/check-protege-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-protege-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

@@ -107,8 +107,8 @@ script is the proof, and it needs no browser because Node runs the wasm module d
 npm run determinism
 ```
 
-It loads `dist/odderon_dmath.wasm`, drives the exported `golden()` over the probe set, and compares the
-result against `crates/odderon-dmath/tests/golden.txt` — the same file the native test checks. Two
+It loads `dist/helicity_dmath_wasm.wasm`, drives the exported `golden()` over the probe set, and compares the
+result against `crates/helicity-dmath/tests/golden.txt` — the same file the native test checks. Two
 platforms, one number, or a failure with the first divergent input named.
 
 **This is the highest-value test in the project.** If it passes, determinism is real and Esse is
@@ -183,7 +183,7 @@ The page captures **itself**, because the device whose picture matters has no de
 The saved file is the **scene** with a provenance strip burned into the bottom edge:
 
 ```
-odderon 2026-11-24T08:42:42.577Z
+helicity 2026-11-24T08:42:42.577Z
 canvas 420 x 760 (0.32 Mpx)
 scale 1.00 taps 4 full geometry
 renderer ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device ...
@@ -205,7 +205,7 @@ followed.
 ### 5c. Reading a PNG that came back
 
 ```sh
-node tools/capture-page.mjs ~/Downloads/odderon-1764000000000.png --stamp "scale 0.50 taps 4 simple"
+node tools/capture-page.mjs ~/Downloads/helicity-1764000000000.png --stamp "scale 0.50 taps 4 simple"
 ```
 
 Prints the real dimensions read out of the PNG header, the shaded megapixels at that scale, and echoes the

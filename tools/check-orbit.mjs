@@ -30,7 +30,7 @@
  *      lies about which code produced the picture.
  *
  * Usage: node tools/check-orbit.mjs            (static: no browser, no wasm needed)
- *        node tools/check-orbit.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-orbit.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                             (also run the exports, if a build is available)
  */
 
@@ -156,8 +156,8 @@ check("the module is fetched from the served build directory", (src) => {
   // `/dist/` is what `tools/static-path.mjs` maps to the build output, and what `npm run fetch:wasm`
   // fills. Fetching from the page's own directory silently 404s, and the symptom is a missing body with
   // no error visible anywhere.
-  if (!/\/dist\/odderon_dmath_wasm\.wasm/.test(src)) {
-    throw new Error("page does not fetch /dist/odderon_dmath_wasm.wasm");
+  if (!/\/dist\/helicity_dmath_wasm\.wasm/.test(src)) {
+    throw new Error("page does not fetch /dist/helicity_dmath_wasm.wasm");
   }
 });
 

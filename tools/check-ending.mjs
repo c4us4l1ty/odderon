@@ -33,7 +33,7 @@
  *
  * Usage: node tools/check-ending.mjs            (static: no browser, no wasm needed)
  *        node tools/check-ending.mjs --selftest  (extract the page's ending, run it on a shim)
- *        node tools/check-ending.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-ending.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the ending depends on)
  */
 
@@ -41,7 +41,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/ending.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/ending.rs", import.meta.url);
 
 /** Strip comments so documentation about the ending does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -149,8 +149,8 @@ check("the kernel aggregate is proper and refusing", (rust) => {
   // The only transcendental is none: the ending is pure arithmetic and comparisons.
   if (/\.sqrt\(/.test(rust)) throw new Error("ending.rs uses a host .sqrt");
   if (/\.ln\(/.test(rust)) throw new Error("ending.rs uses a host .ln");
-  if (!/use odderon_dmath::is_finite/.test(rust)) {
-    throw new Error("ending.rs does not import is_finite from odderon_dmath");
+  if (!/use helicity_dmath::is_finite/.test(rust)) {
+    throw new Error("ending.rs does not import is_finite from helicity_dmath");
   }
 });
 

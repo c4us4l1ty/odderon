@@ -3,7 +3,7 @@
  * The gate that makes the light-time comms a real kernel prediction rather than a page-drawn delay.
  *
  * `web/index.html` answers "when does a message sent to the orbiting body land?" by calling the
- * kernel's `comms_*` and `light_time_s` exports -- the seam over `odderon_astro::lighttime`, which
+ * kernel's `comms_*` and `light_time_s` exports -- the seam over `helicity_astro::lighttime`, which
  * divides a distance by the one defined speed of light. The same "no substitute" contract the orbit
  * body, the rocket, the pad and the pass follow: the page computes no light-time, holds no
  * speed-of-light constant, and shows no delay when the kernel is absent.
@@ -32,7 +32,7 @@
  *      status 2. The primitive `light_time_s` is checked against the defined constant directly.
  *
  * Usage: node tools/check-lighttime.mjs            (static: no browser, no wasm needed)
- *        node tools/check-lighttime.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-lighttime.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                             (also run the exports, if a build is available)
  */
 
