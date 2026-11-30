@@ -1,4 +1,4 @@
-# Odderon
+# Helicity
 
 > A real aerospace workstation and a real universe, disguised as a summer afternoon.
 
@@ -37,7 +37,7 @@ authority table for which document decides what.
 ```
 
 Every educational simulator breaks at the last step: the skill is real but the artifact is a game
-score. Odderon's whole bet is that the artifact can be real.
+score. Helicity's whole bet is that the artifact can be real.
 
 ## What is fixed
 

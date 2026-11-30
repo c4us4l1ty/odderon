@@ -5,14 +5,14 @@
  * ## Why this exists
  *
  * On 2026-11-24 the `shell claims` CI job went red on a condition the page handles *correctly*.
- * `web/index.html` fetches `/dist/odderon_dmath_wasm.wasm` for the orbit kernel. That file is build
+ * `web/index.html` fetches `/dist/helicity_dmath_wasm.wasm` for the orbit kernel. That file is build
  * output — gitignored, and absent on a clean checkout, including the CI job, which never builds wasm.
  * The browser logs the 404 as a console error, and `tools/screenshot.mjs` treats any console error as
  * "the frame is not trustworthy". The page did the honest thing — hid the body, reported
  * `orbit source unavailable` — and was failed for it.
  *
  * The fix exempts that one console error, but **only** when the page declares the kernel unavailable
- * through `__odderon.kernel.status`. Everything else still fails the capture.
+ * through `__helicity.kernel.status`. Everything else still fails the capture.
  *
  * ## What this asserts
  *

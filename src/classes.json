@@ -14,14 +14,14 @@
       "must_exist": true,
       "kernel_const_expressible": true,
       "implements": [
-        "crates/odderon-astro/src/catalogue.rs"
+        "crates/helicity-astro/src/catalogue.rs"
       ],
       "publisher": "IAU Working Group on Cartographic Coordinates; JPL/EGM",
       "licence_id": "US-GOVERNMENT-WORK",
       "licence_url": "https://ssd.jpl.nasa.gov/",
       "commercial_ok": "yes",
       "attribution": "IAU WGCCRE; JPL",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "Four bodies only, and every field carries its Prov. Values are published constants, not a survey product, so there is no distributor-versus-publisher trap here."
     },
     {
@@ -38,7 +38,7 @@
       "licence_url": "https://naif.jpl.nasa.gov/naif/rules.html",
       "commercial_ok": "yes-with-indemnity",
       "attribution": "NASA/JPL-Caltech",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "Permits commercial use with no fee, but NOT 'public domain': the recipient indemnifies Caltech and NASA, and the export classification is TSPA. The indemnity needs a legal read before a paid release, which is why commercial_ok is not a bare 'yes'."
     },
     {
@@ -55,7 +55,7 @@
       "licence_url": "https://ssd.jpl.nasa.gov/",
       "commercial_ok": "yes",
       "attribution": "NASA/JPL-Caltech",
-      "classifier": "odderon maintainer (session 2026-11-22)"
+      "classifier": "helicity maintainer (session 2026-11-22)"
     },
     {
       "id": "exoplanets",
@@ -71,7 +71,7 @@
       "licence_url": "https://exoplanetarchive.ipac.caltech.edu/",
       "commercial_ok": "needs-authorisation",
       "attribution": "NASA Exoplanet Archive",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "Open access, but the exact terms page has not been quoted verbatim into the manifest yet. 'needs-authorisation' until it is: this entry is the reminder that a plausible-looking open archive is still a claim to be read."
     },
     {
@@ -88,7 +88,7 @@
       "licence_url": "https://data.nasa.gov/dataset/2mass-all-sky-point-source-catalog",
       "commercial_ok": "yes",
       "attribution": "2MASS / IPAC",
-      "classifier": "odderon maintainer (session 2026-11-22)"
+      "classifier": "helicity maintainer (session 2026-11-22)"
     },
     {
       "id": "optical-stars-panstarrs",
@@ -104,7 +104,7 @@
       "licence_url": "https://registry.opendata.aws/mast-panstarrs/",
       "commercial_ok": "yes",
       "attribution": "Pan-STARRS1 Surveys (PS1) / STScI",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "The survey is consortium-owned while the STScI grant is broad, so the grant must be quoted verbatim in the manifest rather than paraphrased."
     },
     {
@@ -121,7 +121,7 @@
       "licence_url": "https://data.nasa.gov/dataset/tycho-2-catalog-of-the-2.5-million-brightest-stars",
       "commercial_ok": "yes",
       "attribution": "NASA ADC mirror of the Tycho-2 Catalogue (ESA)",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "The single clearest case of licence-follows-the-distributor: the same tables from CDS/ESA are GATED (hipparcos-tycho-esa). If the bytes came from a different door, this classification is void."
     },
     {
@@ -138,7 +138,7 @@
       "licence_url": "https://astrogeology.usgs.gov/",
       "commercial_ok": "yes",
       "attribution": "NASA / USGS Astrogeology",
-      "classifier": "odderon maintainer (session 2026-11-22)"
+      "classifier": "helicity maintainer (session 2026-11-22)"
     },
     {
       "id": "atmosphere-1976",
@@ -153,7 +153,7 @@
       "licence_url": "https://ntrs.nasa.gov/citations/19770009539",
       "commercial_ok": "yes",
       "attribution": "NOAA/NASA/USAF, US Standard Atmosphere 1976",
-      "classifier": "odderon maintainer (session 2026-11-22)"
+      "classifier": "helicity maintainer (session 2026-11-22)"
     },
     {
       "id": "thermo-cea",
@@ -168,7 +168,7 @@
       "licence_url": "https://cearun.grc.nasa.gov/",
       "commercial_ok": "yes",
       "attribution": "NASA Glenn, Gordon & McBride",
-      "classifier": "odderon maintainer (session 2026-11-22)"
+      "classifier": "helicity maintainer (session 2026-11-22)"
     },
     {
       "id": "gaia-dr3",
@@ -184,7 +184,7 @@
       "licence_url": "https://creativecommons.org/licenses/by-nc/3.0/igo/",
       "commercial_ok": "needs-authorisation",
       "attribution": "Credit: ESA",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "May only arrive through a Survey implementation the player installs. Never a shipped default, never a const in the kernel."
     },
     {
@@ -201,7 +201,7 @@
       "licence_url": "https://www.cosmos.esa.int/web/hipparcos/catalogues",
       "commercial_ok": "needs-authorisation",
       "attribution": "Credit: ESA",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "The trap DATA-LICENSING.md section 1 exists for: 'pre-Gaia is safe' is false."
     },
     {
@@ -218,7 +218,7 @@
       "licence_url": "https://cds.unistra.fr/",
       "commercial_ok": "needs-authorisation",
       "attribution": "unknown until read",
-      "classifier": "odderon maintainer (session 2026-11-22)",
+      "classifier": "helicity maintainer (session 2026-11-22)",
       "notes": "Assume CC BY-NC until proven otherwise. A record that cannot be classified does not ship."
     },
     {
@@ -229,7 +229,7 @@
       "must_exist": true,
       "kernel_const_expressible": true,
       "implements": [
-        "crates/odderon-astro/src/thermal.rs"
+        "crates/helicity-astro/src/thermal.rs"
       ],
       "publisher": "derived: first-principles energy balance + Copeland COP correlation",
       "distributor": "none: no data is shipped",
@@ -237,7 +237,7 @@
       "licence_url": "https://doi.org/10.1088/1681-7575/ab0013",
       "commercial_ok": "yes",
       "attribution": "Stefan-Boltzmann constant per the 2019 SI redefinition; Copeland COP correlation as published in the HVAC literature",
-      "classifier": "odderon maintainer (session 2026-11-23)",
+      "classifier": "helicity maintainer (session 2026-11-23)",
       "notes": "No dataset: the physical constants are exact by definition and the correlations are equations, not tables. Deliberately ships no standard-atmosphere table (that is the separate `atmosphere-1976` record, which remains absent) and no thermodynamic property data (`thermo-cea`, also absent). The empirical inputs are one calibration (the second-law efficiency, chosen to reproduce a nameplate) and one published coefficient (ASHRAE's cyclic degradation C_d, 0.04-0.25). Both are carried as `Assumed` quantities with their basis, not as measured values; the two `Measured` quantities are the nameplate pair, and they are appliance data, not a licensed dataset."
     }
   ]

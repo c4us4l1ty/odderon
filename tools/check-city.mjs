@@ -29,7 +29,7 @@
  *
  * Usage: node tools/check-city.mjs            (static: no browser, no wasm needed)
  *        node tools/check-city.mjs --selftest  (extract the page's city, run it on a shim)
- *        node tools/check-city.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-city.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the contract depends on)
  */
 
@@ -37,7 +37,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/city.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/city.rs", import.meta.url);
 
 /** Strip comments so documentation about the contract does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -133,8 +133,8 @@ check("the kernel contract model is proper and refusing", (rust) => {
   if (!/ContractChannel::Bulletin/.test(rust)) throw new Error("city.rs does not define the bulletin channel");
   // The design hash pins the constants.
   if (!/city_design_hash/.test(rust)) throw new Error("city.rs does not define a design hash");
-  if (!/use odderon_dmath::is_finite/.test(rust)) {
-    throw new Error("city.rs does not import is_finite from odderon_dmath");
+  if (!/use helicity_dmath::is_finite/.test(rust)) {
+    throw new Error("city.rs does not import is_finite from helicity_dmath");
   }
 });
 

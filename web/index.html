@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Odderon — Block 1 instrument</title>
+<title>Helicity — Block 1 instrument</title>
 <style>
   /* Below the panel, not over it. The first version sat at top:0 and covered the frame-time, p95 and
      path rows -- an explanation of a missing kernel that hides the instrument diagnosing it. */
@@ -194,13 +194,13 @@
   exactly that case. Until then the room renders at its open-curtain appearance — no substitute
   temperature is invented, and the panel says <code>— kernel not built</code> rather than a number.
   Run <code>npm run fetch:wasm</code>, or <code>cargo build --release --target
-  wasm32-unknown-unknown -p odderon-dmath-wasm &amp;&amp; cp target/wasm32-unknown-unknown/release/odderon_dmath_wasm.wasm dist/</code>.
+  wasm32-unknown-unknown -p helicity-dmath-wasm &amp;&amp; cp target/wasm32-unknown-unknown/release/helicity_dmath_wasm.wasm dist/</code>.
   <em>If neither works here:</em> <code>fetch:wasm</code> needs GitHub CLI credentials and the cargo path
   needs a Rust toolchain, so a sandboxed preview with neither can only show the geometry — which is
   exactly what this is.</span>
 </div>
 <div id="hud">
-  <h1>Odderon · Block 1 instrument</h1>
+  <h1>Helicity · Block 1 instrument</h1>
 
   <div class="row"><span>frame time</span><span class="big" id="m-frame">—</span></div>
   <div class="row"><span>p95</span><span id="m-p95">—</span></div>
@@ -684,7 +684,7 @@
 
 <script type="module">
 // =============================================================================================
-// Odderon — Block 1 rendering instrument
+// Helicity — Block 1 rendering instrument
 // =============================================================================================
 //
 // WHAT THIS IS
@@ -1770,7 +1770,7 @@ function pollGpuTimer(steady) {
 }
 
 // The orbit itself is no longer computed here -- see the kernel boundary further down, which calls
-// `odderon-astro` through wasm. What remains in this file is presentation: the sun, the camera, the
+// `helicity-astro` through wasm. What remains in this file is presentation: the sun, the camera, the
 // shading. Anything that describes *where the satellite is* comes from the kernel.
 // ---------------------------------------------------------------------------------------------
 // The sun, as an actual direction rather than a hand-picked vector
@@ -1811,7 +1811,7 @@ function sunDirection(declRad) {
 // one thing a render-on-demand renderer needs — wake after an idle gap, ask where the satellite is now,
 // and get the same answer the kernels' tests agree on.
 //
-// It now calls `odderon-astro` through wasm: universal-variable Kepler on a real `(r, v)` state, with
+// It now calls `helicity-astro` through wasm: universal-variable Kepler on a real `(r, v)` state, with
 // the reference orbit built inside the kernel from `Elements::to_state` so the page and the native tests
 // propagate the same orbit from the same numbers.
 //
@@ -1839,12 +1839,12 @@ const kernelState = { module: null, status: 'not loaded', attempted: false, last
 /// Load the kernel module, once, returning the instantiated exports or null.
 ///
 /// The module is standalone — no imports — so instantiation needs no import object. That is the property
-/// `crates/odderon-dmath-wasm` was built for, and it is what lets both Node and the browser load it.
+/// `crates/helicity-dmath-wasm` was built for, and it is what lets both Node and the browser load it.
 async function loadKernel() {
   if (kernelState.attempted) return kernelState.module;
   kernelState.attempted = true;
   // `/dist/` is the served build output: `npm run fetch:wasm` (and the CI artifact) put the module there.
-  const url = '/dist/odderon_dmath_wasm.wasm';
+  const url = '/dist/helicity_dmath_wasm.wasm';
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2825,7 +2825,7 @@ function exportAkashi() {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Odderon Akashi Entry · epoch ${epoch}</title>
+<title>Helicity Akashi Entry · epoch ${epoch}</title>
 <style>
   body { font-family: monospace; background: #0e1116; color: #c8d4e0; margin: 2em; line-height: 1.5; }
   h1 { font-size: 1.3em; color: #e0a040; }
@@ -2837,7 +2837,7 @@ function exportAkashi() {
 </style>
 </head>
 <body>
-<h1>Odderon Akashi Entry</h1>
+<h1>Helicity Akashi Entry</h1>
 <p class="muted">deterministic record of one Loop of Consequence, generated from the kernel.</p>
 
 <h2>identity</h2>
@@ -3601,7 +3601,9 @@ function debouncedRefreshComms(nowMs) {
 
 const archive = [];
 let archiveSeq = 0;
-const ARCHIVE_KEY = 'odderon.archive';
+const ARCHIVE_KEY = 'helicity.archive';
+// Keep the previous key for a one-time, lossless migration of existing careers.
+const LEGACY_ARCHIVE_KEY = 'odderon.archive';
 
 /// Serialize the archive to localStorage (§9.2: the save is an input log, so it always exists).
 /// The archive is the verified replay every block derives from — the anomaly drawer, the Esse
@@ -3619,9 +3621,11 @@ function saveArchive() {
       seq: archiveSeq,
       entries: archive,
     }, bigintReplacer));
+    return true;
   } catch (err) {
     // A storage failure (quota, private mode) is not a game failure: the archive lives in memory
     // for this session, the same as any other session that cannot persist.
+    return false;
   }
 }
 
@@ -3631,8 +3635,10 @@ function saveArchive() {
 /// reject it too.
 function loadArchive() {
   try {
-    const raw = localStorage.getItem(ARCHIVE_KEY);
-    if (!raw) return;
+    const current = localStorage.getItem(ARCHIVE_KEY);
+    const fromLegacy = current === null;
+    const raw = current ?? localStorage.getItem(LEGACY_ARCHIVE_KEY);
+    if (raw === null) return;
     const saved = JSON.parse(raw, (key, value) =>
       (value && typeof value === 'object' && typeof value.__bigint === 'string')
         ? BigInt(value.__bigint)
@@ -3648,6 +3654,9 @@ function loadArchive() {
       if (e.hash && archiveHash(e) !== e.hash) continue;
       archive.push(e);
     }
+    // Only remove the legacy save after the new key is durably written. If storage is full or
+    // unavailable, leave the old key intact so the player's career can still be recovered later.
+    if (fromLegacy && saveArchive()) localStorage.removeItem(LEGACY_ARCHIVE_KEY);
   } catch (err) {
     // A corrupt save is refused, not crashed: the archive starts from its defaults.
   }
@@ -7276,7 +7285,9 @@ function renderProof() {
 
 /// The persisted drawer + rack state. The E_an rating, the open anomaly source ids, and the compiled
 /// rack rules. Persisted to localStorage so the save is an input log that always exists (§9.2).
-const ANOMALY_KEY = 'odderon.anomaly';
+const ANOMALY_KEY = 'helicity.anomaly';
+// Preserve existing drawer ratings and rack rules when a saved career is opened after the rename.
+const LEGACY_ANOMALY_KEY = 'odderon.anomaly';
 const anomalyState = {
   elo: 1000.0,       // the E_an rating (§4: duel-style Elo)
   open: [],          // source ids of open anomalies, in the order they were opened
@@ -7287,8 +7298,10 @@ const anomalyState = {
 /// missing or corrupt save is not an error -- the drawer starts empty, which is a legal entry point.
 function loadAnomalyState() {
   try {
-    const raw = localStorage.getItem(ANOMALY_KEY);
-    if (!raw) return;
+    const current = localStorage.getItem(ANOMALY_KEY);
+    const fromLegacy = current === null;
+    const raw = current ?? localStorage.getItem(LEGACY_ANOMALY_KEY);
+    if (raw === null) return;
     const saved = JSON.parse(raw);
     if (typeof saved.elo === 'number' && Number.isFinite(saved.elo)) anomalyState.elo = saved.elo;
     if (Array.isArray(saved.open)) {
@@ -7299,6 +7312,8 @@ function loadAnomalyState() {
         r && typeof r.sensor === 'number' && typeof r.op === 'number' &&
         typeof r.threshold === 'number' && typeof r.action === 'number');
     }
+    // Migrate only after the new key was stored; keep the old value on any storage failure.
+    if (fromLegacy && saveAnomalyState()) localStorage.removeItem(LEGACY_ANOMALY_KEY);
   } catch (err) {
     // A corrupt save is refused, not crashed: the drawer starts from its defaults.
   }
@@ -7310,9 +7325,11 @@ function saveAnomalyState() {
     localStorage.setItem(ANOMALY_KEY, JSON.stringify({
       elo: anomalyState.elo, open: anomalyState.open, rack: anomalyState.rack,
     }));
+    return true;
   } catch (err) {
     // A storage failure (quota, private mode) is not a game failure: the state lives in memory for
     // this session, which is the same as any other session that cannot persist.
+    return false;
   }
 }
 
@@ -9304,10 +9321,10 @@ $('snap').addEventListener('click', async () => {
   const note = $('snap-note');
   note.textContent = 'capturing...';
   try {
-    const r = await window.__odderon.capturePicture();
+    const r = await window.__helicity.capturePicture();
     const a = document.createElement('a');
     a.href = r.png;
-    a.download = 'odderon-' + Date.now() + '.png';
+    a.download = 'helicity-' + Date.now() + '.png';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -9544,7 +9561,7 @@ async function capturePicture() {
 
   // Everything that decides what the image looks like, stamped as text rather than left to memory.
   const stamp = [
-    'odderon ' + new Date().toISOString(),
+    'helicity ' + new Date().toISOString(),
     'canvas ' + raw.width + ' x ' + raw.height + ' (' + (raw.width * raw.height / 1e6).toFixed(2) + ' Mpx)',
     'scale ' + state.scale.toFixed(2) + '  taps ' + state.shadowTaps + '  ' +
       (state.simpleGeometry ? 'simple' : 'full') + ' geometry',
@@ -9667,7 +9684,7 @@ async function capturePicture() {
 // way that looks perfect: a stale cache renders a beautiful, plausible, frozen image. Anything that
 // must be checked from outside - was a full shade taken, did the contents change - has to be visible
 // here, or the only way to find out is to look at the picture and guess.
-window.__odderon = {
+window.__helicity = {
   state, bench, gl, cache,
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.

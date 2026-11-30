@@ -36,7 +36,7 @@
  *
  * Usage: node tools/check-competence.mjs            (static: no browser, no wasm needed)
  *        node tools/check-competence.mjs --selftest  (extract the page's mirror, run it on a shim)
- *        node tools/check-competence.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-competence.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the mirror depends on)
  */
 
@@ -44,7 +44,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/competence.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/competence.rs", import.meta.url);
 
 /** Strip comments so documentation about the mirror does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -146,8 +146,8 @@ check("the kernel aggregate is proper and refusing", (rust) => {
   // The only transcendental is none: the mirror is pure arithmetic. No host sqrt/ln.
   if (/\.sqrt\(/.test(rust)) throw new Error("competence.rs uses a host .sqrt");
   if (/\.ln\(/.test(rust)) throw new Error("competence.rs uses a host .ln");
-  if (!/odderon_dmath::\{[^}]*fabs/.test(rust) && !/use odderon_dmath::[^;]*fabs/.test(rust)) {
-    throw new Error("competence.rs does not import fabs from odderon_dmath");
+  if (!/helicity_dmath::\{[^}]*fabs/.test(rust) && !/use helicity_dmath::[^;]*fabs/.test(rust)) {
+    throw new Error("competence.rs does not import fabs from helicity_dmath");
   }
 });
 

@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-causal-mail.mjs            (static: no browser, no wasm needed)
  *        node tools/check-causal-mail.mjs --selftest
- *        node tools/check-causal-mail.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-causal-mail.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

@@ -4,7 +4,7 @@
  *
  * ## The failure this exists for
  *
- * `dist/` is git-ignored, so a page served straight from a clone has no `odderon_dmath_wasm.wasm`. That
+ * `dist/` is git-ignored, so a page served straight from a clone has no `helicity_dmath_wasm.wasm`. That
  * is not a bug; it is the build-output rule. The bug was the report: the panel said `— no kernel`, the
  * room rendered as a hole onto a flat horizon, and a reader reasonably concluded that THIS WAS THE ROOM.
  *
@@ -19,7 +19,7 @@
  *   2. The absence must be ACTIONABLE. "no kernel" does not tell a reader whether the module crashed, was
  *      stale, or was never built. It must name the artifact, the reason it is missing, and the command.
  *
- * Measured before the fix, with `dist/odderon_dmath_wasm.wasm` removed and the page served from a clone:
+ * Measured before the fix, with `dist/helicity_dmath_wasm.wasm` removed and the page served from a clone:
  * no banner existed at all, and the room rows read `— no kernel` / `unknown (no kernel)` — which names
  * neither the artifact nor a remedy.
  *
@@ -35,7 +35,7 @@ import { resolveStaticPath } from "./static-path.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
-const WASM = join(ROOT, "dist", "odderon_dmath_wasm.wasm");
+const WASM = join(ROOT, "dist", "helicity_dmath_wasm.wasm");
 
 const args = process.argv.slice(2);
 const portArg = args.indexOf("--port");
@@ -51,7 +51,7 @@ const src = await readFile(join(ROOT, "web", "index.html"), "utf8");
 check("the page has an element that reports a missing kernel", /id="nokernel"/.test(src));
 check(
   "the banner names the artifact",
-  /odderon_dmath_wasm\.wasm/.test(src),
+  /helicity_dmath_wasm\.wasm/.test(src),
   "a reader has to know WHICH file is missing",
 );
 check(
@@ -75,7 +75,7 @@ let hidden = null;
 try {
   await stat(WASM);
 } catch {
-  console.log("  skip: no dist/odderon_dmath_wasm.wasm to hide — the live half cannot run");
+  console.log("  skip: no dist/helicity_dmath_wasm.wasm to hide — the live half cannot run");
   console.log("        (this is the same absence the check is about, so it is not a pass)");
   for (const m of fail) console.log(`  FAIL ${m}`);
   for (const m of pass) console.log(`  ok   ${m}`);
@@ -126,7 +126,7 @@ try {
       text: nk ? nk.textContent : "",
       solar: document.getElementById("m-solar")?.textContent ?? "",
       curtain: document.getElementById("m-curtain")?.textContent ?? "",
-      kernel: window.__odderon?.kernel?.status ?? "",
+      kernel: window.__helicity?.kernel?.status ?? "",
       // Is the banner actually IN the frame the user is looking at? A fixed element can be laid out
       // off-screen, or under the canvas, and still pass a `hidden === false` test.
       inViewport: box ? box.top < window.innerHeight && box.bottom > 0 && box.width > 200 : false,
@@ -150,7 +150,7 @@ try {
   // kernel, 27.5 without** -- a black room with a banner over it, asserting this room is at absolute zero.
   // Nothing here noticed, because every assertion above reads the DOM. The panel was correct throughout.
   const noKernelLuma = await page.evaluate(async () => {
-    const o = window.__odderon, gl = o.gl, c = o.cache;
+    const o = window.__helicity, gl = o.gl, c = o.cache;
     o.requestFrame();
     await new Promise((r) => setTimeout(r, 500));
     const buf = new Uint8Array(c.w * c.h * 4);
@@ -192,7 +192,7 @@ try {
     seen.bannerLeft >= seen.hudRight - 0.5,
     `banner left ${Math.round(seen.bannerLeft)} px, panel right ${Math.round(seen.hudRight)} px`,
   );
-  check("the banner names the artifact", /odderon_dmath_wasm\.wasm/.test(seen.text), "");
+  check("the banner names the artifact", /helicity_dmath_wasm\.wasm/.test(seen.text), "");
   check("the banner names a remedy", /fetch:wasm/.test(seen.text), "");
   check("the room row says the kernel was not built", /kernel not built/.test(seen.solar), seen.solar);
   check("the curtain row does not claim a state", /unknown/.test(seen.curtain), seen.curtain);

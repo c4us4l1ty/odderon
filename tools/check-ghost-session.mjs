@@ -29,7 +29,7 @@
  *
  * Usage: node tools/check-ghost-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-ghost-session.mjs --selftest  (extract the page's ghost path, run it)
- *        node tools/check-ghost-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-ghost-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

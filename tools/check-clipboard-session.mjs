@@ -30,7 +30,7 @@
  *
  * Usage: node tools/check-clipboard-session.mjs            (static: no browser, no wasm needed)
  *        node tools/check-clipboard-session.mjs --selftest  (extract the page's clipboard path, run it)
- *        node tools/check-clipboard-session.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-clipboard-session.mjs --wasm dist/helicity_dmath_wasm.wasm
  */
 
 import { readFile } from "node:fs/promises";

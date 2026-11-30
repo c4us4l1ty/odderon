@@ -21,7 +21,7 @@ report() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Rule 1 — transcendentals come from odderon-dmath, never from the host.
+# Rule 1 — transcendentals come from helicity-dmath, never from the host.
 #
 # Excluded deliberately: the dmath crate itself (it *is* the implementation) and the test module
 # inside it (which compares against the platform on purpose).
@@ -31,7 +31,7 @@ report() {
 #   * inside the dmath crate, anything below its `#[cfg(test)]` marker — those tests compare against
 #     the platform on purpose, that being the point of them;
 #   * in any crate, a line inside an integration-test file or a `tests/` directory — test code is not
-#     the kernel, and this includes files like `crates/odderon-astro/tests/validation.rs`.
+#     the kernel, and this includes files like `crates/helicity-astro/tests/validation.rs`.
 #
 # Earlier this rule had no notion of integration tests, so adding a test file to a non-dmath crate
 # failed the gate. The exclusion is narrow: test code, nothing else.
@@ -46,7 +46,7 @@ while IFS= read -r line; do
     */tests/*|tests/*|*/tests.rs) continue ;;
   esac
 
-  if [ "$file" = "crates/odderon-dmath/src/lib.rs" ]; then
+  if [ "$file" = "crates/helicity-dmath/src/lib.rs" ]; then
     test_start=$(grep -n '^#\[cfg(test)\]' "$file" | head -1 | cut -d: -f1)
     if [ -n "$test_start" ] && [ "$lineno" -ge "$test_start" ]; then
       continue
@@ -58,9 +58,9 @@ done < <(grep -rnE '\.(sin|cos|tan|asin|acos|atan|atan2|exp|exp2|expm1|ln|log|lo
          | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/\*|\*)' || true)
 
 if [ -n "$rule1_hits" ]; then
-  report "Host/float method used in the kernel. Use odderon_dmath (sin, cos, ln, atan2, sqrt, fabs, fmax, ...)." "$rule1_hits"
+  report "Host/float method used in the kernel. Use helicity_dmath (sin, cos, ln, atan2, sqrt, fabs, fmax, ...)." "$rule1_hits"
 else
-  echo "ok  R1  no host transcendentals outside odderon-dmath"
+  echo "ok  R1  no host transcendentals outside helicity-dmath"
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -88,8 +88,8 @@ fi
 # ---------------------------------------------------------------------------------------------
 # Rule 4 — the kernel never touches the presentation layer.
 # ---------------------------------------------------------------------------------------------
-rule4_hits=$(grep -rnE 'odderon_(present|shell)|web_sys|js_sys|wasm_bindgen' crates --include='*.rs' \
-             | grep -vE '^crates/(odderon-present|odderon-shell)/' \
+rule4_hits=$(grep -rnE 'helicity_(present|shell)|web_sys|js_sys|wasm_bindgen' crates --include='*.rs' \
+             | grep -vE '^crates/(helicity-present|helicity-shell)/' \
              | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/\*|\*)' || true)
 if [ -n "$rule4_hits" ]; then
   report "Kernel crate touched the presentation layer, which breaks determinism and Proof-of-Flight." "$rule4_hits"
@@ -110,7 +110,7 @@ fi
 # ---------------------------------------------------------------------------------------------
 # Rule 6 — `no_std` kernel: no accidental std dependence.
 # ---------------------------------------------------------------------------------------------
-rule6_hits=$(grep -rnE 'extern crate std|use std::' crates/odderon-dmath/src crates/odderon-*/src \
+rule6_hits=$(grep -rnE 'extern crate std|use std::' crates/helicity-dmath/src crates/helicity-*/src \
              --include='*.rs' 2>/dev/null \
              | grep -vE '(dmath-wasm|wasm)' \
              | awk -F: '{

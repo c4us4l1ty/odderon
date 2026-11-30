@@ -1,4 +1,4 @@
-# Odderon — The Credibility Package
+# Helicity — The Credibility Package
 
 **Specification for the rebuild.** Companion to [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md) and
 [`VISION.md`](VISION.md).
@@ -25,11 +25,11 @@ no simulation at all.
 
 The credibility thesis is:
 
-> **Odderon produces artifacts a professional can audit, in the formats their own tools already read,
+> **Helicity produces artifacts a professional can audit, in the formats their own tools already read,
 > at a cost of minutes rather than weeks.**
 
-That is the whole wedge. A student's Odderon report is checkable. A student's Kerbal screenshot is
-not. A GMAT script is checkable but takes a semester to learn to write. An Odderon export takes a
+That is the whole wedge. A student's Helicity report is checkable. A student's Kerbal screenshot is
+not. A GMAT script is checkable but takes a semester to learn to write. An Helicity export takes a
 Sunday afternoon and produces the *same script*, plus the flight that validated it.
 
 The four pillars of the claim, in order of importance:
@@ -53,12 +53,12 @@ Credibility is a sequence, not a statement. Each rung Unlocks a sentence we may 
 | Rung | Evidence required to stand on it | Sentence we are then allowed to say | Who must be able to verify it |
 | --- | --- | --- | --- |
 | **0. Now** | none | *"We are building a simulator whose physics is intended to be auditable."* | — |
-| **1. Verifiable** | Kernel published as source; conformance suite public; test vectors downloadable | *"Every number in Odderon traces to a cited model, and our models pass the conformance suite below."* | Anyone with a compiler |
-| **2. Interoperable** | GMAT/CEA/SPICE export passes the *import* tests of those tools themselves | *"Odderon output runs in GMAT and CEA without hand-editing."* | A user of those tools, in ten minutes |
-| **3. Replayable** | Proof-of-Flight bundle verifies on a machine that did not produce it, in a browser with no network | *"You can verify any Odderon mission yourself; it is arithmetic, not testimony."* | A sceptic with a laptop |
+| **1. Verifiable** | Kernel published as source; conformance suite public; test vectors downloadable | *"Every number in Helicity traces to a cited model, and our models pass the conformance suite below."* | Anyone with a compiler |
+| **2. Interoperable** | GMAT/CEA/SPICE export passes the *import* tests of those tools themselves | *"Helicity output runs in GMAT and CEA without hand-editing."* | A user of those tools, in ten minutes |
+| **3. Replayable** | Proof-of-Flight bundle verifies on a machine that did not produce it, in a browser with no network | *"You can verify any Helicity mission yourself; it is arithmetic, not testimony."* | A sceptic with a laptop |
 | **4. Validated** | Independent third party (a university lab, ideally two) reproduces the V&V report and signs it | *"An independent lab has reproduced our validation suite."* | The lab, on the record |
-| **5. Used** | Documented use by real teams: university rocket competitions, CubeSat programmes, coursework | *"N university teams used Odderon in <season>."* | The teams, named, with permission |
-| **6. Recommended** | Institution publishes its own recommendation after its own trial | *"<Institution> recommends Odderon to <role>."* | The institution — and only the institution |
+| **5. Used** | Documented use by real teams: university rocket competitions, CubeSat programmes, coursework | *"N university teams used Helicity in <season>."* | The teams, named, with permission |
+| **6. Recommended** | Institution publishes its own recommendation after its own trial | *"<Institution> recommends Helicity to <role>."* | The institution — and only the institution |
 
 **We may never skip a rung, and we may never speak in rung 6 language from rung 1.** That single
 rule is the difference between this document and a Kickstarter page.
@@ -77,7 +77,7 @@ A flight director does not need another tool to compute a Hohmann transfer. They
 **judgement under incomplete information with a clock running**. A student does not need another
 textbook. They need to *feel* why a nozzle that is optimal in vacuum destroys itself at sea level.
 
-| Odderon is | Odderon is not |
+| Helicity is | Helicity is not |
 | --- | --- |
 | A **judgement trainer**: procedure, sequencing, fault diagnosis, trade-offs | A certified trajectory tool |
 | A **bridge** between textbook equations and physical intuition | A replacement for GMAT, STK, CEA, or STK's mission planning |
@@ -87,9 +87,9 @@ textbook. They need to *feel* why a nozzle that is optimal in vacuum destroys it
 
 And the sentence that must appear in the product itself, not just this document:
 
-> **Odderon is a training simulator. It is not a flight-qualification, navigation-certification, or
+> **Helicity is a training simulator. It is not a flight-qualification, navigation-certification, or
 > safety-critical tool. Nothing it produces may be used as the sole basis for a real launch decision,
-> and no Odderon result should be used to justify a real vehicle's design without independent
+> and no Helicity result should be used to justify a real vehicle's design without independent
 > verification by qualified engineers.**
 
 That disclaimer costs us nothing and buys us the right to be taken seriously.
@@ -102,7 +102,7 @@ This is the heart of the package. The principle: **every model must be checkable
 outside the simulation**, and the tolerance must be stated *before* the test is written.
 
 Location in the repo (planned): `tests/validation/`, one file per row, each emitting a machine-readable
-result card (`odderon-vv-<case>.json`) so the whole suite renders as a public dashboard.
+result card (`helicity-vv-<case>.json`) so the whole suite renders as a public dashboard.
 
 Tolerances below are **targets to be demonstrated**, not claims of achievement. A row marked
 ⚑ is one I consider genuinely hard and where I expect to miss first time.
@@ -112,24 +112,24 @@ Tolerances below are **targets to be demonstrated**, not claims of achievement. 
 | Case | Reference | Metric | Target | Notes |
 | --- | --- | --- | --- | --- |
 | Two-body Kepler propagation | Analytic Kepler equation | position error after 10 periods | < 1 m at LEO, < 1e-9 relative | Universal-variable formulation; must handle e→0 and e→1 |
-| Energy conservation | Vis-viva | relative energy drift | < 1e-12 over 1000 propagations | **Status: implemented and passing** in `odderon-astro` (measured 1.3e-13). Note the theory: a *closed-form* propagator has no accumulation at all — its error is the rounding of the Lagrange f/g reconstruction, and it does not grow with the number of periods. The original target of 1e-14 was written for a numerical stepper. |
+| Energy conservation | Vis-viva | relative energy drift | < 1e-12 over 1000 propagations | **Status: implemented and passing** in `helicity-astro` (measured 1.3e-13). Note the theory: a *closed-form* propagator has no accumulation at all — its error is the rounding of the Lagrange f/g reconstruction, and it does not grow with the number of periods. The original target of 1e-14 was written for a numerical stepper. |
 | Angular momentum | h = r × v | drift | < 1e-12 relative | **Status: implemented and passing** (measured 4.0e-14 over 500 propagations). |
 | Period / mean motion | Kepler's third law | relative | < 1e-12 | |
-| J2 secular rates | First-order secular theory (Vallado §9) | Ω̇, ω̇ over 30 days | < 1 % vs analytic first-order ⚑ | **Status: implemented and passing** in `odderon-astro::j2`. Real second-order effects make exact agreement impossible; we compare to the *same* first-order theory and separately to a high-precision numerical run. What is *measured today* is stronger than agreement with the formula: the special-value structure (Ω̇ = 0 at i = 90°, ω̇ = 0 at 63.4349°), linearity in J2, and reproduction of the published ISS-class drift of −5.0°/day and the sun-synchronous inclination. The 30-day comparison and the numerical cross-check are **not yet run** and are listed below as owed. |
+| J2 secular rates | First-order secular theory (Vallado §9) | Ω̇, ω̇ over 30 days | < 1 % vs analytic first-order ⚑ | **Status: implemented and passing** in `helicity-astro::j2`. Real second-order effects make exact agreement impossible; we compare to the *same* first-order theory and separately to a high-precision numerical run. What is *measured today* is stronger than agreement with the formula: the special-value structure (Ω̇ = 0 at i = 90°, ω̇ = 0 at 63.4349°), linearity in J2, and reproduction of the published ISS-class drift of −5.0°/day and the sun-synchronous inclination. The 30-day comparison and the numerical cross-check are **not yet run** and are listed below as owed. |
 | J2 sign convention | Published orbital drift for real satellites | nodal regression sign and magnitude | must be negative for prograde | **Status: implemented and passing** (−5.002°/day vs published −5.0). This row exists because the first implementation had the coefficient negated and produced **+5.002°/day** and a sun-synchronous inclination of 81.8° instead of 98.6°. Both were plausible; neither was flagged by anything until a reference value was checked. The test suite now pins all three symptoms. |
 | J2 numerical cross-check | Dormand–Prince 5(4) integration of the real equations of motion | fitted secular rate over 7 days | < 1 % vs first-order theory ⚑ | **Status: implemented and passing.** Measured **0.435 %** on the nodal rate at LEO (400 km, i=51.6°, e=0.001), **0.439 %** at 700 km sun-synchronous inclination, **0.395 %** on a Molniya-class orbit, and **0.21 %/0.26 %** on `Ω̇`/`ω̇` for an eccentric a=12 000 km orbit. This is the check the row above could not provide: a formula cannot validate itself. The residual is physical, not a defect — short-period wobble in the node is 0.026° at 400 km and its second-order interaction with the mean flow is the same magnitude as 0.43 % of 5°/day, which is exactly why averaged theory suits a catalogue and not a rendezvous. The reference integrator is itself checked: `J2 = 0` conserves energy to 1e-9 and angular momentum to 1.7e-10 over 7 days, and under `J2` the **total** energy `v²/2 − μ/r + U_J2` is conserved to 4e-10 while the two-body part alone drifts by 2e-3, as it must. |
-| Pass prediction | Closed-form visibility geometry | pass duration, synodic spacing | < 1e-3 s vs `2θ/(n−ω)` ⚑ | **Status: implemented and passing** in `odderon-astro::passes`. Measured agreement with the closed form is **1e-6 s** on a 652 s pass at two masks (0° and 10°), and the synodic spacing reproduces 5936.2388 s against an orbital period of 5553.6243 s. The guards are themselves tested for being *not stricter* than necessary, because a guard that refuses everything passes every refusal test. **The schedule is now J2-aware**: `next_pass` includes the first-order secular perturbation, and `next_pass_exact_geometry` is the two-body search the closed-form checks above are measured against — a distinction that had to become explicit, because the two disagree by 18.19 s in the beat between passes (5936.2388 s two-body, 5918.0468 s perturbed, for 400 km equatorial) and the closed form has no `J2` in it. The figure this row previously carried — "8.4 s on day 0 and 80 s on day 1" — was not reproduced by measurement and is replaced: at 400 km / 51.6° over a 30° N site the pass moves −75 s by the first observation and −445 s by the tenth, fitting **−149.8 s/day** with a 13.8 s residual. The perturbation itself is validated separately (`tests/j2-crosscheck.rs`, RK4 against the real force, 0.435 %), and it was checked against RK4 again at i = 0 while being wired in: real advance 16.2269°/day against 16.1067 from first-order theory, a 0.75 % agreement that is the theory's own truncation. |
+| Pass prediction | Closed-form visibility geometry | pass duration, synodic spacing | < 1e-3 s vs `2θ/(n−ω)` ⚑ | **Status: implemented and passing** in `helicity-astro::passes`. Measured agreement with the closed form is **1e-6 s** on a 652 s pass at two masks (0° and 10°), and the synodic spacing reproduces 5936.2388 s against an orbital period of 5553.6243 s. The guards are themselves tested for being *not stricter* than necessary, because a guard that refuses everything passes every refusal test. **The schedule is now J2-aware**: `next_pass` includes the first-order secular perturbation, and `next_pass_exact_geometry` is the two-body search the closed-form checks above are measured against — a distinction that had to become explicit, because the two disagree by 18.19 s in the beat between passes (5936.2388 s two-body, 5918.0468 s perturbed, for 400 km equatorial) and the closed form has no `J2` in it. The figure this row previously carried — "8.4 s on day 0 and 80 s on day 1" — was not reproduced by measurement and is replaced: at 400 km / 51.6° over a 30° N site the pass moves −75 s by the first observation and −445 s by the tenth, fitting **−149.8 s/day** with a 13.8 s residual. The perturbation itself is validated separately (`tests/j2-crosscheck.rs`, RK4 against the real force, 0.435 %), and it was checked against RK4 again at i = 0 while being wired in: real advance 16.2269°/day against 16.1067 from first-order theory, a 0.75 % agreement that is the theory's own truncation. |
 | Earth rotation in the observer | Frozen-Earth variant of the same search | change in pass duration | must exceed 30 s ⚑ | **Status: implemented and passing.** Dropping the rotation rate from the *observer* only — the classic beginner bug, and the one that produces a plausible schedule minutes wrong — shortens a 400 km overhead pass from **652.3949 s to 610.3454 s**, a 42.05 s (6.4 %) difference. The test builds the frozen model itself rather than calling a library function, because it is a wrong model and should not have an API. Sign note: overhead, the rotation *lengthens* the pass; a station off the ground track sees the opposite sign. Both are real. |
-| Geodetic vs geocentric latitude | Ellipsoid solution vs radius-vector "up" | station position, elevation bias | 21 km / 0.19° at 45° ⚑ | **Status: implemented and passing** in `odderon-astro::observe`. The polar radius reproduces WGS-84 to 6356.7523 km (21.4 km below equatorial), and the geodetic normal — not the radius vector — is what `look_at` measures elevation against. The failure this prevents produces no error and no NaN: every elevation is simply tilted by up to 0.19°, so passes start a few seconds early and the output looks entirely correct. |
-| J2 + J3 + J4 propagation | Numerical integration, high tolerance | difference over 7 days | < 50 m at LEO ⚑ | **Status: implemented and passing.** The full zonal field (point mass + J2 + J3 + J4) is integrated through a Dormand–Prince 5(4) adaptive integrator (`odderon-astro::integrate::integrate_zonal`), with the acceleration derived from `U = −μ/r·[1 − J2(R/r)²P₂(s) − J3(R/r)³P₃(s) − J4(R/r)⁴P₄(s)]`. The integrator is self-consistent to **under 50 m over 7 days at LEO** (400 km, 51.6°): the 1e-11 and 1e-13 tolerance runs agree well inside the target. Energy is conserved under the full field (`v²/2 − μ/r + U_J2 + U_J3 + U_J4`) to 1e-9, and the potential's gradient is verified against `accel_zonal` by finite differencing at two test points including high latitude. J3 and J4 each produce a measurable drift from the J2-only integrator over 7 days, confirming the terms are applied and not cancelled. The rendezvous module exposes `propagate_zonal` and `zonal_vs_two_body_drift_m` to quantify the gap the two-body approximation makes — ~539 km after one day at LEO, the measurement that motivated this row. J2 alone remains cross-checked (row above) and in the pass search; the J2-secular approximation is **439 km** off after one day, so the full field is the only model within the < 50 m target. |
-| Universal-variable edge cases | Analytic | propagation closure, energy, angular momentum | bitwise stable for e ∈ {0, 1±ε}, i ∈ {0, π} | **Status: implemented and passing** in `odderon-astro` (`tests/edge-cases.rs`, 11 tests). The propagator uses a **single code path** for every conic type and inclination — no branching on `e = 0`, `e = 1`, `i = 0`, or `i = π`. Standard orbits (e < 0.9) close a full period to **1e-12 relative** (7 µm at LEO); near-parabolic orbits (e ≥ 0.9, χ ~ 1e4) close to **1e-4 relative** (2 km at a=20000 km) — the rounding level for double precision, not a formulation defect. Energy is conserved to **1e-12** absolute for standard orbits and **1e-6** for near-parabolic (the near-zero energy makes relative error meaningless). Angular momentum is conserved to **1e-12 relative** at all boundaries. Hyperbolic orbits (e = 1+ε) are checked for convergence, finiteness, energy, and p conservation. True degeneracy (zero radius, zero μ) is still refused. |
+| Geodetic vs geocentric latitude | Ellipsoid solution vs radius-vector "up" | station position, elevation bias | 21 km / 0.19° at 45° ⚑ | **Status: implemented and passing** in `helicity-astro::observe`. The polar radius reproduces WGS-84 to 6356.7523 km (21.4 km below equatorial), and the geodetic normal — not the radius vector — is what `look_at` measures elevation against. The failure this prevents produces no error and no NaN: every elevation is simply tilted by up to 0.19°, so passes start a few seconds early and the output looks entirely correct. |
+| J2 + J3 + J4 propagation | Numerical integration, high tolerance | difference over 7 days | < 50 m at LEO ⚑ | **Status: implemented and passing.** The full zonal field (point mass + J2 + J3 + J4) is integrated through a Dormand–Prince 5(4) adaptive integrator (`helicity-astro::integrate::integrate_zonal`), with the acceleration derived from `U = −μ/r·[1 − J2(R/r)²P₂(s) − J3(R/r)³P₃(s) − J4(R/r)⁴P₄(s)]`. The integrator is self-consistent to **under 50 m over 7 days at LEO** (400 km, 51.6°): the 1e-11 and 1e-13 tolerance runs agree well inside the target. Energy is conserved under the full field (`v²/2 − μ/r + U_J2 + U_J3 + U_J4`) to 1e-9, and the potential's gradient is verified against `accel_zonal` by finite differencing at two test points including high latitude. J3 and J4 each produce a measurable drift from the J2-only integrator over 7 days, confirming the terms are applied and not cancelled. The rendezvous module exposes `propagate_zonal` and `zonal_vs_two_body_drift_m` to quantify the gap the two-body approximation makes — ~539 km after one day at LEO, the measurement that motivated this row. J2 alone remains cross-checked (row above) and in the pass search; the J2-secular approximation is **439 km** off after one day, so the full field is the only model within the < 50 m target. |
+| Universal-variable edge cases | Analytic | propagation closure, energy, angular momentum | bitwise stable for e ∈ {0, 1±ε}, i ∈ {0, π} | **Status: implemented and passing** in `helicity-astro` (`tests/edge-cases.rs`, 11 tests). The propagator uses a **single code path** for every conic type and inclination — no branching on `e = 0`, `e = 1`, `i = 0`, or `i = π`. Standard orbits (e < 0.9) close a full period to **1e-12 relative** (7 µm at LEO); near-parabolic orbits (e ≥ 0.9, χ ~ 1e4) close to **1e-4 relative** (2 km at a=20000 km) — the rounding level for double precision, not a formulation defect. Energy is conserved to **1e-12** absolute for standard orbits and **1e-6** for near-parabolic (the near-zero energy makes relative error meaningless). Angular momentum is conserved to **1e-12 relative** at all boundaries. Hyperbolic orbits (e = 1+ε) are checked for convergence, finiteness, energy, and p conservation. True degeneracy (zero radius, zero μ) is still refused. |
 | Interplanetary ephemeris | JPL Horizons state vectors, 20 bodies, 12 epochs spanning 1950–2050 | position | < 1 km inner planets, < 10 km outer ⚑ | Whatever the source ephemeris delivers; we report the source's own accuracy rather than pretend to improve it |
-| Lambert solver | Published solutions (Vallado examples; Izzo 2015 test set) | arrival velocity error | < 1e-8 relative, multi-rev included | **Status: implemented and passing** in `odderon-astro::lambert`. Uses the y-parameter (Bate-Mueller-White) universal-variable formulation — the same Stumpff functions and Lagrange-coefficient family as the propagator. The Vallado/Curtis Example 5.2 case matches the published solution to **~1e-9 relative** on both departure and arrival velocity. Zero-rev, one-rev, and 3D transfers are verified by propagation self-consistency (the solved departure state, propagated forward by the flight time, reproduces the target position to < 1e-8). The 180° degenerate case is solved directly: for an elliptic 180° transfer the two positions are the apses, so the semi-major axis is determined from the flight time and the velocities come from vis-viva — exact, no perturbation error. Degenerate input (same-point positions, non-positive time) is refused with `unconverged: true`. **Not modelled:** multi-rev transfers — the solver finds the minimum-energy short-way solution only. |
+| Lambert solver | Published solutions (Vallado examples; Izzo 2015 test set) | arrival velocity error | < 1e-8 relative, multi-rev included | **Status: implemented and passing** in `helicity-astro::lambert`. Uses the y-parameter (Bate-Mueller-White) universal-variable formulation — the same Stumpff functions and Lagrange-coefficient family as the propagator. The Vallado/Curtis Example 5.2 case matches the published solution to **~1e-9 relative** on both departure and arrival velocity. Zero-rev, one-rev, and 3D transfers are verified by propagation self-consistency (the solved departure state, propagated forward by the flight time, reproduces the target position to < 1e-8). The 180° degenerate case is solved directly: for an elliptic 180° transfer the two positions are the apses, so the semi-major axis is determined from the flight time and the velocities come from vis-viva — exact, no perturbation error. Degenerate input (same-point positions, non-positive time) is refused with `unconverged: true`. **Not modelled:** multi-rev transfers — the solver finds the minimum-energy short-way solution only. |
 | Interplanetary ephemeris | JPL Horizons state vectors, 20 bodies, 12 epochs spanning 1950–2050 | position | < 1 km inner planets, < 10 km outer ⚑ | Whatever the source ephemeris delivers; we report the source's own accuracy rather than pretend to improve it |
-| Hohmann transfer planner | Independently computed vis-viva / Kepler values; rendezvous module cross-check | Δv, transfer time, phase angle | < 1e-9 relative | **Status: implemented and passing** in `odderon-astro::transfer`. Plans a Hohmann transfer between two co-planar elliptical orbits around a central body: the transfer ellipse, departure and arrival Δv as separate quantities, the transfer time, and the phase angle in mean anomaly. Generalises the rendezvous module from circular to elliptical orbits — for circular inputs the planner's Δv and transfer time **agree with the rendezvous module to 1e-10**, a cross-module consistency check that catches a bug in either. The ICRF → ecliptic inclination transformation (`elements_to_ecliptic`) rotates published planetary elements into the ecliptic frame so the planner can consume them directly. 20 tests cover: circular-orbit reduction to textbook values (1 AU → 1.5 AU: total Δv 5.41 km/s, transfer 255.23 days, phase 43.07°), elliptical transfer against independently computed values, inward transfer (negative phase angle, non-negative eccentricity — a bug the initial formula had, caught by the test), departure window timing in both directions, coplanarity refusal (>1° inclination difference), input validation, the bi-elliptic threshold predicate (symmetric across directions), and the ICRF→ecliptic transform (ecliptic-plane orbit → zero ecliptic inclination, ICRF-equatorial orbit → obliquity). **Not modelled:** plane changes (refused, not approximated), bi-elliptic transfers (the predicate flags when Hohmann is not optimal), mid-course corrections, and Lambert transfers (the `lambert` module handles arbitrary two-position transfers). |
-| Frame transformations | ICRF ↔ ecliptic ↔ body-fixed | quaternion round-trip | < 1e-13 | **Status: partially implemented.** Body-fixed frames are done and pinned physically (geostationary longitude, westward sub-satellite drift, IAU rate to 5.12e-6 %), not only algebraically — a zero `W₀` passes every algebraic test. The **ecliptic leg is implemented and passing** in `odderon-astro::ecliptic`: a pure rotation about the x-axis by the obliquity of the ecliptic (IAU 2006 constant, `ε = 23.439291°` at J2000, with its −47″/century secular drift). The module's header documents that the ecliptic transform needs **no ephemeris** — it is a single-constant rotation, and the ephemeris is only needed for body-fixed frames of non-Earth bodies. 15 tests cover: round-trip closure (ICRF→ecliptic→ICRF to 1e-14), magnitude preservation, angle preservation, pole mapping (ecliptic north pole → celestial pole, tilted by exactly ε), vernal equinox axis mapping (x-axis fixed in both frames), published-constant match against the IAU 2006 value, and secular drift direction and magnitude. The **ecliptic frame is now in use** by `odderon-astro::transfer`, which consumes ecliptic-frame orbital elements to plan interplanetary Hohmann transfers. **Not done:** the SPICE comparison (requires the ephemeris), and body-fixed frames for non-Earth bodies (a data task, not a mathematical one). Do not read this row as fully validated — the ecliptic leg is, the SPICE leg is not. |
-| Relativistic corrections | Schwarzschild precession of Mercury | arcsec/century | within 1 % of 43.0″ ⚑ | **Status: implemented and passing** in `odderon-astro::relativity`. Computes the first-order Schwarzschild periapsis advance `Δω = 6πGM/(c²p)` per orbit from first principles — the solar gravitational parameter, Mercury's orbital elements, and the speed of light — with no fitted parameters. **Mercury: 43.0″/century reproduced within 1 %** (the acceptance bound from this row). The correction is a secular rotation of the argument of periapsis, applied optionally via `apply_advance(&Elements, μ, dt)` — the Newtonian propagator is **not modified**, satisfying the row's "must not break Newtonian cases" requirement. 11 tests cover the acceptance criterion, the Newtonian limit (`c → ∞`), the `GM → 0` boundary, the `1/p` scaling, period/rate consistency, and the apply-to-elements interface. **Not modelled:** frame-dragging (Lense–Thirring, ~1000× smaller for Mercury), and the Schwarzschild metric's effect on the propagator itself (geodesic integration) — this is the secular correction, not a full GR propagator. |
-| Time systems | TDB↔TT↔TAI↔UTC, leap-second table | round-trip, **and an absolute anchor** | < 1 µs round-trip; J2000 anchor < 1 ms ⚑ | **Status: implemented and passing** in `odderon-astro::time`. Round trips close to **1e-7 s** and the 2016-12-31 leap second is measured as three consecutive deltas of exactly 1.000000000 s, at all 28 table rows rather than the one date everyone remembers. But the round-trip target in this row was **not sufficient and is now understood not to be**: two wrong epoch constants passed it. Subtracting 32.184 s from the J2000 constant *and* applying the TT−TAI offset in the conversion leaves every round trip agreeing to 0.1 µs while every date sits 32 s off J2000, because a conversion and its inverse share the constant and cancel. The anchor that catches it is `utc_to_tdb(2000-01-01T11:58:55.816) = −72.60 µs` — TDB at J2000, which is the periodic term alone and cannot be anything else. That assertion is now the first test in the file. Three refusals are deliberate and typed: before 1972 (UTC was a rubber-second system), after 2026-12-31 (leap seconds are announced about six months ahead, so a later date is a guess rather than a computation), and a `23:59:60` on a day the table never recorded. **The upper bound is a published fact, not an extrapolation:** IERS Bulletin C 72 records `UTC − TAI = −37 s` from 2017-01-01 "until further notice", and no leap second has been inserted in the nine years since, so the announced offset covers the whole span to the end of 2026. That span is a real boundary rather than a chosen one — the next possible insertion date is 2027-06-30 and continuous UTC takes effect 2027-05-20 (CGPM Resolution 5, 2026). **Not modelled:** UT1−UTC, which is measured and revised rather than defined — so this module cannot point a telescope, and `CREDIBILITY.md`'s frame rows inherit that limit. The table's own expiry is the other honest boundary: it is correct through 2026-12-31 and *unknown* after, which is why the error type says so instead of extrapolating. |
+| Hohmann transfer planner | Independently computed vis-viva / Kepler values; rendezvous module cross-check | Δv, transfer time, phase angle | < 1e-9 relative | **Status: implemented and passing** in `helicity-astro::transfer`. Plans a Hohmann transfer between two co-planar elliptical orbits around a central body: the transfer ellipse, departure and arrival Δv as separate quantities, the transfer time, and the phase angle in mean anomaly. Generalises the rendezvous module from circular to elliptical orbits — for circular inputs the planner's Δv and transfer time **agree with the rendezvous module to 1e-10**, a cross-module consistency check that catches a bug in either. The ICRF → ecliptic inclination transformation (`elements_to_ecliptic`) rotates published planetary elements into the ecliptic frame so the planner can consume them directly. 20 tests cover: circular-orbit reduction to textbook values (1 AU → 1.5 AU: total Δv 5.41 km/s, transfer 255.23 days, phase 43.07°), elliptical transfer against independently computed values, inward transfer (negative phase angle, non-negative eccentricity — a bug the initial formula had, caught by the test), departure window timing in both directions, coplanarity refusal (>1° inclination difference), input validation, the bi-elliptic threshold predicate (symmetric across directions), and the ICRF→ecliptic transform (ecliptic-plane orbit → zero ecliptic inclination, ICRF-equatorial orbit → obliquity). **Not modelled:** plane changes (refused, not approximated), bi-elliptic transfers (the predicate flags when Hohmann is not optimal), mid-course corrections, and Lambert transfers (the `lambert` module handles arbitrary two-position transfers). |
+| Frame transformations | ICRF ↔ ecliptic ↔ body-fixed | quaternion round-trip | < 1e-13 | **Status: partially implemented.** Body-fixed frames are done and pinned physically (geostationary longitude, westward sub-satellite drift, IAU rate to 5.12e-6 %), not only algebraically — a zero `W₀` passes every algebraic test. The **ecliptic leg is implemented and passing** in `helicity-astro::ecliptic`: a pure rotation about the x-axis by the obliquity of the ecliptic (IAU 2006 constant, `ε = 23.439291°` at J2000, with its −47″/century secular drift). The module's header documents that the ecliptic transform needs **no ephemeris** — it is a single-constant rotation, and the ephemeris is only needed for body-fixed frames of non-Earth bodies. 15 tests cover: round-trip closure (ICRF→ecliptic→ICRF to 1e-14), magnitude preservation, angle preservation, pole mapping (ecliptic north pole → celestial pole, tilted by exactly ε), vernal equinox axis mapping (x-axis fixed in both frames), published-constant match against the IAU 2006 value, and secular drift direction and magnitude. The **ecliptic frame is now in use** by `helicity-astro::transfer`, which consumes ecliptic-frame orbital elements to plan interplanetary Hohmann transfers. **Not done:** the SPICE comparison (requires the ephemeris), and body-fixed frames for non-Earth bodies (a data task, not a mathematical one). Do not read this row as fully validated — the ecliptic leg is, the SPICE leg is not. |
+| Relativistic corrections | Schwarzschild precession of Mercury | arcsec/century | within 1 % of 43.0″ ⚑ | **Status: implemented and passing** in `helicity-astro::relativity`. Computes the first-order Schwarzschild periapsis advance `Δω = 6πGM/(c²p)` per orbit from first principles — the solar gravitational parameter, Mercury's orbital elements, and the speed of light — with no fitted parameters. **Mercury: 43.0″/century reproduced within 1 %** (the acceptance bound from this row). The correction is a secular rotation of the argument of periapsis, applied optionally via `apply_advance(&Elements, μ, dt)` — the Newtonian propagator is **not modified**, satisfying the row's "must not break Newtonian cases" requirement. 11 tests cover the acceptance criterion, the Newtonian limit (`c → ∞`), the `GM → 0` boundary, the `1/p` scaling, period/rate consistency, and the apply-to-elements interface. **Not modelled:** frame-dragging (Lense–Thirring, ~1000× smaller for Mercury), and the Schwarzschild metric's effect on the propagator itself (geodesic integration) — this is the secular correction, not a full GR propagator. |
+| Time systems | TDB↔TT↔TAI↔UTC, leap-second table | round-trip, **and an absolute anchor** | < 1 µs round-trip; J2000 anchor < 1 ms ⚑ | **Status: implemented and passing** in `helicity-astro::time`. Round trips close to **1e-7 s** and the 2016-12-31 leap second is measured as three consecutive deltas of exactly 1.000000000 s, at all 28 table rows rather than the one date everyone remembers. But the round-trip target in this row was **not sufficient and is now understood not to be**: two wrong epoch constants passed it. Subtracting 32.184 s from the J2000 constant *and* applying the TT−TAI offset in the conversion leaves every round trip agreeing to 0.1 µs while every date sits 32 s off J2000, because a conversion and its inverse share the constant and cancel. The anchor that catches it is `utc_to_tdb(2000-01-01T11:58:55.816) = −72.60 µs` — TDB at J2000, which is the periodic term alone and cannot be anything else. That assertion is now the first test in the file. Three refusals are deliberate and typed: before 1972 (UTC was a rubber-second system), after 2026-12-31 (leap seconds are announced about six months ahead, so a later date is a guess rather than a computation), and a `23:59:60` on a day the table never recorded. **The upper bound is a published fact, not an extrapolation:** IERS Bulletin C 72 records `UTC − TAI = −37 s` from 2017-01-01 "until further notice", and no leap second has been inserted in the nine years since, so the announced offset covers the whole span to the end of 2026. That span is a real boundary rather than a chosen one — the next possible insertion date is 2027-06-30 and continuous UTC takes effect 2027-05-20 (CGPM Resolution 5, 2026). **Not modelled:** UT1−UTC, which is measured and revised rather than defined — so this module cannot point a telescope, and `CREDIBILITY.md`'s frame rows inherit that limit. The table's own expiry is the other honest boundary: it is correct through 2026-12-31 and *unknown* after, which is why the error type says so instead of extrapolating. |
 | Numerical integrators | IAS15, RKF45, symplectic | energy error vs step size | matches published convergence orders | Convergence-order test, not just "it runs" |
 
 ### 3.2 Propulsion & thermodynamics
@@ -168,7 +168,7 @@ Tolerances below are **targets to be demonstrated**, not claims of achievement. 
 | --- | --- | --- |
 | Bit-identical native vs WASM | Golden hash of 1,000 mission replays | identical, all 1,000 |
 | Browser matrix | Chromium, Firefox, WebKit × {x86-64, arm64} × {native, wasm} | identical hashes |
-| No host libm | `sin/cos/exp/log/atan2/pow` from `odderon-dmath` only; lint forbids `f64::sin` in the kernel | compile-time failure |
+| No host libm | `sin/cos/exp/log/atan2/pow` from `helicity-dmath` only; lint forbids `f64::sin` in the kernel | compile-time failure |
 | No wall clock in kernel | Lint forbids `Instant::now`, `Date::now` in kernel crates | compile-time failure |
 | No hash-order dependence | Lint forbids `HashMap` iteration in kernel; use `BTreeMap`/indexed vecs | compile-time failure |
 | Replay after a 10,000-event session | Re-simulate from input log | identical state hash at every checkpoint |
@@ -192,23 +192,23 @@ force model, propagator settings, burns, targets, and the report file that echoe
 state.
 
 ```
-Create Spacecraft Odderon_S1;
-GMAT Odderon_S1.DateFormat = UTCGregorian;
-GMAT Odderon_S1.Epoch = '14 Nov 2028 03:22:41.000';
-GMAT Odderon_S1.DryMass = 412.6;
+Create Spacecraft Helicity_S1;
+GMAT Helicity_S1.DateFormat = UTCGregorian;
+GMAT Helicity_S1.Epoch = '14 Nov 2028 03:22:41.000';
+GMAT Helicity_S1.DryMass = 412.6;
 ...
-Create ForceModel Odderon_ForceModel;
-GMAT Odderon_ForceModel.CentralBody = Earth;
-GMAT Odderon_ForceModel.PrimaryBodies = {Earth};
-GMAT Odderon_ForceModel.GravityField.Earth.Degree = 4;
-GMAT Odderon_ForceModel.GravityField.Earth.Order  = 4;
+Create ForceModel Helicity_ForceModel;
+GMAT Helicity_ForceModel.CentralBody = Earth;
+GMAT Helicity_ForceModel.PrimaryBodies = {Earth};
+GMAT Helicity_ForceModel.GravityField.Earth.Degree = 4;
+GMAT Helicity_ForceModel.GravityField.Earth.Order  = 4;
 ...
-Create Propagator Odderon_Prop;
-GMAT Odderon_Prop.Type = RungeKutta89;
+Create Propagator Helicity_Prop;
+GMAT Helicity_Prop.Type = RungeKutta89;
 ...
 BeginMissionSequence;
-  Propagate Odderon_Prop(Odderon_S1) {Odderon_S1.ElapsedSecs = 540.0};
-  Maneuver(Odderon_Burn1);
+  Propagate Helicity_Prop(Helicity_S1) {Helicity_S1.ElapsedSecs = 540.0};
+  Maneuver(Helicity_Burn1);
 ...
 ```
 
@@ -217,7 +217,7 @@ the final orbital elements agree with our own kernel to within 1e-6 relative ove
 is the proof. If we cannot run GMAT in CI, we ship the generated files with a public "here is how to
 verify this yourself" page.
 
-*Why it matters:* a professor can take a student's Odderon mission, run it in the tool they teach
+*Why it matters:* a professor can take a student's Helicity mission, run it in the tool they teach
 with, and see the same answer. That single moment converts the game into coursework.
 
 ### 4.2 NASA CEA input deck (`.inp`)
@@ -272,7 +272,7 @@ number.*
 
 ### 5.1 The claim
 
-> An Odderon rating is not a number we assert. It is a function of a replay that anyone can run.
+> An Helicity rating is not a number we assert. It is a function of a replay that anyone can run.
 
 ### 5.2 The bundle
 
@@ -280,7 +280,7 @@ A `<100 KB` file (plus optional catalog hash reference), containing:
 
 ```jsonc
 {
-  "schema": "odderon.proof-of-flight/1",
+  "schema": "helicity.proof-of-flight/1",
   "epoch": { "catalog": "gaia-dr3+horizons-2026.44", "hash": "blake3:…", "t0_tdb": "…" },
   "kernel": { "version": "0.4.1", "hash": "blake3:…", "dmath": "0.1.0" },
   "design": { /* the input parameters, not the mesh */ "hash": "blake3:…" },
@@ -306,7 +306,7 @@ Two implementations, because one is not credible:
 Both compare checkpoint hashes and refuse on mismatch, reporting the first divergent tick.
 
 **Implemented in the kernel (Block 14).** The hashing and the verifier are not page-side: they live
-in `crates/odderon-astro/src/proof.rs` and cross the WASM ABI as `replay_state_hash`,
+in `crates/helicity-astro/src/proof.rs` and cross the WASM ABI as `replay_state_hash`,
 `replay_checkpoint_hash`, `replay_bundle_hash`, `replay_verify` and `proof_design_hash`. The state
 hash is a pure FNV-1a fold over the checkpoint's state words (refusing a non-finite word or an
 over-cap chain); the bundle hash folds the epoch, kernel, design, prediction, seeds and result hashes
@@ -346,9 +346,9 @@ game.
 
 ```
 Transport:   localhost WebSocket (JSON or CCSDS-framed binary)  |  WebSerial (Chrome/Edge, USB CDC)
-Direction A: Odderon → hardware  · telemetry: IMU, accel, baro, thermocouples, star-tracker quat,
+Direction A: Helicity → hardware  · telemetry: IMU, accel, baro, thermocouples, star-tracker quat,
                                    GPS-like state, separation flags, discrete events
-Direction B: hardware → Odderon  · actuators: valve PWM, gimbal commands, ignition discrete,
+Direction B: hardware → Helicity  · actuators: valve PWM, gimbal commands, ignition discrete,
                                    throttle, pyro channels
 Rate:        configurable 10–1000 Hz; the sim can also run in *lockstep* (real-time factor 0)
 Latency:     measured and *reported in the flight log*; the physics never pretends it was instant
@@ -370,11 +370,11 @@ dynamics. Real-time mode is available, labelled, and the latency is recorded in 
 
 ### 6.3 Safety and honesty boundaries
 
-- The HIL path drives **simulation outputs only**. There is no code path in Odderon that can command
+- The HIL path drives **simulation outputs only**. There is no code path in Helicity that can command
   real energetic hardware, and there never will be. The USB/serial boundary is an input device.
 - The logs record the transport, the rate, and the measured jitter, so a report cannot claim a
   fidelity the transport did not have.
-- A prominent notice: *do not use Odderon HIL results as the sole validation for a flight-critical
+- A prominent notice: *do not use Helicity HIL results as the sole validation for a flight-critical
   system.*
 
 ---
@@ -481,11 +481,11 @@ Written now, so that nobody is surprised later, and so that a knowledgeable read
 
 ---
 
-## 11. Where Odderon sits among the real tools
+## 11. Where Helicity sits among the real tools
 
 Including the rows where we lose, because the rows where we lose are the interesting ones.
 
-| | GMAT | NASA CEA | STK | KSP | Children of a Dead Earth | **Odderon** |
+| | GMAT | NASA CEA | STK | KSP | Children of a Dead Earth | **Helicity** |
 | --- | --- | --- | --- | --- | --- | --- |
 | Physics depth | High (orbits) | High (chemistry) | High (missions, RF) | Low | High | Medium-high, declared |
 | Provenance / uncertainty types | Partial | No | Partial | No | No | **First-class** |
@@ -526,7 +526,7 @@ Two specific, checkable targets for the first year, stated so they can be judged
 
 - **T1:** at least three documented university teams using the HIL path and the CEA export in a real
   competition season, with their permission to be named.
-- **T2:** at least one instructor teaching a course with Odderon as a supporting tool, with a
+- **T2:** at least one instructor teaching a course with Helicity as a supporting tool, with a
   published syllabus.
 
 If T1 and T2 fail, the credibility thesis is wrong and we should say so and re-plan around being a
@@ -540,7 +540,7 @@ An engineer will ask: *"what does playing this actually teach?"* An answer in pr
 Here is the map, in terms they recognise — textbook chapters, and the tasks in which those chapters
 are applied.
 
-| Odderon activity | Canonical text | Real competency |
+| Helicity activity | Canonical text | Real competency |
 | --- | --- | --- |
 | Orbital mechanics, burns, rendezvous | Vallado, *Fundamentals of Astrodynamics*; Curtis | Orbit determination, Δv budgeting, targeting |
 | Propulsion design & static fire | Sutton & Biblarz, *Rocket Propulsion Elements* | Cycle design, Isp/thrust trade, stability, cooling |
@@ -551,7 +551,7 @@ are applied.
 | Company economics | Space industry cost literature | NPV, capex/opex trade, business case |
 | Human factors in spaceflight | NASA-STD-3001 human factors standards | Physiology limits, habitat design, workload |
 
-The point of the map is not that Odderon *replaces* those texts. It is that **every hour of play lands
+The point of the map is not that Helicity *replaces* those texts. It is that **every hour of play lands
 on a specific competency, and the Akashi entry is the evidence for it.** A student who can show three
 Akashi entries mapped to three competencies has something a resume cannot fake.
 
@@ -620,7 +620,7 @@ why the artifacts have to be good enough that other people will spend their time
 
 ## 17. The one-page summary, for someone with ninety seconds
 
-> **Odderon** is a browser simulator of real aerospace engineering that runs on hardware most
+> **Helicity** is a browser simulator of real aerospace engineering that runs on hardware most
 > engineers' students already own, and produces artifacts that can be audited: a replay anyone can
 > re-run, a report in the shape of a technical paper, an export that opens in GMAT and NASA CEA, and a
 > trajectory in SPICE format. Its physics models are published with their sources and their known
@@ -645,7 +645,7 @@ Every validation case emits this, so the dashboard is generated, not written:
 ```jsonc
 {
   "case": "cea.ssme.chamber",
-  "model": "odderon-thermo 0.4.1 (Gibbs, 12 species)",
+  "model": "helicity-thermo 0.4.1 (Gibbs, 12 species)",
   "reference": "NASA CEA (Gordon & McBride 1994), case 4371",
   "metric": "isp_vacuum",
   "target": "rel <= 0.010",

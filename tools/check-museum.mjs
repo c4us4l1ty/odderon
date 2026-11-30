@@ -3,7 +3,7 @@
  * The gate that makes the museum a real kernel layout rather than a page-drawn gallery.
  *
  * `web/index.html` answers "where does my career sit?" by calling the kernel's `museum_*`
- * exports — the seam over `odderon_astro::museum`, which computes the gallery layout: the spiral
+ * exports — the seam over `helicity_astro::museum`, which computes the gallery layout: the spiral
  * position, display scale, and rotation of each exhibit from the archive's entry descriptors.
  * The same "no substitute" contract the orbit, the pad, the rocket, the pass, the rendezvous, the
  * arc, the comms and the light-cone follow: the page computes no placement rule, holds no golden
@@ -33,7 +33,7 @@
  *
  * Usage: node tools/check-museum.mjs            (static: no browser, no wasm needed)
  *        node tools/check-museum.mjs --selftest  (verify the verifier accepts good exports)
- *        node tools/check-museum.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-museum.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                    (also run the exports, if a build is available)
  */
 

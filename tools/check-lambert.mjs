@@ -3,7 +3,7 @@
  * The gate that makes the Lambert solver a real kernel module rather than a stub or a page-drawn
  * approximation.
  *
- * `crates/odderon-astro/src/lambert.rs` solves Lambert's problem: given two position vectors and a
+ * `crates/helicity-astro/src/lambert.rs` solves Lambert's problem: given two position vectors and a
  * time of flight, find the transfer orbit's departure and arrival velocities. It is the inverse of
  * the propagator and the transfer-planning primitive a rendezvous or interplanetary trajectory
  * needs. The acceptance criterion (`CREDIBILITY.md` §3.1) is: arrival velocity error < 1e-8 relative
@@ -11,7 +11,7 @@
  *
  * The checks:
  *
- *   1. THE MODULE EXISTS AND IS REGISTERED. `crates/odderon-astro/src/lambert.rs` must exist, and
+ *   1. THE MODULE EXISTS AND IS REGISTERED. `crates/helicity-astro/src/lambert.rs` must exist, and
  *      `lib.rs` must declare `pub mod lambert`. A module that exists but is not declared is dead
  *      code — it compiles but nothing can call it.
  *
@@ -24,7 +24,7 @@
  *      for the same math, and the cross-check against the propagator would be against a different
  *      algorithm rather than the one the rest of the kernel uses.
  *
- *   4. THE ACCEPTANCE TESTS EXIST. `crates/odderon-astro/tests/lambert.rs` must contain tests for
+ *   4. THE ACCEPTANCE TESTS EXIST. `crates/helicity-astro/tests/lambert.rs` must contain tests for
  *      the Vallado reference case, the 180° degenerate case, and zero-rev/one-rev transfers. These
  *      are the three cases named in the acceptance criterion; a test file that omits any of them
  *      leaves the corresponding claim unverified.
@@ -71,19 +71,19 @@ function liveRust(source) {
 // --- checks --------------------------------------------------------------------------------
 
 check("module file exists", async () => {
-  const src = await read("crates/odderon-astro/src/lambert.rs");
+  const src = await read("crates/helicity-astro/src/lambert.rs");
   if (src.length < 100) throw new Error("lambert.rs is suspiciously short");
 });
 
 check("module is declared in lib.rs", async () => {
-  const lib = await read("crates/odderon-astro/src/lib.rs");
+  const lib = await read("crates/helicity-astro/src/lib.rs");
   if (!lib.includes("pub mod lambert;")) {
     throw new Error("lib.rs does not declare `pub mod lambert`");
   }
 });
 
 check("public API: lambert() function and Lambert struct", async () => {
-  const src = liveRust(await read("crates/odderon-astro/src/lambert.rs"));
+  const src = liveRust(await read("crates/helicity-astro/src/lambert.rs"));
   if (!src.includes("pub fn lambert(")) {
     throw new Error("missing `pub fn lambert(`");
   }
@@ -97,7 +97,7 @@ check("public API: lambert() function and Lambert struct", async () => {
 });
 
 check("solver reuses kernel's stumpff functions", async () => {
-  const src = liveRust(await read("crates/odderon-astro/src/lambert.rs"));
+  const src = liveRust(await read("crates/helicity-astro/src/lambert.rs"));
   if (!src.includes("crate::stumpff")) {
     throw new Error("solver does not call `crate::stumpff` — it must reuse the kernel's Stumpff functions");
   }
@@ -108,7 +108,7 @@ check("solver reuses kernel's stumpff functions", async () => {
 });
 
 check("acceptance tests: Vallado reference, 180°, zero-rev, one-rev", async () => {
-  const test = await read("crates/odderon-astro/tests/lambert.rs");
+  const test = await read("crates/helicity-astro/tests/lambert.rs");
   const live = liveRust(test);
 
   if (!live.includes("vallado")) {
@@ -126,7 +126,7 @@ check("acceptance tests: Vallado reference, 180°, zero-rev, one-rev", async () 
 });
 
 check("180° case is handled (converges, not refused)", async () => {
-  const test = await read("crates/odderon-astro/tests/lambert.rs");
+  const test = await read("crates/helicity-astro/tests/lambert.rs");
   const live = liveRust(test);
 
   // The 180° test must assert the solver converges.
@@ -141,7 +141,7 @@ check("180° case is handled (converges, not refused)", async () => {
 });
 
 check("degenerate input is refused", async () => {
-  const test = await read("crates/odderon-astro/tests/lambert.rs");
+  const test = await read("crates/helicity-astro/tests/lambert.rs");
   const live = liveRust(test);
 
   if (!live.includes("same_point_is_refused")) {
@@ -153,7 +153,7 @@ check("degenerate input is refused", async () => {
 });
 
 check("self-consistency: propagate solved state to target", async () => {
-  const test = await read("crates/odderon-astro/tests/lambert.rs");
+  const test = await read("crates/helicity-astro/tests/lambert.rs");
   const live = liveRust(test);
 
   if (!live.includes("propagate")) {

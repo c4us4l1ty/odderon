@@ -3,20 +3,20 @@
 version = 4
 
 [[package]]
-name = "odderon-astro"
+name = "helicity-astro"
 version = "0.1.0"
 dependencies = [
- "odderon-dmath",
+ "helicity-dmath",
 ]
 
 [[package]]
-name = "odderon-dmath"
+name = "helicity-dmath"
 version = "0.1.0"
 
 [[package]]
-name = "odderon-dmath-wasm"
+name = "helicity-dmath-wasm"
 version = "0.1.0"
 dependencies = [
- "odderon-astro",
- "odderon-dmath",
+ "helicity-astro",
+ "helicity-dmath",
 ]

@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-mission.mjs            (static: no browser, no wasm needed)
  *        node tools/check-mission.mjs --selftest  (extract the page's mission loop, run it on a shim)
- *        node tools/check-mission.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-mission.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the mission depends on)
  */
 

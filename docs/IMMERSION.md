@@ -1,4 +1,4 @@
-# Odderon — The No-Loading-Screen Doctrine
+# Helicity — The No-Loading-Screen Doctrine
 
 **Specification for the rebuild.** Companion to [`VISION.md`](VISION.md),
 [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md), [`GRAPHICS.md`](GRAPHICS.md),
@@ -24,7 +24,7 @@ decisions, and we declined all five in the vision long before this became a requ
 
 Our situation, structurally:
 
-| Cause | Odderon | Why |
+| Cause | Helicity | Why |
 | --- | --- | --- |
 | Asset residency | **Nothing to load** | Every asset is a function of parameters. There is no file to fetch for a nozzle, a wall, a rock, or a planet. |
 | Shader compilation | **Eliminable** | A small, fixed, pre-warmed shader set — compiled during the boot fade, never on transition |
@@ -189,5 +189,5 @@ rather than 2.5 MB, that the room is already beautiful, that the audio is alread
 the player is never shown a bar or a percentage. A person lying in bed listening to cicadas and watching
 a room come into focus is not waiting. They are waking up.
 
-That is the whole doctrine: **the only moment of waiting in Odderon is the one moment where waiting is
+That is the whole doctrine: **the only moment of waiting in Helicity is the one moment where waiting is
 the point.**

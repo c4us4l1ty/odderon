@@ -60,7 +60,7 @@ serves("a sibling page", "/ablate.html", WEB_ROOT + "/ablate.html");
 // A query string is not part of the filename. The old serve.mjs split on "?" by hand; the URL parser
 // does it as a side effect of the same call that removes the traversal.
 serves("a page with a query string", "/index.html?v=2", WEB_ROOT + "/index.html");
-serves("a dist artifact", "/dist/odderon.wasm", DIST_ROOT + "/odderon.wasm");
+serves("a dist artifact", "/dist/helicity.wasm", DIST_ROOT + "/helicity.wasm");
 // CI does `cp {} dist/`, so build output lands directly in dist/ with no subdirectory.
 serves("a dist file with no subdirectory", "/dist/x.js", DIST_ROOT + "/x.js");
 
@@ -79,7 +79,7 @@ contains("traversal to a repo-root file", "/dist/../Cargo.toml");
 contains("traversal out of web/", "/../Cargo.toml");
 contains("plain traversal", "/../../etc/passwd");
 contains("encoded traversal out of web/", "/%2e%2e/%2e%2e/etc/passwd");
-contains("a doubled slash", "//dist//odderon.wasm");
+contains("a doubled slash", "//dist//helicity.wasm");
 
 console.log("\nnear misses that must not be mistaken for the rules");
 // `/distfoo` is not `/dist`. A `startsWith("/dist")` test would call this build output.

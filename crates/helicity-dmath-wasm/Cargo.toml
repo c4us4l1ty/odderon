@@ -1,0 +1,18 @@
+[package]
+name = "helicity-dmath-wasm"
+description = "C-ABI shell so a wasm host (Node, or the browser) can read helicity-dmath's determinism hash."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+helicity-dmath = { path = "../helicity-dmath" }
+# The astro kernel, so the page can propagate a real state vector instead of drawing an ellipse from
+# elements in JavaScript. `helicity-astro` is `no_std` with no allocator, so it drops into this cdylib
+# without changing its shape.
+helicity-astro = { path = "../helicity-astro" }

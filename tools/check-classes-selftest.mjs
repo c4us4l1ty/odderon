@@ -38,7 +38,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 
 const base = JSON.parse(readFileSync(resolve(root, "src/classes.json"), "utf8"));
-const work = mkdtempSync(join(tmpdir(), "odderon-classes-"));
+const work = mkdtempSync(join(tmpdir(), "helicity-classes-"));
 
 // A minimal tree the checker can run against: the real checker script, a `crates/` directory with one
 // Rust file, and a classes document. Copying the whole repository would make this test slow for no gain;
@@ -47,7 +47,7 @@ function scaffold() {
   mkdirSync(join(work, "tools"), { recursive: true });
   cpSync(resolve(root, "tools/check-classes.mjs"), join(work, "tools/check-classes.mjs"));
   mkdirSync(join(work, "src"), { recursive: true });
-  mkdirSync(join(work, "crates/odderon-astro/src"), { recursive: true });
+  mkdirSync(join(work, "crates/helicity-astro/src"), { recursive: true });
   // Every path any record claims to implement, so the clean case is clean: the scaffold has to contain the
   // files the base list names or R4 would fire on every case. Derived from the list rather than hardcoded,
   // because a hardcoded `catalogue.rs` made this self-test fail the moment a second record was added that
@@ -61,7 +61,7 @@ function scaffold() {
   }
   mkdirSync(join(work, "docs"), { recursive: true });
   writeFileSync(
-    join(work, "crates/odderon-astro/src/lib.rs"),
+    join(work, "crates/helicity-astro/src/lib.rs"),
     '//! A kernel.\nfn main_thing() -> f64 { 1.0 } // comments mention gaia-dr3 on purpose\n',
   );
   writeFileSync(join(work, "docs/CLASSES.md"), "<!-- BEGIN GENERATED: classes -->\nx\n<!-- END GENERATED: classes -->\n");
@@ -117,7 +117,7 @@ expect("GATED compiled into the kernel", "R2", (l) => {
 
 expect("GATED record named in kernel code", "R2", (l) => {
   writeFileSync(
-    join(work, "crates/odderon-astro/src/leak.rs"),
+    join(work, "crates/helicity-astro/src/leak.rs"),
     "pub const SOURCE: &str = \"gaia-dr3\";\n",
   );
 });
@@ -143,7 +143,7 @@ expect("classifier is 'the team'", "R1", (l) => {
 });
 
 expect("an implements path that does not exist", "R4", (l) => {
-  l.records.find((r) => r.id === "body-constants").implements.push("crates/odderon-astro/src/imaginary.rs");
+  l.records.find((r) => r.id === "body-constants").implements.push("crates/helicity-astro/src/imaginary.rs");
 });
 
 expect(
@@ -162,7 +162,7 @@ let failures = 0;
 for (const c of cases) {
   // Every case starts from the scaffold with no leaked file, so case 2 cannot poison later cases.
   try {
-    rmSync(join(work, "crates/odderon-astro/src/leak.rs"));
+    rmSync(join(work, "crates/helicity-astro/src/leak.rs"));
   } catch {
     /* absent is the normal state */
   }

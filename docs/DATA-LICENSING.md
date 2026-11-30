@@ -1,8 +1,8 @@
-# Odderon — Data licensing: the shipping gate
+# Helicity — Data licensing: the shipping gate
 
 **Status: binding. Nothing ships with data whose terms we have not read.**
 
-This is a gate, not a footnote (`CREDIBILITY.md`, Appendix B). It exists because Odderon's entire
+This is a gate, not a footnote (`CREDIBILITY.md`, Appendix B). It exists because Helicity's entire
 premise is "a real universe, never invented" — which means we depend on other people's catalogues, and
 a commercial release (Steam, mobile, per `IMPORTANT-1.md`) changes what we are allowed to do with them.
 
@@ -65,7 +65,7 @@ and it is deliberately paranoid.
 ### Tier 2 — live queries, nothing redistributed
 
 IVOA **TAP / VizieR / MAST** endpoints queried from the player's browser, with results held in session
-memory and never baked into shipped content. This keeps Odderon a *client* rather than a
+memory and never baked into shipped content. This keeps Helicity a *client* rather than a
 *redistributor*. It is a genuine legal distinction, but it is also **not load-bearing**: the offline
 Tier-0 stack is sufficient for the game to exist, so a live-query feature is a garnish we can lose.
 

@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-economy.mjs            (static: no browser, no wasm needed)
  *        node tools/check-economy.mjs --selftest  (extract the page's cost, run it on a shim)
- *        node tools/check-economy.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-economy.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the cost depends on)
  */
 
@@ -40,7 +40,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/economy.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/economy.rs", import.meta.url);
 
 /** Strip comments so documentation about the cost does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -143,8 +143,8 @@ check("the kernel cost model is proper and refusing", (rust) => {
   // The design hash pins the constants.
   if (!/economy_design_hash/.test(rust)) throw new Error("economy.rs does not define a design hash");
   // The only transcendental is the rocket equation's exp; no host-only float methods.
-  if (!/use odderon_dmath::\{exp,\s*is_finite\}/.test(rust)) {
-    throw new Error("economy.rs does not import exp and is_finite from odderon_dmath");
+  if (!/use helicity_dmath::\{exp,\s*is_finite\}/.test(rust)) {
+    throw new Error("economy.rs does not import exp and is_finite from helicity_dmath");
   }
 });
 

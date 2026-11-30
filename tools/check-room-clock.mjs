@@ -38,7 +38,7 @@ import { resolveStaticPath } from "./static-path.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
-const WASM = join(ROOT, "dist", "odderon_dmath_wasm.wasm");
+const WASM = join(ROOT, "dist", "helicity_dmath_wasm.wasm");
 const STATIC_ONLY = process.argv.includes("--static");
 
 const args = process.argv.slice(2);
@@ -173,7 +173,7 @@ try {
   const bytes = await readFile(WASM);
   ex = (await WebAssembly.instantiate(bytes, {})).instance.exports;
 } catch (e) {
-  fail.push(`could not load the kernel at dist/odderon_dmath_wasm.wasm: ${e.message}`);
+  fail.push(`could not load the kernel at dist/helicity_dmath_wasm.wasm: ${e.message}`);
 }
 
 if (ex) {
@@ -231,7 +231,7 @@ if (ex) {
   // The step count is DERIVED from the kernel's own source constant, not written here: a hardcoded
   // "240 steps" would be wrong the moment ROOM_STEP_S changes, and the message would then describe a run
   // that did not happen. `src` above is the HTML, so the kernel is read separately.
-  const kernelSrc = await readFile(join(ROOT, "crates", "odderon-dmath-wasm", "src", "lib.rs"), "utf8");
+  const kernelSrc = await readFile(join(ROOT, "crates", "helicity-dmath-wasm", "src", "lib.rs"), "utf8");
   const stepS = Number((/^const ROOM_STEP_S: f64 = ([0-9.]+);/m.exec(kernelSrc) || [])[1]);
   const stepsAtCap = Number.isFinite(stepS) && stepS > 0 ? Math.round(t7200 / stepS) : 0;
   for (let i = 0; i < 500; i++) ex.room_temperature_from_k(1, 300.0, t7200);   // warm up the timer path
@@ -363,10 +363,10 @@ try {
   await page.evaluate(() => document.getElementById("curtain").click());
   await new Promise((r) => setTimeout(r, 3000));
   const mid = await page.evaluate(() => ({
-    elapsed: window.__odderon.roomState.elapsedS,
-    scale: window.__odderon.roomState.clockScale,
+    elapsed: window.__helicity.roomState.elapsedS,
+    scale: window.__helicity.roomState.clockScale,
     row: document.getElementById("m-temp").textContent,
-    tK: window.__odderon.roomState.temperatureK,
+    tK: window.__helicity.roomState.temperatureK,
   }));
   const wallS = (Date.now() - startedAt) / 1000;
   const impliedRate = mid.elapsed / wallS;
@@ -423,7 +423,7 @@ try {
   // stated times and not two guesses at a running clock.
   const readAt = (t) =>
     page.evaluate(async (T) => {
-      const o = window.__odderon;
+      const o = window.__helicity;
       o.roomState.clockScale = 1e-9;                       // frozen
       o.roomState.curtainChangedAt = performance.now() - T * 1e9 * 1000;
       o.cache.valid = false;                               // force a real shade
@@ -459,7 +459,7 @@ try {
   // temperature is believed.
   for (const t of [0, 600, 1800, 3600, 4800]) {
     const r = await page.evaluate(async (T) => {
-      const o = window.__odderon;
+      const o = window.__helicity;
       o.roomState.clockScale = 1e-9;
       o.roomState.curtainChangedAt = performance.now() - T * 1e9 * 1000;
       for (let i = 0; i < 40; i++) {
@@ -518,7 +518,7 @@ try {
   // original image. So this asserts the thing that was actually broken -- a re-shade happened -- rather
   // than a consequence that could be produced by other means.
   const stale = await page.evaluate(async () => {
-    const o = window.__odderon;
+    const o = window.__helicity;
     o.roomState.clockScale = 240;
     o.roomState.curtainChangedAt = performance.now();
     o.cache.valid = false;
@@ -542,9 +542,9 @@ try {
   // simulated seconds before idle, counted 27 frames, and failed a page behaving exactly as designed.
   //
   // So: start a clean run at the SHIPPED rate, then poll until the page's own clock reports the end of
-  // the window. The page owns that number (`__odderon.roomClock.settleS`); this check does not.
+  // the window. The page owns that number (`__helicity.roomClock.settleS`); this check does not.
   await page.evaluate(() => {
-    const o = window.__odderon;
+    const o = window.__helicity;
     o.roomState.clockScale = 240;
     o.setCurtain(false);          // reset to a settled open room...
     o.setCurtain(true);           // ...then close it, which starts the clock at t = 0
@@ -555,9 +555,9 @@ try {
   for (let i = 0; i < 120; i++) {
     await new Promise((r) => setTimeout(r, 500));
     atRest = await page.evaluate(() => ({
-      elapsed: window.__odderon.roomState.elapsedS,
-      tK: window.__odderon.roomState.temperatureK,
-      settleS: window.__odderon.roomClock.settleS,
+      elapsed: window.__helicity.roomState.elapsedS,
+      tK: window.__helicity.roomState.temperatureK,
+      settleS: window.__helicity.roomClock.settleS,
       row: document.getElementById("m-temp").textContent,
     }));
     if (atRest.elapsed >= atRest.settleS) break;
@@ -579,9 +579,9 @@ try {
   );
 
   // Now it is genuinely at rest, so idle must be free.
-  const settledA = await page.evaluate(() => window.__odderon.bench.framesDrawn);
+  const settledA = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   await new Promise((r) => setTimeout(r, 2500));
-  const settledB = await page.evaluate(() => window.__odderon.bench.framesDrawn);
+  const settledB = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   check(
     "the frame stops once the room has settled (idle is nothing scheduled)",
     settledB === settledA,
@@ -596,7 +596,7 @@ try {
   // read `room_settled_k(0)` directly, so the room sat at its resting temperature forever and every
   // reopening discarded the cooling the user had just watched.
   const reopened = await page.evaluate(async () => {
-    const o = window.__odderon;
+    const o = window.__helicity;
     const before = o.roomState.temperatureK;
     o.setCurtain(false);
     o.requestFrame();
@@ -613,7 +613,7 @@ try {
   // temperature, and it must still be short of it two seconds later. A page that parked at the settled
   // value would pass the assertion above and fail this one.
   const warmed = await page.evaluate(async () => {
-    const o = window.__odderon;
+    const o = window.__helicity;
     const a = o.roomState.temperatureK;
     await new Promise((r) => setTimeout(r, 6000));       // ~1440 simulated s at 240x
     return { a, b: o.roomState.temperatureK, settled: o.roomState.settledK, el: o.roomState.elapsedS };
@@ -633,10 +633,10 @@ try {
   // room at 330.72 K moving toward 346.82 K, no clock at all.
   const clockRow = await page.evaluate(() => ({
     row: document.getElementById("m-temp").textContent,
-    elapsedS: Math.round(window.__odderon.roomState.elapsedS),
-    moving: window.__odderon.roomMoving(),
-    settled: window.__odderon.roomState.settledK,
-    tK: window.__odderon.roomState.temperatureK,
+    elapsedS: Math.round(window.__helicity.roomState.elapsedS),
+    moving: window.__helicity.roomMoving(),
+    settled: window.__helicity.roomState.settledK,
+    tK: window.__helicity.roomState.temperatureK,
   }));
   check(
     "the panel prints the clock for an open, warming room (not only for a closed one)",
@@ -650,7 +650,7 @@ try {
   // moment. A short stabilization wait lets any in-flight frame complete before measuring idle, so the
   // assertion tests "nothing scheduled" rather than "nothing scheduled starting right now".
   const warmEnd = await page.evaluate(async () => {
-    const o = window.__odderon;
+    const o = window.__helicity;
     for (let i = 0; i < 200; i++) {
       if (!o.roomMoving()) break;
       await new Promise((r) => setTimeout(r, 250));
@@ -659,9 +659,9 @@ try {
     await new Promise((r) => setTimeout(r, 500));
     return { tK: o.roomState.temperatureK, settled: o.roomState.settledK };
   });
-  const openA = await page.evaluate(() => window.__odderon.bench.framesDrawn);
+  const openA = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   await new Promise((r) => setTimeout(r, 2500));
-  const openB = await page.evaluate(() => window.__odderon.bench.framesDrawn);
+  const openB = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   check(
     "once the room has finished warming, an open curtain schedules nothing",
     openB === openA,

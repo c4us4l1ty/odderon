@@ -95,7 +95,7 @@ async function settled(quietMs = 700, timeoutMs = 20000) {
   const t0 = Date.now();
   let lastCount = -1, lastChange = Date.now();
   while (Date.now() - t0 < timeoutMs) {
-    const n = await page.evaluate(() => window.__odderon?.bench.framesDrawn ?? -1);
+    const n = await page.evaluate(() => window.__helicity?.bench.framesDrawn ?? -1);
     if (n !== lastCount) {
       lastCount = n;
       lastChange = Date.now();
@@ -110,8 +110,8 @@ const settle = await settled();
 if (!settle.settled) fail0.push("never settled: frames kept being drawn for 20 s after load");
 
 const report = await page.evaluate(() => {
-  const o = window.__odderon;
-  if (!o) return { fatal: "window.__odderon missing — the module did not run" };
+  const o = window.__helicity;
+  if (!o) return { fatal: "window.__helicity missing — the module did not run" };
   // The HUD's arrays were renamed when submit time and GPU time were separated. Read the GPU samples
   // when present, fall back to submit samples, and if neither exists say so rather than throwing a
   // TypeError from inside page.evaluate, which reports as a checker crash instead of a finding.
@@ -135,17 +135,17 @@ const report = await page.evaluate(() => {
 });
 
 // ---- render-on-demand: does it actually stop? ----
-const before = await page.evaluate(() => window.__odderon?.bench.framesDrawn ?? 0);
+const before = await page.evaluate(() => window.__helicity?.bench.framesDrawn ?? 0);
 await new Promise((r) => setTimeout(r, 1500));
-const after = await page.evaluate(() => window.__odderon?.bench.framesDrawn ?? 0);
+const after = await page.evaluate(() => window.__helicity?.bench.framesDrawn ?? 0);
 const drewWhileIdle = after - before;
 
 // ---- is the image non-blank? A shader that compiles can still render black, which on the target
 // hardware is indistinguishable from "slow". This samples from inside a draw, because
 // preserveDrawingBuffer is false and an outside readback returns an empty buffer.
 const pixels = await page.evaluate(async () => {
-  const o = window.__odderon;
-  if (!o) return { error: "window.__odderon missing" };
+  const o = window.__helicity;
+  if (!o) return { error: "window.__helicity missing" };
   const p = o.requestCapture(48);
   // Force exactly one frame through the same input path a user would use.
   const ev = new PointerEvent("pointermove", { clientX: 10, clientY: 10 });

@@ -37,7 +37,7 @@
  *
  * Usage: node tools/check-epistemic.mjs            (static: no browser, no wasm needed)
  *        node tools/check-epistemic.mjs --selftest  (extract the page's peak, run it on a shim)
- *        node tools/check-epistemic.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-epistemic.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the peak depends on)
  */
 
@@ -45,7 +45,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/epistemic.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/epistemic.rs", import.meta.url);
 
 /** Strip comments so documentation about the peak does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -156,8 +156,8 @@ check("the kernel aggregate is proper and refusing", (rust) => {
   // The only transcendental is none: the peak is pure arithmetic and a short power loop.
   if (/\.sqrt\(/.test(rust)) throw new Error("epistemic.rs uses a host .sqrt");
   if (/\.ln\(/.test(rust)) throw new Error("epistemic.rs uses a host .ln");
-  if (!/odderon_dmath::\{[^}]*fabs/.test(rust) && !/use odderon_dmath::[^;]*fabs/.test(rust)) {
-    throw new Error("epistemic.rs does not import fabs from odderon_dmath");
+  if (!/helicity_dmath::\{[^}]*fabs/.test(rust) && !/use helicity_dmath::[^;]*fabs/.test(rust)) {
+    throw new Error("epistemic.rs does not import fabs from helicity_dmath");
   }
 });
 

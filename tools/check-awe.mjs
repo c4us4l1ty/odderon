@@ -32,7 +32,7 @@
  *
  * Usage: node tools/check-awe.mjs            (static: no browser, no wasm needed)
  *        node tools/check-awe.mjs --selftest  (extract the page's awe, run it on a shim)
- *        node tools/check-awe.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-awe.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                                     (also check the exports the verdict depends on)
  */
 
@@ -40,8 +40,8 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const PAGE = new URL("../web/index.html", import.meta.url);
-const KERNEL = new URL("../crates/odderon-astro/src/awe.rs", import.meta.url);
-const WASM_ABI = new URL("../crates/odderon-dmath-wasm/src/lib.rs", import.meta.url);
+const KERNEL = new URL("../crates/helicity-astro/src/awe.rs", import.meta.url);
+const WASM_ABI = new URL("../crates/helicity-dmath-wasm/src/lib.rs", import.meta.url);
 
 /** Strip comments so documentation about the verdict does not trip the checks that hunt for locals. */
 function liveSource(html) {
@@ -148,8 +148,8 @@ check("the kernel awe model is proper and refusing", (rust) => {
   if (!/awe_verdict/.test(rust)) throw new Error("awe.rs does not define awe_verdict");
   // The design hash pins the constants.
   if (!/awe_design_hash/.test(rust)) throw new Error("awe.rs does not define a design hash");
-  if (!/use odderon_dmath::is_finite/.test(rust)) {
-    throw new Error("awe.rs does not import is_finite from odderon_dmath");
+  if (!/use helicity_dmath::is_finite/.test(rust)) {
+    throw new Error("awe.rs does not import is_finite from helicity_dmath");
   }
 });
 

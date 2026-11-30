@@ -96,7 +96,7 @@ const errors = [];
 
 // ONE CATEGORY OF CONSOLE ERROR IS EXPECTED, and only when the page says so.
 //
-// `web/index.html` fetches `/dist/odderon_dmath_wasm.wasm` for the orbit kernel. That artifact is build
+// `web/index.html` fetches `/dist/helicity_dmath_wasm.wasm` for the orbit kernel. That artifact is build
 // output -- gitignored, and absent on a clean checkout including this CI job, which never builds wasm.
 // The browser logs the 404 as a console error, and this script treats any console error as "the frame is
 // not trustworthy". So on 2026-11-24 this job went red for a condition the page handles correctly:
@@ -104,11 +104,11 @@ const errors = [];
 //
 // The trade this makes: a missing OPTIONAL ASSET is not a rendering fault, but a page that fails
 // silently very much is. So the exemption is applied only when the page *declares* the absence through
-// `__odderon.kernel.status` (which it sets only after the fetch has failed). Any other console error --
+// `__helicity.kernel.status` (which it sets only after the fetch has failed). Any other console error --
 // a shader that will not compile, a WebGL warning promoted to error, an uncaught exception -- still
 // fails the capture. Suppressing console errors wholesale would have hidden exactly the class of defect
 // this script exists to catch.
-const OPTIONAL_ASSET_404 = /Failed to load resource.*404|odderon_dmath_wasm\.wasm/;
+const OPTIONAL_ASSET_404 = /Failed to load resource.*404|helicity_dmath_wasm\.wasm/;
 const pageErrors = [];
 const exempt = [];
 page.on("console", (m) => {
@@ -151,7 +151,7 @@ await page.goto(target, { waitUntil: "networkidle0", timeout: 90000 });
 // The exemption is only honoured if the page confirms it expected the asset to be missing. A page that
 // reports the kernel as loaded while logging a 404 for it is lying, and that stays a failure.
 if (exempt.length) {
-  const kernelStatus = await page.evaluate(() => window.__odderon?.kernel?.status ?? null).catch(() => null);
+  const kernelStatus = await page.evaluate(() => window.__helicity?.kernel?.status ?? null).catch(() => null);
   const verdict = classifyExemption(exempt, kernelStatus);
   if (verdict.note) console.log(`\nnote: ${verdict.note}`);
   pageErrors.push(...verdict.failures);
@@ -161,14 +161,14 @@ errors.push(...pageErrors);
 // Wait for the first frame, then for the instrument to *settle*. A shader that failed to compile leaves
 // a blank canvas and one console line; waiting on framesDrawn > 0 is what distinguishes "rendered" from
 // "loaded", and the quiet window is what makes the capture deterministic rather than racy.
-await page.waitForFunction(() => (window.__odderon?.bench?.framesDrawn ?? 0) > 0, { timeout: 90000 });
+await page.waitForFunction(() => (window.__helicity?.bench?.framesDrawn ?? 0) > 0, { timeout: 90000 });
 
 const settled = await (async () => {
   const quietMs = 600;
   let last = -1;
   let quietSince = Date.now();
   for (let i = 0; i < 120; i++) {
-    const n = await page.evaluate(() => window.__odderon?.bench?.framesDrawn ?? -1);
+    const n = await page.evaluate(() => window.__helicity?.bench?.framesDrawn ?? -1);
     if (n !== last) {
       last = n;
       quietSince = Date.now();
@@ -195,13 +195,13 @@ if (hideUi) {
 // cannot silently be of an animation mid-flight. Note that the earlier version of this file reported
 // "drewWhileIdle: 2" from a window that still spanned the settle itself, which reads as a renderer bug
 // and was a measurement bug -- the window now starts only after `settled`.
-const framesBeforeIdle = await page.evaluate(() => window.__odderon?.bench?.framesDrawn ?? -1);
+const framesBeforeIdle = await page.evaluate(() => window.__helicity?.bench?.framesDrawn ?? -1);
 await new Promise((r) => setTimeout(r, 400));
-const framesAfterIdle = await page.evaluate(() => window.__odderon?.bench?.framesDrawn ?? -1);
+const framesAfterIdle = await page.evaluate(() => window.__helicity?.bench?.framesDrawn ?? -1);
 const drewWhileIdle = framesAfterIdle - framesBeforeIdle;
 
 const metrics = await page.evaluate(() => {
-  const o = window.__odderon ?? {};
+  const o = window.__helicity ?? {};
   return {
     framesDrawn: o.bench?.framesDrawn ?? null,
     needsFrame: o.state?.needsFrame ?? null,

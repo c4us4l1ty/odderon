@@ -3,8 +3,8 @@
  * The gate that makes the orbit mission a real kernel pass prediction rather than a page-drawn schedule.
  *
  * `web/index.html` answers "when will the orbiting body be over my station?" by calling the kernel's
- * `pass_next_*` exports -- the seam over `odderon_astro::observe` (ground stations) and
- * `odderon_astro::passes` (pass prediction), the deepest and most-validated part of the astro kernel.
+ * `pass_next_*` exports -- the seam over `helicity_astro::observe` (ground stations) and
+ * `helicity_astro::passes` (pass prediction), the deepest and most-validated part of the astro kernel.
  * The same "no substitute" contract the orbit body, the rocket and the pad follow: the page computes
  * no pass, holds no pass constant, and draws nothing when the kernel is absent.
  *
@@ -31,7 +31,7 @@
  *      outside the band is honestly refused with `exists = 0`.
  *
  * Usage: node tools/check-orbit-mission.mjs            (static: no browser, no wasm needed)
- *        node tools/check-orbit-mission.mjs --wasm dist/odderon_dmath_wasm.wasm
+ *        node tools/check-orbit-mission.mjs --wasm dist/helicity_dmath_wasm.wasm
  *                                             (also run the exports, if a build is available)
  */
 
