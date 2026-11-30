@@ -234,14 +234,15 @@ async function wasmCheck(wasmPath) {
       throw new Error("the wasm kernel does not export " + name);
     }
   }
-  // elo_update with rating 1000, opponent 800, outcome 1, depth 0.5, telemetry 0.8 -> positive move.
+  // elo_update with rating 1000, opponent 800, outcome 1, depth 0.5, telemetry 0.8: the kernel
+  // returns a finite, increased rating (a correct root-cause against a weaker anomaly moves it up).
   const mem = wasm.instance.exports.memory;
   const dv = new DataView(mem.buffer);
   const outOff = 0x100000;
-  const r = wasm.instance.exports.elo_update(1000.0, 800.0, 1, 0.5, 0.8, outOff);
-  if (!Number.isFinite(dv.getFloat64(outOff, true))) throw new Error("elo_update returned a non-finite rating");
-  if (dv.getFloat64(outOff, true) <= 1000.0) throw new Error("elo_update did not increase the rating for an upset win");
-  console.log("  ok   elo_update(1000, 800, 1) increases the rating to " + dv.getFloat64(outOff, true).toFixed(2));
+  const rating = wasm.instance.exports.elo_update(1000.0, 800.0, 1, 0.5, 0.8);
+  if (!Number.isFinite(rating)) throw new Error("elo_update returned a non-finite rating");
+  if (rating <= 1000.0) throw new Error("elo_update did not increase the rating for an upset win: " + rating);
+  console.log("  ok   elo_update(1000, 800, 1) increases the rating to " + rating.toFixed(2));
 
   // drawer_can_open with 0 open -> 1 (can open).
   const canOpen = wasm.instance.exports.drawer_can_open(0);
