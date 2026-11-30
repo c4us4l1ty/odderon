@@ -1857,6 +1857,29 @@ async function loadKernel() {
                     'orbit_velocity_x', 'orbit_velocity_y', 'orbit_velocity_z',
                     'orbit_iterations', 'orbit_unconverged',
                     'orbit_mu', 'orbit_semi_major_axis', 'orbit_eccentricity',
+                    // The rendezvous (Block 21). The orbital mission's transfer Δv, transfer time,
+                    // phase angle, and window, plus the design hash. Called by `rendezvousReadings`
+                    // and `renderRendezvous`; a module missing any of them would pass the guard below
+                    // and throw an uncaught TypeError the first time the player computes a transfer.
+                    'rendezvous_transfer_dv', 'rendezvous_transfer_time_s',
+                    'rendezvous_phase_angle', 'rendezvous_window_s', 'rendezvous_design_hash',
+                    // The causal mail and lightcone (P4). The peer positions and velocities, the
+                    // station positions, the one-way light-time, the mail arrival, the light-cone
+                    // radius, the signal distance and power, the Doppler factor, and the design
+                    // hash. Called by `causalMailReadings`, `lightconeReadings`, and `renderLightcone`;
+                    // a module missing any of them would pass the guard and throw on the first sky
+                    // render, which the boot's `.then()` has no catch around.
+                    'mail_light_time_s', 'mail_arrival_s',
+                    'peer_pos_x', 'peer_pos_y', 'peer_pos_z',
+                    'peer_vel_x', 'peer_vel_y', 'peer_vel_z',
+                    'station_pos_x', 'station_pos_y', 'station_pos_z',
+                    'light_cone_radius_km', 'lightcone_design_hash',
+                    'signal_distance_km', 'signal_power_ratio', 'doppler_factor_from_vecs',
+                    // The protégé (Block 23). The tier, the question depth, the notice level, and the
+                    // design hash. Called by `protegeReadings`; a module missing any of them would pass
+                    // the guard and throw on the first protégé render.
+                    'protege_tier', 'protege_question_depth', 'protege_notice_level',
+                    'protege_design_hash',
                     // The room. Claim 2 is the reason this build exists, and these are the numbers that
                     // make it visible instead of merely measured.
                     //
@@ -3824,13 +3847,25 @@ function verifyArchiveEntry(entry) {
     // launch parameters (not the page's current rocket state), and the score from the committed
     // prediction and the outcome. All three are the kernel's, so a third party can recompute them
     // from the entry alone and confirm the record.
-    const lat = entry.params.lat * Math.PI / 180;
-    const az = entry.params.az * Math.PI / 180;
-    const el = entry.params.el * Math.PI / 180;
-    const v = entry.params.v;
+    //
+    // A mission's achieved Δv comes from whichever mechanic flew it: a sounding mission's is the
+    // rocket's burnout velocity (`achieved_dv`), an orbital mission's is the rendezvous transfer
+    // Δv (`rendezvous_transfer_dv`). Re-deriving an orbital mission's Δv through the rocket kernel
+    // would compare a transfer Δv against a burnout velocity and fail every orbital entry.
+    let reDerivedDv;
+    if (entry.params.missionType === 'orbital') {
+      const mu = k.orbit_mu();
+      reDerivedDv = k.rendezvous_transfer_dv(entry.params.r1, entry.params.r2, mu);
+    } else {
+      const lat = entry.params.lat * Math.PI / 180;
+      const az = entry.params.az * Math.PI / 180;
+      const el = entry.params.el * Math.PI / 180;
+      const v = entry.params.v;
+      reDerivedDv = k.achieved_dv(lat, az, el, v);
+    }
     const reDerived = {
       price: k.contract_price(entry.params.dv, entry.params.mass, entry.params.risk, entry.params.window),
-      dv: k.achieved_dv(lat, az, el, v),
+      dv: reDerivedDv,
       score: k.log_score(entry.params.p, entry.readings.dv >= entry.params.dv ? 1 : 0),
     };
     const hashOk = archiveHash(entry) === entry.hash;
@@ -6346,6 +6381,7 @@ function sessionClipboard() {
  * a reading/action on the current mission, not a new mission.
  */
 function sessionResolve() {
+  const note = (txt) => { $('mission-note').textContent = txt; };
   const k = kernelState.module;
   if (!k) {
     const el = $('m-session-resolve-status');
