@@ -183,6 +183,8 @@ async function selftest() {
     "function renderSession() {}",
     "function renderMission() {}",
     "function renderEnding() {}",
+    "function endingState() { return { source: 'stub', valid: true, summaryN: 3, summaryPeak: 0.5, hasOpenLoops: false, exitType: 0, chosenLoop: 0 }; }",
+    "function anomalyLedger() { return { source: 'stub', valid: true, openCount: 0 }; }",
     restartBody,
     `return { session, ghostState, missionState };`,
   ];
