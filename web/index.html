@@ -73,6 +73,20 @@
     font: inherit;
   }
   #toggle:active { background: #1a2028; }
+  /* The controls strip sits at the bottom of the canvas, out of the HUD's way and out of the window's.
+     It is deliberately quiet: the picture is the product, and this is a signpost, not a caption. */
+  #controls {
+    /* Bottom-RIGHT, not centred: the instrument panel owns the left third of a desktop window and a centred
+       strip ended up half behind it -- measured in the first screenshot, which started mid-sentence at
+       "drag to look". */
+    position: fixed; right: 14px; bottom: 14px;
+    z-index: 13; padding: 8px 12px; border-radius: 10px; max-width: 260px;
+    background: rgba(10,12,15,.78); border: 1px solid #232a33; color: #b9c4cf;
+    font-size: 12px; line-height: 1.55; letter-spacing: .02em; text-align: right;
+    transition: opacity .7s ease; pointer-events: none;
+  }
+  @media (max-width: 620px) { #controls { font-size: 10px; padding: 5px 8px; max-width: 200px; } }
+  #controls .k { color: #e8eef5; }
   #measure {
     margin-top: 10px; width: 100%; padding: 7px 8px; border-radius: 5px; cursor: pointer;
     background: #1d2733; border: 1px solid #30404f; color: #cfe3f5; font: inherit;
@@ -681,6 +695,11 @@
 </div>
 
 <button id="toggle" aria-label="Toggle instrument">hide</button>
+
+<!-- THE CONTROLS. A dedicated element, not the panel's note line: that line belongs to the benchmark and
+     gets rewritten the moment the renderer reports in, which is how the first version of this hint lived
+     for about 200 ms. This one sits over the canvas and clears itself on the first key press. -->
+<div id="controls">WASD / arrows walk<br>drag to look &middot; click to touch<br><span class="k">Shift+R</span> respawn</div>
 
 <script type="module">
 // =============================================================================================
@@ -9566,9 +9585,16 @@ setInterval(updateHud, 100);
 const note = $('note');
 
 // THE CONTROLS, SAID ONCE. There is no other cue anywhere in the page that the body can walk -- the HUD is
-// an instrument panel and the reference is a still frame -- so a player who cannot move is a player who was
-// never told how. It clears itself on the first input rather than hanging over the picture.
-if (note) note.textContent = 'W A S D or the arrow keys to walk \u00b7 drag to look \u00b7 click the curtain or the fuse box';
+// an instrument panel and this is a still-looking view -- so a player who cannot move is a player who was
+// never told how. It clears itself on the first key press rather than hanging over the picture.
+const controlsEl = $('controls');
+function clearControlsHint() {
+  if (!controlsEl) return;
+  controlsEl.style.opacity = '0';
+  setTimeout(() => { if (controlsEl) controlsEl.remove(); }, 800);
+}
+// and it goes if the player only ever drags to look, which is also the body being used
+setTimeout(() => { if (controlsEl) controlsEl.style.opacity = '0.85'; }, 4000);
 
 /// Say something in the instrument's own note line. Used by refusals: an object that cannot answer must say
 /// so where the player is looking, not in the console. Falls back to the console if the element is absent.
@@ -9643,7 +9669,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (walker.keys.has(e.code)) return;
   walker.keys.add(e.code);
-  if (note && note.dataset.hint !== 'gone') { note.dataset.hint = 'gone'; note.textContent = ''; }
+  clearControlsHint();
   state.lastInput = performance.now();
   startWalking();
 });
