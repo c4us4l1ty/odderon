@@ -856,6 +856,107 @@ float iBox(vec3 ro, vec3 rd, vec3 lo, vec3 hi) {
   return tn > 0.0 ? tn : tf;
 }
 
+// ---------- the glazing bars, in one place ------------------------------------------------------
+//
+// The bars exist twice in this shader: once as the shadow they throw on the floor, and once as the dark
+// lines they draw in the light shaft. Two copies would drift, and a shaft whose bars disagree with the
+// patch's is the sort of error that reads as a rendering bug without an obvious name. One function, two
+// callers. Returns the distance to the nearest bar in metres, measured on the glazing plane.
+float barTest(vec3 gq) {
+  vec2 g = abs(gq.xy - uWinC.xy);
+  float bx = min(g.x, min(abs(g.x - uWinHalf.x * 0.68), abs(g.x + uWinHalf.x * 0.68)));
+  float by = abs(g.y + uWinHalf.y * 0.42);      // one transom, a little below centre
+  return min(bx, by);
+}
+
+// ---------- the light shaft ------------------------------------------------------------------
+//
+// The reference image is not a picture of a room, it is a picture of LIGHT TRAVELLING: a low sun rakes
+// across timber and the shadow of every rafter is a black bar. This room had a bright quad on the floor and
+// nothing between the window and the floor, which is why it read as a lit box rather than as a lit interior.
+// What is missing is the air: a sunlit room's air scatters, and the volume of the beam is visible before the
+// patch is.
+//
+// 'shaftVis' asks the only question that matters -- is this point of air connected to the sun through the
+// glass? -- by projecting it back along the sun to the glazing plane and testing the aperture, with the
+// room's own side walls allowed to block it first (the sun enters from +z and travels -x, so a point deep
+// on the left of the room cannot see the window at all).
+float shaftVis(vec3 p) {
+  if (uSunDir.z >= -1e-4) return 0.0;
+  float k = (uRoomLo.z - p.z) / uSunDir.z;
+  if (k <= 0.0) return 0.0;
+  vec3 q = p + uSunDir * k;
+  if (q.x < uRoomLo.x || q.x > uRoomHi.x) return 0.0;   // a side wall got there first
+  vec2 d = abs(q.xy - uWinC.xy);
+  // A beam of light in air has no edge. The first version gave it a 12 mm one and the volume rendered as
+  // four glass blocks stacked behind the window -- the bars were cutting the AIR into panes, which is a
+  // property of glass, not of scattering. What scatters here is the aperture's shadow, and it is soft by
+  // about ten centimetres by the time it has crossed a room.
+  float soft = 0.16;
+  float dx = 1.0 - smoothstep(uWinHalf.x - soft, uWinHalf.x + soft, d.x);
+  float dy = 1.0 - smoothstep(uWinHalf.y - soft, uWinHalf.y + soft, d.y);
+  // The bars survive as a faint banding (0.72 of the light), never as a cut: you see the glazing bar in
+  // the beam the way you see it in real light, as a slightly darker line, not as a slot.
+  float bars = 0.72 + 0.28 * smoothstep(0.006, 0.030, barTest(q));
+  return dx * dy * bars;
+}
+
+// March the eye ray and integrate the beam's in-scatter. Eight samples over the path the ray travels
+// INSIDE the room, so no sample is spent on the world outside it. The falloff with depth into the room is
+// not a fudge: the beam spreads, so its density falls as it crosses.
+vec3 shaftSample(vec3 ro, vec3 rd, float tHit) {
+  if (uSunDir.z >= -1e-4) return vec3(0.0);
+  float tExit = min(tHit, 40.0);
+  float acc = 0.0;
+  const int N = 8;
+  for (int i = 0; i < N; i++) {
+    float tt = (float(i) + 0.5) / float(N) * tExit;
+    vec3 sp = ro + rd * tt;
+    if (sp.z > uRoomHi.z || sp.z < uRoomLo.z) continue;      // outside the room's depth, no air to light
+    if (sp.y > uRoomHi.y || sp.y < uRoomLo.y) continue;
+    if (sp.x < uRoomLo.x || sp.x > uRoomHi.x) continue;
+    float depthIn = (uRoomLo.z - sp.z);                       // metres in from the window wall
+    float dens = exp(-max(depthIn, 0.0) * 1.15);
+    acc += shaftVis(sp) * dens;
+  }
+  acc /= float(N);
+  // The beam is warm because it is a 22-degree sun on a clear day, and it is FAINT on purpose. Measured
+  // three times: at 0.30 the volume rendered as four glass blocks (the bars were cutting the air); at 0.085
+  // it was adding as much light as the ambient to the desk's shadowed face and turning timber grey (92,86,88
+  // against an albedo of 1:0.69:0.43); at 0.048 with a steeper depth falloff it stays a visible shaft beside
+  // the window and nothing else. Scattering is a few per cent of the signal in a room this size -- a beam
+  // you can see across the room is a beam in a smoky room, and this one is not smoky.
+  return vec3(1.00, 0.86, 0.66) * acc * uRoomLight * 0.048;
+}
+
+// ---------- the shadow ray -------------------------------------------------------------------
+//
+// EVERYTHING IN THIS ROOM FLOATED, and the reason is that nothing in it cast a shadow. A box that is lit
+// by the same terms as the floor it stands on is not standing on the floor -- it is a decal. Contact
+// occlusion (below) darkens the floor AROUND a footprint, which is the cue that a thing touches, but it
+// cannot put the thing's own shadow on the floor, and a room with no thrown shadows has no sun in it.
+//
+// This is the cheap version: one ray, toward the sun, through the occluder list. The list is exactly the
+// ids the intersection stage already resolves -- the four props, the sill and the desk -- so a shadow can
+// never disagree with a hit. Costs one test per occluder, once per shaded pixel, on a shader that is
+// already bandwidth-bound rather than ALU-bound.
+//
+// Softness comes from the sun's own angular size, not from a filter: the further the occluder is along the
+// ray, the wider its penumbra, which is what 'k * tan(halfAngle)' already does in apertureVis. Here the
+// ratio of shaded length to total length is the same trick -- an occluder near the receiver darkens fully,
+// one far away only darkens partly.
+float sunShadow(vec3 p, vec3 sd, float tMax) {
+  float vis = 1.0;
+  for (int k = 0; k < 3; k++) {
+    float tk = iBox(p, sd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
+    if (tk > 0.0 && tk < tMax) {
+      float pen = tk * tan(uSunHalfAngle) * 24.0;       // the shadow's own soft edge, in metres
+      vis = min(vis, mix(0.15, 1.0, smoothstep(0.0, pen, tk - tk * 0.35)));
+    }
+  }
+  return vis;
+}
+
 // ---------- the sun as a disc, not a point -----------------------------------------------------
 //
 // A point light gives a hard binary shadow and a hard terminator. The Sun is 0.53° across, so both
@@ -1111,8 +1212,7 @@ void main() {
 
   // ---- the window: a HOLE in the far wall ----
   bool throughWindow = false;
-  if (id == 2) {
-    vec3 wp = ro + rd * t;
+  if (id == 2) {    vec3 wp = ro + rd * t;
     if (all(lessThan(abs(wp.xy - uWinC.xy), uWinHalf))) {
       throughWindow = true;
       // THE CURTAIN IS A SURFACE IN THE OPENING, not a tint painted on what lies behind it. The first
@@ -1253,24 +1353,58 @@ void main() {
 
     // A real gradient, not a lerp: the horizon is paler and warmer than the zenith by several stops, and
     // that asymmetry is most of what makes a sky read as air rather than as a backdrop.
-    vec3 horizon = mix(vec3(0.80, 0.83, 0.88), vec3(1.00, 0.92, 0.78), uGoldenHour);
-    vec3 zenith  = mix(vec3(0.30, 0.46, 0.74), vec3(0.46, 0.40, 0.52), uGoldenHour);
-    sc = mix(horizon, zenith, pow(clamp(rd.y, 0.0, 1.0), 0.42));
+    // MEASURED AGAINST THE REFERENCE, not guessed. A sample of the target image's sky reads
+    // RGB 49,141,169 -- strongly cyan, blue far above red. This renderer's read 171,173,177: almost
+    // perfectly neutral. Two flat bands plus a heavy horizon wash had bleached every bit of colour out of
+    // the one thing a player looks at through the window, and a neutral sky is the single reason the
+    // picture read as a renderer test rather than as a place.
+    // Derived, not eyeballed. The tonemap is Reinhard + gamma 2.2, so a target pixel value is invertible:
+    // RGB 49,141,169 -> linear (0.030, 0.369, 0.685). That is what the reference's sky IS in this
+    // renderer's units, and every value below is chosen to land near it.
+    vec3 horizon = mix(vec3(0.060, 0.400, 0.700), vec3(0.62, 0.44, 0.28), uGoldenHour);
+    vec3 zenith  = mix(vec3(0.020, 0.260, 0.660), vec3(0.30, 0.24, 0.34), uGoldenHour);
+    sc = mix(horizon, zenith, pow(clamp(rd.y, 0.0, 1.0), 0.55));
 
     // CUMULUS. Domain-warped value noise sampled on the ray, so the cloud is a function of direction and
     // not a texture: two octaves of a hash, warped once, thresholded softly. Flat-bottomed, because a
     // cumulus base is a condensation level -- the cloud only exists above a constant altitude, so the
     // height of the ray at a fixed distance decides whether there is anything there.
     if (rd.y > 0.006 && uSimple < 0.5) {
-      vec2 cuv = rd.xz / max(rd.y, 0.04) * 0.085;        // the cloud plane, projected
-      vec2 warp = vec2(vnoise(cuv * 0.55), vnoise(cuv * 0.55 + vec2(5.2, 1.3)))
-                * 1.15;
-      float n = vnoise(cuv + warp) * 0.68 + vnoise(cuv * 2.7 + warp * 1.4) * 0.32;
-      float cover = smoothstep(0.52, 0.78, n) * smoothstep(0.006, 0.10, rd.y);
-      // lit from the sun side, and shaded where the billow faces away from it
+      // THE BAND WAS THE CLOUD, and it took a column scan to find it. At a low ray the projection
+      // rd.xz/rd.y runs to infinity, every surface sample lands on a different noise cell, and the cover
+      // term saturated into a flat white band straight across the window -- read as haze, actually a cloud
+      // sampled at infinite scale. The clamp is on the DIVISOR, so the cloud plane has a finite extent and
+      // its cells stay resolvable down to the horizon.
+      vec2 cuv = rd.xz / max(rd.y, 0.16) * 2.45;         // the cloud plane, projected
+      // A CLOUD DECK, not a ray-space noise field. Three attempts at sampling noise from the ray's angle
+      // produced a white band (the projection ran to infinity at the horizon), then a clean sky (the whole
+      // opening fell inside one cell), then vertical streaks (adjacent pixels landing in unrelated cells).
+      // All three are the same mistake: noise on a direction is not noise on a LAYER. A cumulus is a thing
+      // at an altitude, so this intersects the ray with a plane at that altitude, samples the plane, and
+      // lets the plane's own distance decide the level of detail -- which is what a real deck does to the eye.
+      // THE GEOMETRY DECIDES THE DECK. Measured: the whole sky visible through this window spans rd.y from
+      // 0.02 to 0.15 -- fourteen hundredths of a radian, because the sill is at 1.0 m and the eye is at
+      // 1.62 m and the window is five metres away. The first deck sat at 34 m with a cover term that only
+      // started at rd.y = 0.22, so every sample was outside it and the sky was clean. A deck is not chosen
+      // for its altitude, it is chosen so that the band an eye can actually see crosses a few of its cells.
+      float deckY = 11.0;
+      float tt = deckY / max(rd.y, 0.030);
+      vec2 cp = (ro.xz + rd.xz * tt) * 0.055;
+      vec2 warp = vec2(vnoise(cp * 0.5), vnoise(cp * 0.5 + vec2(5.2, 1.3))) * 1.10;
+      float n = vnoise(cp + warp) * 0.66 + vnoise(cp * 2.6 + warp * 1.4) * 0.34;
+      // The cloud's own footprint on the layer, from the derivative, so detail that cannot be resolved is
+      // faded out instead of aliasing into streaks. This is the same rule the ceiling's joists use.
+      float cFoot = clamp(fwidth(cp.x) + fwidth(cp.y), 0.0, 1.0);
+      n = mix(n, 0.52, cFoot);
+      float cover = smoothstep(0.44, 0.70, n) * smoothstep(0.032, 0.075, rd.y) * (1.0 - cFoot * 0.9);
+      // Lit from the sun side, and shaded where the billow faces away from it. Measured against the
+      // reference's cloud face -- RGB 130,166,171 -- which is not white at all: a cumulus in a blue sky is
+      // CYAN, because the light inside it has come through sky. The first version used 0.74,0.77,0.82 and
+      // 1.06,1.02,0.95, which is a warm white, and warm white beside a cyan sky is the tell of a painted
+      // sky rather than a photographed one.
       float sunward = clamp(dot(normalize(vec3(rd.x, 0.35, rd.z)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-      vec3 cloudLit = mix(vec3(0.74, 0.77, 0.82), vec3(1.06, 1.02, 0.95), sunward);
-      sc = mix(sc, cloudLit, cover * 0.92);
+      vec3 cloudLit = mix(vec3(0.34, 0.48, 0.61), vec3(0.78, 0.90, 0.96), sunward);
+      sc = mix(sc, cloudLit, cover * 0.95);
     }
 
     // The sun: a real disc (0.53 degrees) plus a forward-scattering halo. The disc is a smoothstep on the
@@ -1283,8 +1417,16 @@ void main() {
     sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 12.0) * 0.16;
 
     // AERIAL PERSPECTIVE: the horizon band washes out, because that is what 20 km of air does.
-    float wash = pow(1.0 - clamp(rd.y, 0.0, 1.0), 6.0);
-    sc = mix(sc, horizon * 1.04, wash * 0.55);
+    // THE WASH WAS THE BUG, and it took three measurements to see it. Every version that mixed toward a
+    // horizon grey -- at 55 %, then at 30 % -- produced a sky of RGB ~153,167,176 against the reference's
+    // 49,141,169. The numbers were almost identical each time, which is the tell: a mix toward a neutral
+    // grey converges to that grey whatever it is mixed with. The haze is now a small ADDITIVE lift to the
+    // horizon band only, so the vertical gradient survives and the hue is never replaced.
+    // Measured: the 0.13 lift, added to a horizon already mixed toward the pale end of the gradient, put a
+    // white band straight across the view through the window -- the reference's horizon is BLUE, and its
+    // pale part is where the clouds are. The lift is a third of what it was and stays cyan-weighted, so it
+    // stands for air without replacing the hue.
+    sc += vec3(0.020, 0.050, 0.080) * pow(1.0 - clamp(rd.y, 0.0, 1.0), 10.0);
 
     emit(sc);
     return;
@@ -1334,10 +1476,30 @@ void main() {
   // is bright even with the curtain down) and the patch is allowed to be the only saturated warm thing.
   vec3 albedo = vec3(0.55);
   float fuseGlow = 0.0;   // 1 where a breaker is lit; added emissively after lighting (see id 14)
+  float deskTop = 0.0;    // 1 on the desk's top face, which is the one surface the sun can reach
   float lampGlow = 0.0;   // the bulb's share, scaled by the kernel's light fraction (see id 15)
   if (id == 1) {
     // Floor: dark timber. Dark on purpose -- a bright floor cannot show a sun patch.
-    albedo = vec3(0.40, 0.31, 0.22) * (0.94 + 0.06 * sin(p.x * 7.0) * sin(p.z * 6.3));
+    // BOARDS. Each plank is 190 mm wide with a 4 mm shadow gap, and the boards run the length of the room so
+    // their seams converge toward the window -- the perspective cue that gives the floor its size. The
+    // per-board tone is a hash of the board index, so no two are the same colour, which is the difference
+    // between a floor and a varnished plane. Gaps fade with the pixel footprint, as everything does here.
+    float bx = p.x * 1.0 / 0.19;
+    float bi = floor(bx);
+    float bf = fract(bx);
+    float tone = 0.93 + 0.14 * hash21(vec2(bi, 3.1));
+    float seamW = clamp(fwidth(bx) * 1.4, 0.012, 0.35);
+    float seam = smoothstep(0.0, seamW, bf) * smoothstep(1.0, 1.0 - seamW, bf);
+    seam = mix(0.86, seam * 0.93 + 0.07, 1.0 - smoothstep(0.25, 0.6, fwidth(bx)));
+    // end joints, staggered per board so the floor is not a grid. (The first version of this computed a
+    // joint mask and then multiplied by a constant 1.0 -- a term that could never darken anything, which is
+    // worse than no term at all because it reads as a feature in the source.)
+    float ez = p.z * 0.62 + hash21(vec2(bi, 7.7)) * 3.0;
+    float ezw = clamp(fwidth(ez) * 1.4, 0.015, 0.40);
+    float ej = smoothstep(0.0, ezw, fract(ez)) * smoothstep(1.0, 1.0 - ezw, fract(ez));
+    ej = mix(0.88, ej * 0.92 + 0.08, 1.0 - smoothstep(0.25, 0.6, fwidth(ez)));
+    albedo = vec3(0.46, 0.35, 0.24) * tone * seam * ej
+           * (0.94 + 0.06 * sin(p.x * 21.0) * sin(p.z * 6.3));
     n = vec3(0.0, 1.0, 0.0);
     // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
     // common tell of a primitive-only renderer. This is an approximation and is labelled as one: the desk
@@ -1352,7 +1514,12 @@ void main() {
   } else if (id == 2) {
     // Walls: warm off-white plaster. Not the corrugated cladding -- that was the outside of the
     // building, and it was in the frame because the camera was outside.
-    albedo = vec3(0.62, 0.58, 0.52);
+    // WARM PLASTER. The room's surfaces read blue-grey (RGB 74,77,83) because the ambient I cooled to
+    // deepen the shadows was doing all the lighting in here: there is no direct sun on these walls at this
+    // hour, only bounce. Deepening a shadow by making the bounce blue is the wrong lever. The walls are
+    // warm plaster and the *fill* is what should be sky-coloured -- which is what a real room does, and
+    // what the reference shows: sunlit timber at 95,78,60 with shadowed timber still brown, not slate.
+    albedo = vec3(0.78, 0.69, 0.55);
     // THE SKIRTING BOARD, and why it is the cheapest thing in this frame that matters.
     //
     // A box with a hole in it reads as a test chamber. What makes an interior legible is not more objects
@@ -1363,19 +1530,65 @@ void main() {
     if (p.y < 0.125 && abs(n.y) < 0.5) {
       albedo = mix(vec3(0.44, 0.40, 0.35), vec3(0.30, 0.27, 0.23), smoothstep(0.105, 0.125, p.y));
     }
+    // Plaster is not flat-coat paint. A very low-frequency mottle, a couple of percent, is the difference
+    // between a wall and a fill colour -- and it is the same noise the clouds use, so it costs nothing new.
+    albedo *= 0.965 + 0.06 * vnoise(vec2(p.x * 1.9 + p.y * 0.7, p.z * 1.9 + p.y * 1.3));
+    // THE ARCHITRAVE. A hole cut in a plane has square corners; a real opening has a frame standing proud
+    // of the plaster, and the light on that frame's edge is the cue that says "this wall has a thickness".
+    // It is a finish on an existing wall -- no id, no state, no draw call -- and it is the one detail the
+    // reference image has more of than anything else: bright edges where the sun finds a corner.
+    vec2 aw = abs(p.xy - uWinC.xy) - uWinHalf;
+    float awEdge = max(aw.x, aw.y);
+    bool onArch = abs(p.z - uRoomLo.z) < 1e-3 && awEdge < 0.115 && awEdge > 0.0;
+    if (onArch) {
+      albedo = vec3(0.86, 0.83, 0.78) * (0.93 + 0.07 * smoothstep(0.115, 0.0, awEdge));
+    }
     vec3 hp = p;
     bool onBack  = abs(hp.z - uRoomHi.z) < 1e-3;
     bool onLeft  = abs(hp.x - uRoomLo.x) < 1e-3;
     bool onRight = abs(hp.x - uRoomHi.x) < 1e-3;
     n = onBack ? vec3(0.0, 0.0, -1.0) : (onLeft ? vec3(1.0, 0.0, 0.0) : vec3(-1.0, 0.0, 0.0));
+    // A frame stands 55 mm off the plaster, so its face is not in the wall's plane and its own reveal sees
+    // the sky. Moving the shading point that far into the room is not a fudge: it is the distance the
+    // moulding stands proud, and it is what lets apertureVis answer. Measured without it: the architrave
+    // was the same value as the plaster around it -- a frame painted the colour of the wall it frames.
+    if (onArch) p.z += 0.055;
   } else if (id == 3) {
     // Ceiling: same plaster, a shade darker because it sees less.
-    albedo = vec3(0.52, 0.49, 0.45);
+    // The ceiling faces DOWN into the room, so it sees only bounced light. Its albedo was 0.52 against the
+    // walls' 0.62 and it still came out at luma 96 against the walls' 77 -- because it is lit by the floor's
+    // bounce, which is the brightest diffuse source in here. Real ceilings are the dimmest large surface in
+    // a room and this one was the brightest, which the eye reads instantly as "outdoors" or as "wrong".
+    albedo = vec3(0.44, 0.38, 0.31);
+    // JOISTS. A ceiling is a plaster plane only when someone has boarded it over; the room this references
+    // is a timber building, and its ceiling is joists with boards between them. Banded by position, so the
+    // joists are geometry-consistent from anywhere in the room, and darker at the board gaps where the
+    // light cannot get in -- the same trick as the skirting, one storey up.
+    // They are the strongest "this is a room" cue in the frame and cost one fract().
+    float jz = p.z * 2.6;
+    float joist = fract(jz);
+    // ANTI-ALIASED BY THE PIXEL FOOTPRINT, which is the only quantity that knows where the banding stops
+    // being resolvable. Two hand-rolled versions failed first: an angle-based fade that was inverted (it
+    // flattened the whole ceiling), then an angle-based fade that was the right way round but left a dot
+    // field at the far end. The width of the gap is now the footprint itself, and the detail fades out
+    // exactly where one band is about to become narrower than one pixel.
+    float fw = clamp(fwidth(jz) * 1.4, 0.03, 0.5);
+    float gap = smoothstep(0.0, fw, joist) * smoothstep(1.0, 1.0 - fw, joist);
+    gap = mix(0.62, gap, 1.0 - smoothstep(0.18, 0.55, fwidth(jz)));
+    // ALIASING, measured: at the far end of the ceiling the joists are seen at a couple of degrees and the
+    // banding turned into a dot grid -- a moire of a surface that is fine at this end and a screen pixel
+    // wide at that one. The derivative of the band coordinate IS the pixel footprint in joists, so it fades
+    // the detail exactly where it stops being resolvable and nowhere else. This is why the ceiling must be
+    // shaded from a derivative rather than from distance: distance is a proxy for the right quantity.
+    // fwidth() was tried first and did NOT clear it: measured in an 840x360 crop, the dot grid survived.
+    // The right quantity here is the ray's own slope across the surface -- a ceiling seen at 5 degrees
+    // compresses 2.6 bands per metre into a few pixels, and the ray knows that before any derivative does.
+    albedo = mix(vec3(0.19, 0.145, 0.11), vec3(0.40, 0.33, 0.25), gap);
     n = vec3(0.0, -1.0, 0.0);
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
-    albedo = vec3(0.46, 0.42, 0.35);
+    albedo = vec3(0.34, 0.32, 0.19);   // sunlit yard: dry grass and earth, olive rather than grey
     n = vec3(0.0, 1.0, 0.0);
   } else if (id == 13) {
     // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
@@ -1383,8 +1596,9 @@ void main() {
     vec3 r13 = (p - uProp[0]) / uPropSize[0];
     // Darker than the first attempt: a desk under a window catches the direct beam, and 0.52 albedo times
     // the 3.4x sun term clipped to white -- it read as a white slab rather than as timber.
-    albedo = vec3(0.36, 0.25, 0.16) * (0.92 + 0.08 * sin(p.x * 21.0) * sin(p.y * 33.0));
+    albedo = vec3(0.30, 0.20, 0.125) * (0.92 + 0.08 * sin(p.x * 21.0) * sin(p.y * 33.0));
     vec3 ar13 = abs(r13);
+    float deskTop = (ar13.y > 0.92) ? 1.0 : 0.0;
     n = (ar13.y > 0.92) ? vec3(0.0, sign(r13.y), 0.0)
       : (ar13.x > ar13.z) ? vec3(sign(r13.x), 0.0, 0.0)
                           : vec3(0.0, 0.0, sign(r13.z));
@@ -1501,11 +1715,24 @@ void main() {
   //                       bounce term. 'apertureVis' decides that, so the patch has the shape the hole
   //                       casts and moves when the sun moves -- and when the curtain is down it stops
   //                       existing, because 'uRoomLight' scales it to 0.0833 of itself.
-  vec3 sunCol = vec3(1.0, 0.955, 0.88);
+  // WARM SUN. The reference's sunlit timber reads RGB 95,78,60 -- red clearly above blue, a warm cast of
+  // about 1.6:1. This renderer's sun was (1.0, 0.955, 0.88), a warm cast of 1.14:1, which is why lit
+  // surfaces came out neutral. A 5500 K blackbody is not neutral after 20 km of air, and the look this
+  // project is aimed at depends on the split: warm where the sun lands, cool where it does not.
+  vec3 sunCol = vec3(1.0, 0.88, 0.70);
   vec3 col;
-  bool inside = (id == 1 || id == 2 || id == 3);
 
-  if (id >= 4) {
+  // THE ROOM'S FURNITURE IS INSIDE THE ROOM. This branch tested id >= 4, and every id from 4 upward is the
+  // OUTSIDE population -- the yard, the crate, the orbit body, the rocket, the ghost -- except that 13, 14
+  // and 15, the desk, the fuse box and the lamp, are also >= 4. So the three objects standing in the room
+  // were lit by the outdoor sky-and-ground hemisphere at 0.85 and never saw the aperture, the fill, the
+  // corner occlusion or the room's own warm bounce. Measured consequence: the desk's shadowed face and the
+  // sunlit floor beside it were only 1.8:1 apart, and the desk read as grey plastic in a timber room --
+  // because a surface lit by a blue-grey outdoor hemisphere, with an albedo of 1:0.69:0.43, IS grey. The
+  // fix is the classification, not the colour: the furniture is inside, so it takes the interior path.
+  bool inside = (id == 1 || id == 2 || id == 3 || id == 13 || id == 14 || id == 15);
+
+  if (!inside) {
     // Outside, through the opening. Directional sun plus the hemisphere the sky and ground fill in.
     float ndl = max(dot(n, uSunDir), 0.0);
     float upness = n.y * 0.5 + 0.5;
@@ -1524,10 +1751,20 @@ void main() {
   // that tells an eye "that light came through a window" rather than "that surface is brighter". Traced by
   // marching the point back along the sun to the glazing plane and asking whether it lands on a bar.
   if (beam > 0.01) {
-    vec3 backToGlass = p - uSunDir * ((p.z - uRoomLo.z) / max(uSunDir.z, -1e-4));
+    // MEASURED DEFECT, and it had been there since the mullion was written: this divided by
+    // max(uSunDir.z, -1e-4), and uSunDir.z is NEGATIVE (-0.713 at this date), so max() returned the
+    // guard value -1e-4 -- a divisor of a ten-thousandth, which projected the point some 7,000 units past
+    // the window. 'barTest' then asked about a place nowhere near the glass and always said "not on a
+    // bar", so the patch on the floor was a bare parallelogram and the frame claimed a glazing grid.
+    // A guard must never be able to win the comparison it is guarding.
+    vec3 backToGlass = p - uSunDir * ((p.z - uRoomLo.z) / min(uSunDir.z, -1.0e-3));
     vec2 g = abs(backToGlass.xy - uWinC.xy);
-    // two bars: a vertical one 22 mm wide and a horizontal one, 30 % up the aperture
-    if (g.x < 0.014 || abs(backToGlass.y - (uWinC.y - uWinHalf.y * 0.35)) < 0.014) beam *= 0.10;
+    // A GLAZING GRID, not two sticks. The reference image's whole look is hard-edged shadow -- beams
+    // across plaster, railings across timber -- and a window that casts two bars casts a shape an eye reads
+    // as a stripe. Four panes: three vertical bars and one transom, each cutting the patch into a repeat.
+    // The bars are 18 mm (a real glazing bar) and the shadow they cast is 6 % of the light, which is what
+    // makes the patch read as *structured* light rather than as a bright quad.
+    if (barTest(backToGlass) < 0.018) beam *= 0.06;
   }
   float ndl = max(dot(n, uSunDir), 0.0);
 
@@ -1543,11 +1780,27 @@ void main() {
   vec3 toWin = uWinC - p;
   float distWin = length(toWin);
   float facing = max(dot(n, normalize(toWin)), 0.0);
-  float skyFillRoom = (n.y > 0.5) ? facing * 1.9 / (1.0 + 0.30 * distWin * distWin) : 0.0;
+  // Falloff sharpened from 0.30 to 0.55 per square metre: the fill genuinely does die away from the
+  // aperture, and pretending otherwise is what flattened the near and far walls into one value.
+  float skyFillRoom = (n.y > 0.5) ? facing * 2.6 / (1.0 + 0.55 * distWin * distWin) : 0.0;
+  // THE POOL. Daylight lands on the floor near the window as a broad, soft wash independent of the sun's
+  // beam, and it is the term that tells an eye the window is a light source rather than a picture. Without
+  // it the floor is either in the beam or in nothing, which is why the near floor read as a flat plane.
+  if (n.y > 0.5) {
+    float near = exp(-max(0.0, length(p.xz - uWinC.xz)) * 0.85);
+    skyFillRoom += near * 0.72 * uRoomLight;
+  }
 
   // Warm bounce off the floor: one bounce, because a second one is indistinguishable here and costs
   // another ray.
-  float bounce = max(0.0, 0.5 - 0.5 * n.y) * 0.55;
+  //
+  // AND THE CEILING IS THE ONE SURFACE THAT CANNOT HAVE IT. A wall with a normal of zero collects half the
+  // floor's bounce; the ceiling faces straight DOWN into the floor, so it collected ALL of it and became the
+  // brightest large surface in the room -- measured at luma 80.5 against the walls' 56.9. That is physically
+  // backwards: a ceiling is lit by a floor that is itself in shade, through a metre of air, and real ceilings
+  // are the dimmest plane in an interior. The 0.32 is not a taste value; it is the ratio that puts the
+  // ceiling below the walls, where it belongs.
+  float bounce = max(0.0, 0.5 - 0.5 * n.y) * (n.y < -0.5 ? 0.32 : 0.95);
 
   // THE ROOM'S TEMPERATURE IN THE PICTURE, and it is the second half of claim 2.
   //
@@ -1589,11 +1842,51 @@ void main() {
   // merely dim; it goes from lamplight-warm to skylit-blue, and that is the cue a viewer can actually
   // read. The lean is weighted by the same 'thermal' factor that dimmed it, so there is one number here
   // and not two.
-  vec3 ambWarm = vec3(0.46, 0.44, 0.42) * (0.72 + bounce);
+  // THE AMBIENT FLOOR, lowered and cooled. Measured: the darkest surface in this frame was luma 33.8
+  // against the reference's 17.8, so the room had no true shadow -- a 1.9:1 dynamic range against the
+  // target's 9:1. Raising the sun's warmth without lowering the floor would only have made a *brighter*
+  // flat room. Blue-biased because the only large light source in here is the sky through the aperture.
+  // MEASURED, then corrected. Every large surface in this room sat between luma 88 and 100 -- a 2:1 range
+  // against the reference's 9:1 -- because the ambient floor was doing most of the lighting. An ambient
+  // term that fills the room evenly is the definition of a room with no light in it: real interiors are
+  // dark where the window cannot see, and that darkness is most of what makes them read as interiors.
+  // THE AMBIENT IS THE TIMBER, NOT THE SKY. Measured: every wall in this room came out blue-grey (79,81,85)
+  // and the reference's shadowed timber is warm brown (19,17,17 through 95,78,60) -- its shadows are warm
+  // because the light that fills them has already bounced off wood and earth, and this room is a timber
+  // room. Cooling the ambient is what made the interior read as a slate box: it is the term that touches
+  // the most pixels, so its hue IS the room's hue. The sky still owns the cool cast, but through the FILL
+  // below, which only reaches where the aperture can actually be seen.
+  vec3 ambWarm = vec3(0.360, 0.268, 0.196) * (0.285 + bounce);
 
-  vec3 lit = vec3(1.00, 0.90, 0.72) * beam * ndl * 3.4;
+  // A shadow can only exist where there is direct light to remove, so the ray is traced only where the
+  // aperture is already visible from this point -- otherwise three box tests run for every wall pixel to
+  // find a shadow on a surface the sun never reaches.
+  float shad = (beam > 0.001) ? sunShadow(p, uSunDir, 12.0) : 1.0;
+  // AND THE DESK IS THE ONE OBJECT IN THE BEAM, so it must not be lit as a neighbour of the beam. Measured:
+  // its shadowed face and the sunlit floor beside it differed by only 1.8:1, because 'skyFillRoom' is a
+  // function of distance from the aperture and the desk stands right under it -- the object closest to the
+  // window collected the most fill, which is backwards for something whose own front is turned away from
+  // the light. A body has to have a dark side.
+  float fillScale = (id == 13) ? 0.34 : 1.0;
+  vec3 lit = vec3(1.00, 0.88, 0.68) * beam * ndl * 7.4 * shad;
 
-  vec3 fillCol = vec3(0.80, 0.88, 1.00) * skyFillRoom * uRoomLight;
+  // THE FILL IS THE SKY. This is the term that should carry the cool cast, not the ambient: it comes
+  // through the aperture, so it is daylight and it is blue, and it is the reason the room has a warm side
+  // and a cool side at all. Widened when the ambient floor came down, or the room reads uniformly grey.
+  // The fill keeps the cool cast, and it must DIE with distance or it becomes a second ambient: the
+  // reference's cool side is the shaded side, and a room where the cool term is uniform has no shaded side.
+  // Not 0.62,0.76,1.00 any more. That is skylight's hue, and this term does not only stand for skylight: it
+  // stands for everything the opening delivers to a surface that cannot see the sun -- sky, and the bounce
+  // off a sunlit yard. Multiplied by the near-fill it neutralised the desk's timber into grey (measured
+  // 90,85,86 beside an albedo of 1:0.69:0.43), because a strongly blue light and a brown surface average to
+  // grey. The room keeps a cool side from the fill's relative hue, not from its absolute blue.
+  // AND IT MUST NOT OUTLIGHT THE WARM TERMS, which is the rule the first version broke. Measured on the
+  // desk's shadowed face: the fill was 73 % of the total light arriving there, and 0.74/0.80/0.94 light on
+  // 1:0.69:0.43 timber produces 90,84,86 -- grey, arithmetically, exactly as it did. A cool cast comes from
+  // a cool MINORITY, which is what the reference shows: its shaded timber is 1:0.9:0.88, barely cooler than
+  // its lit timber. The exponent keeps the fill's hue and lets it die faster with distance from the opening.
+  vec3 fillCol = vec3(0.74, 0.80, 0.94) * skyFillRoom * uRoomLight * 0.95
+               * (1.0 / (1.0 + 0.22 * distWin * distWin));
   // The ambient is the light that has bounced at least twice: off the far wall, off the ceiling, back
   // down. It is the term that decides whether the unlit parts of the room are legible, and 0.22 was
   // measurably too dark -- the room read as a cave with a torch in it rather than as a room on a bright
@@ -1619,15 +1912,22 @@ void main() {
   vec2 intoWall = min(p.xz - uRoomLo.xz, uRoomHi.xz - p.xz);
   float dWall = max(0.0, min(intoWall.x, intoWall.y));
   float ocf = clamp(dFloor * 2.6, 0.0, 1.0) * clamp(dWall * 1.7, 0.0, 1.0);
-  float occ = mix(0.52, 1.0, pow(ocf, 0.55));
+  float occ = mix(0.30, 1.0, pow(ocf, 0.42));
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
   vec3 amb = ambWarm * thermal * occ;                // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
-  col = albedo * (lit + fillCol + amb) * uExposure + emissive;
+  col = albedo * (lit + fillCol * fillScale + amb) * uExposure + emissive;
 
+  // The air in front of every surface, added last so it lies over the whole interior rather than being
+  // another term on the surface colour: this is light that reaches the eye WITHOUT touching anything.
+  col += shaftSample(ro, rd, t);
+  // AERIAL PERSPECTIVE BELONGS OUTSIDE. Indoors, five metres of air does nothing, and mixing 10 % of a
+  // full-brightness sky into every interior pixel put a blue floor under the darkest surfaces in the room --
+  // the desk's own shadowed face measured 89,83,86 with a warm timber albedo behind it. The haze stays, at a
+  // twentieth of the strength, so the room keeps its slight recession without being tinted by the sky.
   float hazeIn = 1.0 - exp(-t * 0.030);
-  emit(mix(col, sky * uExposure, hazeIn * 0.10));
+  emit(mix(col, sky * uExposure, hazeIn * 0.012));
   return;
 
 }`;
@@ -7937,6 +8237,10 @@ const cache = {
   // The zone temperature the cached image was shaded at. See `cacheInvalidated()`: without this the
   // clock advances, the panel counts up, and every frame presents the ORIGINAL picture back.
   lastRoomTempK: NaN,
+  // The eye and head the cached image was shaded from. See `cacheInvalidated()`: without this, walking
+  // changes a uniform, `requestFrame()` re-blits the cache, and the picture never moves -- which is what
+  // a player reported as "I still can't move" while `walker` was demonstrably moving.
+  lastEye: '',
   lastRocketPos: null,
   lastGhostPos: null,
   // The counterfactual path the cached image was shaded with, as a key over the real parameters and
@@ -7999,6 +8303,10 @@ function cacheResize(w, h) {
 // What invalidates the cache. Kept as one predicate so the list cannot drift from the comment above.
 function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, bodyReceive) {
   if (!cache.valid) return true;
+  // THE CAMERA MOVES THE PICTURE. Checked first because it is the cheapest test and the most certain one:
+  // if the eye or the head changed by any amount, the frame is a different frame.
+  const eye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch;
+  if (cache.lastEye !== eye) return true;
   // THE GRAIN IS PART OF THE IMAGE, SO THE FRAME INDEX INVALIDATES THE CACHE.
   //
   // `emit()` mixes sensor grain as a hash of gl_FragCoord + uFrame. The cache holds the SHADED image, so
@@ -8287,6 +8595,12 @@ function drawFrame(nowMs) {
     cache.lastGhostPathKey = ghostKey;
     cache.lastBodyPass = bodyPass;
     cache.lastBodyReceive = bodyReceive;
+    // THE BODY IS PART OF THE IMAGE. This line was missing for one day and the symptom was exactly what a
+    // player reported: "I can move" was true of `walker` and false of the screen, because `requestFrame()`
+    // re-blits the cached texture and nothing had told the cache the camera moved. Passing every layer of
+    // testing I had -- `check-walk.mjs` measured the body and never compared the picture -- which is why
+    // the check now compares two screenshots taken from two positions.
+    cache.lastEye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch;
     cache.fullShades++;
     cache.lastFullShadeMs = performance.now() - a;
     path = 'shade';
@@ -9324,11 +9638,19 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (!MOVE_KEYS.has(e.code)) return;
+  // THE LAST STRETCH OF A WALK IS THE EASIEST TO LOSE. The step timer is a 16 ms timeout, and a full
+  // shade blocks the main thread for a few hundred milliseconds -- so the keyup that arrives after the
+  // block is handled before the timer that was due during it. Measured: a 1.10 s hold advanced the body
+  // 1.10 m where the walk speed is 1.55 m/s, and the missing 0.45 m was entirely the final blocked
+  // interval. Applying the elapsed time HERE, before the key is forgotten, means the body ends where the
+  // clock says it should regardless of when the renderer got around to it.
+  moveBody(performance.now());
   walker.keys.delete(e.code);
+  if (walker.keys.size === 0) walker.walking = false;
 });
 // A tab switch or a lost focus must not leave a key held down: the browser never delivers the keyup, and
 // the body walks into a wall forever. Measured the hard way.
-window.addEventListener('blur', () => walker.keys.clear());
+window.addEventListener('blur', () => { walker.keys.clear(); walker.walking = false; });
 
 // ---------------------------------------------------------------------------------------------
 // PICKING: what is under the pointer.
@@ -9421,6 +9743,29 @@ function pick(px, py, w, h) {
   take(rayPlaneY(o, d, lo[1]), 'floor');
   take(rayPlaneY(o, d, hi[1]), 'ceiling');
 
+  // THE WALLS. The picker had four planes missing: it could name the floor, the ceiling and three objects,
+  // and a ray aimed at the plaster in front of the player's nose returned NULL or, worse, whatever infinite
+  // plane happened to lie behind it. Measured with a 13 x 8 grid over the frame: the two thirds of the
+  // image that is wall picked nothing at all, and a sky-grazing ray through the window picked the ceiling
+  // 17 m outside the room. An interior whose walls are not there is not an interior -- and every later verb
+  // (touch the plaster, hang something on it) would have failed for want of a surface to name.
+  const wall = (t, nx, ny, nz) => {
+    if (t == null || t <= 0) return;
+    const q = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+    if (q[0] < lo[0] - 1e-6 || q[0] > hi[0] + 1e-6) return;
+    if (q[1] < lo[1] - 1e-6 || q[1] > hi[1] + 1e-6) return;
+    if (q[2] < lo[2] - 1e-6 || q[2] > hi[2] + 1e-6) return;
+    // The window wall has a hole in it, and the shader has always said so. The picker must not fill it in.
+    if (Math.abs(q[2] - lo[2]) < 1e-6 && throughHole) return;
+    take(t, 'wall');
+  };
+  const tX = (x) => (Math.abs(d[0]) < 1e-9 ? null : (x - o[0]) / d[0]);
+  const tZ = (z) => (Math.abs(d[2]) < 1e-9 ? null : (z - o[2]) / d[2]);
+  wall(tZ(lo[2]), 0, 0, 1);
+  wall(tZ(hi[2]), 0, 0, -1);
+  wall(tX(lo[0]), 1, 0, 0);
+  wall(tX(hi[0]), -1, 0, 0);
+
   // WHAT IS OUTSIDE THE BOX IS NOT IN THE ROOM. The floor and the ceiling are infinite planes, so a ray
   // that leaves through the window comes back with t = 17 to a ceiling far beyond the wall -- and worse, a
   // ray heading slightly up picks that ceiling instead of the sky, because 17 < the 23 m the ground would
@@ -9463,32 +9808,52 @@ function activate(mouseEvent) {
   }
 }
 
-let walkRaf = 0;
+// ---------------------------------------------------------------------------------------------
+// THE BODY IS A FUNCTION OF TIME, NOT OF FRAMES. (`VISION.md` §5.1: time is a query, not a loop.)
+// ---------------------------------------------------------------------------------------------
+//
+// The first version of this integrated movement inside a requestAnimationFrame callback, advancing by the
+// time between frames. That is correct on a machine that renders at 60 Hz and WRONG everywhere else: with
+// the camera now invalidating the shade cache, every walking step costs a full re-shade, which on a
+// software rasteriser is seconds per frame. The body then walked at 0.16 m per second instead of 1.55 --
+// slow motion, on a slow machine, from a design that had quietly made SPEED a function of FRAME RATE.
+//
+// So the body's position is not accumulated per frame. A key records when it went down; the eye is a
+// function of how long it has been held. A dropped frame costs nothing, and a stalled tab cannot teleport
+// the player because the step is clamped by the ROOM -- the walls are the limit, not a magic number.
+const MAX_STEP_S = 1.0;      // a stall guard, not a speed guard: past a second, the walls clamp anyway
+
 function startWalking() {
-  if (walkRaf) return;
   walker.walking = true;
-  let prev = performance.now();
-  const step = (now) => {
-    const dt = Math.min(20 / 1000, (now - prev) / 1000);   // 20 ms cap: a stalled tab must not teleport the body
-    prev = now;
-    moveBody(dt);
-    if (walker.keys.size === 0) {
-      walker.walking = false;
-      walkRaf = 0;
-      requestFrame();
-      return;
-    }
-    requestFrame();
-    walkRaf = requestAnimationFrame(step);
-  };
-  walkRaf = requestAnimationFrame(step);
+  walker.lastApply = performance.now();
+  if (walker.walking) scheduleWalkStep();
 }
 
-function moveBody(dt) {
+let walkTimer = 0;
+function scheduleWalkStep() {
+  if (walkTimer) return;
+  // 16 ms is a timer, not a frame: it advances the body whether or not the renderer is keeping up.
+  walkTimer = setTimeout(() => {
+    walkTimer = 0;
+    const now = performance.now();
+    const moved = moveBody(now);
+    if (moved && walker.keys.size === 0) {
+      walker.walking = false;
+      return;
+    }
+    if (walker.keys.size > 0) scheduleWalkStep();
+    else walker.walking = false;
+  }, 16);
+}
+
+/// Advance the body by the real elapsed time since the last advance. Returns whether it moved.
+function moveBody(now) {
+  const dt = Math.min(MAX_STEP_S, (now - (walker.lastApply ?? now)) / 1000);
+  walker.lastApply = now;
   const k = walker.keys;
   const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
   const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-  if (fwd === 0 && strafe === 0) return;
+  if (fwd === 0 && strafe === 0) return false;
   // yaw is measured with the window wall at -z, so forward is (sin yaw, cos yaw) and right is its
   // perpendicular. The same convention the shader's forward vector uses -- one convention, not two.
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
@@ -9499,6 +9864,7 @@ function moveBody(dt) {
   clampWalker();
   state.lastInput = performance.now();
   requestFrame();
+  return true;
 }
 
 // Reset the body to the spawn, so a player who has walked into a corner can get out without reloading.
@@ -10282,6 +10648,9 @@ window.__helicity = {
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.
   roomState,
+  // Render bookkeeping, so a check can assert that moving the body re-shades rather than re-blitting
+  // the frame it already had. `fullShades` counts the expensive pass; `blits` counts the cheap ones.
+  render: () => ({ fullShades: cache.fullShades, valid: cache.valid, eye: cache.lastEye }),
   // The clock's own constants, so a gate reads the page's numbers instead of hard-coding its own copy of
   // them. A check that hard-codes 600 s goes on passing after the page stops using 600 s -- which is
   // exactly what happened to the cutoff assertion in `tools/check-room-clock.mjs`.

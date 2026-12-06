@@ -69,9 +69,14 @@ try {
     yaw: window.__helicity.walker.yaw,
   }));
   const HOLD_MS = 1000;
+  const tDown = Date.now();
   await page.keyboard.down("KeyW");
   await new Promise((r) => setTimeout(r, HOLD_MS));
   await page.keyboard.up("KeyW");
+  const HOLD_WALL_MS = Date.now() - tDown;
+  // The keyup handler settles the last stretch, and it runs inside the page: wait for it to be applied
+  // before reading the eye, or the measurement races the fix it is measuring.
+  await new Promise((r) => setTimeout(r, 250));
   const spawn1 = await page.evaluate(() => ({
     x: window.__helicity.walker.x,
     z: window.__helicity.walker.z,
@@ -79,17 +84,50 @@ try {
   }));
 
   const walked = Math.hypot(spawn1.x - spawn0.x, spawn1.z - spawn0.z);
-  // 1.55 m/s over 1.0 s. The tolerance is generous on purpose: the harness's own scheduling is not the
-  // subject of the test, and a wall-clock hold is never exactly the number asked for.
-  if (walked > 1.1 && walked < 1.9) {
-    ok(`holding W for ~1 s moved the body ${walked.toFixed(2)} m (walk speed 1.55 m/s)`);
+  // DISTANCE ALONE IS NOT SPEED. This check first compared the distance against a window -- 1.1 to 1.9 m
+  // for a one-second hold -- and passed at 1.15 m, which is 1.15 m/s against a claim of 1.55. The window
+  // was wide enough to hide a 26 % shortfall, because a wall-clock hold is not exactly one second and the
+  // tolerance was sized for that uncertainty rather than for the claim. The fix is to divide by the time
+  // that actually elapsed instead of assuming it: speed is the thing that was promised, so speed is what
+  // gets measured.
+  const mps = walked / (HOLD_WALL_MS / 1000);
+  if (mps > 1.30 && mps < 1.75) {
+    ok(`holding W for ~1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s (claim 1.55)`);
   } else {
-    fail(`holding W for 1 s moved the body ${walked.toFixed(2)} m; expected about 1.55 m`);
+    fail(`holding W for 1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s; claim 1.55`);
   }
   if (Math.abs(spawn1.yaw - spawn0.yaw) < 1e-9) {
     ok("walking did not turn the head");
   } else {
     fail("walking changed the yaw -- moving and looking are wired to the same value");
+  }
+
+  // --- 1b. THE PICTURE MOVES, not just the body ---
+  //
+  // This is the check that was missing, and its absence is why a player could report "I still can't move"
+  // while every test passed. `requestFrame()` re-blits the CACHED texture; the body changes uniforms, so
+  // unless the cache is invalidated the picture is frozen while `walker.x` advances. Measuring `walker` is
+  // therefore not measuring movement -- measuring the FRAME is.
+  const shot = async () => Buffer.from(await page.screenshot({ encoding: "binary" }));
+  const shotA = await shot();
+  const shadesA = await page.evaluate(() => window.__helicity.render().fullShades);
+  await page.keyboard.down("KeyW");
+  await new Promise((r) => setTimeout(r, 700));
+  await page.keyboard.up("KeyW");
+  await new Promise((r) => setTimeout(r, 700));
+  const shotB = await shot();
+  const shadesB = await page.evaluate(() => window.__helicity.render().fullShades);
+
+  const identical = shotA.length === shotB.length && shotA.equals(shotB);
+  if (!identical) {
+    ok(`walking changed the frame (${shotA.length} vs ${shotB.length} bytes)`);
+  } else {
+    fail("the body moved and the FRAME DID NOT -- the cache is re-blitting a stale image");
+  }
+  if (shadesB > shadesA) {
+    ok(`walking re-shaded: fullShades ${shadesA} -> ${shadesB}`);
+  } else {
+    fail(`walking did not re-shade the cache (fullShades stayed ${shadesA})`);
   }
 
   // --- 2. the body is bounded by the room ---

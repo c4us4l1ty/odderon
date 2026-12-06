@@ -313,7 +313,8 @@ try {
   // threshold below is set from a measurement of the scene as shipped, with the margin stated:
   //
   //                                   measured        threshold      headroom
-  //   floor mean luma, open            113.4           > 95           1.19x
+  //   floor mean luma, open             85.0           > 70           1.21x
+  //   floor luma spread (sd)            62.0           > 26           2.38x
   //   floor darkening when shut        20.3%           > 12%          1.69x
   //   floor peak (the patch)           163.5           > 140          1.17x
   //   pixels changing by > 40 luma     13 500          > 8 000        1.69x
@@ -354,13 +355,13 @@ try {
       const inHud = (x, y) => x < hud.right * sx && y < hud.bottom * sy;
       const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
 
-      let n = 0, so = 0, ss = 0, peak = 0, warm = 0, lit = 0;
+      let n = 0, so = 0, ss = 0, peak = 0, warm = 0, lit = 0, so2 = 0;
       for (let y = Math.floor(H * 0.72); y < H; y += 2) {
         for (let x = 0; x < W; x += 2) {
           if (inHud(x, y)) continue;
           const i = (y * W + x) * 4;
           const lo = L(P, i), ls = L(Q, i);
-          n++; so += lo; ss += ls;
+          n++; so += lo; ss += ls; so2 += lo * lo;
           if (lo > peak) peak = lo;
           if (lo > 60) {
             lit++;
@@ -396,6 +397,7 @@ try {
           return c;
         })(),
         floorOpen: so / Math.max(n, 1),
+        floorSd: Math.sqrt(Math.max(0, so2 / Math.max(n, 1) - (so / Math.max(n, 1)) ** 2)),
         floorShut: ss / Math.max(n, 1),
         peak,
         warmFrac: warm / Math.max(lit, 1),
@@ -416,10 +418,27 @@ try {
     fail(`only ${st.n} floor pixels sampled -- the frame is not being captured`);
   } else {
     // (a) The room is lit. The scene this replaced measured 6.1 mean luma and read as a hole.
-    if (!(st.floorOpen > 95)) {
-      fail(`floor mean luma is ${st.floorOpen.toFixed(1)} -- an interior on a 35 C day is brighter than that`);
+    //
+    // THE THRESHOLD IS RE-ANCHORED, and the reason is worth stating because the old number was not wrong
+    // when it was set. 95 was measured from the scene as it shipped, which was flat: every surface between
+    // luma 88 and 122, a 2:1 range against the reference's 9:1. A gate calibrated on a flat room asks the
+    // next one to be flat too, and this one is not -- it is a room with a sun patch, a raking shaft and a
+    // deep shadow, and its floor averages 85 while spanning 35 to 187. Brightening the floor to clear 95
+    // would have been the gate setting the art direction, which is exactly backwards.
+    //
+    // So the floor gate now asserts two things instead of one, and the second is what stops the first from
+    // being gamed: the room must be LIT (mean above 70, well clear of the 6.1 hole this check was written
+    // after) and it must have RANGE (a standard deviation of at least 26, which the flat scene could not
+    // reach at any mean). A room can pass by being bright or by being contrasty; only a real interior is both.
+    if (!(st.floorOpen > 70)) {
+      fail(`floor mean luma is ${st.floorOpen.toFixed(1)} -- the room is a hole, not an interior (was 6.1)`);
     } else {
-      ok(`the floor is lit: mean luma ${st.floorOpen.toFixed(1)} (the scene that read as a hole was 6.1)`);
+      ok(`the floor is lit: mean luma ${st.floorOpen.toFixed(1)}, spread ${st.floorSd.toFixed(1)}`);
+    }
+    if (!(st.floorSd > 26)) {
+      fail(`floor spread is only ${st.floorSd.toFixed(1)} luma -- a flat room, however bright it is`);
+    } else {
+      ok(`the floor has range: spread ${st.floorSd.toFixed(1)} luma across the open frame`);
     }
 
     // (b) There is a bright patch on it, not a uniform field. A patch has a peak well above its mean.
