@@ -61,12 +61,17 @@
    "id": "ac-condenser",
    "drawn_by": "shader:id-5",
    "state": [
+    "setpoint-k",
     "running",
-    "draw-w"
+    "draw-w",
+    "capacity-w",
+    "part-load"
    ],
-   "affordances": [],
+   "affordances": [
+    "set"
+   ],
    "gesture": "the-tap",
-   "passive": "the unit hangs on the OUTSIDE face of the window wall, right of the opening, and its draw is READ on the meter, never commanded: there is no thermostat affordance yet (INTERACTION.md \u00a77 names this as the first object to make addressable). It is placed at 2.15..2.75 x 0.90..1.45 m because that is the part of the wall an eye inside the room can actually see through the aperture -- measured by sweeping every standing position and every ray through the hole; the left third and everything above the window are hidden by the wall itself from every reachable angle, so a unit mounted there would be another object nobody can see.",
+   "affordance_note": "THE DIAL, THROUGH THE GLASS. The unit hangs on the OUTSIDE face of the window wall, so a hand reaches it through the aperture: the tap steps the setpoint one degree COLDER and wraps to the warm end at the bottom of its travel (16..30 C, the range the kernel's own `commanded_to` accepts). It is a real closed loop, not a label: the setpoint changes the evaporating temperature inside `VapourCompression::commanded_to`, so the load the room sees, the draw on the meter and the machine's own capacity all move together -- 506 W at 30 C up to 1038 W at 16 C, with capacity falling 4493 -> 2743 W as the evaporator gets colder, which is why the part-load bars read higher and higher. Nothing in the page invents any of those four numbers; they are four kernel exports. The unit is placed at 2.15..2.75 x 0.90..1.45 m because that is the part of the wall an eye inside the room can actually see through the aperture -- measured by sweeping every standing position and every ray through the hole; the left third and everything above the window are hidden by the wall itself from every reachable angle, so a unit mounted there would be another object nobody can see.",
    "laws": [
     "thermal-network/vapour-compression",
     "dc-bus/load"
@@ -89,7 +94,10 @@
      0.1
     ],
     "frame": "room, metres"
-   }
+   },
+   "refuses": [
+    "set-outside-16-30"
+   ]
   },
   {
    "id": "orbiting-body",

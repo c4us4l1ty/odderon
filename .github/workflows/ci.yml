@@ -521,6 +521,16 @@ jobs:
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
         run: node tools/check-cloth.mjs
+      - name: the thermostat is a setpoint
+        # R4 of `docs/ROOM-DEPTH.md`. The plan's gate is a physical claim -- colder setting, bigger metered
+        # draw, non-linearly, through the kernel -- and the no-kernel half RENAMES `dist/`'s module and puts
+        # it back in a `finally`, so it needs the same browser job the cloth gate lives in. It also hides
+        # cargo's release artifact when one exists, because the preview server falls back to it: hiding only
+        # one of the two leaves the page with a kernel and the check passes while testing nothing.
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-thermostat.mjs
       - name: scene manifest table
         # Prints the coverage table into the log, so a reviewer sees `2 addressable / 10 passive`
         # on every push rather than having to run it to find out.

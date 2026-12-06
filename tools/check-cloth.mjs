@@ -198,6 +198,13 @@ try {
   //
   // So the kernel's fraction functions are replaced with counting wrappers for the duration of one move, and
   // the gate asserts they were CALLED. A page that lerps never touches them, whatever its arithmetic says.
+  //
+  // R4 MOVED TWO OF THE FOUR CALLS BEHIND THE SETPOINT: the load and the draw are now asked of the commanded
+  // machine, through a second door that writes to the same counters (`roomCommanded`), so this assertion
+  // still means what it says. It was checked the other way round first -- the gate went red the moment the
+  // dial landed, with `cooling, draw` reported as never called, and that red was CORRECT: the page really had
+  // stopped asking those two exports. Counting at the boundary rather than at one export's name is what
+  // keeps this from being a gate about spelling.
   const asked = await page.evaluate(async () => {
     const o = window.__helicity;
     const before = { ...o.roomAsk };

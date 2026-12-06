@@ -276,6 +276,10 @@
   <div class="sep"></div>
   <div class="row"><span>room solar</span><span id="m-solar">—</span></div>
   <div class="row"><span>ac draw</span><span id="m-draw">—</span></div>
+  <!-- THE DIAL HAS A ROW BECAUSE IT IS AN INPUT. The draw below it is what the machine does AT this setting, and
+       a panel that showed the consequence without the cause would be asking a reader to guess why the watts
+       moved when they touched the window. It is the kernel's range, printed as the kernel gives it. -->
+  <div class="row"><span>ac setpoint</span><span id="m-setpoint">—</span></div>
   <div class="row"><span>curtain</span><span id="m-curtain">—</span></div>
   <!-- THE BREAKERS, BECAUSE THE VERB NAMED A NUMBER THE PAGE DID NOT SHOW. Clicking the fuse box reports
        "1 breaker thrown, 2 of 6 bars left lit": a count, in words, for a face you cannot see while the
@@ -2807,6 +2811,10 @@ async function loadKernel() {
                     // two boolean answers in JavaScript -- which would be the page computing an SHGC.
                     'room_solar_w_at', 'room_light_fraction_at', 'room_cooling_w_at', 'room_draw_w_at',
                     'room_settled_k_at', 'room_temperature_from_k_at',
+                    // ... and the commanded unit (R4): the dial's position changes the machine, so the load,
+                    // the draw AND the capacity are all functions of the setpoint.
+                    'room_cooling_w_commanded', 'room_draw_w_commanded', 'ac_capacity_w_commanded',
+                    'ac_setpoint_default_k', 'ac_setpoint_min_k', 'ac_setpoint_max_k',
                     // The pad. P1's gate is a reproducible failure from the input log: the clipboard
                     // drives the chilldown, the kernel returns whether the pump cavitates, and the same
                     // checklist fails the same way every run. These are the exports the clipboard reads.
@@ -3077,11 +3085,25 @@ const roomState = {
 ///
 /// A wasm export is a non-configurable property of the exports object, so a gate cannot shadow it directly;
 /// it can count here, which is the page's own boundary and therefore the place the question is about.
-const roomAsk = { solar: 0, light: 0, cooling: 0, draw: 0, settled: 0, trajectory: 0 };
+const roomAsk = { solar: 0, light: 0, cooling: 0, draw: 0, settled: 0, trajectory: 0, commanded: 0 };
 function roomAt(k, name, f) {
   const key = name.replace('room_', '').replace('_at', '').replace(/_w|_k|_fraction/g, '');
   roomAsk[key] = (roomAsk[key] || 0) + 1;
   return k[name](f);
+}
+
+/// The commanded machine's door, counted the same way and under the same keys.
+///
+/// R4 replaced the load and the draw with the SETPOINT argument, which means the cloth gate's proof of "the
+/// page asks" would have gone quiet the moment this landed: the keys it counts (`cooling`, `draw`) would
+/// never move again, and a correct page would look exactly like a lerped one. The counter is a property of
+/// the boundary, not of one export's name, so both doors write to it -- and `commanded` counts the new one
+/// on its own, which is how `check-thermostat` proves the dial reaches the kernel rather than the panel.
+function roomCommanded(k, setK, name, f) {
+  const key = name.replace('room_', '').replace('_w_commanded', '');
+  roomAsk[key] = (roomAsk[key] || 0) + 1;
+  roomAsk.commanded = (roomAsk.commanded || 0) + 1;
+  return k[name](setK, f);
 }
 
 function refreshRoom() {
@@ -3093,11 +3115,23 @@ function refreshRoom() {
   }
   // ONE INPUT: where the cloth is. Every number below is the kernel's answer at that position, so a cloth
   // a fifth of the way down gives a fifth of the SHGC travel with no page-side arithmetic in between.
+  // THE DIAL, ONCE. A page with a module has a thermostat; the factory setting and the ends of its travel are
+  // the kernel's, read here rather than written into the page as 24 and 16..30.
+  if (!Number.isFinite(thermostat.setK) || !Number.isFinite(thermostat.minK)) {
+    thermostat.minK = k.ac_setpoint_min_k();
+    thermostat.maxK = k.ac_setpoint_max_k();
+    const wanted = Number.isFinite(pendingSetpointK) ? pendingSetpointK : k.ac_setpoint_default_k();
+    thermostat.setK = Math.max(thermostat.minK, Math.min(thermostat.maxK, wanted));
+  }
   const f = curtainDrawn();
   roomState.solarW = roomAt(k, 'room_solar_w_at', f);
   roomState.lightFraction = roomAt(k, 'room_light_fraction_at', f);
-  roomState.coolingW = roomAt(k, 'room_cooling_w_at', f);
-  roomState.drawW = roomAt(k, 'room_draw_w_at', f);
+  // THE PLANT, AT THE DIAL'S POSITION. These two used to be `room_cooling_w_at`/`room_draw_w_at` -- the unit
+  // as built, at its factory 24 C -- and nothing could move them. They are now the commanded unit's answers,
+  // and the factory setting reproduces the old numbers to the bit (checked in `check-thermostat.mjs`), which
+  // is what makes "the dial is new" and "the meter is not different" both true at once.
+  roomState.coolingW = roomCommanded(k, thermostat.setK, 'room_cooling_w_commanded', f);
+  roomState.drawW = roomCommanded(k, thermostat.setK, 'room_draw_w_commanded', f);
   roomState.settledK = roomAt(k, 'room_settled_k_at', f);
   roomState.settledOpenK = roomAt(k, 'room_settled_k_at', 0);
   // THE BASELINE, ONCE THE KERNEL EXISTS. Until a trajectory has run there is no "temperature the room is
@@ -3921,7 +3955,14 @@ function roomTemperature(nowMsArg) {
 /// breaker. Two copies of one physical quantity is precisely how the first denominator survived review.
 function partLoad() {
   const k = kernelState.module;
-  const capW = k ? k.ac_capacity_w() : 0;
+  // THE CAPACITY OF THE COMMANDED MACHINE, not of the factory one. A colder evaporator moves less refrigerant
+  // per cycle, so the unit that can remove 3 549 W at 24 C can remove only 2 743 W at 16 C: the plant gets
+  // weaker exactly as the load gets bigger. Reading the fixed 3 549 W here would make the breakers show a part
+  // load the machine cannot be at -- and it would do it most visibly at the coldest setting, where the
+  // difference is largest. At the default setting the two are the same number.
+  const capW = k ? (Number.isFinite(thermostat.setK)
+    ? k.ac_capacity_w_commanded(thermostat.setK)
+    : k.ac_capacity_w()) : 0;
   const cur = roomState.coolingW;
   if (!Number.isFinite(cur) || cur <= 0 || !Number.isFinite(capW) || capW <= 0) return 0;
   // A thrown breaker takes its sixth of the load away: the panel is telling you what it is still supplying.
@@ -3968,6 +4009,60 @@ function curtainDrawn(fraction) {
   // and nothing else, so an old caller cannot mean "closed" while the fraction says "a third".
   if (typeof f === 'boolean') return f ? 1 : 0;
   return Number.isFinite(f) ? Math.max(0, Math.min(1, f)) : 0;
+}
+
+/// WHERE THE THERMOSTAT'S DIAL IS, in kelvin. R4 of `docs/ROOM-DEPTH.md`.
+///
+/// THE DIAL IS AN INPUT TO THE MACHINE, NOT A LABEL ON THE METER. `commanded_to()` moves the evaporator with
+/// the setpoint, so a colder setting works across a bigger lift: the draw rises faster than the load does,
+/// and the machine's own capacity FALLS as it is asked for more. None of that is computed here -- the page
+/// holds a number and asks the kernel what the unit does at that number, which is the same rule as the
+/// cloth position.
+///
+/// The default is the kernel's (`ac_setpoint_default_k()`), read once when the module arrives, so a page
+/// with no kernel has no dial rather than a 24 C of its own.
+const thermostat = { setK: NaN, minK: NaN, maxK: NaN };
+
+/// The setpoint the page is asking for, or NaN when there is no module to have a factory setting.
+///
+// THE DIAL HAS A POSITION BEFORE THE FIRST TAP, AND THE GUARD BELOW IS WHY. The first cut of `setThermostat`
+// wrote `thermostat.setK = k` unconditionally. A gate that turned the dial to 24 C before the page had heard
+// back from `ac_setpoint_default_k()` therefore pinned the dial to 24 -- which happens to be the factory
+// setting, so it looked right -- and the same call at 16 C pinned it to the BOTTOM of the range, where the
+// clamp then held every later attempt to turn it back up. The dial must be a position inside a range, and the
+// range only exists once the module has spoken. Until then, a request is remembered and `refreshRoom()`
+// re-imposes it when the module arrives.
+let pendingSetpointK = NaN;
+function commandedSetpointK() {
+  return Number.isFinite(thermostat.setK) ? thermostat.setK : NaN;
+}
+
+/// Turn the dial to `k`, clamped to the range the kernel says the dial has. Returns the value it took.
+///
+/// The range comes from `ac_setpoint_min_k()`/`ac_setpoint_max_k()`, which are `commanded_to`'s own clamp --
+/// so the page's idea of the dial's travel is the kernel's, not a second pair of numbers that could drift
+/// from it. A page-local 16..30 would be exactly the "two definitions of one quantity" failure this codebase
+/// keeps deleting.
+function setThermostat(k) {
+  if (!Number.isFinite(k)) return commandedSetpointK();
+  // NO RANGE YET MEANS NO POSITION YET: remember the request, do not pin the dial to it. See the comment on
+  // `pendingSetpointK` for the measured defect (a 16 C tap before boot froze the dial at the cold end).
+  if (!Number.isFinite(thermostat.minK) || !Number.isFinite(thermostat.maxK)) {
+    pendingSetpointK = k;
+    return k;
+  }
+  thermostat.setK = Math.max(thermostat.minK, Math.min(thermostat.maxK, k));
+  // A commanded unit is a different machine from the one the room was reading a moment ago, so every number
+  // derived from it moves -- and the room's own trajectory starts from the temperature it is actually at,
+  // because the load changed, exactly as it does when the cloth moves.
+  roomState.fromK = Number.isFinite(roomState.fromK) ? roomTemperature() : roomState.fromK;
+  roomState.curtainChangedAt = performance.now();
+  roomState.elapsedS = 0;
+  refreshRoom();
+  cache.valid = false;
+  updateHud();
+  requestFrame();
+  return thermostat.setK;
 }
 
 /// Apply a curtain state, start its trajectory, and invalidate the cache.
@@ -9889,6 +9984,10 @@ function updateHud() {
   // the panel rounding a number it is being asked to report -- and check-room's own curtain assertion keys
   // on these two words, so they are still exactly what the two ends say. Everything between them says how
   // far down the cloth is, to the per cent, because that is the quantity a hand is moving.
+  $('m-setpoint').textContent = Number.isFinite(thermostat.setK)
+    ? fmt(thermostat.setK - 273.15, 0) + ' \u00b0C' + (Number.isFinite(thermostat.minK)
+      ? ` (${fmt(thermostat.minK - 273.15, 0)}\u2013${fmt(thermostat.maxK - 273.15, 0)})` : '')
+    : (noKernel ? '— kernel not built' : '— waiting for kernel');
   const drawn = curtainDrawn();
   $('m-curtain').textContent = noKernel
     ? 'unknown (kernel not built)'
@@ -10201,8 +10300,26 @@ function describeSurface(id, p) {
   if (id === 'ac-condenser') {
     // The unit is OUTSIDE the glass, so a hand reaches it through the window and not past the wall: what the
     // sentence reports is that arrangement rather than pretending the hand is in the yard.
-    const load = Number.isFinite(partLoad()) ? partLoad() : null;
-    return `the condenser, on the far side of the glass: ${load === null ? 'no load to read' : `${Math.round(load * 6)} of 6 bars' worth of cooling`}, ${temp}; reachable when you are at this window`;
+    //
+    // IT REPORTS THE DIAL AS A MACHINE, NOT AS A NUMBER. A setpoint on its own is a label; what a person
+    // standing at a window unit wants to know is what it is doing at that setting and how hard it is working.
+    // So: the setting, the cooling, the draw, and the fraction of the machine's OWN capacity at that setting
+    // -- four numbers, three of them the kernel's, and the last one the ratio of two of the kernel's.
+    //
+    // "no load" is a real state: a room already below its setpoint needs no cooling and the compressor stops.
+    const setC = Number.isFinite(thermostat.setK) ? thermostat.setK - 273.15 : null;
+    if (setC === null) return 'the condenser, on the far side of the glass, with no dial this page can read';
+    const cooling = roomState.coolingW, draw = roomState.drawW;
+    const cap = Number.isFinite(thermostat.setK) && kernelState.module
+      ? kernelState.module.ac_capacity_w_commanded(thermostat.setK) : NaN;
+    if (!(cooling > 0)) {
+      return `the condenser, set to ${setC.toFixed(0)} C: the room is already below that, so it is stopped; ` +
+        `reachable through this window, and one tap takes the dial colder`;
+    }
+    const load = Number.isFinite(cap) && cap > 0 ? Math.min(1, cooling / cap) : null;
+    return `the condenser, set to ${setC.toFixed(0)} C: ${Math.round(cooling)} W of cooling for ` +
+      `${Math.round(draw)} W of draw, ${load === null ? 'capacity unknown' : `${Math.round(load * 100)}% of what it can do at that setting`}; ` +
+      `reachable through this window, and a tap takes the dial colder`;
   }
   return `${id}; ${temp}`;
 }
@@ -10782,6 +10899,30 @@ function activate(mouseEvent, aim = false) {
       // `setBreakers()` below clamps the part load; see its comment for why the clamp is in part-load units.
       setBreakers(breakersThrown() >= 5 ? 0 : breakersThrown() + 1);
       return 'fuse-box';
+    case 'ac-condenser': {
+      // THE DIAL IS COMMANDED THROUGH THE GLASS. The unit hangs outside the window, so the gesture is a hand
+      // on the far side of the pane -- the same reach the sentence describes. A tap steps the dial one degree
+      // COLDER (the direction a person reaches for when the room is too hot), and at the bottom of its travel
+      // it wraps to the top, because a dial that only goes one way is a control you cannot undo.
+      //
+      // This is a verb on an OBJECT, not a button: nothing was added to the panel for it. The reading is the
+      // sentence, which reports the setpoint, the load, the draw and the machine's own capacity at that
+      // setting -- all four from the kernel.
+      const k = kernelState.module;
+      if (!k) { say('the condenser, out of reach of anything this page can ask'); return 'ac-condenser'; }
+      const lo = thermostat.minK, hi = thermostat.maxK;
+      const stepK = 1.0;                                  // one degree C per tap: the dial's own detent
+      // THE BOTTOM OF THE TRAVEL IS A POSITION, NOT A WRAP. The first version read
+      // `asking - step <= lo ? hi : asking - step`, which wraps one degree EARLY: from 17 C a tap landed on
+      // 30 C and 16 C was never reachable by hand at all. The dial's coldest setting was drawn, documented,
+      // exported and unreachable -- measured by tapping from 24 and reading 20/19/18/17/30. The clamp makes
+      // 16 a place the dial can sit, and only a tap FROM 16 wraps.
+      const asking = commandedSetpointK() - stepK;
+      const next = asking < lo - 1e-9 ? hi : Math.max(lo, asking);
+      setThermostat(next);
+      say(describeSurface('ac-condenser', hitPoint(hit)));
+      return 'ac-condenser';
+    }
     case 'lamp':
       roomState.lampOn = !roomState.lampOn;
       refreshRoom();                       // the bulb is part of the image, so the cache must go
@@ -11691,6 +11832,8 @@ window.__helicity = {
   hitPoint, worldPointAt, inSunPatch, describeSurface,
   // R3: the cloth is a position now, so the gate has to be able to move it and read where it is.
   curtainDrawn, pullClothTo, setCurtainFraction: setCurtain, CLOTH_TRAVEL_PX, roomAsk,
+  // R4: the thermostat, so a gate can turn the dial and read what the machine did.
+  thermostat, setThermostat, commandedSetpointK,
   // The module itself, for gates that need to ask the kernel a question the page has not asked -- the
   // end-agreement test compares the kernel's two forms directly, which is the only way to know the page is
   // reporting the network rather than a lerp between two booleans it happened to be given.
