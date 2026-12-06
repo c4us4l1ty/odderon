@@ -815,11 +815,23 @@ try {
       await new Promise((r) => setTimeout(r, 100));
       quiet = o.bench.framesDrawn === a ? quiet + 1 : 0;
     }
-    return { tK: o.roomState.temperatureK, settled: o.roomState.settledK };
+    // ...AND NOTHING IS STILL ARMED. "The counter stopped moving" is not the same as "nothing is scheduled":
+    // the last frame of the warm-up can be waiting on a starved main thread while the counter sits still for
+    // 500 ms, and it then lands inside the idle window. Measured in CI (SwiftShader, two cores): the room had
+    // finished warming -- 342.5 K against 346.8 K -- and this check reported "1 frames in 2.5 idle s", which
+    // reads as a render-on-demand defect and was the window opening one frame too early. `needsFrame` is the
+    // page's own statement of the same fact, so wait for the page rather than for a duration.
+    for (let i = 0; i < 100 && o.state.needsFrame; i++) await new Promise((r) => setTimeout(r, 100));
+    return { tK: o.roomState.temperatureK, settled: o.roomState.settledK, armed: o.state.needsFrame };
   });
   const openA = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   await new Promise((r) => setTimeout(r, 2500));
   const openB = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+  check(
+    "the page agrees the warm-up is over: nothing left armed",
+    warmEnd.armed === false,
+    `a frame was still armed 10 s after the counter stopped moving`,
+  );
   check(
     "once the room has finished warming, an open curtain schedules nothing",
     openB === openA,
