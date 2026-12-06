@@ -278,6 +278,41 @@ try {
   if (lock.released) ok("Escape gives the cursor back");
   else fail("Escape left the pointer captured -- the player cannot leave the view");
 
+  // --- 6. THE FRAME TURNS WITH THE HEAD; IT DOES NOT SHEAR ---
+  //
+  // Reported as "when I drag the mouse vertically the whole camera moves, and it feels like a bug". It was
+  // one: the view's vertical axis was the WORLD's up rather than the camera's, so the field of view deformed
+  // as the head tilted instead of rotating. Measured, in degrees above and below the direction the camera is
+  // actually pointing, with the bug present:
+  //
+  //   pitch   0 deg:  39.4 above  39.4 below
+  //   pitch  17 deg:  32.2 above  46.0 below
+  //   pitch  34 deg:  24.8 above  51.6 below
+  //
+  // A camera looking through a symmetric frustum must report the SAME angle above and below at every tilt.
+  // That is the invariant this asserts, and it is a property of the projection rather than a number copied
+  // from one run, which is what makes it survive a deliberate change of field of view.
+  const frustum = await page.evaluate(() => {
+    const o = window.__helicity, c = o.cache;
+    const elev = (d) => Math.atan2(d[1], Math.hypot(d[0], d[2])) * 180 / Math.PI;
+    const rows = [];
+    for (const pitch of [0, 0.3, 0.6]) {
+      o.walker.x = 0.3; o.walker.z = 1.9; o.walker.yaw = Math.PI; o.walker.pitch = pitch;
+      const top = elev(o.pickRay(c.w / 2, 0, c.w, c.h).d);
+      const mid = elev(o.pickRay(c.w / 2, c.h / 2, c.w, c.h).d);
+      const bot = elev(o.pickRay(c.w / 2, c.h, c.w, c.h).d);
+      rows.push({ pitch, up: top - mid, down: mid - bot });
+    }
+    return rows;
+  });
+  const worstAsym = frustum.reduce((m, r) => Math.max(m, Math.abs(r.up - r.down)), 0);
+  if (worstAsym < 1.0) {
+    ok(`the frustum stays symmetric as the head tilts: ${frustum.map((r) => `${r.up.toFixed(1)}/${r.down.toFixed(1)}`).join(", ")} deg above/below`);
+  } else {
+    fail(`the frustum SHEARS with pitch: ${frustum.map((r) => `${r.up.toFixed(1)}/${r.down.toFixed(1)}`).join(", ")} deg above/below -- ` +
+      `worst asymmetry ${worstAsym.toFixed(1)} deg. The vertical axis is following something other than the head`);
+  }
+
   // --- 6. THE LOOK IS NOT INVERTED, MEASURED ON THE PICTURE ---
   //
   // "The camera is inverted" is a report about FEEL, and the honest way to test it is not to re-read the

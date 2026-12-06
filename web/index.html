@@ -1206,11 +1206,29 @@ void main() {
   // first attempt at this put cos(PITCH) in the Y term and aimed the camera at the ceiling, which is a
   // reminder that an unused constant is a constant nobody has checked.
   vec3 fw = vec3(sin(YAW) * cos(PITCH), sin(PITCH), cos(YAW) * cos(PITCH));
-  vec3 rt = vec3(cos(YAW), 0.0, -sin(YAW));
   vec3 up = vec3(0.0, 1.0, 0.0);
   vec2 uv2 = vec2(uv.x * uRes.y / uRes.x, uv.y);   // undo the aspect divide above
   vec3 rf = normalize(cross(up, fw));              // right-hand axis; 'patch' is a GLSL reserved word
-  vec3 rd = normalize(fw + rf * uv2.x + up * uv2.y * 0.82);
+  // THE FRAME MUST TURN WITH THE HEAD, AND IT WAS NOT TURNING -- IT WAS SHEARING.
+  //
+  // The vertical term used to be up times uv2.y, with up the WORLD's up. So the picture's vertical axis
+  // stayed pinned to gravity while the view direction tilted out of it, and the frustum deformed as the
+  // head moved. Measured on the rendered page, in degrees above and below the direction the camera was
+  // actually pointing:
+  //
+  //   pitch   0 deg:   39.4 above   39.4 below     symmetric
+  //   pitch  17 deg:   32.2 above   46.0 below     squashed upward, stretched downward
+  //   pitch  34 deg:   24.8 above   51.6 below     and worse
+  //
+  // Read as a complaint, that is exactly "when I drag my mouse vertically the whole camera moves and it
+  // feels like an error": the horizon slid at a rate that changed as you looked, so the scene appeared to
+  // lean and fold rather than to swing. At 34 deg the camera's OWN up is (0, 0.825, 0.565) and gravity's is
+  // (0, 1, 0) -- 34 degrees apart -- and the picture was being built from the wrong one.
+  //
+  // The camera's up is perpendicular to both the forward vector and the horizontal right axis, so it is
+  // cross(fw, rf), and it takes no extra uniform: it already knows how far the head has tilted.
+  vec3 cu = normalize(cross(fw, rf));              // the camera's up; NOT the world's
+  vec3 rd = normalize(fw + rf * uv2.x + cu * uv2.y * 0.82);
 
   // THE GOLDEN HOUR (§9.5). When the epistemic peak has crossed its threshold, the sky's blue
   // fill shifts toward amber -- the golden-hour lighting that fires the ending choreography. The
@@ -10026,10 +10044,18 @@ function pickRay(px, py, w, h) {
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
   const fw = [sy * cp, sp, cy * cp];
   const rf = [cy, 0, -sy];                                 // right = cross(up, fw) normalised
+  // THE CAMERA'S UP, NOT THE WORLD'S -- see the shader's comment on `cu`. The picker has to march the
+  // identical ray or the crosshair stops meaning anything, and this one is now the third place the two
+  // have had to be kept in step (after the focal term and the mirrored right axis).
+  const cu = [
+    fw[1] * rf[2] - fw[2] * rf[1],
+    fw[2] * rf[0] - fw[0] * rf[2],
+    fw[0] * rf[1] - fw[1] * rf[0],
+  ];
   const dir = [
-    fw[0] + rf[0] * ux * aspect,
-    fw[1] + uy * PICK_FOCAL,          // the shader's own vertical term: up * uv2.y * 0.82
-    fw[2] + rf[2] * ux * aspect,
+    fw[0] + rf[0] * ux * aspect + cu[0] * uy * PICK_FOCAL,
+    fw[1] + cu[1] * uy * PICK_FOCAL,
+    fw[2] + rf[2] * ux * aspect + cu[2] * uy * PICK_FOCAL,
   ];
   const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
   return { o: [walker.x, WALK_EYE_Y, walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
