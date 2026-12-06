@@ -71,9 +71,26 @@ Six things must be specified for every addressable thing:
 
 This is the uncomfortable section, and it is the reason the law is being written now.
 
-**`web/index.html` has no pointer or keyboard handler at all.** The only listener on the page is
-`window.addEventListener('resize', resize)`. There is no mouse-look, no click-on-object, no aim, no
-hand. A grep for `pointerdown`, `keydown`, `mousemove` and `wheel` returns nothing.
+**The pointer exists and cannot touch anything.** This section originally said the page had no pointer
+handler at all. That was wrong, and `tools/check-scene.mjs` is what caught it — which is the whole reason
+the gate exists. The page has **three** pointer handlers on the world canvas:
+
+```js
+canvas.addEventListener('pointermove', (e) => {
+  // A small camera nudge, so "input" is not a fiction: this genuinely changes the image.
+  ...
+  requestFrame();
+});
+canvas.addEventListener('pointerdown', () => { dragging = true; ... });
+canvas.addEventListener('pointerup',   () => { dragging = false; ... });
+```
+
+They do not address a thing. There is **no picking path anywhere in the page** — no `pick`, no
+`raycast`, no hit test — so no handler can name the object under the cursor. `pointermove` rewrites
+`sunDir` from the client coordinates and invalidates the frame cache; its own comment admits the
+purpose is that *"input is not a fiction"*. **The pointer can move the sun and cannot touch the room.**
+That is a sharper and more embarrassing finding than the one it replaces, and the distinction matters
+for what comes next: the missing piece is *picking*, not input plumbing.
 
 Every verb in the game is a **DOM `<button>`** — forty of them, from `#curtain` and `#mission-commit` to
 `#session-resolve` and `#survey-search`. That includes the room's single physical action: the curtain is
@@ -85,7 +102,7 @@ So the honest count for the opening scene:
 | --- | --- | --- |
 | drawn entities in the room shader | **12 ids** (7 planes, a box, a curtain, and 4 objects beyond the window) | `web/index.html`, the shader's `id` ladder 1–12 |
 | of those, player-addressable | **1** — the curtain | the `#curtain` button |
-| affordances reachable by hand | **0** | no pointer handler exists |
+| affordances reachable by hand | **0** | three pointer handlers exist; no picking path |
 | gestures from bible §5.2 implemented in the room | **0** of 6 | the visor is a button too (`#visor-flip`) |
 
 Two conclusions, both already implied by documents that predate this one:
@@ -223,6 +240,13 @@ publishing `12 drawn / 1 addressable / 0 gestures` as the failure output.
 ## 7. What this changes in the plan, and what it deletes
 
 Per `DECISIONS.md` §4, a decision without a deletion is a compromise.
+
+**Measured 2026-12-03** by `tools/check-scene.mjs`: 12 ids in the shader's ladder, 12 manifest entries,
+**2 addressable** (curtain, rocket), **10 explicitly passive with a named reason**, 2 verbs reachable only
+through a DOM control, and no picking path. Shown failing three ways before it was trusted: a deleted
+manifest row (*"shader can emit id 8 and no manifest entry claims it — that is decoration"*), an invented
+entry (*"manifest claims shader:id-14, which no shader assignment ever produces"*), and an affordance with
+neither consequence nor refusal (*"that is a silent affordance"*).
 
 **Deleted or demoted:**
 

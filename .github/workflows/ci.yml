@@ -463,6 +463,29 @@ jobs:
         if: always()
         run: node tools/check-classes-selftest.mjs
 
+  scene-manifest:
+    name: scene manifest lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # Law 9 -- "nothing drawn is inert" (docs/INTERACTION.md). Parses the shader's own id ladder out
+      # of web/index.html and compares it to src/scene.json in both directions, so a new drawn entity
+      # cannot appear without somebody deciding what it is and what may be done to it.
+      #
+      # It is a lint and not a measurement: it proves manifest coverage, not that an affordance works.
+      # INTERACTION.md §6 R5 (law 4: no physical verb behind a DOM control) is armed as a report here
+      # and becomes a failure the moment a picking path lands -- the checker says so in its own output.
+      - name: scene manifest
+        run: node tools/check-scene.mjs
+      - name: scene manifest table
+        # Prints the coverage table into the log, so a reviewer sees `2 addressable / 10 passive`
+        # on every push rather than having to run it to find out.
+        if: always()
+        run: node tools/check-scene.mjs --table || true
+
   shell-claims:
     name: shell claims (1, 3, 5-artifact)
     runs-on: ubuntu-latest

@@ -144,10 +144,18 @@ honest caveat that none of it is measured yet.
 ### D7 — The world was a diorama with buttons (opened 2026-12-03)
 
 The brief says every object, from the smallest in the room to the largest structure, must behave as it
-does in reality. The build does not: `web/index.html` has **no pointer or keyboard handler at all** (the
-only listener is `resize`), its twelve drawn entities are addressed by **one** DOM button (*close the
-curtain*, `#curtain`), and none of bible §5.2's six canonical gestures exists in the room — the visor is
-`#visor-flip`, a button. Forty `<button>` elements in total carry every verb in the game, which is a
+does in reality. The build does not: `tools/check-scene.mjs` measures the room at **12 drawn ids / 2
+addressable / 10 explicitly passive**, with both verbs reached through a DOM control (`#curtain`,
+`#rocket-launch`), and **no picking path anywhere in the page** — three pointer handlers exist on the
+canvas and none of them can name the object under the cursor. `pointermove` rewrites `sunDir` and
+invalidates the frame cache; its own comment says the purpose is that *"input is not a fiction"*. No
+canonical gesture from bible §5.2 exists in the room — the visor is `#visor-flip`, a button. Forty
+`<button>` elements carry every verb in the game, which is a **Law 4 violation**.
+
+**A correction recorded rather than quietly patched:** this entry first said the page had "no pointer or
+keyboard handler at all". It has three. The claim that was *right in substance* (nothing is touchable) was
+*wrong in fact* (input plumbing exists), and the checker written to enforce this very law is what found
+it. Forty `<button>` elements in total carry every verb in the game, which is a
 **Law 4 violation** (*zero UI: hands-on, physical controls and real instruments only*), accumulated
 because each block was graded on its kernel wiring rather than on its hands.
 
@@ -188,8 +196,8 @@ the scaling question:
 
 | Distance | f64 resolution | Catalogue error | Verdict |
 | --- | --- | --- | --- |
-| 4,000 ly (3.784×10¹⁹ m) | 8.4 km | ±30 pc ≈ 9.3×10¹⁷ m at 0.82 mas | **the number is 10¹⁴ times better than the fact** |
-| 8,000 ly (7.568×10¹⁹ m) | 16.8 km | worse still | same conclusion |
+| 4,000 ly (3.784×10¹⁹ m) | 8.192 km (2¹³) | ±30 pc ≈ 9.28×10¹⁷ m at 0.82 mas | **the number is 1.13×10¹⁴ times better than the fact** |
+| 8,000 ly (7.568×10¹⁹ m) | 16.384 km (2¹⁴) | worse still | same conclusion (5.7×10¹³) |
 
 So **no wider number type is ever needed for reach**: 4,000 → 8,000 → galaxy is a data operation, not a
 rewrite. The real precision problem is *local* — an interaction frame must not hold an absolute
@@ -201,7 +209,11 @@ relative; `propagate` is frame-free).
   answer is **one kernel; tiles are a cache of truth, not a source of truth** — and the `no_std` +
   `forbid(unsafe_code)` seam means the kernel structurally *cannot* hold a backend.
 - **Corrected:** `IMPORTANT-1.md` §C's "millimetre precision at 8,000 ly" — millimetre precision is lost
-  at ≈2 AU; at 8,000 ly what is lost is 16.8 km, which is irrelevant.
+  in the binade `2⁴³`, at **8.796×10¹² m ≈ 58.8 AU**; at 8,000 ly what is lost is 16.384 km, which is
+  irrelevant. **And corrected again the same day:** the first version of this table used value × 2⁻⁵²
+  rather than the ulp and overstated every row by up to 38×; `crates/helicity-astro/tests/frame-ladder.rs`
+  failed on it. An f64 ulp is a power of two and constant within a binade, so **the angular resolution is
+  scale-invariant at 4.465×10⁻¹¹ as** — which is a stronger statement than the one it replaces.
 - **Added:** the rule that **the drawn set is bounded by the instrument and the 1.07 Mpx pixel budget, not
   by catalogue size** — which is why doubling the world adds reach, not frame cost.
 - **Refused:** "zoom forever and find more structure". Fractal detail is physics where it is real

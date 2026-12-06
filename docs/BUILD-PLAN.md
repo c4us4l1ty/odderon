@@ -285,12 +285,23 @@ quietly patched: **the status table is the status of record, and it was wrong.**
 | **26 — the ending and restart** | When `session_arc` completes, the ending ritual (§9.2): exit type, one open loop, summary; then a new arc on the same career (§3.5). | `tools/check-ending-session.mjs` (over `check-ending`) | `ending_summary` supplies the exit type and the loop; "do the next thing" is disabled on the ending beat. |
 | **27 — the drawer, at golden hour** | Anomaly resolve in the session (cap 5, §7.3) driving E_an; golden-hour lighting at the epistemic peak; morning-after; content breadth; mobile/touch (§5.4). | `tools/check-anomaly-session.mjs` (over `check-anomaly`, `check-essence`) | The page computes no Elo of its own; `anomaly_from_mission`, `drawer_can_open` and `elo_update` are the kernel's. |
 
+### 4b.2 The scale and interaction era — opened 2026-12-03
+
+Two increments, both from the same review of the build against the brief. Unlike 4b.1 these are *not*
+session wiring: one is a measurement and one is a new gate.
+
+| Rung | State | Evidence |
+| --- | --- | --- |
+| Frame ladder at 4,000 and 8,000 ly | **built, 6 tests passing** | `crates/helicity-astro/tests/frame-ladder.rs`. The first test in the repository to touch 10¹⁹ m. Settles `SCALE.md` §1 with a number: ulp 8192 m at 4,000 ly and 16384 m at 8,000 ly (both exact powers of two), angular resolution **scale-invariant at 4.465×10⁻¹¹ as**, and catalogue error = **1.13×10¹⁴ ×** float error. **It failed on its first run, against `SCALE.md` itself** — the document had used value × 2⁻⁵² rather than the ulp and overstated every row by up to 38×. Corrected in place; the conclusion (precision is not the constraint) never moved. |
+| Scene manifest and `check-scene.mjs` | **built and armed in CI** | `src/scene.json` + `tools/check-scene.mjs`, new `scene-manifest` job in `.github/workflows/ci.yml`. Parses the shader's id ladder out of `web/index.html` and compares in both directions. Measured coverage: **12 drawn ids, 12 entries, 2 addressable, 10 explicitly passive with a named reason, 0 reachable by hand**, and **no picking path in the page**. Shown failing three ways (a deleted row, an invented row, an affordance with no consequence). |
+| What it found that the docs had wrong | **recorded, not patched over** | `docs/INTERACTION.md` and D7 both claimed the page had *no pointer handler at all*. It has three (`pointermove`, `pointerdown`, `pointerup` on the canvas) — but none of them can name the object under the cursor, so the room has **a pointer that can move the sun and cannot touch anything**. The sharper claim replaced the wrong one. |
+
 Three things about this table that must stay true:
 
 - **Every row above is wiring, not measurement.** These blocks prove the kernel reaches the screen through
   a session; they do not prove the session is fun, and `DECISIONS.md` §3 still says the first-awe question
   needs playtesting rather than paper.
-- **Every row above is behind a button.** `web/index.html` has no pointer or keyboard handler at all —
+- **Every row above is behind a button.** `web/index.html` has three pointer handlers on the canvas but **no picking path** (`tools/check-scene.mjs` measures `picking: NONE`) —
   forty `<button>` elements carry every verb. That is **D7** in `DECISIONS.md` and law 9 in
   `INTERACTION.md`, and it means these eight rows satisfy their gates and not yet the law.
 - **`check-*.mjs` passing is not the same as the claim being true.** Each was shown failing before it was

@@ -11,7 +11,7 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | 5 | [`GRAPHICS.md`](GRAPHICS.md) | The renderer: Analytical Perceptual Reconstruction, the two target GPUs, the five innovations, the memory envelope, and the R1–R3 tests. | **All rendering and frame cost.** |
 | 5b | [`crates/`](../crates/) | The kernel, as it actually exists: `helicity-dmath` (transcendentals, `no_std`, no host libm), `helicity-astro` (orbital mechanics, time systems, thermal, survey seam), `helicity-dmath-wasm` (the boundary shell). | **What is built.** Every claim in `docs/` about existing code is checked against this directory. |
 | 5c | [`ci/`](../ci/) | The gates: `kernel-policy.sh` (six mechanically enforced laws), `determinism.sh` (native vs wasm32 hash comparison), `annotate.sh` (failure reporting). | **What is enforced.** A rule not in here is a rule that is merely intended. |
-| 5d | [`tools/`](../tools/) | 61 `check-*.mjs` gates, one per block or claim, plus the harness (`serve`, `determinism`, `screenshot`, `verify-math`). | **What is checked.** A claim with no checker is a claim, not a fact. |
+| 5d | [`tools/`](../tools/) | 62 `check-*.mjs` gates, one per block or claim, plus the harness (`serve`, `determinism`, `screenshot`, `verify-math`). | **What is checked.** A claim with no checker is a claim, not a fact. |
 | 6 | [`ART-DIRECTION.md`](ART-DIRECTION.md) | The look and how it is calibrated: art sun, box occluders, fill light, histogram targets, deliberate-looking-wrong choices. | The visual target. |
 | 7 | [`PERFORMANCE.md`](PERFORMANCE.md) | Platform doctrine that survives any renderer: no game loop, events not ticks, audio carries latency, zero allocation, idle = nothing scheduled. | Platform behaviour. |
 | 8 | [`IMMERSION.md`](IMMERSION.md) | Why there are no loading screens, the diegetic boot, the 8.6-order descent, the nine rules, the hitch budget. | Transitions. |
@@ -54,7 +54,11 @@ deliberately not allowed to contradict it.
   budget) and **claim 4 is still open** because no single direct per-frame measurement exists (§4b).
 - **The playable session exists**: Blocks 20–27 — mission arc, orbital mission with light-cone, ghost run,
   protégé, survey/museum/mail, clipboard, ending, anomaly resolve — each with its own `check-*-session.mjs`
-  gate. **61 gates** in `tools/`.
+  gate. **62 gates** in `tools/`.
+- **The frame ladder is tested at 4,000 and 8,000 ly** (`tests/frame-ladder.rs`, 6 tests) — the first
+  arithmetic in the repository that touches 10¹⁹ m, and it corrected `SCALE.md` on its first run.
+- **749 tests** pass natively on the 1.85.0 sandbox toolchain, plus a clean `wasm32` release build, a clean
+  `clippy -D warnings`, and a clean `cargo fmt --check`.
 
 **What does not exist, stated plainly:**
 
@@ -63,7 +67,9 @@ deliberately not allowed to contradict it.
 - **No ephemeris** (`deep-space-ephemeris`), no surface path, no frame *graph*, no Life bundle format, no
   scene manifest. `SCALE.md`, `INTERACTION.md` and `LIFE.md` describe these as plans and say so in their
   own text.
-- **No hand.** `web/index.html` has no pointer or keyboard handler; every verb is a DOM `<button>`. That
+- **No hand.** `web/index.html` has pointer handlers on the canvas but no **picking path** — nothing can
+  name the object under the cursor, and every verb is a DOM `<button>` (measured by `check-scene.mjs`:
+  `2 addressable of 12 drawn, 10 explicitly passive`). That
   is a Law 4 violation recorded as **D7** in `DECISIONS.md`, and it is the largest single piece of debt in
   the project.
 - **The room does not look like a room.** It is an honest thermal chamber — twelve ray-traced primitives,

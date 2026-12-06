@@ -519,10 +519,11 @@ impl CryoNetwork {
 
         // The tank pressure follows the saturation curve at the tank temperature, plus the ullage head. A
         // non-finite pressure is refused rather than carried forward as a number.
-        let pressure_kpa = match vapour_pressure_kpa(temperature_k) {
-            Some(p) => p,
-            None => return None,
-        };
+        //
+        // Written as `?` rather than a match: clippy 1.85's `question_mark` lint objects to the long
+        // form, CI pins 1.83, and 1.83.0 is not on the sandbox registry (§2.1). Neither form is wrong;
+        // `?` is the one both toolchains agree on.
+        let pressure_kpa = vapour_pressure_kpa(temperature_k)?;
 
         Some(RunOutcome {
             liquid_kg,

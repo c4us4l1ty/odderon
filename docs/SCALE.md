@@ -33,21 +33,28 @@ did not, the surface is *synthesised from that body's own measured statistics* a
 
 ## 1. Precision: the number is 10¹⁴ times better than the fact
 
-f64 has a 53-bit mantissa. The gap between adjacent representable values is 2⁻⁵² ≈ 2.22×10⁻¹⁶ of the
-magnitude.
+f64 has a 53-bit mantissa, so **the gap between adjacent representable values is a power of two and is
+constant within a binade** — it is *not* value × 2⁻⁵². For `2ᵏ ≤ |x| < 2ᵏ⁺¹` the gap (`ulp`) is exactly
+`2ᵏ⁻⁵²`, which means it can be nearly **twice** value × 2⁻⁵² near the bottom of a binade. Every row below
+is computed with `f64::from_bits(x.to_bits() + 1) − x`, and asserted in
+`crates/helicity-astro/tests/frame-ladder.rs`.
 
-| Distance | Metres | f64 resolution | As an angle |
+| Distance | Metres | f64 ulp | As an angle |
 | --- | --- | --- | --- |
-| 1 AU | 1.496×10¹¹ | 33 µm | — |
-| 1 ly | 9.461×10¹⁵ | 2.1 m | — |
-| **4,000 ly** | 3.784×10¹⁹ | **8.4 km** | 4.6×10⁻¹¹ as |
-| **8,000 ly** | 7.568×10¹⁹ | **16.8 km** | 9.2×10⁻¹¹ as |
-| Far side of the galaxy (100 kly) | 9.26×10²⁰ | 206 km | 1.1×10⁻⁹ as |
+| 1 AU | 1.496×10¹¹ | **30.5 µm** | 4.2×10⁻¹¹ as |
+| 1 ly | 9.461×10¹⁵ | **2 m** | 4.4×10⁻¹¹ as |
+| **4,000 ly** | 3.784×10¹⁹ | **8.192 km** (2¹³) | 4.465×10⁻¹¹ as |
+| **8,000 ly** | 7.568×10¹⁹ | **16.384 km** (2¹⁴) | 4.465×10⁻¹¹ as |
+| Far side of the galaxy (100 kly) | 9.461×10²⁰ | **131 km** (2¹⁷) | 2.9×10⁻¹¹ as |
+
+The angular column is **scale-invariant** — 4.465×10⁻¹¹ arcsec at every range, because range and ulp
+scale together. That is the single cleanest fact in this section: *never* render an absolute position as
+a float, always render a direction plus a range, and precision stops being a function of reach.
 
 Now the data. At 4,000 ly a Gaia parallax of ≈0.82 mas with ≈0.02 mas uncertainty puts that star's
 distance uncertain by ≈2.5 %, i.e. **±30 pc ≈ ±9.3×10¹⁷ m**.
 
-> **The coordinate is exact to 8.4 km. The star is known to 30 pc. The number is ~10¹⁴ times more
+> **The coordinate is exact to 8.192 km. The star is known to 30 pc. The number is ~1.1×10¹⁴ times more
 > precise than the fact it represents.**
 
 Three consequences, all of them simplifying:
@@ -63,10 +70,18 @@ Three consequences, all of them simplifying:
    primary and `propagate` is frame-free, so the kernel has no absolute position to lose precision in.
 
 **Correction to the brief, recorded per house rule 4.** `IMPORTANT-1.md` §C says standard floats "lose
-millimetre precision" at 8,000 ly. Millimetre precision is lost at **≈2 AU**. At 8,000 ly what is lost
-is *kilometre* precision — 16.8 km — and it remains irrelevant by fourteen orders of magnitude. The
-conclusion of §C (local frames, rebasing) is right and is adopted in §2; its arithmetic is wrong by
-about ten orders of magnitude and is corrected here rather than quietly ignored.
+millimetre precision" at 8,000 ly. Millimetre precision is lost much earlier: the ulp first exceeds 1 mm
+in the binade `2⁴³`, i.e. at **8.796×10¹² m ≈ 58.8 AU**. At 8,000 ly what is lost is *kilometre*
+precision — 16.384 km — which remains irrelevant by fourteen orders of magnitude. The conclusion of §C
+(local frames, rebasing) is right and is adopted in §2; its arithmetic is wrong by about ten orders of
+magnitude and is corrected here rather than quietly ignored.
+
+**A correction to this document, recorded the same way.** Version 1 of this table was computed as
+value × 2⁻⁵², which is the *spacing inside the top of a binade* rather than the ulp, and it therefore
+overstated every row by up to 38× (8.4 km instead of 8.192 km at 4,000 ly; 2.1 m instead of 2 m at 1 ly;
+206 km instead of 131 km at 100 kly). `frame-ladder.rs` failed on it, which is what a test is for. The
+random and systematic error in the catalogue exceeds these figures by ten orders of magnitude whatever
+the row says, so **the conclusion never moved** — but the numbers did, and they are the numbers now.
 
 ---
 
@@ -90,7 +105,7 @@ Two rules, both mechanically checkable:
 - **R1 — no absolute position in an interaction frame.** An origin-relative f64 is permitted only while
   the quantity the player can act on is within **2³³ m ≈ 8.6×10⁹ m** of its origin, where f64 resolution
   is **≤ 2 µm**. Beyond that distance the value must be rebased, not carried. Stars are exempt because
-  they are not acted on at metre scale — they are *looked at*, and §1 shows 8.4 km is ample.
+  they are not acted on at metre scale — they are *looked at*, and §1 shows 8.192 km is ample.
 - **R2 — time is TDB seconds past J2000 and comes from one place.** `time.rs` already owns
   `Civil ↔ TDB` with a published leap-second table and typed refusals outside 1972–2026. A frame
   transform may not invent its own clock.
@@ -199,6 +214,8 @@ direction; faked lighting would be a regression. **Fake texture; never ephemeris
 - **No surface path at all.** §5 is a specification with no code behind it.
 - **`check-surface.mjs`, `check-scale.mjs`, `check-life.mjs` do not exist.** They are named in this
   document as deliverables, which by house rule 1 is what they are until they are tracked.
+- **`frame-ladder.rs` DOES exist** (added 2026-12-03, `crates/helicity-astro/tests/`). Everything about
+  *arithmetic* in §1 is now tested; everything about *streaming* in §3 is still paper.
 
 ---
 
@@ -208,7 +225,7 @@ Each is a gate, and each must be **shown failing** before it is trusted (`BUILD-
 
 | Test | Asserts | First expected failure |
 | --- | --- | --- |
-| `helicity-astro/tests/frame-ladder.rs` | a star at 4,000 ly and at 8,000 ly, transformed up and down the ladder, round-trips below **1 µas** | nothing — this is the first claim in the repo that touches 10¹⁹ m, so it is expected to *pass* and to be the proof §1 is right |
+| `helicity-astro/tests/frame-ladder.rs` | a star at 4,000 ly and at 8,000 ly, transformed up and down the ladder, round-trips below **1 µas** | **BUILT 2026-12-03 — 6 tests, all passing.** It failed first, and on a real defect: §1's table was computed as value × 2⁻⁵² instead of the ulp, overstating every row by up to 38×. The corrected numbers are in §1. Measured: 8.192 km at 4,000 ly, 16.384 km at 8,000 ly, **angular resolution scale-invariant at 4.465×10⁻¹¹ as**, and the ratio of catalogue error to float error **1.13×10¹⁴**. One test is a negative control: an unrotated frame is wrong by degrees, 11 orders of magnitude above the tolerance |
 | `tools/check-scale.mjs` | no origin-relative f64 beyond 2³³ m survives into an interaction frame; float error < catalogue error at every rung | today's page holds absolute scene coordinates for everything |
 | `tools/check-surface.mjs` | every synthesised pixel carries a provenance tag; no L2 patch inside the interaction radius | no surface path exists, so it fails on absence first |
 | `tools/check-life.mjs` | a Life bundle round-trips; a bundle containing GATED-derived rows is refused | see `docs/LIFE.md` |
