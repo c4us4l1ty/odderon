@@ -277,9 +277,13 @@
   <div class="row"><span>room solar</span><span id="m-solar">—</span></div>
   <div class="row"><span>ac draw</span><span id="m-draw">—</span></div>
   <div class="row"><span>curtain</span><span id="m-curtain">—</span></div>
-  <!-- THE BREAKERS, BECAUSE THE VERB SAID "2 OF 6" AND NOTHING ON THE PAGE DID. Clicking the fuse box
-       reports "1 breaker thrown, 2 of 6 bars left lit" -- a number, in words, for a face you cannot count
-       while the panel is over it. The bars are the read-out and the panel must not contradict or omit one. -->
+  <!-- THE BREAKERS, BECAUSE THE VERB NAMED A NUMBER THE PAGE DID NOT SHOW. Clicking the fuse box reports
+       "1 breaker thrown, 2 of 6 bars left lit": a count, in words, for a face you cannot see while the
+       panel is over it. The bars are the read-out and the panel must not contradict or omit one.
+       ONE DASH, NOT TWO. An XML comment may not contain a double hyphen, and capturePicture() serialises
+       this panel as XML: a malformed comment here throws inside the SVG raster, the catch drops the whole
+       overlay, and every saved PNG silently loses its panel. A comment written exactly like that did
+       exactly that. Checked by tools/check-script-syntax.mjs. -->
   <div class="row"><span>breakers</span><span id="m-breakers">—</span></div>
   <div class="row"><span>room temp</span><span id="m-temp">—</span></div>
   <button id="curtain">close the curtain</button>
@@ -717,8 +721,8 @@
 <button id="toggle" aria-label="Toggle instrument">hide</button>
 <div id="crosshair" aria-hidden="true"></div>
 <!-- A LABELLED AFFORDANCE, not a hidden gesture. The first press on the canvas captures the pointer anyway,
-     but a player who has not pressed yet has no way to know that -- and "click to start" is a sentence, not
-     a hint you have to find. -->
+     but a player who has not pressed yet has no way to know that. "click to start" is a sentence, not a
+     hint you have to find. (No double hyphen in an HTML comment: the panel above is serialised as XML.) -->
 <button id="capture" type="button">capture the mouse</button>
 
 <!-- THE CONTROLS. A dedicated element, not the panel's note line: that line belongs to the benchmark and

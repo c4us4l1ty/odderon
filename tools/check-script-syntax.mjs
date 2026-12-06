@@ -38,6 +38,31 @@ if (!m) {
 }
 const src = m[1];
 
+// THE MARKUP HAS TO PARSE AS XML TOO, AND NOTHING WAS CHECKING THAT.
+//
+// `capturePicture()` reads the instrument panel with `XMLSerializer` and rasterises it through an SVG
+// `<foreignObject>` to make the saved PNG. XML is stricter than HTML, and a stray `--` inside an HTML
+// comment is the trap: the browser's HTML parser accepts it happily, so the page looks perfect, but the
+// serialiser emits an ill-formed comment, the raster throws, `capturePicture()`'s catch drops the
+// overlay, and every saved picture silently loses its panel. A comment written in this very panel did
+// exactly that -- it contained "left lit" -- "a number", and the whole panel disappeared from the artifact
+// claim 5 is judged from. `check-hud-capture` catches it, but only after a browser launch; this does not.
+{
+  const bad = [];
+  for (const c of html.matchAll(/<!--([\s\S]*?)-->/g)) {
+    if (c[1].includes("--")) bad.push(html.slice(0, c.index).split("\n").length);
+  }
+  if (bad.length) {
+    console.log(`  FAIL web/index.html has an HTML comment containing "--" at line(s) ${bad.join(", ")}`);
+    console.log("");
+    console.log("  XML comments may not contain a double hyphen. The page parses anyway -- HTML is");
+    console.log("  forgiving -- but the panel is serialised as XML to make the saved PNG, and one such");
+    console.log("  comment drops the whole panel from every capture, silently.");
+    process.exit(1);
+  }
+  console.log(`  ok   no HTML comment contains "--" (${[...html.matchAll(/<!--/g)].length} comments)`);
+}
+
 // The HTML holds the script at a line offset; report the page's own line numbers, not the extract's.
 const offset = html.slice(0, m.index).split("\n").length - 1;
 
