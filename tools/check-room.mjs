@@ -515,6 +515,137 @@ try {
     }
   }
 
+  // --- THE FUSE BOX MUST READ SOMETHING -------------------------------------------------------------
+  //
+  // The breakers are a read-out: the number lit is the kernel's part load, so toggling the curtain has to
+  // change the panel. It did not. The denominator was an ELECTRICAL rating while the numerator was a
+  // THERMAL load, a COP apart, so both states saturated and all six bars lit either way -- a read-out that
+  // read nothing, in a panel that looks entirely convincing in a still frame. It was found by toggling the
+  // curtain and diffing the picture, which is what this does, and it is the only way it could be found.
+  const bands = await page.evaluate(async () => {
+    const o = window.__helicity, c = o.cache, gl = o.gl;
+    const buf = new Uint8Array(c.w * c.h * 4);
+    // Stand back from the fuse box so it is in frame; it hangs on the window wall.
+    o.walker.x = -1.0; o.walker.z = -0.6; o.walker.yaw = Math.PI - 0.42; o.walker.pitch = 0.02;
+    const countLit = async (curtain) => {
+      o.setCurtain(curtain);
+      o.cache.valid = false;
+      o.requestFrame(); o.requestFrame();
+      await new Promise((r) => setTimeout(r, 900));
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
+      gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      // The lit breakers are the only green thing in the room: g clearly above r and b.
+      let n = 0, greens = 0;
+      const rows = new Array(c.h).fill(0);
+      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
+        const i = (y * c.w + x) * 4;
+        if (buf[i + 1] > buf[i] + 18 && buf[i + 1] > buf[i + 2] + 18 && buf[i + 1] > 70) {
+          n++; rows[y]++;
+        }
+      }
+      // Collapse the lit rows into bands: consecutive rows with green are one breaker.
+      let inBand = false;
+      for (let y = 0; y < c.h; y++) {
+        const lit = rows[y] > 8;
+        if (lit && !inBand) greens++;
+        inBand = lit;
+      }
+      return { greens, n };
+    };
+    const open = await countLit(false);
+    const closed = await countLit(true);
+    return { open, closed, cap: o.kernel.module.ac_capacity_w(),
+      cooling: [o.kernel.module.room_cooling_w(0), o.kernel.module.room_cooling_w(1)] };
+  });
+  if (bands.open.greens < 1) {
+    fail(`the fuse box's breakers are not visible at all (${bands.open.n} green pixels)`);
+  } else if (bands.open.greens === bands.closed.greens) {
+    fail(`the fuse box reads the same ${bands.open.greens} lit breakers open and closed -- it is not a read-out`);
+  } else {
+    ok(`the fuse box reads the load: ${bands.open.greens} of 6 breakers lit open, ${bands.closed.greens} closed ` +
+       `(${Math.round(bands.cooling[0])} W and ${Math.round(bands.cooling[1])} W of cooling against ` +
+       `${Math.round(bands.cap)} W of capacity)`);
+  }
+  // ...and the count must be the kernel's, not a nicer-looking number.
+  const expectOpen = Math.round((bands.cooling[0] / bands.cap) * 6);
+  const expectClosed = Math.round((bands.cooling[1] / bands.cap) * 6);
+  if (
+    !(bands.open.greens === expectOpen && bands.closed.greens === expectClosed)
+  ) { fail(`the breakers disagree with the kernel's part load: measured ${bands.open.greens}/${bands.closed.greens}, ` +
+      `expected ${expectOpen}/${expectClosed} at ${(bands.cooling[0] / bands.cap * 100).toFixed(0)}% and ` +
+      `${(bands.cooling[1] / bands.cap * 100).toFixed(0)}%`); }
+  else ok(`each lit breaker is the kernel's part load: ${expectOpen}/${expectClosed} ` +
+      `(${(bands.cooling[0] / bands.cap * 100).toFixed(0)}% and ${(bands.cooling[1] / bands.cap * 100).toFixed(0)}%)`);
+
+  // --- THE PROPS ARE VERBS, NOT EXPLANATIONS ---------------------------------------------------------
+  //
+  // The lamp and the fuse box used to answer a click with a sentence about why nothing happened. That is a
+  // refusal, and a refusal is honest only while it is true; both are now real, so the gate asserts the
+  // verbs through the same path a hand takes (`activate` with the crosshair aim), and asserts the PICTURE
+  // changes rather than the state flag alone -- the flag moving while the frame does not is the defect this
+  // file keeps finding.
+  const verbs = await page.evaluate(async () => {
+    const o = window.__helicity, c = o.cache, gl = o.gl;
+    const buf = new Uint8Array(c.w * c.h * 4);
+    const aim = (id) => {
+      for (const [x, z] of [[-1, -0.6], [-1.2, -1.0], [-1.5, -1.6]]) {
+        for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.5; pitch <= 0.6; pitch += 0.04) {
+          o.walker.x = x; o.walker.z = z; o.walker.yaw = yaw; o.walker.pitch = pitch;
+          const h = o.pick(c.w / 2, c.h / 2, c.w, c.h);
+          if (h && h.id === id) return true;
+        }
+      }
+      return false;
+    };
+    const frame = async () => {
+      o.cache.valid = false; o.requestFrame(); o.requestFrame();
+      await new Promise((r) => setTimeout(r, 700));
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
+      gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      return Uint8Array.from(buf);
+    };
+    // the lamp, looked at closely enough for its base to fill a region
+    o.walker.x = -1.05; o.walker.z = -2.1; o.walker.yaw = Math.PI - 0.33; o.walker.pitch = -0.16;
+    o.roomState.lampOn = true;
+    const on = await frame();
+    o.roomState.lampOn = false;
+    const off = await frame();
+    let lampDiff = 0;
+    for (let i = 0; i < on.length; i += 4) {
+      if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 12) lampDiff++;
+    }
+
+    // the breakers, thrown through the verb a hand uses
+    o.roomState.lampOn = true;
+    o.setBreakers(0);
+    const pl0 = o.partLoad();
+    const aimed = aim("fuse-box");
+    o.activate(null, true);
+    const pl1 = o.partLoad();
+    o.activate(null, true);
+    const pl2 = o.partLoad();
+    const thrown = o.roomState.breakersThrown;
+    o.setBreakers(0);
+    return { lampDiff, aimed, pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w() };
+  });
+
+  if (verbs.lampDiff > 400) {
+    ok(`the lamp's switch changes the picture: ${verbs.lampDiff} pixels differ between on and off`);
+  } else {
+    fail(`clicking the lamp changes ${verbs.lampDiff} pixels -- the switch does not reach the frame`);
+  }
+  if (!verbs.aimed) {
+    fail("the fuse box could not be aimed at from anywhere in the room");
+  } else if (verbs.thrown === 2 && verbs.pl1 < verbs.pl0 && verbs.pl2 < verbs.pl1) {
+    ok(`each click throws a breaker: part load ${verbs.pl0.toFixed(2)} -> ${verbs.pl1.toFixed(2)} -> ` +
+       `${verbs.pl2.toFixed(2)} (${verbs.thrown} thrown, cast against ${Math.round(verbs.cap)} W)`);
+  } else {
+    fail(`clicking the fuse box ${verbs.thrown} breaker(s), part load ${verbs.pl0.toFixed(2)} -> ` +
+      `${verbs.pl2.toFixed(2)} -- the verb is not moving the load`);
+  }
+
   await page.close();
 } catch (e) {
   fail(`the browser half threw: ${e && e.message ? e.message : e}`);

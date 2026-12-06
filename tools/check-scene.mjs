@@ -182,6 +182,59 @@ for (const o of manifest.objects) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// R6: A CLAIMED AFFORDANCE MUST HAVE A VERB IN THE PAGE.
+// ---------------------------------------------------------------------------------------------
+//
+// Everything above checks the DECLARATION. An entry can name an affordance, a gesture, a consequence and a
+// refusal -- and be a sentence about a feature nobody wrote. That is not hypothetical: the fuse box and the
+// lamp were listed as passive with the reasons "no DC bus in the kernel yet" and "no switch yet", while the
+// page's `activate()` answered a click on each one with a sentence explaining why nothing happened. A reader
+// could not tell a described object from an implemented one by reading the manifest.
+//
+// So this reads the page's verb table. `activate()` is a `switch (hit.id)` and every case is a verb; the
+// manifest must not claim an affordance for an id with no case. It is a string match on purpose -- parsing
+// JS is a bigger dependency than the claim deserves -- and it fails in the direction that matters: a case
+// that exists is not proof the verb works (the behavioural checks carry that), but a MISSING case is proof
+// the affordance is a claim.
+let verbNote = null;
+const verbTable = (() => {
+  const m = /function activate\([^)]*\)[\s\S]*?switch\s*\(hit\.id\)\s*\{([\s\S]*?)\n  \}/.exec(page);
+  if (!m) return null;
+  return [...matchAllIn(m[1], /case\s+'([^']+)'\s*:/g)].map((c) => c[1]);
+})();
+
+if (verbTable === null) {
+  fail("R6", "the page's verb table could not be read — `activate()` no longer has a `switch (hit.id)`");
+} else {
+  for (const o of manifest.objects) {
+    const id = o.id;
+    const aff = Array.isArray(o.affordances) ? o.affordances : [];
+    if (aff.length === 0) continue;
+    // AN AFFORDANCE CAN BE CARRIED BY A DOM CONTROL, and the manifest has to say which. `addressed_by:
+    // "dom"` means "this object's verb is reached through a control, not through its own face" -- which is
+    // exactly the state law 9 exists to end, so it is recorded as a debt with a name rather than passing
+    // silently. The first version of this check flagged the rocket for having no case, and the rocket is
+    // not missing a verb: its launch is `<button id="rocket-launch">`, reached without touching the craft.
+    // The finding was true and the conclusion would have been wrong.
+    if (!verbTable.includes(id)) {
+      if (o.addressed_by === "dom") continue;
+      fail("R6", `'${id}' claims the affordance(s) ${aff.join(", ")} but the page's verb table has no ` +
+        `case for it — the manifest is describing a feature that is not there`);
+    }
+  }
+  // ...and the other direction: a case with no manifest entry is a verb nobody declared.
+  for (const id of verbTable) {
+    if (!manifest.objects.some((o) => o.id === id)) {
+      fail("R6", `the page can act on '${id}', which has no manifest entry — an undeclared verb`);
+    }
+  }
+  const r6 = findings.filter((f) => f.rule === "R6");
+  if (r6.length === 0) {
+    verbNote = `every claimed affordance has a verb in the page (${verbTable.join(", ")})`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The Law 4 report — armed as information, not as a failure (see the header).
 // ---------------------------------------------------------------------------------------------
 
@@ -233,6 +286,7 @@ console.log(B(`entries that are passive    ${manifest.objects.length - physical.
 console.log(B(`addressed by a DOM control  ${domAddressed.length}: ${domAddressed.map((o) => o.addressed_by).join(", ") || "none"}`));
 console.log(B(`pointer handlers on canvas  ${canvasHandlers.length ? canvasHandlers.map((h) => "canvas:" + h).join(", ") : "NONE"}`));
 console.log(B(`picking / hit-test path     ${hasPicking ? "present" : "NONE — no handler can name the object under the pointer"}`));
+if (verbNote) console.log(B(`declared vs implemented     ${verbNote}`));
 console.log();
 
 if (!hasPicking && domAddressed.length > 0) {

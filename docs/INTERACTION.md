@@ -102,7 +102,7 @@ So the honest count for the opening scene:
 | --- | --- | --- |
 | drawn entities in the room shader | **15 ids** | `web/index.html`, the shader's `id` ladder 1–15 |
 | of those, player-addressable | **2** — the curtain, the rocket | `#curtain`, `#rocket-launch` |
-| affordances reachable by hand | **3** — the curtain, the fuse box, the lamp | `pick()` + `activate()`, measured by `tools/check-walk.mjs` |
+| affordances reachable by hand | **3** — the curtain, the fuse box, the lamp | `pick()` + `activate()`, measured by `tools/check-walk.mjs` and `tools/check-room.mjs` |
 | gestures from bible §5.2 implemented in the room | **0** of 6 | the visor is a button too (`#visor-flip`) |
 
 **Update, same day.** The room was furnished from 12 ids to 15 after this table was first written: a desk,
@@ -125,7 +125,29 @@ draw.
 | pointer mode | **captured** (Pointer Lock), ESC releases | `web/index.html` §the pointer is captured; `check-walk` asserts the capture, the release and the settle window |
 | fallback when capture is refused | **drag**, tracked as a separate mode | `look.drag`; a refusal says so in the panel |
 | aim in captured mode | **the crosshair (canvas centre)**, not the cursor | `activate()`; the cursor's coordinates freeze while captured |
-| verbs | **2 real, 1 explicit refusal** | `setCurtain()` via the kernel; lamp and fuse box refuse out loud |
+| verbs | **3 real, 0 refusals** | `setCurtain()` via the kernel; the lamp's switch and the fuse box's breakers, all reached by clicking the object |
+
+**Update, the props pass.** The two "explicit refusals" above are now real verbs, and the refusals are
+gone because they were the honest description of a missing implementation. Measured through a real pointer
+press-and-release on the rendered page (`tools/.click.mjs`), not by calling the functions directly:
+
+| object | before | now | consequence |
+| --- | --- | --- | --- |
+| lamp | `say("the lamp is lit by the room's own daylight")` | click toggles `roomState.lampOn` | the bulb's emissive term scales by the switch; measured 84 levels of difference on the lamp's base between on and off |
+| fuse box | `say("there is no bus in the kernel to throw a breaker against yet")` | click throws a breaker, five of them, wrapping at five | part load falls 0.63 -> 0.46 -> 0.30, and the lit bars fall with it |
+| curtain | already real | unchanged, now also checked by hand rather than by button | click on the cloth reopens it; measured `curtain true -> false` |
+
+**And a defect that only the second verb could find.** Wiring the breaker exposed that the fuse box was
+never a read-out at all. `uBusLoad` was `room_cooling_w / 760`: a THERMAL load over an ELECTRICAL rating,
+a COP apart. Both curtain states therefore saturated, all six bars lit either way, and the panel looked
+completely convincing in a still frame. The denominator is now `ac_capacity_w()`, exported from the kernel
+(1091 W rated x COP 3.253 = 3549 W), so the panel reads 4 of 6 bars open and 2 of 6 closed — the kernel's
+part load, 63 % and 26 %. `check-room.mjs` now toggles the curtain and diffs the frame to prove the
+read-out moves, and is shown failing on the old denominator (6 of 6 in both states).
+
+The lesson is not "a bug in a prop". It is that **a read-out that nothing can disturb is a read-out nobody
+has tested**: the bars were wrong for as long as they existed, and no gate noticed, because no verb ever
+asked the panel a question. Giving a hand access to an instrument is the cheapest test of the instrument.''
 
 Two conclusions, both already implied by documents that predate this one:
 
