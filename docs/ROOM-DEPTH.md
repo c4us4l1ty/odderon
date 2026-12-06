@@ -1,0 +1,130 @@
+# The room, in depth — the plan for making it a place
+
+*Opened 2026-12-03, after the user asked for **depth** and pointed at `IMPORTANT-2.md` and the reference
+image. This is a plan, not a claim: nothing here is true until a gate says so.*
+
+---
+
+## 0. What the reference asks for, in one paragraph
+
+`IMPORTANT-2.md` is not asking for a prettier room. It is asking for a room that **carries the emotional
+weight of the whole game**: a small, sunlit, lived-in space on Earth, so that the cold razor-sharp physics of
+orbit later has something to be measured against — *"a very small living area … a psychological trick"* to
+make the universe feel vast. The reference image supplies the grammar: corrugated metal, timber, a tiled roof,
+power lines, grass, deep blue sky, and — the detail the user pointed at twice — **the AC condenser hanging on
+the outside wall**. Warm where the sun lands, cool where it does not, and *almost no UI*.
+
+Our current room fails this on the axis that matters most, and it took a photograph to see it.
+
+## 1. The measurement that reorders the work
+
+Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`artifacts/now-spawn.png`,
+`artifacts/now-window.png`), against the reference:
+
+| | reference | the room today |
+| --- | --- | --- |
+| **where the light is** | the whole frame is in sunlight or in graded shade; the sky is a blue wall behind the buildings | **one sunbeam on the floor.** The walls are near-uniform brown; the ceiling is a dark slab |
+| **the window** | an opening onto a street full of objects | a bright rectangle onto an empty grey plane with a hard horizon |
+| **the sky** | towering cumulus with lit rims, deep cyan at the zenith | a flat band with one soft white smear |
+| **the AC** | a box with a fan grille and louvres **on the outside wall, in view** | a small block on the yard, only visible if you walk to the far side of the room |
+| **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | a desk, a lamp, a fuse box |
+| **the frame itself** | no HUD at all | a 340 px panel down the left side, and a 51-button instrument list below it |
+
+**THE AC REGRESSION IS FIXED, IN THE FIRST INCREMENT (R1, this branch).** The unit now hangs on the outside
+face of the window wall, right of the opening, 2.15–2.75 m × 0.90–1.45 m — and that rectangle is *measured*,
+not chosen: sweeping every standing position in the room and every ray through the aperture, the wall right of
+the window (below the sill) is the part any eye inside can see, and the left third and everything above the
+window are hidden by the wall itself from every reachable angle. It reads as an AC now too — a polar grille
+of rings and spokes with a fan that turns at the kernel's part load — rather than as corrugation.
+
+The deeper finding is the one to keep: **the room's own gate could not see it.** `check-scene.mjs` proved the
+manifest covered the id, and the id had laws, a consequence and an owner. None of that asks whether a person
+can find the object. `tools/check-reach.mjs` now does, and it would have failed the old placement:
+
+```
+FAIL 'ac-condenser' has an affordance and was named by the picker in NONE of 20160 swept views
+```
+
+**The AC regression was the sharpest one**, because it is not a matter of taste. The condenser was moved from
+the wall to the *ground beyond the window* in an earlier pass (the shader's comment says so: *"THE CONDENSER.
+This was the 'crate' — a brown box on the ground beyond the window"*). The reference image, `IMPORTANT-2.md`
+and `INTERACTION.md` §7 all name the AC **on the wall**. So the one object the brief singles out as the
+physics you can see is currently out of reach and out of frame, at z = −8.2 in a room whose window wall is at
+z = −3.0.
+
+**And the light.** A room can be an unfinished box and still feel real if the light is right; ours is a box
+with a spotlight. In the reference, the *gradient* is the image: warm wall in sun, cool cyan-grey in shadow,
+and every surface somewhere on that curve. That is one shader term — the interior fill and the occlusion are
+in the right place in the code — and it is worth more than another object.
+
+## 2. The plan, in order, with the reason for the order
+
+Each rung is a separate increment with its own gate, because a rung that cannot be measured is a wish.
+
+### R1 — the condenser comes back to the wall, in view (DONE, reverses a regression)
+Move it onto the outside face of the window wall, left of the opening, at the height the reference shows, with
+a **fan grille** (concentric ring + radial spokes, analytical) rather than a louvre sawtooth, because the
+grille is what makes it read as an AC and not a crate. It stays kernel-driven: `uBusLoad` is already the
+fraction of capacity, so the grille is what moves when the room's load changes.
+**Gate:** `check-scene` gains a real assertion — every object the `activate()` table and the manifest call
+addressable must be **visible from somewhere inside the room** (the picker sweep that found the 0.05% fuse box
+becomes permanent). Today that gate would fail on "the condenser is never visible".
+
+### R2 — every surface answers a hand
+The measurement from the previous session: `desk` 53% of sampled rays from the spawn, `wall` 60%, and all of
+them return their name and **say nothing** (`activate()`'s `default:`). Law 9's third clause — *nothing has an
+affordance that refuses silently* — is currently violated by the largest surfaces in the room.
+**Gate:** a harness sweeps the crosshair and clicks every id it finds; each must produce a sentence or a state
+change. A silent surface fails.
+
+### R3 — the curtain can be taken hold of (the fill gesture)
+Today the cloth is a toggle. The gesture table (`INTERACTION.md` §5) says a cloth hanging in front of you is
+**the fill**: *quarter-turn, then hold* — for us, grab and pull, and how far you pull is how far it is drawn.
+This is the object in the room a player's hand goes to first, and it is the visible end of the thermal chain.
+**Gate:** a press-and-drag across the window must move the cloth *proportionally*, and the room's light,
+solar gain and AC draw must follow it continuously. The kernel currently takes a **boolean** curtain; the
+honest version takes a **fraction**, so this rung has a kernel change, not just a page change.
+
+### R4 — the thermostat (the AC becomes commanded, not merely read)
+`INTERACTION.md` §7 names this as the first object to make addressable, and it is the payoff of claim 2:
+close the curtain and the draw falls 713 → 304 W — today you can only *watch* it happen.
+The kernel already owns the right hook: `cooling_to_hold()` computes `net_gain` at **`setpoint_k`**, so a
+setpoint input makes the unit a real closed loop rather than a hard-coded 24 °C.
+**Gate:** turning the setpoint down must increase the measured draw, non-linearly, through the kernel; and the
+no-kernel path must still read OFF rather than invent a number.
+
+### R5 — the street outside the window
+The window is the emotional promise: *"outside the window, past the power lines … the faint white condensation
+plume of a rocket test firing"*. Everything in the reference's exterior is a clean primitive — catenary power
+lines, a tiled roof, corrugated siding (a sine extrusion), grass as instanced ribbons — and all of it is the
+project's own 0-KB-asset rule. This is the rung that turns the window from a bright rectangle into a world.
+
+### R6 — the frame carries no buttons
+51 `<button>` elements, ~30 of them the instrument console, laid out down the left side. `IMPORTANT-2.md`'s
+whole thesis is the frame *freezing as a painting* when you stand still. The instrument must become
+**summonable, not resident**: hidden unless asked for, with the room's own objects carrying their readings.
+**Gate:** at rest with no input, the rendered page contains **no panel and no buttons** — measured on the
+screenshot, not on a CSS class. `check-cache`/`check-shell` only assert about render-on-demand today; this is
+a new clause about what is *on* the glass.
+
+## 3. What this plan deliberately does not do
+
+- **It does not touch the rocket's verbs.** Its manifest entry already records the debt; its verbs are a
+  session's worth of design, not a click.
+- **It does not add objects for their own sake.** Every rung above makes an existing thing reachable, visible
+  or legible. The reference has more stuff in it; the room needs its light and its reach first.
+- **It does not change the physics to make the art easier.** The AC stays a vapour-compression loop with a
+  measured COP; the curtain stays an SHGC ratio in the kernel. The art is what makes the numbers visible, never
+  what replaces them.
+- **It does not delete the instrument.** The panel is the evidence for claims 1–4 and the project's whole
+  method. It becomes summonable rather than resident, and every read-out in it stays exactly as measured.
+
+## 4. Order of work
+
+R1 → R2 → R3 → R4 → R5 → R6, one PR each, each with its gate shown failing before it is trusted.
+
+R1 and R2 are small and they are the ones the reference makes unarguable. R3 and R4 are a kernel change each
+(the curtain becomes a fraction; the setpoint becomes an input) and are where "everything interactive, like
+real life" stops being true-or-false and starts being a number. R5 is the largest painterly rung. R6 is last
+because it deletes the scaffolding the earlier rungs are measured with, and deleting a scaffold before the
+building stands is how a wall gets built in the wrong place.
