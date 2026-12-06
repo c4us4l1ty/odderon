@@ -227,6 +227,64 @@ to 66 and the check called a correctly lit room "a hole". It now asks the picker
 is the same fix R5's window probe needed: **measure the surface, not the rectangle.** Floor mean 70.2, spread
 46.2 luma.
 
+### R7 — the light is a solid, not a gradient — **IN PROGRESS**
+
+R1–R6 fixed what is in the frame and what is on the glass. They did not fix what the light *does*, and the
+table's first row is still the worst one: *"the whole frame is in sunlight or in graded shade"* against
+*"one image on the floor"*. Measured on the frame a player opens the page to (1200 × 800, spawn, shade passes
+by the picker), those are the numbers:
+
+| surface | mean luma | spread | what it means |
+| --- | --- | --- | --- |
+| walls, nearest third of the room | 85.0 | — | lit by ambient, not by the window |
+| walls, furthest third | 63.8 | — | 1.33:1 from the near wall to the far one |
+| ceiling | 69.7 | **4.1** | one value, everywhere: there is nothing on it to light unevenly |
+| every wall and the ceiling together | 63–86 | — | **45 % of the visible frame, inside 1.3:1** |
+
+Forty-five percent of the picture is one flat plane of brown with a 1.3:1 range across it. That is the whole
+of the reference's fourth row and it survives every rung above because none of them looked at it.
+
+**Why it is flat, and it is two causes, not one.**
+
+1. **The daylight fill cannot reach a vertical surface.** `skyFillRoom` is gated on `n.y > 0.5`: only surfaces
+   facing *up* collect light through the aperture. A wall's normal faces sideways, so its fill is exactly zero
+   and its only light is the ambient term — which is a constant multiplied by `(0.285 + bounce)`, and `bounce`
+   depends on the normal only. Two walls at opposite ends of the room get the same number. The comment above
+   the gate argues for keeping the fill away from the *perimeter*, and it is right about that: an omnidirectional
+   fill is a second ambient and makes the box uniform again. It is not right that a wall receives nothing,
+   because a wall in a room with a window is not lit by the window uniformly — it is lit by **the patch of
+   light the window paints on the surfaces it can see**, and that patch is the brightest thing in the room.
+2. **There is nothing on the surfaces to receive it.** The ceiling has joists, but a joist band is a *colour*
+   (0.19 against 0.40) and its own measured spread is 4.1 luma — the banding is drawn and the light does not
+   know it is there. Plaster has a 6 % mottle and nothing else. A shadow needs an edge to fall across; this room
+   has none, so even a correct light would have nothing to show.
+
+**What it will do.** The window casts, and the room answers.
+
+* **The patch becomes a light source, not a texture.** The sunlit quad on the floor is already traced
+  (`apertureVis`); its position and extent are a consequence of the aperture, so the term that lights the room
+  from it is a consequence of the geometry rather than a new constant. Walls and ceiling collect from it with
+  a cosine falloff, so the near wall is bright, the far wall is dim, and a wall inside the beam's reach has a
+  soft-edged bright zone that moves when the curtain moves.
+* **The same term, twice: the beam's own bounce.** A wall *inside* the beam gets the direct sun as well, which
+  is the case the current aperture visibility already computes for the floor and never asks of a wall.
+* **Surface that can hold a shadow.** The joists get a real gap between boards rather than a painted band, and
+  the architrave's reveal and the skirting's top edge become edges the new term can fall across. No new object
+  and no new state: it is how the surfaces the room already has are finished.
+
+**Gate.** `tools/check-light.mjs`, on the frame, and it must fail before the change:
+
+  * the walls' luma across the room is **at least 1.8:1** from the near third to the far third, and is
+    *monotone* in distance from the aperture — a bright near wall is not allowed to come from a hot spot
+    somewhere else;
+  * the ceiling's own spread rises from 4.1 luma to **at least 12** — the joists must be lit, not coloured;
+  * the room's overall range across walls, ceiling and floor reaches **6:1**, against the reference's 9:1 and
+    today's 2.7:1 (peak 171 on the floor against 63.8 on the far wall);
+  * the patch on the floor keeps its shape and its position when the curtain is closed partway — the light
+    moves with the cloth, it is not re-shaded by hand;
+  * and the instrument's own numbers do not move: this rung changes where light lands in the picture, not one
+    watt in the kernel.
+
 ## 3. What this plan deliberately does not do
 
 - **It does not touch the rocket's verbs.** Its manifest entry already records the debt; its verbs are a
@@ -241,10 +299,11 @@ is the same fix R5's window probe needed: **measure the surface, not the rectang
 
 ## 4. Order of work
 
-R1 → R2 → R3 → R4 → R5 → R6, one PR each, each with its gate shown failing before it is trusted.
+R1 → R2 → R3 → R4 → R5 → R6 → R7, one PR each, each with its gate shown failing before it is trusted.
 
 R1 and R2 are small and they are the ones the reference makes unarguable. R3 and R4 are a kernel change each
 (the curtain becomes a fraction; the setpoint becomes an input) and are where "everything interactive, like
-real life" stops being true-or-false and starts being a number. R5 is the largest painterly rung. R6 is last
+real life" stops being true-or-false and starts being a number. R5 is the largest painterly rung. R6 comes before R7
 because it deletes the scaffolding the earlier rungs are measured with, and deleting a scaffold before the
-building stands is how a wall gets built in the wrong place.
+building stands is how a wall gets built in the wrong place. R7 is last because it is the only rung whose
+subject is the light itself, and light is what every earlier rung is finally judged by.
