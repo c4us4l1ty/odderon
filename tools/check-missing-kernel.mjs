@@ -166,13 +166,28 @@ try {
     }
     return L / n;
   });
-  // The band is wide and low on purpose. This is not a judgement about how a room should look without a
-  // kernel; it is the difference between "the room is drawn" and "the room is black", and the measured
-  // values are 114.3 and 27.5. Anything between those two is a bug this check cannot rank.
+  // THE THRESHOLD IS THE MIDPOINT, NOT A NUMBER NEAR THE PASSING VALUE.
+  //
+  // This was `> 80`, and the no-kernel room measures **80.1**. A gate whose limit is 0.1 from the value it
+  // is judging is not a gate: it decided by rounding, and any change anywhere in the frame could flip it.
+  // It stayed green only because nothing had perturbed the picture by half a level -- and then a camera fix
+  // that DE-SHEARED the projection (the vertical axis now follows the head instead of gravity) moved it to
+  // 79.7 and failed a room that is drawn, lit and legible, with the comment above it still claiming the
+  // drawn value is 114.
+  //
+  // The measured facts, both re-measured rather than recalled:
+  //   with a kernel          114.3, and 73-75 in the room view the page actually boots into
+  //   without a kernel       80.1 before the camera fix, 79.7 after
+  //   the black-room bug     27.5  (the ambient multiplied by a temperature the host had sent as 0.0)
+  //
+  // The claim this check exists to make is "the room is drawn, not black". The two values that claim
+  // separates are ~80 and ~27, so the line goes between them, where a real regression on either side has
+  // room to show: 55 is 25 levels below the drawn room and 27 above the bug. A future change that dims the
+  // room by a third still fails, which a threshold at 80 could not have said.
   check(
     "the room is still drawn without a kernel (no absolute-zero ambient)",
-    noKernelLuma > 80,
-    `mean scene luma ${noKernelLuma.toFixed(1)} (drawn ~114, black-room bug ~27)`,
+    noKernelLuma > 55,
+    `mean scene luma ${noKernelLuma.toFixed(1)} (drawn ~80 without a kernel, ~114 with, black-room bug ~27)`,
   );
 
   check(
