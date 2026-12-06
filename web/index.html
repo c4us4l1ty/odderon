@@ -1622,7 +1622,7 @@ void main() {
       // the shade, seen from above
       albedo = vec3(0.86, 0.82, 0.70);
     } else {
-      albedo = vec3(0.20, 0.19, 0.18);
+      albedo = vec3(0.09, 0.085, 0.08);
       // a pale band just under the shade, so the object reads as a lamp and not as a post
       if (r15.y > 0.15) albedo = vec3(0.78, 0.74, 0.62);
       lampGlow = clamp((0.45 - r15.y) / 0.50, 0.0, 1.0) * 0.35;   // ramp from the shade down the stem
@@ -1740,7 +1740,12 @@ void main() {
     col = albedo * (sunCol * ndl * 2.1 + ambient * 0.85) * uExposure;
     // Haze over distance: the outside is the far side of the depth cue.
     float haze = 1.0 - exp(-t * 0.020);
-    emit(mix(col, sky * uExposure, haze * 0.72));
+    // Capped at 0.38, and mixed toward the HORIZON rather than the zenith: the horizon is what a far ground
+    // plane is actually seen against. Measured before: the yard read 136,138,137 while the sky above it read
+    // 119,152,167, so the far ground was both brighter and greyer than the sky -- the signature of a haze
+    // that has replaced the surface instead of veiling it.
+    vec3 hazeCol = mix(vec3(0.060, 0.400, 0.700), vec3(0.020, 0.260, 0.660), 0.4) * uExposure;
+    emit(mix(col, hazeCol, haze * 0.38));
     return;
   }
 
@@ -1868,7 +1873,7 @@ void main() {
   // window collected the most fill, which is backwards for something whose own front is turned away from
   // the light. A body has to have a dark side.
   float fillScale = (id == 13) ? 0.34 : 1.0;
-  vec3 lit = vec3(1.00, 0.88, 0.68) * beam * ndl * 7.4 * shad;
+  vec3 lit = vec3(1.00, 0.80, 0.52) * beam * ndl * 5.4 * shad;
 
   // THE FILL IS THE SKY. This is the term that should carry the cool cast, not the ambient: it comes
   // through the aperture, so it is daylight and it is blue, and it is the reason the room has a warm side
@@ -9560,6 +9565,11 @@ setInterval(updateHud, 100);
 
 const note = $('note');
 
+// THE CONTROLS, SAID ONCE. There is no other cue anywhere in the page that the body can walk -- the HUD is
+// an instrument panel and the reference is a still frame -- so a player who cannot move is a player who was
+// never told how. It clears itself on the first input rather than hanging over the picture.
+if (note) note.textContent = 'W A S D or the arrow keys to walk \u00b7 drag to look \u00b7 click the curtain or the fuse box';
+
 /// Say something in the instrument's own note line. Used by refusals: an object that cannot answer must say
 /// so where the player is looking, not in the console. Falls back to the console if the element is absent.
 function say(text) {
@@ -9633,6 +9643,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (walker.keys.has(e.code)) return;
   walker.keys.add(e.code);
+  if (note && note.dataset.hint !== 'gone') { note.dataset.hint = 'gone'; note.textContent = ''; }
   state.lastInput = performance.now();
   startWalking();
 });
