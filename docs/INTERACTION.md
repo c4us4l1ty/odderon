@@ -102,7 +102,7 @@ So the honest count for the opening scene:
 | --- | --- | --- |
 | drawn entities in the room shader | **15 ids** | `web/index.html`, the shader's `id` ladder 1–15 |
 | of those, player-addressable | **2** — the curtain, the rocket | `#curtain`, `#rocket-launch` |
-| affordances reachable by hand | **0** | three pointer handlers exist; no picking path |
+| affordances reachable by hand | **3** — the curtain, the fuse box, the lamp | `pick()` + `activate()`, measured by `tools/check-walk.mjs` |
 | gestures from bible §5.2 implemented in the room | **0** of 6 | the visor is a button too (`#visor-flip`) |
 
 **Update, same day.** The room was furnished from 12 ids to 15 after this table was first written: a desk,
@@ -111,6 +111,21 @@ contact-occlusion term that are *surfaces on existing objects* rather than new o
 did not move — still 2, still through buttons — and `tools/check-scene.mjs` still reports `picking: NONE`.
 The furniture makes the room a place; it does not make it touchable, and this document must not pretend the
 two are the same thing.
+
+**Update, later.** The rows above are the state at the time of the finding, and two of them have since
+moved. The room is now walked rather than watched: a body with a head height, a time-based step, and a
+captured pointer. `pick()` resolves the ray the shader marches to the manifest's own ids, so the pointer can
+name the floor, the ceiling, the four walls, the desk, the fuse box and the lamp, and `activate()` holds the
+verb table — three entries, of which two answer out loud and one refuses out loud. The furniture that was
+added as *surfaces* is now addressable as objects, which is the difference this document was written to
+draw.
+
+| Quantity | Count | Evidence |
+| --- | --- | --- |
+| pointer mode | **captured** (Pointer Lock), ESC releases | `web/index.html` §the pointer is captured; `check-walk` asserts the capture, the release and the settle window |
+| fallback when capture is refused | **drag**, tracked as a separate mode | `look.drag`; a refusal says so in the panel |
+| aim in captured mode | **the crosshair (canvas centre)**, not the cursor | `activate()`; the cursor's coordinates freeze while captured |
+| verbs | **2 real, 1 explicit refusal** | `setCurtain()` via the kernel; lamp and fuse box refuse out loud |
 
 Two conclusions, both already implied by documents that predate this one:
 
