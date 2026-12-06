@@ -289,6 +289,13 @@ try {
       const id = h ? h.id : "nothing";
       counts[id] = (counts[id] || 0) + 1;
     }
+    // EVERY RAY MUST NAME SOMETHING. Scanned on the row through the middle of the frame -- the row the eye
+    // is on when it looks out level -- across the whole frame: this is the row where the hole was.
+    let deadRay = 0, rows = 0;
+    for (let gx = 0; gx < c.w; gx += 8) {
+      rows++;
+      if (!o.pick(gx, Math.floor(c.h / 2), c.w, c.h)) deadRay++;
+    }
     // the aperture's own extent, for reporting: the column's first and last street ids
     const street = new Set(["street-ground", "terrace", "terrace-roof", "street-poles", "street-wire"]);
     const inStreet = column.filter((r) => street.has(r.id) || r.id === "nothing" || r.id === "ac-condenser");
@@ -313,10 +320,15 @@ try {
       counts,
       column,
       dist,
+      deadRay,
+      rows,
       skyAboveTerrace: (() => {
         const firstWall = column.findIndex((r) => r.id === "terrace" || r.id === "terrace-roof");
         if (firstWall < 0) return 0;
-        return column.slice(0, firstWall).filter((r) => r.id === "nothing").length;
+        // SKY IS A NAME THE PICKER CAN GIVE, since the aperture's open sky stopped being an unpickable ray.
+        // Counting "nothing" here read 0 above the terrace on a frame with sky all over it -- the check was
+        // reporting a wall with windows painted on it while looking at the real sky.
+        return column.slice(0, firstWall).filter((r) => r.id === "nothing" || r.id === "sky").length;
       })(),
       // TWO POSITIONS IN THE WORLD, not two rows in a buffer: the road has to be NEARER than the terrace and
       // LOWER than its eaves, or the ground under the houses is in the wrong place.
@@ -367,7 +379,22 @@ try {
     ok(`there is sky above the roofline: ${place.skyAboveTerrace} of ${place.sampleY} samples of clear sky ` +
       `in the aperture's centre column`);
   }
-  // --- R5b. THE GROUND IS UNDER THE HOUSES, measured in metres -------------------------------------
+  // --- R5b. THERE IS NO SUCH THING AS A DEAD RAY -------------------------------------------------
+  //
+  // A ray that goes out of the window and hits nothing used to come back `null`, and `null` is not a thing in
+  // the world: it is the picker saying "this pixel is not part of the room". Measured on a row across the
+  // aperture before this was fixed: 11 of 45 samples were `null` -- a quarter of the view out of the window
+  // was a hole that answered nothing, which means the instrument, whose whole claim is that every pixel is a
+  // measurement, was silently declining to measure the sky. It now names it. The picker has to return a hit
+  // for EVERY ray, and this is the assertion that keeps it that way: a new affordance added over open sky
+  // with no id would fail here rather than quietly punching a hole.
+  if (place.deadRay === 0) {
+    ok(`no dead rays: all ${place.rows} row samples across the aperture name something (open sky included)`);
+  } else {
+    fail(`${place.deadRay} of ${place.rows} rays across the aperture came back with no id at all — ` +
+      `the picker is declining to measure part of the view, and a pixel that answers nothing is not a place`);
+  }
+  // --- R5c. THE GROUND IS UNDER THE HOUSES, measured in metres -------------------------------------
   //
   // The window sees the terrace's foot from above (its eave line is BELOW the horizon at this distance, which is
   // why the column is sky, facade, ground). So the ground has to be NEARER the eye than the frontage and LOWER

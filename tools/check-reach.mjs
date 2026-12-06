@@ -118,12 +118,23 @@ try {
       console.log(`  note '${id}' is addressed by a DOM control (declared debt) -- not swept for reach`);
       continue;
     }
-    if (c.hits > 0) {
+    // A FLOOR, BECAUSE "MORE THAN ZERO" IS NOT REACHABILITY.
+    //
+    // This gate used to pass any object named by one ray out of 20160, and the AC condenser sat at 5 --
+    // 0.02 % -- for as long as the room has had a window. It was "reachable": a hand standing in the one
+    // spot that could see it, at the one yaw that aimed at it, could take hold. What 0.02 % means in a room
+    // with no UI is that the object is not there. Measured now: ac-condenser 47 (0.23 %), fuse-box 28
+    // (0.14 %), lamp 34 (0.17 %), curtain 551 (2.73 %) -- all small, because all four are small objects
+    // seen from a fraction of the floor. The floor is 20 rays: enough that a viewer can find the thing by
+    // turning their head, low enough that a genuinely marginal prop is still allowed to be marginal.
+    const FLOOR = 20;
+    if (c.hits >= FLOOR) {
       const pct = (100 * c.hits / seen.looks).toFixed(2);
       ok(`'${id}' is reachable: named in ${c.hits} of ${seen.looks} swept views (${pct}%)`);
     } else {
-      fail(`'${id}' has an affordance and was named by the picker in NONE of ${seen.looks} swept views -- ` +
-        `it is in the manifest and not in the room, so no hand can reach it`);
+      fail(`'${id}' has an affordance and the picker named it in only ${c.hits} of ${seen.looks} swept ` +
+        `views -- below the floor of ${FLOOR}. There is no UI to make up for it: an object a viewer cannot ` +
+        `turn to face is in the manifest and not in the room, so no hand can reach it`);
     }
   }
 } finally {

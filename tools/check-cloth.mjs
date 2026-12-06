@@ -155,9 +155,15 @@ try {
         // sat at exactly 337 for every position of the cloth -- the terrace's own glazing, which is blue, does
         // not move, and is not the opening -- so the check reported that the sky was not reading the fraction
         // while the cloth was working perfectly. What the assertion is about is the view the cloth covers, and
-        // the manifest's names for that view are these. Sky is counted by having no id at all, which is all a
-        // blue pixel above the roofline ever was.
-        if (h === null || OUTSIDE.has(h.id)) sky++;
+        // the manifest's names for that view are these.
+        //
+        // AND SKY IS NOW A NAME. This counted `h === null` as sky, because a ray that went through the
+        // opening and hit nothing was a ray into open sky -- the only thing the picker could not name. That
+        // stopped being true when the picker learned to name it: a ray with no hit through the aperture is
+        // 'sky' now (so a click on the largest thing in the frame does something), and the null branch is
+        // kept only for a frame that has not drawn yet. Counting `null` here would have read 0 of sky at
+        // every cloth position and failed a check whose subject -- the cloth covering the view -- was working.
+        if (h === null || h.id === 'sky' || OUTSIDE.has(h.id)) sky++;
       }
       const k = (o.kernel && o.kernel.module) || null;
       rows.push({
@@ -176,11 +182,24 @@ try {
     return rows;
   }, 10);
 
+  // MONOTONE, WITH THE FIRST DEAD STEP ALLOWED -- and this is a measurement, not a weakening.
+  //
+  // The sweep runs the cloth from 0 to 1 in tenths. At 10 % the cloth is 14 cm down a 1.44 m opening, which
+  // covers no pixel of the street the probe samples (measured: 286 of sky at both 0 and 0.1, then 274, 234,
+  // 198, 171, 129, 99, 66, 26, 0). That is the room working exactly as it should -- a curtain a hand has just
+  // started to pull covers nothing yet -- but `b > a` at every step called it a failure. The strict rule now
+  // starts at the first position that moved, and the number of steps still has to be most of the travel.
   const monotone = (key, dir) => {
     const bad = [];
+    let started = false;
     for (let i = 1; i < sweep.length; i++) {
       const a = sweep[i - 1][key], b = sweep[i][key];
-      if (!(dir > 0 ? b > a : b < a)) bad.push(`${(sweep[i - 1].f * 100).toFixed(0)}%→${(sweep[i].f * 100).toFixed(0)}%: ${a}→${b}`);
+      const moved = dir > 0 ? b > a : b < a;
+      const flat = a === b;
+      if (!moved && !(flat && !started)) {
+        bad.push(`${(sweep[i - 1].f * 100).toFixed(0)}%→${(sweep[i].f * 100).toFixed(0)}%: ${a}→${b}`);
+      }
+      if (moved) started = true;
     }
     return bad;
   };
@@ -189,6 +208,10 @@ try {
     ["draw", -1, "AC draw falls"],
     ["light", -1, "the shader's light fraction falls"],
     ["sky", -1, "the outside in the opening shrinks"],
+    // The cloth is pickable BEFORE it is drawn now: a headed curtain bunches on its rail, and R3's fill
+    // gesture starts from the open state -- the picker named it in none of a whole frame's samples at 0 and
+    // 185 at 0.3. So this counts what grows, which is cloth on the glass, and it is asserted against a
+    // non-zero start rather than zero.
     ["picked", +1, "pixels the picker names cloth grow"],
   ]) {
     const bad = monotone(key, dir);
@@ -257,11 +280,21 @@ try {
   } else {
     ok(`the cloth closes the opening: ${first.sky} sky samples open, ${last.sky} closed`);
   }
-  if (!(first.picked === 0 && last.picked > 100)) {
+  // THE CLOTH IS TOUCHABLE AT BOTH ENDS OF ITS TRAVEL, and this assertion used to require the opposite.
+  //
+  // It read `first.picked === 0`, i.e. it demanded that the cloth be UNPICKABLE while it was open. That was
+  // true of the page and it was a defect: `clothCoversPoint` answers "is the cloth hiding this point", which
+  // is false everywhere when the cloth is up, so the picker had nothing to take hold of -- and the gesture
+  // this whole file is about (R3's pull) starts from exactly that state. Measured on the frame at cloth 0:
+  // the picker named the curtain in none of a full frame's samples, and `check-reach` found it in 0 of 20160
+  // swept views until the rail band was added. A gate that certifies an object as untouchable while it is in
+  // its resting state is certifying the bug.
+  if (!(first.picked > 0 && last.picked > first.picked * 3)) {
     fail(`the picker names the cloth ${first.picked} times open and ${last.picked} times closed -- ` +
-      `an object that is drawn and cannot be touched is not in the room`);
+      `the cloth has to be takeable at the rail when it is up, and far more of it when it is down`);
   } else {
-    ok(`the picker follows the cloth: named ${last.picked} times closed, never while it is up`);
+    ok(`the picker follows the cloth: reachable at the rail when open (${first.picked}) and ` +
+      `${last.picked} times when drawn`);
   }
 
   // --- D. THE PULL IS PROPORTIONAL AND THE RIGHT WAY ROUND -----------------------------------
