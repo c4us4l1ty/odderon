@@ -612,7 +612,94 @@ pub extern "C" fn room_temperature_from_k_at(fraction: f64, from_k: f64, elapsed
     state.temperature_k
 }
 
-/// Newton iterations the propagator needed at `dt`.
+// ---------------------------------------------------------------------------------------------
+// THE THERMOSTAT: the same machine, commanded
+// ---------------------------------------------------------------------------------------------
+//
+// R4 of `docs/ROOM-DEPTH.md`. Every quantity above is the unit AS BUILT -- one dial position, 24 C, the
+// setting a window unit leaves the factory at. A thermostat is the one object in the room whose whole
+// purpose is to be commanded, so these take a setpoint in KELVIN and answer for the unit at that setting.
+//
+// The interesting part is that the answer is not a percentage per degree. `VapourCompression::commanded_to`
+// moves the EVAPORATOR with the setpoint, so a colder setting works across a bigger lift at a worse COP, on
+// top of removing more heat. Two effects, multiplying. `tests/thermal.rs` pins both the monotonicity and the
+// curvature, because a page that moved only `setpoint_k` would produce a straight line that looked entirely
+// plausible.
+
+/// The cooling the unit must supply to hold `setpoint_k`, W, cloth `fraction` of the way down.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_cooling_w_commanded(setpoint_k: f64, fraction: f64) -> f64 {
+    let zone = reference_zone_at(fraction);
+    let unit = helicity_astro::thermal::VapourCompression::window_unit().commanded_to(setpoint_k);
+    let w = unit.cooling_to_hold(&zone, &reference_outdoors(), &reference_internal());
+    if w.is_finite() && w > 0.0 {
+        w
+    } else {
+        0.0
+    }
+}
+
+/// The electrical draw of the unit holding `setpoint_k`, W, cloth `fraction` of the way down.
+///
+/// ZERO IS AN ANSWER HERE, and it is `draw_for(0.0)` -- the compressor stopped because the room is already
+/// below its setpoint -- not a missing measurement. The callers distinguish the two by asking
+/// `room_cooling_w_commanded`, which is zero on exactly the same condition.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_draw_w_commanded(setpoint_k: f64, fraction: f64) -> f64 {
+    let zone = reference_zone_at(fraction);
+    let commanded =
+        helicity_astro::thermal::VapourCompression::window_unit().commanded_to(setpoint_k);
+    let cooling = commanded.cooling_to_hold(&zone, &reference_outdoors(), &reference_internal());
+    match commanded.draw_for(cooling) {
+        Some(w) if w.is_finite() && w > 0.0 => w,
+        _ => 0.0,
+    }
+}
+
+/// Cooling the commanded unit can still deliver, W -- capacity FALLS with a colder setting.
+///
+/// This is the number a part-load fraction needs, and it is NOT `ac_capacity_w()`. A colder evaporator moves
+/// less refrigerant per cycle, so the machine that can remove 3 549 W at a 24 C setpoint can remove less at
+/// 16 C: the plant gets weaker exactly as the load gets bigger. Reading the fixed capacity here would make
+/// the breakers show a part load the machine cannot be at.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_capacity_w_commanded(setpoint_k: f64) -> f64 {
+    let unit = helicity_astro::thermal::VapourCompression::window_unit().commanded_to(setpoint_k);
+    match unit.capacity_w() {
+        Some(w) if w.is_finite() && w > 0.0 => w,
+        _ => 0.0,
+    }
+}
+
+/// The setpoint the dial ships at, K -- the kernel's, so the page does not carry a 24 of its own.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_setpoint_default_k() -> f64 {
+    helicity_astro::thermal::VapourCompression::window_unit().setpoint_k
+}
+
+/// The lowest setpoint the dial can be turned to, K.
+///
+/// Two exports rather than one packed value. The first version packed the pair into a single `f64` as
+/// `low + high/1e4` "because a caller cannot use half of it" -- which is clever, unreadable in a wasm
+/// export table, and puts the unpacking arithmetic in the host where it can drift from the packing here.
+/// The range is also not a fact this file owns: it is `commanded_to`'s clamp, and the test in
+/// `tests/thermal.rs` pins that the two agree.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_setpoint_min_k() -> f64 {
+    helicity_astro::thermal::VapourCompression::window_unit()
+        .commanded_to(-1.0e9)
+        .setpoint_k
+}
+
+/// The highest setpoint the dial can be turned to, K. See `ac_setpoint_min_k`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_setpoint_max_k() -> f64 {
+    helicity_astro::thermal::VapourCompression::window_unit()
+        .commanded_to(1.0e9)
+        .setpoint_k
+}
+
+/// Newton iterations the propagator needed at `dt`./// Newton iterations the propagator needed at `dt`.
 ///
 /// A pure function of `dt` like the accessors above, so a caller gets the iteration count for the
 /// propagation it just asked about. That matters because the universal-variable solver is iterative:

@@ -506,6 +506,47 @@ impl VapourCompression {
         Some(self.rated_draw_w.value * part_load_fraction * (cop / degraded_cop))
     }
 
+    /// The same unit COMMANDED to a different setpoint, K.
+    ///
+    /// A thermostat is not a number the controller reads: it moves the evaporator. A window unit holds its
+    /// leaving air about 9 K below the return-air temperature it is trying to reach, so lowering the setpoint
+    /// lowers the evaporating temperature with it -- and the lift across the compressor grows, which is the
+    /// whole reason a colder setting costs more rather than the same. Deriving `evaporating_k` from
+    /// `setpoint_k` with the SAME 9 K approach `window_unit()` documents keeps that coupling in one place;
+    /// holding the evaporator fixed while the setpoint moves would model a unit that gets cheaper as you ask
+    /// it for more, and the draw would be a straight line in the setpoint, which is the specific shape this
+    /// function exists to avoid.
+    ///
+    /// `condensing_k` does not move: the condenser rejects to the same outdoor air whatever the room is set to.
+    ///
+    /// A setpoint outside the range a window unit's thermostat can even be dialled to is clamped, not
+    /// extrapolated -- outside it this is no longer this machine, and a plausible-looking draw for an
+    /// impossible setting is the failure mode this project keeps deleting.
+    pub fn commanded_to(&self, setpoint_k: f64) -> VapourCompression {
+        // The thermostat's own travel: 16 C to 30 C is what the dial on a window unit covers.
+        let lo = ZERO_CELSIUS + 16.0;
+        let hi = ZERO_CELSIUS + 30.0;
+        let target = if is_finite(setpoint_k) {
+            setpoint_k.clamp(lo, hi)
+        } else {
+            self.setpoint_k
+        };
+        let approach = self.setpoint_k - self.evaporating_k.value;
+        VapourCompression {
+            evaporating_k: Quantity {
+                value: target - approach,
+                // Derived, and it says so: the evaporator follows the setpoint by the approach the factory
+                // unit is specified at, so this is the same machine at a different dial position.
+                prov: Prov::Derived {
+                    method: "evaporator-follows-setpoint",
+                },
+                sigma: self.evaporating_k.sigma,
+            },
+            setpoint_k: target,
+            ..*self
+        }
+    }
+
     /// The cooling needed to hold the setpoint, W. Zero when the zone would float at or below it.
     pub fn cooling_to_hold(
         &self,

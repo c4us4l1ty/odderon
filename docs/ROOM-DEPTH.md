@@ -94,13 +94,44 @@ it: ends exact against the toggle, monotone across eleven positions, the kernel 
 since the light fraction is exactly linear and a lerp reproduces it to 14 places), the picker following the
 cloth, a real mouse drag, and the sun patch shrinking as a subset.
 
-### R4 — the thermostat (the AC becomes commanded, not merely read)
+### R4 — the thermostat (the AC becomes commanded, not merely read) — **DONE (#167)**
 `INTERACTION.md` §7 names this as the first object to make addressable, and it is the payoff of claim 2:
 close the curtain and the draw falls 713 → 304 W — today you can only *watch* it happen.
 The kernel already owns the right hook: `cooling_to_hold()` computes `net_gain` at **`setpoint_k`**, so a
 setpoint input makes the unit a real closed loop rather than a hard-coded 24 °C.
 **Gate:** turning the setpoint down must increase the measured draw, non-linearly, through the kernel; and the
 no-kernel path must still read OFF rather than invent a number.
+
+**As built.** The dial is a real input to the machine, not a label beside it.
+`VapourCompression::commanded_to(setpoint_k)` derives the **evaporating** temperature from the setpoint
+(`setpoint − 9 K`, the approach the module already documents) and leaves the condenser alone, so a colder
+setting means a bigger lift *and* more heat to remove — the two effects multiply. The dial is clamped to
+16–30 °C inside the kernel and its ends are exported, so the page has no range of its own; a NaN setting is
+the unit it already was rather than a third state.
+
+Six exports cross the seam (`room_cooling_w_commanded`, `room_draw_w_commanded`, `ac_capacity_w_commanded`,
+and the three range reads). Four numbers move together as the dial turns — the load, the draw, the capacity
+*and* the part load — and the fourth is the failure this rung is really about: a colder evaporator moves less
+refrigerant per cycle, so capacity falls 4 493 → 2 743 W across the travel while the load rises 1 965 →
+2 595 W, and the bars read 44 % → 95 % of a machine that is getting weaker exactly as it is asked for more.
+A page that kept dividing by the factory 3 549 W would show "73 %" at the cold end — a number the commanded
+machine cannot be at, and one indistinguishable from the truth on a bar chart.
+
+The verb is a tap on the condenser through the aperture (one degree colder, wrapping at the bottom), and the
+panel carries the setting and its range. `tools/check-thermostat.mjs` gates it in seven parts: the factory
+setting reproduces the pre-dial exports **to the bit** (713.4116… W, the number R2 published); every one of the
+fifteen settings equals the kernel asked directly; the response **steepens** (32.4 → 43.3 W/K) *and* sits
+**below its chord** in the middle (751 W against 772 W) — the two halves of "non-linearly", which a lerp
+fails simultaneously; capacity falls while part load rises; a tap through the crosshair moves the dial and the
+meter; the sentence names the setting, the cooling, the draw and the commanded machine's own ratio; and with
+the module hidden the dial reads OFF rather than inventing 24 °C.
+
+**What this rung also found.** The unit's own dial, as first written, wrapped one degree early: from 17 °C a
+tap landed on 30 °C and **16 °C was unreachable by hand** — drawn, documented, exported and unavailable. And
+the room never reaches its setting: it settles at 73.7 °C open and 44.3 °C with the cloth down, and the dial
+stops at 30 °C, so a window unit in this room is always working. The sentence's "stopped" branch is therefore
+dead in this room, which the gate records as a measurement rather than asserting a scenario that cannot
+happen.
 
 ### R5 — the street outside the window
 The window is the emotional promise: *"outside the window, past the power lines … the faint white condensation

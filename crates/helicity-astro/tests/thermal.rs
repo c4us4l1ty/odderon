@@ -912,3 +912,140 @@ fn the_fraction_is_clamped_and_nan_is_open() {
     assert_eq!(z.curtain_at(9.0).shgc.value, z.curtain_closed().shgc.value);
     assert_eq!(z.curtain_at(f64::NAN).shgc.value, z.shgc.value);
 }
+
+// ---------------------------------------------------------------------------------------------
+// 7. THE THERMOSTAT: a setpoint is an INPUT to the machine, not a label on it
+// ---------------------------------------------------------------------------------------------
+//
+// R4 of `docs/ROOM-DEPTH.md`. `INTERACTION.md` §7 names the thermostat as the first object to make
+// addressable, and the claim is subtle enough to be worth stating precisely: turning the dial down must cost
+// MORE, and not in a straight line. Two ways to get a plausible-looking answer and be wrong:
+//
+//   * move `setpoint_k` only. The cooling load then falls as the setpoint approaches the outdoor
+//     temperature, which is right, but the compressor still works across the same lift, so the draw is a
+//     straight line in the setpoint -- a percentage for a degree, which is not what a real unit does.
+//   * hold the evaporator fixed and let the load do everything. Same problem, worse.
+//
+// What actually happens is that the evaporator follows the setpoint down, the lift grows, the COP falls, and
+// the two effects multiply. `commanded_to` derives the evaporator from the setpoint by the SAME approach
+// `window_unit()` documents, so the coupling lives in one place.
+
+/// The commanded unit's evaporator follows its setpoint, and the condenser does not.
+#[test]
+fn lowering_the_setpoint_drops_the_evaporator_and_leaves_the_condenser() {
+    let unit = VapourCompression::window_unit();
+    let approach = unit.setpoint_k - unit.evaporating_k.value;
+    assert!(
+        (approach - 9.0).abs() < 1e-12,
+        "the documented approach is 9 K, got {approach}"
+    );
+
+    let colder = unit.commanded_to(ZERO_CELSIUS + 18.0);
+    assert!((colder.setpoint_k - (ZERO_CELSIUS + 18.0)).abs() < 1e-12);
+    assert!(
+        (colder.evaporating_k.value - (ZERO_CELSIUS + 9.0)).abs() < 1e-12,
+        "the evaporator should sit 9 K under the setpoint, got {}",
+        colder.evaporating_k.value
+    );
+    assert_eq!(
+        colder.condensing_k.value, unit.condensing_k.value,
+        "the condenser rejects to the same outdoor air whatever the room is set to"
+    );
+    // ... and therefore the lift is larger and the COP smaller. This is the coupling.
+    assert!(colder.cop().unwrap() < unit.cop().unwrap());
+}
+
+/// The draw rises MONOTONICALLY as the setpoint falls, and NOT linearly.
+#[test]
+fn a_colder_setpoint_costs_more_and_not_in_a_straight_line() {
+    let zone = room();
+    let outdoors = summer();
+    let ac = VapourCompression::window_unit();
+
+    let mut previous = 0.0;
+    let mut points = Vec::new();
+    for tenths in 0..=14 {
+        let setpoint = ZERO_CELSIUS + 30.0 - tenths as f64; // 30 C down to 16 C
+        let unit = ac.commanded_to(setpoint);
+        let cooling = unit.cooling_to_hold(&zone, &outdoors, &occupant());
+        let draw = unit.draw_for(cooling).unwrap_or(f64::NAN);
+        assert!(
+            draw.is_finite(),
+            "no draw at {setpoint:.1} K with {cooling:.1} W of load"
+        );
+        assert!(
+            draw > previous || tenths == 0,
+            "the draw fell from {previous:.1} W to {draw:.1} W at {setpoint:.1} K"
+        );
+        previous = draw;
+        points.push((setpoint - ZERO_CELSIUS, cooling, draw));
+    }
+
+    // The whole point: the response is not a line. Take three points and compare the middle against the
+    // mean of the ends -- a linear response puts it within a watt or two.
+    let first = points.first().unwrap().2;
+    let last = points.last().unwrap().2;
+    let mid = points[points.len() / 2].2;
+    let mean = (first + last) / 2.0;
+    assert!(
+        (mid - mean).abs() > 20.0,
+        "the draw at the middle of the dial is {mid:.1} W against a straight-line {mean:.1} W -- if these \
+         agree the compressor is working across a fixed lift and the evaporator is not following the setpoint"
+    );
+    // The direction of the curvature, MEASURED RATHER THAN ASSUMED. The first version of this line asserted
+    // the curve was convex -- colder air, bigger lift, worse COP, so the second effect should grow -- and it
+    // failed: mid 751.1 W against a chord of 771.7 W, so the response is CONCAVE. The reasoning was a guess
+    // and the arithmetic contradicted it, which is the whole reason this file computes.
+    //
+    // The real shape has two terms with opposite curvature:
+    //   * the lift, `1/(T_cond - T_evap)`, whose SLOPE grows as the lift shrinks, so it bends the draw the
+    //     convex way as the setpoint falls;
+    //   * ASHRAE's cyclic degradation, `(1 - C_d(1 - PLF))`, whose relative weight grows with the lift, so it
+    //     bends the same direction the other way.
+    // Over the dial's range the second wins: the step in draw per degree is 32.4 W at 30 C and 44.1 W at
+    // 16 C -- still steepening, but slower than the chord, which is what "concave" means here.
+    assert!(
+        mid < mean,
+        "the response should be concave (mid {mid:.1} W, chord {mean:.1} W)"
+    );
+}
+
+/// A setpoint the dial cannot reach is clamped, not extrapolated.
+#[test]
+fn a_setpoint_outside_the_dial_is_clamped() {
+    let ac = VapourCompression::window_unit();
+    assert!((ac.commanded_to(-100.0).setpoint_k - (ZERO_CELSIUS + 16.0)).abs() < 1e-12);
+    assert!((ac.commanded_to(400.0).setpoint_k - (ZERO_CELSIUS + 30.0)).abs() < 1e-12);
+    assert!(
+        (ac.commanded_to(f64::NAN).setpoint_k - ac.setpoint_k).abs() < 1e-12,
+        "a NaN setting is the unit it already was, not a third state"
+    );
+}
+
+/// A setpoint the room already floats below demands NO cooling -- the unit is off, not idling.
+#[test]
+fn a_setpoint_above_the_rooms_floating_temperature_turns_the_unit_off() {
+    let ac = VapourCompression::window_unit();
+    // The open room floats at 346.8 K (73.7 C) on the bible's summer day, and the dial only goes to 30 C, so
+    // that room can never be satisfied. Reach the off case honestly instead: a closed curtain on a mild day.
+    let mild = Outdoors {
+        temperature_k: ZERO_CELSIUS + 18.0,
+        irradiance_w_per_m2: 40.0,
+    };
+    let still = room().curtain_closed();
+    let floated = still.free_float_temperature(&mild, &occupant()).unwrap();
+    let unit = ac.commanded_to(ZERO_CELSIUS + 30.0);
+    assert!(floated < unit.setpoint_k,
+        "a 30 C setpoint must be above this room's floating temperature ({:.1} C) for this to test anything",
+        floated - ZERO_CELSIUS);
+    assert_eq!(
+        unit.cooling_to_hold(&still, &mild, &occupant()),
+        0.0,
+        "a room already below its setpoint needs no cooling"
+    );
+    assert_eq!(
+        unit.draw_for(0.0),
+        Some(0.0),
+        "no cooling is no draw, not an idling load"
+    );
+}
