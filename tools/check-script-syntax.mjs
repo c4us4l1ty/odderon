@@ -76,7 +76,19 @@ const offset = html.slice(0, m.index).split("\n").length - 1;
   const fragStart = html.indexOf("const FRAG = `");
   if (fragStart >= 0) {
     const bodyStart = fragStart + "const FRAG = `".length;
-    const close = html.indexOf("}`;", bodyStart);
+    // THE END OF THE LITERAL IS THE LINE THAT CLOSES IT, NOT THE FIRST ONE THAT LOOKS LIKE A CLOSING BRACE.
+    //
+    // This scan searched for `}`;` from the start of the shader, and the check it exists to protect defeats
+    // exactly that: a stray backtick in a comment closes the template literal EARLY, so the shader's real
+    // terminator -- `};` on a line of its own -- is no longer inside the region this searched. The scan then
+    // examined a short prefix, found no backtick in it, and passed a page whose module threw a SyntaxError.
+    // Measured on 2026-12-03: the page was broken, `check-script-syntax` was green, and it reported "module
+    // script parses" because a DIFFERENT parser call was reading a DIFFERENT slice.
+    //
+    // A line that is exactly `}`;` cannot occur inside the shader except as the close, which is why the scan
+    // anchors to it, and why the slice is then checked to contain no backtick at all rather than only to
+    // have no odd count.
+    const close = html.indexOf("\n}`;", bodyStart);
     if (close > bodyStart) {
       const body = html.slice(bodyStart, close);
       const hits = [];

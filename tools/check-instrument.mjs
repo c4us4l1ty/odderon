@@ -241,8 +241,17 @@ try {
       for (let x = box.x0; x < box.x1; x++) {
         const i = (y * W + x) * 4;
         // The panel's background is rgba(10,12,15,.82) over whatever is behind it: dark AND neutral.
+        //
+        // "NEUTRAL" HAS TO BE TIGHTER THAN IT WAS, because R7 gave the room a dark side and a dark room is
+        // the one thing this predicate could not previously be confused by. Measured after the lighting
+        // rung: 18.7 % of the panel's rectangle read as "panel" with the panel shut -- all of it the ceiling
+        // and the far wall, correctly in shadow. The room's own shadow is never neutral, because its ambient
+        // is the timber: the distribution of dark pixels peaks at 6-8 levels of channel spread, warm. The
+        // overlay is under 4. So the test is a narrow band around grey rather than a tolerance of 14, which
+        // was wide enough to call brown plaster a panel.
         const l = 0.2126 * A[i] + 0.7152 * A[i + 1] + 0.0722 * A[i + 2];
-        if (l < 34 && Math.abs(A[i] - A[i + 2]) < 14) dark++;
+        const spread = Math.max(A[i], A[i + 1], A[i + 2]) - Math.min(A[i], A[i + 1], A[i + 2]);
+        if (l < 34 && spread < 5) dark++;
       }
     }
     return { W, H, differing, box, boxDiff, boxN, dark, panelPixels: Math.round((box.x1 - box.x0) * (box.y1 - box.y0)) };

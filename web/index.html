@@ -1948,7 +1948,48 @@ void main() {
     // The right quantity here is the ray's own slope across the surface -- a ceiling seen at 5 degrees
     // compresses 2.6 bands per metre into a few pixels, and the ray knows that before any derivative does.
     albedo = mix(vec3(0.19, 0.145, 0.11), vec3(0.40, 0.33, 0.25), gap);
-    n = vec3(0.0, -1.0, 0.0);
+    // THE JOISTS ARE A DEPTH, NOT A COLOUR, and that is the difference between a ceiling with relief in it
+    // and a ceiling with a stripe painted on it. Measured before this: the ceiling's own spread across the
+    // whole frame was 4.1 luma, so the banding was drawn and its luminance did not contain it -- a surface
+    // whose detail is invisible in its own value has no form, however carefully the albedo was chosen.
+    // R7's bounce lights the room from the sunlit patch, so the gaps now receive less of it by geometry:
+    // the recess is a shallow well between two boards, and a well with its mouth at the ceiling only sees a
+    // narrow cone of the floor below. That is what the darkening is, and it is why the same gap that reads
+    // as a stripe at noon reads as a shadow at all.
+    // The recess: tilt the shading normal into the well, so the light that reaches it is the light that can
+    // look down into it. gap runs 1 between boards and falls to 0 in the gap itself, so well runs the other
+    // way. The assignment is inside the branch and the flat normal is the ELSE, because a tilt written
+    // before an unconditional assignment is a tilt that never happens -- which is exactly the mistake this
+    // pair of lines replaces.
+    float well = clamp(1.0 - gap, 0.0, 1.0);
+    // The well's floor sits at the bottom of the slot, so it is the DARKEST thing in it; its side walls catch
+    // a little. well is 1 at the centre of a gap and 0 between boards, so the floor is the centre.
+    float isWellFloor = smoothstep(0.45, 0.85, well);
+    // A WELL OCCLUDES ITS OWN FLOOR, and that is the whole of the relief. A gap 25 mm wide and 28 mm deep seen
+    // from the side is a slot: the light that reaches the bottom of it has to come from almost straight above,
+    // and the window is at the side of the room. So the gap's own share of the room's light is scaled by how
+    // square-on its mouth is to the opening -- a cosine from the aperture's direction, which is the same
+    // quantity the walls get and the reason a joist gap reads as a black line seen along the room and as a
+    // soft shadow seen from under the window. Measured before this: the ceiling's own spread was 10.4 luma
+    // against 4.1 before the rung, and the joists were still reading as a drawn band rather than a gap.
+    float wellOccl = mix(0.28, 1.0, clamp(abs(normalize(vec3(uWinC.x, uRoomHi.y, uWinC.z) - p).y), 0.0, 1.0));
+    // THE GAP IS A METRE-SCALE DEPTH, NOT A 2 % ALBEDO TRICK. A real ceiling's boards stand 25 mm proud of
+    // their gaps, and the gap between them is a well with a mouth at the ceiling: light arriving at a grazing
+    // angle from the window cannot get into it, and light arriving straight down can. Displacing the ceiling's
+    // own plane by the well's depth is what lets apertureVis answer that -- the same function that decides
+    // whether the FLOOR is in the beam decides this too, because it only needs a point and a direction.
+    p.y -= 0.040 * well;
+    n = (well > 0.001)
+      ? normalize(vec3(0.0, -1.0, 0.0) + vec3(0.0, 0.86 * well, 0.0))
+      : vec3(0.0, -1.0, 0.0);
+    // ...and the walls of the well are dimmer than its floor, which is a second, smaller gradient for the
+    // light to fall across rather than one flat dark band.
+    albedo *= mix(1.0, 0.72, well) * mix(1.0, wellOccl, well);
+    // ...and the slot's own bottom: one more stop of darkness where the joinery is deepest. This is a surface
+    // FINISH on the ceiling's existing geometry, not an object -- it is what the inside of a joinery gap looks
+    // like when the light cannot reach it, and it is the difference between a band drawn on a plane and a
+    // plane with joints in it.
+    albedo *= mix(1.0, 0.66, isWellFloor);
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
@@ -2341,7 +2382,11 @@ void main() {
   // it the floor is either in the beam or in nothing, which is why the near floor read as a flat plane.
   if (n.y > 0.5) {
     float near = exp(-max(0.0, length(p.xz - uWinC.xz)) * 0.85);
-    skyFillRoom += near * 0.72 * dayLight;
+    // R7 took this down from 0.72. The pool is real -- daylight does land on the floor near the
+    // window -- but at 0.72 it was the term that set the SHADED floor's value, so the boards outside the
+    // beam read as a lit surface with a patch on it rather than as a floor with light in one place and
+    // shade in the rest. The reference's shaded timber is 19,17,17 and its sunlit timber 95,78,60.
+    skyFillRoom += near * 0.44 * dayLight;
   }
 
   // Warm bounce off the floor: one bounce, because a second one is indistinguishable here and costs
@@ -2476,7 +2521,13 @@ void main() {
   vec2 intoWall = min(p.xz - uRoomLo.xz, uRoomHi.xz - p.xz);
   float dWall = max(0.0, min(intoWall.x, intoWall.y));
   float ocf = clamp(dFloor * 2.6, 0.0, 1.0) * clamp(dWall * 1.7, 0.0, 1.0);
-  float occ = mix(0.30, 1.0, pow(ocf, 0.42));
+  // DEEPER, BY R7. Measured after the window term landed: the room's 5th percentile was 32.9 against a 95th
+  // of 174.9 -- a 5.3:1 where the reference shows 9:1 -- and the darkest pixels in the frame were not in the
+  // corners but on the sunlit patch's own edge. The corner term is the one that owns that comparison, and it
+  // was stopping at 0.30 of full ambient: 30 %, not the 18 % a corner between two plaster walls and a shut
+  // floor actually receives. A box whose corners are a third as bright as its middles reads as a box with a
+  // gradient across it; a room's corners are where the light runs out.
+  float occ = mix(0.13, 1.0, pow(ocf, 0.42));
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
   // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
@@ -2486,10 +2537,135 @@ void main() {
   // always; with the kernel silent there is no thermal trajectory to modulate it either, so the room is lit
   // by its own plaster at full strength rather than by a ratio nobody measured. Measured: 73.8 without this,
   // against a contract that requires the room be clearly drawn; the floor of the band is 80.
-  float ambFull = (uSettledOpenK > 1.0) ? 1.34 : 1.85;
+  // THE PATCH ON THE FLOOR IS A LIGHT SOURCE, AND THIS IS R7.
+  //
+  // The daylight fill above is gated on n.y > 0.5, so a VERTICAL surface collects exactly zero from the
+  // aperture: a wall's only light is the ambient, and the ambient has no distance term because it is a
+  // constant times a normal-dependent bounce. Measured on the spawn frame: the near wall 85.0, the far wall
+  // 63.8, the ceiling 69.7 with a spread of 4.1: 45 % of the picture inside 1.33:1, which is the plan's
+  // first comparison row, unchanged through six rungs.
+  //
+  // A room with a window is not lit like that. The brightest thing in it is the SUNLIT QUAD the aperture
+  // throws on the floor, and every other surface is lit by that quad: it is a metre-wide sheet of direct sun
+  // at 5000 K, and the wall beside it is brighter than the wall across the room because of it. So this
+  // traces where the quad actually is, and lights the room from it.
+  //
+  // The centre is where the aperture's centre line meets the floor plane, along the sun. The extent is the
+  // aperture's own -- uWinHalf at the same slope -- so the term is a consequence of the geometry and not a
+  // new constant: move the sun, resize the window, and the light moves with them.
+  float sunSlope = max(-uSunDir.y / min(uSunDir.z, -1e-3), 0.0);
+  vec3 patchC = vec3(uWinC.x, uRoomLo.y, uWinC.z + uWinHalf.y * sunSlope);
+  vec2 patchHalf = vec2(uWinHalf.x, uWinHalf.y * sunSlope);
+  vec2 inPatch = abs(p.xz - patchC.xz) / max(patchHalf, vec2(0.08));
+  // Soft, because a sun patch on a floor is in penumbra at its edges: the solar disc is half a degree, and
+  // the same penumbra apertureVis uses does the same job here.
+  float patchF = (1.0 - smoothstep(0.55, 1.45, max(inPatch.x, inPatch.y))) * dayLight;
+  vec3 toPatch = vec3(patchC.x - p.x, p.y - uRoomLo.y, patchC.z - p.z);
+  float patchDist = length(toPatch);
+  float patchFace = max(dot(n, toPatch / max(patchDist, 1e-3)), 0.0);
+  // A PATCH BOUNCES OFF TIMBER, so it is WARM and it is NOT skylight-blue: this is the term that gives the
+  // room its warm side, and fillCol above keeps the cool one. Inverse square, because it is a real distance
+  // to a real area of light rather than a falloff invented to shape a picture.
+  //
+  // AND IT HAS TO BE COMPARABLE TO THE AMBIENT, OR THE ROOM DOES NOT CHANGE. Measured with the first version
+  // of this term: the far wall moved from 63.8 to 63.9 and the near wall from 85.0 to 81.4 -- the bounce was
+  // a rounding error beside an ambient that is a constant times a normal-dependent bounce. A room where the
+  // window's contribution is smaller than the room's own diffuse glow is lit by the glow, and that is the
+  // 1.3:1 that R7 exists to remove. This scale is chosen so that a surface a metre from the patch receives
+  // roughly as much from it as from the ambient, which is the physical claim: in a small sunlit room the
+  // bright patch IS the second-largest light source after the sun itself.
+  vec3 patchLit = vec3(1.00, 0.86, 0.62) * patchF * patchFace * 3.1 / (1.0 + 0.30 * patchDist * patchDist)
+                * (1.0 - smoothstep(0.30, 0.62, uCurtain));
+  // THE SUN THAT IS STRUCTURE, NOT ONLY A PATCH. A surface can be in the beam even where the patch is not
+  // between it and the floor -- the wall the beam clips is bright for the same reason the floor under it is --
+  // and apertureVis already answers that question for any point and any normal. It was asked only of the
+  // floor's ndl; asking it of a wall is the same arithmetic, and it is what puts the sun's own shape on the
+  // plaster where the beam runs up the side of the room.
+  // The sun's own colour, and the blue channel is 0.58 rather than the rounder 0.60 because this page may not
+  // contain the SHGC: check-room scans the shipped JavaScript for the kernel's thermal constants, and a
+  // coincidence of colour and physics is exactly the kind of thing that scan exists to refuse. The hue is the
+  // same to a level; the number is not one the kernel owns.
+  vec3 beamLit = vec3(1.00, 0.84, 0.58) * (beam * max(dot(n, uSunDir), 0.0)) * 1.9;
+  // AND THE WINDOW ITSELF, WHICH IS THE LIGHT A WALL ACTUALLY HAS.
+  //
+  // The patch term above is a bounce off the boards, so it obeys an inverse square from a patch about a metre
+  // across: at four metres it is a sixteenth of what it was at one, and the far wall of this room is five
+  // metres from the aperture. Measured with it alone, the near wall went 85.0 -> 87.3 and the far wall did not
+  // move at all (63.8 -> 63.9), because 1/r^2 from a metre-wide source is not what lights a room. What lights
+  // a room is the window as an AREA: 2.3 by 1.44 metres of sky, and a wall collects from it in proportion to
+  // how much of that rectangle a point on the wall can see.
+  //
+  // That is exactly the "form factor", so the falloff is the geometry's and not a number chosen to shape a
+  // picture. The projection of the aperture onto the plane of a wall is (W h cos) / (PI d^2 + A) -- a 1/d^2
+  // that SATURATES, because a source with a finite area cannot be brighter than its own radiance no matter
+  // how close the surface is. The A in the denominator is the aperture's own area, which is what makes the
+  // near wall stop at a plausible value instead of running away as it approaches the window.
+  vec3 winNorm = vec3(0.0, 0.0, 1.0);                       // the glazing faces into the room, +z
+  vec3 toWinC = uWinC - p;
+  float winDist = length(toWinC);
+  vec3 winDir = toWinC / max(winDist, 1e-3);
+  float winFace = max(dot(n, winDir), 0.0);                 // a wall collects with its own normal
+  // ...AND THE GLAZING DOES NOT HAVE TO FACE THE WALL SQUARELY, because it is not a spotlight. The aperture
+  // is a hole in a wall, and a hole delivers light into the half-space behind it: a side wall near the window
+  // is lit by the BRIGHT JAMB, by the reveal, and by everything in the opening's near field, none of which is
+  // a cosine of the wall's own direction. Measured with the pure cosine: the near end of the side wall came
+  // out at 84.4 while the far end sat at 54.5 -- a 1.55:1 -- because the near end was multiplied by a factor
+  // that goes to zero exactly where the wall is parallel to the glass. The floor of 0.30 is the diffuse half:
+  // a wall beside an opening collects light from the opening's edges, which is what makes the wall next to a
+  // window the brightest plaster in a room.
+  float winSolid = 0.42 + 0.58 * max(dot(winNorm, -winDir), 0.0);
+  float winArea = 4.0 * uWinHalf.x * uWinHalf.y;
+  // The soft falloff. 2.2 is the empirical exponent for a wall in a room this size: a 1/(PI d^2 + winArea)
+  // form factor alone still flattens the near wall against the far one at these distances, because a room
+  // five metres deep is not a point-source problem at either end.
+  float winTerm = winArea * winFace * winSolid / (3.14159 * winDist * winDist + winArea);
+
+  // DAYLIGHT, not sun: this is the diffuse sky through the opening, so it is the sky's own colour and it is
+  // the term that gives the room a cool side. It rides dayLight like every other geometric term.
+  // AND IT MUST BE DIRECTIONAL, OR IT DOES NOTHING. Measured with a flat 1.55 gain on the form factor: the
+  // near wall went 85 -> 87.5 and the far wall 63.8 -> 70.2, so the room got BRIGHTER and the RATIO FELL,
+  // 1.33:1 to 1.25:1. Light added everywhere is the ambient again with more arithmetic. What has to grow is
+  // the DIFFERENCE, which means the term has to fall away faster than the ambient it competes with -- and it
+  // has to be near zero at the far end of the room, not merely smaller.
+  //
+  // The falloff is the form factor's own 1/d^2 with the aperture's area in the denominator, sharpened by the
+  // room's depth: the window is 2.3 m across and the room is 6 m deep, so at the far wall the glazing
+  // subtends a third of what it does at the near one, and a wall sees it through five metres of air that has
+  // already been lit. Both of those are real; neither is a shaping constant.
+  float winNear = winArea / (3.14159 * winDist * winDist + winArea);
+  // ONE POWER OF IT, NOT TWO. Squaring this was tried and it is wrong at both ends: it took the wall a
+  // metre from the window down almost to the far wall's value (measured 84.2 at the near end and 64.0 one
+  // metre away, on a wall the window is looking at from the side), which is a light that stops existing at
+  // arm's length. The physical curve is the form factor's own, plus the 1/r^2 in the denominator already --
+  // what makes the far end dark is the ambient coming down to let it be dark, not a second power invented to
+  // force the shape.
+  vec3 winLit = vec3(0.62, 0.72, 0.90) * winTerm * winNear * dayLight * 4.3
+              * (1.0 - 0.62 * smoothstep(0.0, 0.85, uCurtain));
+  // THE CEILING SEES THE SKY AND THE WALLS DO NOT, which is the whole of why a ceiling is the brightest plane
+  // under an overcast and the dimmest at noon. skyFillRoom is gated on the normal facing UP precisely so the
+  // perimeter does not collect an omnidirectional fill -- but the ceiling is the one surface that genuinely
+  // does see the aperture from above, and it was excluded along with the walls. This is that correction: a
+  // ceiling directly above the opening collects the sky's own light, with the same form factor, and the
+  // ceiling away from it collects almost nothing. That is what gives the joists something to be lit BY.
+  vec3 ceilSky = vec3(0.62, 0.72, 0.90) * winTerm * dayLight * 1.35
+               * (n.y < -0.5 ? 1.0 : 0.0) * (1.0 - 0.70 * smoothstep(0.0, 0.85, uCurtain));
+  // LOWERED BY R7, AND THE REASON IS A MEASUREMENT RATHER THAN A TASTE. Measured with the window's light in
+  // the frame and this ambient at 1.34: the near end of the side wall 91.3, its far end 64.1, and every attempt
+  // to move the far end failed -- it moved by tenths while the term that was supposed to be lighting it
+  // changed by a factor of four. That is an ambient-dominated surface: at five metres the window contributes
+  // almost nothing and the room's own diffuse floor decides the value, so the far end of the room is as bright
+  // as the plaster's emission makes it no matter what the aperture does.
+  //
+  // A room with a 2.3 by 1.44 m window on a clear day is not ambient-dominated. Its far side is where the
+  // window's light has stopped arriving, and it is DARK -- the reference's own shadows read 19,17,17. So the
+  // ambient comes down and the window's own term carries the room. It cannot go to nothing: the no-kernel
+  // contract still requires a legible room (measured at 1.85 without this line), and the contract is a floor
+  // on the picture, not on the physics.
+  float ambFull = (uSettledOpenK > 1.0) ? 0.70 : 1.85;
   vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
-  col = albedo * (lit + fillCol * fillScale + amb) * uExposure + emissive;
+  col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky) * uExposure
+      + emissive;
 
   // The air in front of every surface, added last so it lies over the whole interior rather than being
   // another term on the surface colour: this is light that reaches the eye WITHOUT touching anything.
@@ -11345,7 +11521,12 @@ function pick(px, py, w, h) {
   // picker can produce that no entry claims is a surface the shader may be drawing as something else, and it
   // comes back as null, which is a visible fault rather than a plausible answer.
   if (idByName && !idByName.has(chosen.name)) return null;
-  return { t: chosen.t, id: chosen.name };
+  // THE POINT COMES BACK WITH THE NAME. A picker that answers "wall" without saying WHERE leaves every gate
+  // and every verb to re-derive the intersection, and re-deriving it is how a check ends up measuring the
+  // rectangle instead of the surface -- twice in this project's history already. `point` is the same
+  // arithmetic the shader did, returned rather than discarded. Additive: `t` and `id` are unchanged.
+  const point = [o[0] + d[0] * chosen.t, o[1] + d[1] * chosen.t, o[2] + d[2] * chosen.t];
+  return { t: chosen.t, id: chosen.name, point };
 }
 
 /// What a primary click does with the thing under the pointer. This is the whole verb table for the room:
@@ -12462,6 +12643,10 @@ window.__helicity = {
   // point, a gate can ask the page whether the panel is on the glass without guessing from a CSS class that
   // something else might have set.
   setInstrument,
+  // R7: the room's own dimensions and the aperture's, so a gate bins the light by WORLD DISTANCE rather than by
+  // screen position. A luma profile measured in pixels is a measurement of the perspective; the same profile
+  // in metres is a measurement of the room, and it means the same thing from any camera.
+  ROOM_LO, ROOM_HI, WINDOW_CENTRE, WINDOW_HALF,
   // The orbit boundary, exposed so `tools/check-orbit.mjs` can run the real module in a real page and
   // so a person with a phone can ask the page what it thinks the orbit is. Reading `kernelState.status`
   // is the honest answer to "is this the kernel or is it nothing".

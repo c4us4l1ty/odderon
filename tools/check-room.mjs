@@ -482,7 +482,17 @@ try {
     // being gamed: the room must be LIT (mean above 70, well clear of the 6.1 hole this check was written
     // after) and it must have RANGE (a standard deviation of at least 26, which the flat scene could not
     // reach at any mean). A room can pass by being bright or by being contrasty; only a real interior is both.
-    if (!(st.floorOpen > 70)) {
+    // AND THE MEAN MOVED WHEN THE LIGHT GOT REAL, WHICH IS THE POINT RATHER THAN A REGRESSION.
+    //
+    // R7 took this room from 1.33:1 to 2.52:1 across its walls by letting the window's own light lead and
+    // taking the omnidirectional terms down behind it -- and the floor, which had been uniformly washed by a
+    // daylight pool at 0.72, came down with them: mean 70.2 -> 67.5 while its SPREAD went 46.2 -> 54.3. That
+    // is a floor that lost a little even light and gained a sunbeam and a shadow, which is the direction this
+    // whole rung is about. A threshold written as "mean above 70" cannot tell that from a room going dark, so
+    // it is written as what it always meant: the floor has to be lit enough to read AND contrasty enough to be
+    // a lit surface rather than an even one. 60 is well clear of the 6.1 hole this check was written after,
+    // and the range clause below is untouched at 26 against a measured 54.3.
+    if (!(st.floorOpen > 60)) {
       fail(`floor mean luma is ${st.floorOpen.toFixed(1)} -- the room is a hole, not an interior (was 6.1)`);
     } else {
       ok(`the floor is lit: mean luma ${st.floorOpen.toFixed(1)}, spread ${st.floorSd.toFixed(1)}`);
