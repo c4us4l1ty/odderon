@@ -210,6 +210,22 @@ fn reference_zone(curtain: bool) -> helicity_astro::thermal::Zone {
     }
 }
 
+/// The same room with the cloth anywhere between open (`0.0`) and closed (`1.0`).
+///
+/// The boolean constructor above stays, because the four steady-state exports and every test in
+/// `tests/thermal.rs` speak in toggle states and a boolean is the honest type for "which of the two".
+/// This is the variant the PAGE uses once a hand can hold the cloth halfway: it goes through
+/// `Zone::curtain_at`, which is the thermal module's model of a partly covered aperture, so the page is
+/// still not computing an SHGC. A host that passed a fraction and lerped the two boolean answers itself
+/// would be re-deriving the window transmission in JavaScript, which is the defect this seam exists to
+/// prevent.
+///
+/// Out-of-range and non-finite fractions are clamped by `curtain_at`, not here: one clamp, in the module
+/// that owns the quantity.
+fn reference_zone_at(fraction: f64) -> helicity_astro::thermal::Zone {
+    helicity_astro::thermal::Zone::small_apartment_room().curtain_at(fraction)
+}
+
 /// Outdoor conditions the room is judged against: §6.7's peak summer day.
 ///
 /// These are **the test suite's fixture, not a new set of assumptions** -- `tests/thermal.rs`'s
@@ -485,6 +501,115 @@ pub extern "C" fn room_draw_w(curtain: u32) -> f64 {
         Some(w) if w.is_finite() && w > 0.0 => w,
         _ => 0.0,
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE SAME ROOM WITH THE CLOTH PARTLY DRAWN
+// ---------------------------------------------------------------------------------------------
+//
+// R3 of `docs/ROOM-DEPTH.md`: `INTERACTION.md` §5 makes a curtain the **fill** — grab and pull, and how
+// far you pull is how far it is drawn. The toggle can only be at its ends, so the four exports above
+// cannot express the object a hand is actually holding.
+//
+// These are the same room through `reference_zone_at`, so `room_solar_w_at(1.0)` and `room_solar_w(1)`
+// are the same number, and the tests in `tests/thermal.rs` pin that they are the same number and not one
+// floating-point bit apart.
+//
+// The odd one out is the trajectory: the zone it simulates is the one at the CURRENT fraction, but the
+// room it is leaving is wherever it was, which is `from_k` — so the call takes both, and a drag that
+// moves the cloth a hundredth of the way is a hundredth of a step in the gain rather than a restart.
+
+/// Solar gain through the window, W, with the cloth `fraction` of the way down.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_solar_w_at(fraction: f64) -> f64 {
+    let zone = reference_zone_at(fraction);
+    let g = zone.solar_gain(&reference_outdoors());
+    if g.is_finite() && g > 0.0 {
+        g
+    } else {
+        0.0
+    }
+}
+
+/// Solar gain as a fraction of the fully-open window, 0..1, with the cloth `fraction` of the way down.
+///
+/// This is the shader's `uRoomLight`. `fraction = 0.0` gives 1.0 and `1.0` gives the SHGC ratio, **not** a
+/// page-side lerp between them: the ratio of two gains is the network's, at every position of the cloth.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_light_fraction_at(fraction: f64) -> f64 {
+    let open = room_solar_w(0);
+    if open <= 0.0 {
+        return 0.0;
+    }
+    (room_solar_w_at(fraction) / open).clamp(0.0, 1.0)
+}
+
+/// The room's settled temperature, kelvin, with the cloth `fraction` of the way down.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_settled_k_at(fraction: f64) -> f64 {
+    reference_zone_at(fraction)
+        .free_float_temperature(&reference_outdoors(), &reference_internal())
+        .unwrap_or(0.0)
+}
+
+/// Cooling the AC must supply to hold the setpoint, W, with the cloth `fraction` of the way down.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_cooling_w_at(fraction: f64) -> f64 {
+    let zone = reference_zone_at(fraction);
+    let unit = helicity_astro::thermal::VapourCompression::window_unit();
+    let w = unit.cooling_to_hold(&zone, &reference_outdoors(), &reference_internal());
+    if w.is_finite() && w > 0.0 {
+        w
+    } else {
+        0.0
+    }
+}
+
+/// Electrical draw of the unit doing that cooling, W, with the cloth `fraction` of the way down.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_draw_w_at(fraction: f64) -> f64 {
+    let zone = reference_zone_at(fraction);
+    let unit = helicity_astro::thermal::VapourCompression::window_unit();
+    let cooling = unit.cooling_to_hold(&zone, &reference_outdoors(), &reference_internal());
+    match unit.draw_for(cooling) {
+        Some(w) if w.is_finite() && w > 0.0 => w,
+        _ => 0.0,
+    }
+}
+
+/// Zone temperature `elapsed_s` seconds after the cloth moved to `fraction`, starting from `from_k`, kelvin.
+///
+/// One law, not two. The room does not cool *because the curtain closed*: it cools because the gain it is
+/// receiving fell, and the gain is the zone's. So the trajectory integrates **the zone at this fraction**
+/// from wherever the room actually is — which is exactly what `room_temperature_after` does with `bool`,
+/// and this is that function with the zone passed in instead of chosen.
+#[unsafe(no_mangle)]
+pub extern "C" fn room_temperature_from_k_at(fraction: f64, from_k: f64, elapsed_s: f64) -> f64 {
+    let outdoors = reference_outdoors();
+    let internal = reference_internal();
+    let after = reference_zone_at(fraction);
+    let start = if from_k.is_finite() && from_k > 0.0 {
+        from_k
+    } else {
+        match after.free_float_temperature(&outdoors, &internal) {
+            Some(t) => t,
+            None => return 0.0,
+        }
+    };
+    let t = if elapsed_s.is_nan() {
+        0.0
+    } else {
+        elapsed_s.clamp(0.0, ROOM_MAX_T_S)
+    };
+    let mut state = helicity_astro::thermal::ZoneState {
+        temperature_k: start.clamp(ROOM_MIN_K, ROOM_MAX_K),
+    };
+    let mut elapsed = 0.0;
+    while elapsed + ROOM_STEP_S <= t {
+        state = after.step(&state, &outdoors, &internal, 0.0, ROOM_STEP_S);
+        elapsed += ROOM_STEP_S;
+    }
+    state.temperature_k
 }
 
 /// Newton iterations the propagator needed at `dt`.
