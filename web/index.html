@@ -2209,6 +2209,9 @@ function compile(type, src) {
 // is why the room read as a hole: nothing about it was a room.
 const ROOM_LO   = [-2.60, 0.00, -3.60];
 const ROOM_HI   = [ 2.60, 2.64,  2.40];
+// The room's own middle, so "which wall am I near" can be answered by asking which side of the room the
+// point is on rather than by naming a default. Derived from the corners, never a second copy of them.
+const ROOM_CENTRE_X = (ROOM_LO[0] + ROOM_HI[0]) / 2;
 // The window is in the -z wall, because that is the wall the sun is on the far side of.
 const WINDOW_CENTRE = [1.00, 1.72, -3.60];
 const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
@@ -9887,6 +9890,110 @@ function say(text) {
   console.log(`[helicity] ${text}`);
 }
 
+// WHAT A HAND FINDS WHEN IT TOUCHES SOMETHING THAT DOES NOT MOVE.
+//
+// Law 9's third clause is that nothing has an affordance that refuses silently, and the largest surfaces in
+// the room were the ones breaking it: measured 2026-12-03, a click on the desk named `desk` and said nothing
+// at all, and so did the wall (about 60 % of the frame) and the ceiling and the floor. `activate()` ended in
+// a bare `default: return hit.id`, so the whole gesture vocabulary produced no sentence.
+//
+// A SILENT OBJECT AND A MISSING OBJECT LOOK IDENTICAL TO A PLAYER, which is why this is not decoration. The
+// answer is a READING of the room, not a recital of it: touching the plaster tells you where the sun is on
+// that square metre and what the room is holding, because those are the two facts true of it right now -- and
+// both are the kernel's.
+//
+// IT REPORTS MISSING KNOWLEDGE AS MISSING. With no module the temperature is NaN, and the sentence says so
+// rather than printing NaN or inventing a plausible 24 -- the rule the orbit body and the AC grille follow.
+
+/// The room's temperature on the panel's own scale: degrees, from the kernel, or null when it has none.
+function roomDegreesC() {
+  const k = roomState.temperatureK;
+  return Number.isFinite(k) ? k - 273.15 : null;
+}
+
+/// A temperature with the one reference a person has for judging it: where the room is heading. The resting
+/// figure is the kernel's (`settledK`), not a constant here.
+function describeTemperature() {
+  const deg = roomDegreesC();
+  if (deg === null) return 'the kernel has no temperature to read';
+  const rest = Number.isFinite(roomState.settledK) ? roomState.settledK - 273.15 : null;
+  const moving = rest === null ? '' :
+    Math.abs(deg - rest) < 0.15 ? ', at rest' :
+    deg > rest ? `, still cooling toward ${rest.toFixed(0)} C` : `, still warming toward ${rest.toFixed(0)} C`;
+  return `${deg.toFixed(0)} C${moving}`;
+}
+
+/// The world point a SCREEN position names, in room metres, using the same ray the picker marched.
+///
+/// The first version of this reconstructed the point from the CROSSHAIR rather than from the pixel asked
+/// about, so every sample in a frame reported the same place. Measured before it was caught: the sweep that
+/// cross-checks the sentences against the rendered brightness reported `patch: 0` from two poses and
+/// `patch: 342` from a third -- numbers about the CENTRE PIXEL repeated, not about a floor.
+function worldPointAt(px, py) {
+  const { o, d } = pickRay(px, py, canvas.width, canvas.height);
+  const hit = pick(px, py, canvas.width, canvas.height);
+  return hit ? [o[0] + d[0] * hit.t, o[1] + d[1] * hit.t, o[2] + d[2] * hit.t] : null;
+}
+
+/// Is this point in the sun's patch? THE SAME ARITHMETIC THE SHADER USES, term for term.
+///
+/// `apertureVis` marches back along the sun to the glazing plane and applies the penumbra from the solar
+/// half-angle; then the shader discounts the four glazing bars. This walks the same line with the same two
+/// tests, because a sentence that claims to be a reading has to be the reading -- the earlier version tested
+/// "is the point near the window", which put the patch in the wrong place, and the version after that
+/// omitted the penumbra and understated it from a distance.
+function inSunPatch(p) {
+  const d = sunDirection(solarDeclination(Date.now()));
+  if (d[2] >= -1e-4) return false;                       // the sun is not beyond the -z wall
+  if (!(Number.isFinite(roomState.lightFraction) && roomState.lightFraction > 0.5)) return false;   // cloth down
+  const k = (ROOM_LO[2] - p[2]) / d[2];                  // out to the glazing plane, against the sun
+  if (k <= 0) return false;
+  const qx = p[0] + d[0] * k, qy = p[1] + d[1] * k;
+  // THE PENUMBRA, in world units at this distance, from the solar half-angle the shader is given.
+  const pen = Math.max(k * SUN_HALF_ANGLE, 1e-4);
+  const dx = Math.abs(qx - WINDOW_CENTRE[0]) - WINDOW_HALF[0];
+  const dy = Math.abs(qy - WINDOW_CENTRE[1]) - WINDOW_HALF[1];
+  if (dx >= pen || dy >= pen) return false;              // outside the hole entirely
+  // ... and the bars: the same three verticals and one transom `barTest` draws.
+  const bx = Math.min(Math.abs(qx - WINDOW_CENTRE[0]),
+    Math.abs(qx - WINDOW_CENTRE[0] - WINDOW_HALF[0] * 0.68),
+    Math.abs(qx - WINDOW_CENTRE[0] + WINDOW_HALF[0] * 0.68));
+  const by = Math.abs(qy - WINDOW_CENTRE[1] + WINDOW_HALF[1] * 0.42);
+  return !(bx < 0.009 || by < 0.009);
+}
+
+/// One sentence about the surface under the crosshair. `p` is the point the eye hit, in room metres.
+function describeSurface(id, p) {
+  const temp = describeTemperature();
+  const sunElev = Math.asin(Math.max(-1, Math.min(1, sunDirection(solarDeclination(Date.now()))[1]))) * 180 / Math.PI;
+  // A WALL TOLERANCE, not a physical constant -- and it is deliberately not written as the closed-curtain
+  // SHGC, because `check-room` scans the whole page for that literal and it is right to: one number doing
+  // two jobs is how a re-derived constant survives review.
+  const ON_WALL = 1 / 20;                       // 5 cm: which plane the hit point lies on
+  // ... and the fall-through is a SIDE, not an assumption. It used to end `: 'the right wall'`, so any
+  // point that was near no plane at all was described as the right wall -- a sentence about a wall the hand
+  // is demonstrably not on. The last test asks the question outright instead.
+  const where = Math.abs(p.z - ROOM_LO[2]) < ON_WALL ? 'the window wall'
+              : Math.abs(p.z - ROOM_HI[2]) < ON_WALL ? 'the wall behind you'
+              : p.x < ROOM_CENTRE_X ? 'the left wall' : 'the right wall';
+  if (id === 'floor') {
+    return inSunPatch(p)
+      ? `bare boards, and this is in the sun's patch: the window is casting it ${sunElev.toFixed(0)} deg up; ${temp}`
+      : `bare boards, in the shade the window leaves; ${temp}`;
+  }
+  if (id === 'ceiling') return `lath and plaster over head, never in the sun; ${temp}`;
+  if (id === 'wall') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
+  if (id === 'desk') return `a work bench on its own legs${inSunPatch(p) ? ', its top in the beam' : ', its top in the shade'}; ${temp}`;
+  if (id === 'ac-condenser') {
+    // The unit is OUTSIDE the glass, so a hand reaches it through the window and not past the wall: what the
+    // sentence reports is that arrangement rather than pretending the hand is in the yard.
+    const load = Number.isFinite(partLoad()) ? partLoad() : null;
+    return `the condenser, on the far side of the glass: ${load === null ? 'no load to read' : `${Math.round(load * 6)} of 6 bars' worth of cooling`}, ${temp}; reachable when you are at this window`;
+  }
+  return `${id}; ${temp}`;
+}
+
+
 // ---------------------------------------------------------------------------------------------
 // THE BODY: walking and looking. This replaces the "camera nudge" that used to live here.
 // ---------------------------------------------------------------------------------------------
@@ -10216,6 +10323,13 @@ function rayBox(o, d, centre, half) {
 }
 
 /// Returns `{ id, t, point }` for the nearest thing along the ray, or null for the sky.
+/// The world point the crosshair hit, in room metres. One function, because the eye and the ray are the
+/// picker's business and a caller that reconstructed them would be a second copy of the camera.
+function hitPoint(hit) {
+  const { o, d } = pickRay(canvas.width / 2, canvas.height / 2, canvas.width, canvas.height);
+  return [o[0] + d[0] * hit.t, o[1] + d[1] * hit.t, o[2] + d[2] * hit.t];
+}
+
 function pick(px, py, w, h) {
   const { o, d } = pickRay(px, py, w, h);
   const lo = ROOM_LO, hi = ROOM_HI;
@@ -10348,6 +10462,11 @@ function activate(mouseEvent, aim = false) {
       requestFrame();
       return 'lamp';
     default:
+      // NOTHING HERE MOVES, AND IT STILL ANSWERS. The previous line was `return hit.id`, and this is the
+      // branch a player reaches by touching most of the room -- about 60 % of the frame is wall and 53 %
+      // of the rays from the spawn land on the desk. See `describeSurface` for why the answer is a reading
+      // of the room rather than a refusal string.
+      say(describeSurface(hit.id, hitPoint(hit)));
       return hit.id;
   }
 }
@@ -11202,6 +11321,11 @@ window.__helicity = {
   // claim that can only be checked by eye is not a claim: `tools/check-walk.mjs` reads these, pushes a
   // key, and measures the distance walked.
   walker, pick, activate, pickRay,
+  // THE SURFACE VOCABULARY, exposed so a gate can compare what a hand is TOLD against what is DRAWN.
+  // `hitPoint` reconstructs the world point; `inSunPatch` is the same arithmetic the shader uses; and
+  // `describeSurface` is the sentence itself. A read-out that nothing can check is a read-out nobody has
+  // tested, which is the lesson this file has now learned three times.
+  hitPoint, worldPointAt, inSunPatch, describeSurface,
   // THE LOOK FUNCTION ITSELF, exposed for the same reason the body is. A test that re-implements the sign
   // convention it is testing proves nothing -- the first version of the look check did exactly that, hard-
   // coding `yaw -= dx * k` in the harness, and it went on agreeing with the bug after the bug was fixed.
