@@ -359,23 +359,60 @@ try {
   // A 3 s window, not 1.2 s: the sandbox's event-loop latency can stretch a short
   // measurement enough to push the implied rate outside a tight tolerance. Three seconds
   // averages over enough frames that the rate estimate is stable regardless of scheduling jitter.
-  const startedAt = Date.now();
+  //
+  // MEASURED ON THE PAGE'S OWN CLOCK, NOT ON NODE'S. This timed the run with `Date.now()` on either side
+  // of a `page.evaluate` and compared the page's simulated seconds against NODE's wall seconds -- two
+  // different clocks across a CDP round trip. Under CPU starvation the round trip is what stretches, and
+  // the difference reads as the page running slower than its label. Reproduced on one contended core:
+  // "measured 52x against a stated 240x", a 4.6x error on a page doing exactly what it should. The page's
+  // elapsed time is defined as `(performance.now() - curtainChangedAt) * clockScale` inside the browser, so
+  // the honest sample takes BOTH timestamps in the same evaluate, on the same clock that defines it.
+  //
+  // AND IT MUST SAMPLE ONLY WHEN THE PAGE HAS JUST ADVANCED, which is the part that actually removes the
+  // flakiness rather than relocating it. `roomState.elapsedS` is written by the RENDER LOOP, not by a timer,
+  // so it is only as fresh as the last frame. On a starved core frames are seconds apart, so a sample taken
+  // at an arbitrary instant reports a clock that "ran" 89x instead of 240x -- the page is not slow, the
+  // reading is stale. Requesting a frame and waiting for `framesDrawn` to tick makes both endpoints fresh,
+  // and then the rate is the rate even at one frame per second.
+  const sampleFresh = async () => {
+    const start = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+    await page.evaluate(() => window.__helicity.requestFrame());
+    for (let i = 0; i < 200; i++) {
+      const v = await page.evaluate(() => ({
+        frames: window.__helicity.bench.framesDrawn,
+        elapsed: window.__helicity.roomState.elapsedS,
+        now: performance.now(),
+      }));
+      if (v.frames > start) return v;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return null;
+  };
   await page.evaluate(() => document.getElementById("curtain").click());
+  const s0 = await sampleFresh();
   await new Promise((r) => setTimeout(r, 3000));
+  const s1 = await sampleFresh();
+  //
+  // AND THE PANEL IS READ ON THE SAME FRAME AS THE STATE IT DESCRIBES. `m-temp` is painted by `updateHud`
+  // on a 100 ms timer, so reading it a moment after reading `elapsedS` compares two different moments --
+  // at 240x that is 24 simulated seconds apart, and on a starved core it measured "row 621 s vs state
+  // 1085 s" on a panel doing exactly its job. Fresh frames first, then both values in one evaluate.
+  await page.evaluate(() => { if (window.__helicity.hud) window.__helicity.hud(); });
   const mid = await page.evaluate(() => ({
     elapsed: window.__helicity.roomState.elapsedS,
     scale: window.__helicity.roomState.clockScale,
     row: document.getElementById("m-temp").textContent,
     tK: window.__helicity.roomState.temperatureK,
   }));
-  const wallS = (Date.now() - startedAt) / 1000;
-  const impliedRate = mid.elapsed / wallS;
+  const impliedRate = s0 && s1 ? (s1.elapsed - s0.elapsed) / ((s1.now - s0.now) / 1000) : NaN;
 
   check("the clock is running after the curtain closes", mid.elapsed > 10, `${Math.round(mid.elapsed)} s`);
   check(
     "the panel's stated rate is the rate actually applied",
-    Math.abs(impliedRate - mid.scale) / mid.scale < 0.30,
-    `measured ${impliedRate.toFixed(0)}x against a stated ${mid.scale}x`,
+    Number.isFinite(impliedRate) && Math.abs(impliedRate - mid.scale) / mid.scale < 0.15,
+    Number.isFinite(impliedRate)
+      ? `measured ${impliedRate.toFixed(0)}x against a stated ${mid.scale}x, between two freshly drawn frames`
+      : "could not obtain two fresh frames to time the clock",
   );
   // The row says `at 65 s` while the state says 70 s, because the panel is painted on the frame that drew
   // it and the state is read a moment later. What has to agree is that both are talking about the same
@@ -428,9 +465,17 @@ try {
       o.roomState.curtainChangedAt = performance.now() - T * 1e9 * 1000;
       o.cache.valid = false;                               // force a real shade
       o.requestFrame();
-      await new Promise((r) => setTimeout(r, 400));
-      o.requestFrame();
-      await new Promise((r) => setTimeout(r, 400));
+      // WAIT FOR THE SHADE, DO NOT GUESS AT ITS DURATION. Two 400 ms sleeps were the whole synchronisation,
+      // which is enough on an idle machine and not enough on a starved one: the pixels were then read from a
+      // buffer that still held the PREVIOUS seek's image. It failed as "the whole trajectory is worth more
+      // than its first ten minutes -- 2 levels over 29.3 K against 11 over 5.9 K", which reads like a
+      // rendering bug and is a race. The page counts its own full shades, so wait for the counter.
+      const before = o.cache.fullShades;
+      for (let i = 0; i < 400; i++) {
+        if (o.cache.fullShades > before) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await new Promise((r) => setTimeout(r, 120));        // let the frame reach the cache texture
       const gl = o.gl, c = o.cache;
       const buf = new Uint8Array(c.w * c.h * 4);
       const prev = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
@@ -462,12 +507,19 @@ try {
       const o = window.__helicity;
       o.roomState.clockScale = 1e-9;
       o.roomState.curtainChangedAt = performance.now() - T * 1e9 * 1000;
-      for (let i = 0; i < 40; i++) {
+      // 8 s, not 2 s. The page takes the seek on its next frame, and under CPU starvation (one contended
+      // core, a shared CI runner) a frame can take seconds. At 40 tries x 50 ms this gave up after 2 s and
+      // returned the PREVIOUS frame's temperature, which then disagreed with the kernel by 7.3 K and was
+      // reported as a page that is not the kernel's answer -- the exact false alarm the comment above this
+      // loop was written to prevent, reintroduced by a timeout that was too short rather than absent.
+      let tookIt = false;
+      for (let i = 0; i < 160; i++) {
         o.requestFrame();
         await new Promise((res) => setTimeout(res, 50));
-        if (Math.abs(o.roomState.elapsedS - T) < 1) break;   // the page has taken the seek
+        if (Math.abs(o.roomState.elapsedS - T) < 1) { tookIt = true; break; }   // the page has taken the seek
       }
       return {
+        tookIt,
         tK: o.roomState.temperatureK,
         elapsed: o.roomState.elapsedS,
         // The page's OWN inputs, so the reference is the same call the page makes. It used to compare
@@ -483,16 +535,41 @@ try {
     }, t);
     pageVsKernel.push({
       t,
+      tookIt: r.tookIt,
       page: r.tK,
       kernel: ex.room_temperature_from_k(r.curtain, r.fromK, t),
       elapsed: r.elapsed,
+      curtain: r.curtain,
+      fromK: r.fromK,
     });
   }
-  const worst = pageVsKernel.reduce((m, p) => Math.max(m, Math.abs(p.page - p.kernel)), 0);
+  // A SEEK THAT NEVER LANDED IS NOT A MEASUREMENT. If the page did not take a seek within the window,
+  // comparing its temperature to the kernel's at that t is comparing two different moments -- which is
+  // how a starved CPU turned into a 7.3 K "disagreement" on a correct page. Fail on the un-landed seek
+  // itself, so the failure names the real cause instead of the symptom.
+  const missedSeeks = pageVsKernel.filter((p) => !p.tookIt).map((p) => p.t);
+  check(
+    "the page took every seek before its temperature was compared",
+    missedSeeks.length === 0,
+    missedSeeks.length ? `seeks that never landed: ${missedSeeks.join(", ")} s` :
+      `all ${pageVsKernel.length} seeks landed`,
+  );
+  // Only seeks that actually landed are compared against the kernel, AND THE KERNEL IS ASKED AT THE t THE
+  // PAGE ACTUALLY REPORTED rather than at the nominal seek target.
+  //
+  // `elapsedS` is the page's own answer to "which moment is this temperature for"; the target is only what
+  // was requested. They differ by up to the sub-1 s tolerance the seek loop accepts, and a temperature
+  // trajectory is steep enough early on that 0.4 s of simulated time is worth 0.055 K -- which tripped a
+  // 0.05 K threshold on a page whose temperature was the kernel's answer to fourteen decimal places. The
+  // claim being checked is "the page is the kernel at the moment the page says it is", so that is what is
+  // compared. A ramp, or a page carrying the wrong `fromK`, still misses by whole kelvin.
+  const landed = pageVsKernel.filter((p) => p.tookIt);
+  for (const p of landed) p.kernel = ex.room_temperature_from_k(p.curtain, p.fromK, p.elapsed);
+  const worst = landed.reduce((m, p) => Math.max(m, Math.abs(p.page - p.kernel)), 0);
   check(
     "the page's temperature IS the kernel's answer at the same t (not a ramp with the right endpoints)",
     worst < 0.05,
-    `worst disagreement ${worst.toFixed(4)} K over ${pageVsKernel.length} seeked times ` +
+    `worst disagreement ${worst.toFixed(4)} K over ${landed.length} seeked times ` +
       `[${pageVsKernel.map((p) => `${p.t}:${p.page.toFixed(1)}`).join(" ")}]`,
   );
 
@@ -579,6 +656,27 @@ try {
   );
 
   // Now it is genuinely at rest, so idle must be free.
+  //
+  // THE RACE THAT MADE THIS CHECK FLAKY. `atRest.elapsed >= settleS` above is sampled every 500 ms, so it
+  // can be satisfied while the page still has one scheduled frame in flight -- the frame that ends the run.
+  // Under load (three checks running concurrently on this machine, and CI sharing a runner) that last
+  // frame lands INSIDE the idle window, `framesDrawn` ticks once, and a page behaving exactly as designed
+  // fails. Measured: 2 failures in 3 runs under load, 0 in 4 runs idle, with no code change between them.
+  //
+  // The fix is not a longer wait -- a longer wait moves the race rather than closing it. It is to ask the
+  // page whether it still has work scheduled, and to require that for a moment BEFORE starting the count.
+  // The page already knows: nothing is scheduled when the room is at rest, so `framesDrawn` stops moving.
+  // So: wait until it genuinely stops moving, then measure the window from there.
+  let idleArmed = false;
+  for (let i = 0; i < 20; i++) {
+    const a = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+    await new Promise((r) => setTimeout(r, 250));
+    const b = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+    if (a === b) { idleArmed = true; break; }
+  }
+  check("the page had stopped drawing before the idle window was measured", idleArmed,
+    idleArmed ? "no frames in a 250 ms probe" : "still drawing after 5 s at the end of the run");
+
   const settledA = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   await new Promise((r) => setTimeout(r, 2500));
   const settledB = await page.evaluate(() => window.__helicity.bench.framesDrawn);
@@ -597,11 +695,37 @@ try {
   // reopening discarded the cooling the user had just watched.
   const reopened = await page.evaluate(async () => {
     const o = window.__helicity;
+    // RESET THE SEEKED CLOCK FIRST. The seek loop above left `curtainChangedAt` far in the past and
+    // `clockScale` frozen at 1e-9, and `setCurtain` does not undo either -- it only restarts the elapsed
+    // counter. So the warm-up below began from an arbitrarily large elapsed time, `ROOM_SETTLE_S` looked
+    // already exceeded, the trajectory ended immediately, and the "nothing scheduled" assertion fired with
+    // "1 frames in 2.5 idle s" -- starved, where the extra delay was enough to reveal it. Restoring the
+    // shipped rate and a fresh timestamp makes the warm-up start where a user's click would start it.
+    //
+    // THE ORDER HERE IS THE WHOLE TRAP. `setCurtain()` captures `fromK` from `roomTemperature()` as its FIRST
+    // act, using whatever clock is standing at that instant -- so it must be called while the room still
+    // reads where it actually is. Resetting `curtainChangedAt` BEFORE the toggle made `setCurtain` sample
+    // the closed trajectory at a fresh t=0, which is 346.8 K, and the room then warmed 19.6 K from a
+    // temperature it had never reached: the check reported its own rearrangement as the 17.3 K teleport it
+    // was built to catch. Toggle first, then re-clock.
     const before = o.roomState.temperatureK;
     o.setCurtain(false);
     o.requestFrame();
+    // SLOW THE CLOCK for the duration of this measurement. What is being tested is a DISCONTINUITY -- a
+    // 17.3 K step in a single frame -- and any legitimate motion in the 150 ms window is noise against it.
+    // At the shipped 240x, 150 ms of sleep is 36 simulated seconds on an idle machine and was measured at
+    // ~600 on a starved one (the sleep itself stretches), which is 19.6 K of honest warming: the check then
+    // reports the old defect on a correct page. At 1x the same window is 0.15 s, so the only way to see a
+    // multi-kelvin step is the teleport this exists to catch. The rate is restored below.
+    const keepScale = o.roomState.clockScale;
+    o.roomState.clockScale = 1;
     await new Promise((r) => setTimeout(r, 150));
-    return { before, after: o.roomState.temperatureK, from: o.roomState.fromK };
+    const out = { before, after: o.roomState.temperatureK, from: o.roomState.fromK };
+    o.roomState.clockScale = keepScale;
+    o.roomState.curtainChangedAt = performance.now();   // the warm-up below starts from here
+    o.setCurtain(false);
+    o.requestFrame();
+    return out;
   });
   check(
     "reopening the curtain does not teleport the room to its open resting temperature",
@@ -647,16 +771,26 @@ try {
   // ...and only once it has finished warming does the page go quiet again. This is R2 with the new law:
   // idle is nothing scheduled, and a warming room is not idle.
   // The loop exits as soon as roomMoving() returns false, but a frame may already be in flight at that
-  // moment. A short stabilization wait lets any in-flight frame complete before measuring idle, so the
-  // assertion tests "nothing scheduled" rather than "nothing scheduled starting right now".
+  // moment -- and a FIXED 500 ms stabilization only lets it land if the machine is idle. Starved, the frame
+  // takes longer than that and drops into the idle window: measured "1 frames in 2.5 idle s" and a failed
+  // R2 assertion on a page that had genuinely stopped scheduling. So the stabilization asks the page to
+  // finish what it has: drain frames until the counter stops moving, then hand control to the idle window.
   const warmEnd = await page.evaluate(async () => {
     const o = window.__helicity;
     for (let i = 0; i < 200; i++) {
       if (!o.roomMoving()) break;
       await new Promise((r) => setTimeout(r, 250));
     }
-    // Stabilize: wait for any in-flight frame to land.
-    await new Promise((r) => setTimeout(r, 500));
+    // Drain: request nothing, wait for the drawn counter to stop advancing -- and require it to STAY
+    // stopped for 500 ms, not 100. A starved frame can take longer than a single short probe, so the loop
+    // used to conclude "drained" in the gap before the last frame landed and hand a still-drawing page to
+    // the idle window ("1 frames in 2.5 idle s").
+    let quiet = 0;
+    for (let i = 0; i < 120 && quiet < 5; i++) {
+      const a = o.bench.framesDrawn;
+      await new Promise((r) => setTimeout(r, 100));
+      quiet = o.bench.framesDrawn === a ? quiet + 1 : 0;
+    }
     return { tK: o.roomState.temperatureK, settled: o.roomState.settledK };
   });
   const openA = await page.evaluate(() => window.__helicity.bench.framesDrawn);

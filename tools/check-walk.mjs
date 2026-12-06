@@ -277,6 +277,78 @@ try {
 
   if (lock.released) ok("Escape gives the cursor back");
   else fail("Escape left the pointer captured -- the player cannot leave the view");
+
+  // --- 6. THE LOOK IS NOT INVERTED, MEASURED ON THE PICTURE ---
+  //
+  // "The camera is inverted" is a report about FEEL, and the honest way to test it is not to re-read the
+  // sign conventions -- that is how the bug survived. It is to turn the head by one known amount and see
+  // which way the world slid. The window is the marker: it is a bright, unmistakable rectangle roughly
+  // ahead of the spawn, so its centroid on the rendered frame is a direct measurement of the look.
+  //
+  // Two conventions cost real time here and are written down so they cannot cost it again:
+  //   - `gl.readPixels` returns rows BOTTOM-UP, so the harness converts to screen coordinates before
+  //     comparing. The first version did not, and reported the vertical axis as correct while it was
+  //     inverted.
+  //   - the harness must call the page's own `turnBy`, not re-implement its sign. The first version
+  //     hard-coded `yaw -= dx * k` and went on passing after the sign had been fixed.
+  const lookCheck = await page.evaluate(async () => {
+    const o = window.__helicity, w = o.walker, c = o.cache, gl = o.gl;
+    const buf = new Uint8Array(c.w * c.h * 4);
+    const centroid = () => {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
+      gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      let n = 0, sx = 0, sy = 0;
+      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
+        const i = (y * c.w + x) * 4;
+        if (buf[i + 2] > buf[i] + 25 && buf[i + 2] > 120) { n++; sx += x; sy += c.h - y; }
+      }
+      return n ? { x: sx / n, y: sy / n, n } : null;
+    };
+    const pose = async (yaw, pitch) => {
+      w.x = 0.30; w.z = 1.90; w.yaw = yaw; w.pitch = pitch;
+      o.invalidate();
+      // The frame has to be RE-SHADED between poses. `invalidate()` only marks the cache stale; without
+      // asking for a frame the buffer still holds the previous shot and every difference measures zero --
+      // which is exactly what the first version of this check reported, twice, as an inverted camera.
+      o.requestFrame();
+      o.requestFrame();
+      await new Promise((r) => setTimeout(r, 600));
+      return centroid();
+    };
+    const Y0 = Math.PI - 0.255, P0 = -0.13;
+    const base = await pose(Y0, P0);
+    // mouse right, exactly as the pointer handler would deliver it
+    w.yaw = Y0; w.pitch = P0; o.turnBy(60, 0); o.invalidate();
+    o.requestFrame(); o.requestFrame();
+    await new Promise((r) => setTimeout(r, 600));
+    const right = centroid();
+    // mouse up
+    w.yaw = Y0; w.pitch = P0; o.turnBy(0, -50); o.invalidate();
+    o.requestFrame(); o.requestFrame();
+    await new Promise((r) => setTimeout(r, 600));
+    const up = centroid();
+    return { base, right, up };
+  });
+
+  if (!lookCheck.base || !lookCheck.right || !lookCheck.up) {
+    fail("the window marker was not found -- the look check cannot measure anything");
+  } else {
+    const dx = lookCheck.right.x - lookCheck.base.x;
+    // A head turning right makes the world slide LEFT across the view. Anything else is the mirror.
+    if (dx < -8) {
+      ok(`mouse right turns the head right: the view slid ${Math.abs(dx).toFixed(0)} px left`);
+    } else {
+      fail(`mouse right moved the view ${dx.toFixed(0)} px ${dx > 0 ? "right" : "barely"} -- the horizontal look is inverted`);
+    }
+    const dy = lookCheck.up.y - lookCheck.base.y;
+    // Looking up pushes the world DOWN the screen (screen-up coordinates, so y decreases).
+    if (dy < -8) {
+      ok(`mouse up looks up: the view slid ${Math.abs(dy).toFixed(0)} px down`);
+    } else {
+      fail(`mouse up moved the view ${dy.toFixed(0)} px ${dy > 0 ? "up" : "barely"} -- the vertical look is inverted`);
+    }
+  }
 } finally {
   await browser.close();
   if (server) server.kill();
