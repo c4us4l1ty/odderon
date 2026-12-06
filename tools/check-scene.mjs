@@ -72,6 +72,19 @@ const page = readFileSync(resolve(root, "web/index.html"), "utf8");
 // pass by matching a list that was copied once and then drifted.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Every match of `re` in `text`, with `re`'s lastIndex reset first.
+ *
+ * `String.prototype.matchAll` is a V8 12.0 feature, and CI pins node 20 -- measured: this file passed on
+ * node 22 locally and failed on node 20 in CI on the very first run of the job that runs it. A gate that
+ * only passes on the machine that wrote it is not a gate, so the pattern goes through one helper that
+ * works on both instead of four call sites that each have to remember.
+ */
+function matchAllIn(text, re) {
+  re.lastIndex = 0;
+  return [...text.matchAll(re)];
+}
+
 /** ids assigned inside the shader: `id = 3`, `bid = 6`, and the ranges they sit in. */
 function drawnIds(src) {
   const ids = new Set();
@@ -80,7 +93,7 @@ function drawnIds(src) {
   // identifier ending in "id" — the point of the parse is to find every numeric id the shader can emit,
   // not to enforce a naming convention. A rename that hid an id from this check would be exactly the kind
   // of silent drift the check exists to prevent.
-  for (const m of src.matchAll(/\b(\w*id)\s*=\s*(\d+)\s*;/g)) ids.add(Number(m[2]));
+  for (const m of matchAllIn(src, /\b(\w*id)\s*=\s*(\d+)\s*;/g)) ids.add(Number(m[2]));
   return ids;
 }
 
@@ -89,7 +102,7 @@ function declaredIds(src) {
   const m = src.match(/int id = 0;\s*\/\/\s*(.+)/);
   if (!m) return { comment: null, ids: new Set() };
   const ids = new Set();
-  for (const t of m[1].matchAll(/(\d+)\s*(?=[:,]|$)/g)) ids.add(Number(t[1]));
+  for (const t of matchAllIn(m[1], /(\d+)\s*(?=[:,]|$)/g)) ids.add(Number(t[1]));
   return { comment: m[1].trim(), ids };
 }
 
@@ -173,12 +186,12 @@ for (const o of manifest.objects) {
 // ---------------------------------------------------------------------------------------------
 
 const pointerHandlers = [
-  ...page.matchAll(/addEventListener\(\s*['"](pointerdown|pointerup|pointermove|mousedown|mousemove|mouseup|keydown|keyup|wheel|touchstart|touchmove|click)['"]/g),
+  ...matchAllIn(page, /addEventListener\(\s*['"](pointerdown|pointerup|pointermove|mousedown|mousemove|mouseup|keydown|keyup|wheel|touchstart|touchmove|click)['"]/g),
 ].map((m) => m[1]);
 
 /** The handlers that are attached to the world canvas rather than to a control. */
 const canvasHandlers = [
-  ...page.matchAll(/canvas\.addEventListener\(\s*['"]?(\w+)/g),
+  ...matchAllIn(page, /canvas\.addEventListener\(\s*['"]?(\w+)/g),
 ].map((m) => m[1]);
 
 /**

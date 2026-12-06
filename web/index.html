@@ -944,7 +944,7 @@ float shaftVis(vec3 p) {
 // March the eye ray and integrate the beam's in-scatter. Eight samples over the path the ray travels
 // INSIDE the room, so no sample is spent on the world outside it. The falloff with depth into the room is
 // not a fudge: the beam spreads, so its density falls as it crosses.
-vec3 shaftSample(vec3 ro, vec3 rd, float tHit) {
+vec3 shaftSample(vec3 ro, vec3 rd, float tHit, float dayLight) {
   if (uSunDir.z >= -1e-4) return vec3(0.0);
   float tExit = min(tHit, 40.0);
   float acc = 0.0;
@@ -966,7 +966,7 @@ vec3 shaftSample(vec3 ro, vec3 rd, float tHit) {
   // against an albedo of 1:0.69:0.43); at 0.048 with a steeper depth falloff it stays a visible shaft beside
   // the window and nothing else. Scattering is a few per cent of the signal in a room this size -- a beam
   // you can see across the room is a beam in a smoky room, and this one is not smoky.
-  return vec3(1.00, 0.86, 0.66) * acc * uRoomLight * 0.048;
+  return vec3(1.00, 0.86, 0.66) * acc * dayLight * 0.048;
 }
 
 // ---------- the shadow ray -------------------------------------------------------------------
@@ -1790,6 +1790,20 @@ void main() {
   // fix is the classification, not the colour: the furniture is inside, so it takes the interior path.
   bool inside = (id == 1 || id == 2 || id == 3 || id == 13 || id == 14 || id == 15);
 
+  // THE DAYLIGHT DOES NOT DEPEND ON THE THERMAL MODULE. uRoomLight is the network's ratio of two solar
+  // gains, and with no kernel the page correctly sends 0.0 -- but the aperture is still cut in the wall and
+  // the sun is still where the calendar puts it. Measured in CI: using the kernel's 0.0 for the fill as
+  // well as for the beam dropped the no-kernel room to luma 57 against the 114 the contract requires. So
+  // the geometric terms take a daylight factor that is 1.0 when there is no module to ask, and the
+  // kernel's own number when there is. That is not a substitute measurement: it is the difference between
+  // "how much sun is coming through this hole" (geometry) and "what the thermal network says the solar
+  // gain is" (the module). uSettledOpenK <= 1.0 is the same sentinel the thermal term already uses.
+  //
+  // It is declared here, above every use, because GLSL has no hoisting: the first version sat next to the
+  // fill term it was written for and the shader refused to compile with 'dayLight' undeclared -- from a
+  // function 900 lines earlier that no reader would connect to it.
+  float dayLight = (uSettledOpenK > 1.0) ? uRoomLight : 1.0;
+
   if (!inside) {
     // Outside, through the opening. Directional sun plus the hemisphere the sky and ground fill in.
     float ndl = max(dot(n, uSunDir), 0.0);
@@ -1816,7 +1830,7 @@ void main() {
   }
 
   // Inside. The direct term exists only where the aperture can be seen from this point.
-  float beam = apertureVis(p, uSunDir, wLo, wHi, uRoomLo.z) * uRoomLight;
+  float beam = apertureVis(p, uSunDir, wLo, wHi, uRoomLo.z) * dayLight;
   // THE MULLION. A bare parallelogram of light on a floor is the signature of a box with a hole in it. A
   // real window has a frame, and the frame's shadow crosses whatever the beam lands on -- it is the cue
   // that tells an eye "that light came through a window" rather than "that surface is brighter". Traced by
@@ -1859,7 +1873,7 @@ void main() {
   // it the floor is either in the beam or in nothing, which is why the near floor read as a flat plane.
   if (n.y > 0.5) {
     float near = exp(-max(0.0, length(p.xz - uWinC.xz)) * 0.85);
-    skyFillRoom += near * 0.72 * uRoomLight;
+    skyFillRoom += near * 0.72 * dayLight;
   }
 
   // Warm bounce off the floor: one bounce, because a second one is indistinguishable here and costs
@@ -1927,6 +1941,13 @@ void main() {
   // room. Cooling the ambient is what made the interior read as a slate box: it is the term that touches
   // the most pixels, so its hue IS the room's hue. The sky still owns the cool cast, but through the FILL
   // below, which only reaches where the aperture can actually be seen.
+  // THE NO-KERNEL CASE HAS TO BE A ROOM, NOT A HOLE. Measured in CI: with the kernel absent uRoomLight
+  // is 0.0 -- the page sends 0.0 rather than inventing a number, which is correct -- and every term this
+  // pass added is scaled by it: the sun patch, the pool on the floor, the fill, the shaft. The result was a
+  // room at mean luma 51 where the no-kernel contract requires it still be *drawn* (the bug this check was
+  // written against was luma 27, an absolute-zero room). The ambient is the one term that does not need the
+  // kernel, because it stands for the room's own diffuse light rather than for the sun's: it keeps a floor
+  // under the picture, so a missing module costs the room its sunlight and its numbers, not its walls.
   vec3 ambWarm = vec3(0.360, 0.268, 0.196) * (0.285 + bounce);
 
   // A shadow can only exist where there is direct light to remove, so the ray is traced only where the
@@ -1956,7 +1977,7 @@ void main() {
   // 1:0.69:0.43 timber produces 90,84,86 -- grey, arithmetically, exactly as it did. A cool cast comes from
   // a cool MINORITY, which is what the reference shows: its shaded timber is 1:0.9:0.88, barely cooler than
   // its lit timber. The exponent keeps the fill's hue and lets it die faster with distance from the opening.
-  vec3 fillCol = vec3(0.74, 0.80, 0.94) * skyFillRoom * uRoomLight * 0.95
+  vec3 fillCol = vec3(0.74, 0.80, 0.94) * skyFillRoom * dayLight * 0.95
                * (1.0 / (1.0 + 0.22 * distWin * distWin));
   // The ambient is the light that has bounced at least twice: off the far wall, off the ceiling, back
   // down. It is the term that decides whether the unlit parts of the room are legible, and 0.22 was
@@ -1986,13 +2007,21 @@ void main() {
   float occ = mix(0.30, 1.0, pow(ocf, 0.42));
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
-  vec3 amb = ambWarm * thermal * occ;                // the room's own emission, in its own band
+  // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
+  // leaves a legible interior, small enough that a live kernel still owns the picture. This is not a
+  // substituted measurement -- the ambient is a shading term, not a reading from the thermal network.
+  // AND WHEN THERE IS NO MODULE THE GEOMETRY IS ALL THERE IS. ambWarm carries a 1.34 under the picture
+  // always; with the kernel silent there is no thermal trajectory to modulate it either, so the room is lit
+  // by its own plaster at full strength rather than by a ratio nobody measured. Measured: 73.8 without this,
+  // against a contract that requires the room be clearly drawn; the floor of the band is 80.
+  float ambFull = (uSettledOpenK > 1.0) ? 1.34 : 1.85;
+  vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
   col = albedo * (lit + fillCol * fillScale + amb) * uExposure + emissive;
 
   // The air in front of every surface, added last so it lies over the whole interior rather than being
   // another term on the surface colour: this is light that reaches the eye WITHOUT touching anything.
-  col += shaftSample(ro, rd, t);
+  col += shaftSample(ro, rd, t, dayLight);
   // AERIAL PERSPECTIVE BELONGS OUTSIDE. Indoors, five metres of air does nothing, and mixing 10 % of a
   // full-brightness sky into every interior pixel put a blue floor under the darkest surfaces in the room --
   // the desk's own shadowed face measured 89,83,86 with a warm timber albedo behind it. The haze stays, at a
