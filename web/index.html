@@ -10924,6 +10924,9 @@ window.__helicity = {
   // convention it is testing proves nothing -- the first version of the look check did exactly that, hard-
   // coding `yaw -= dx * k` in the harness, and it went on agreeing with the bug after the bug was fixed.
   turnBy,
+  // THE HUD PAINTER, exposed for the panel-lag check: `m-temp` is otherwise only as fresh as the 100 ms
+  // `updateHud` interval, so a check that reads the panel next to `roomState` is comparing two moments.
+  hud: updateHud,
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.
   roomState,
