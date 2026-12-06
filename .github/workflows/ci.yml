@@ -406,6 +406,13 @@ jobs:
         run: node tools/check-instrument.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # R7. The only gate that asks what the LIGHT does rather than what is in the frame. It needs the kernel
+      # twice over: the daylight terms ride `uRoomLight`, and two of its clauses are that the kernel's own
+      # numbers did not move.
+      - name: the light is a solid, not a gradient
+        run: node tools/check-light.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       # THE ABSENCE HAS TO BE VISIBLE, and this job is the only place it can be tested: it has the built
       # module AND a browser, so it can take the module away and look at what the page does. On a clean
       # clone the page said `— no kernel` over a hole onto a flat horizon, and a reader reasonably

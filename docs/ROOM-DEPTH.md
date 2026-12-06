@@ -23,7 +23,7 @@ Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`arti
 
 | | reference | the room today |
 | --- | --- | --- |
-| **where the light is** | the whole frame is in sunlight or in graded shade; the sky is a blue wall behind the buildings | **one sunbeam on the floor.** The walls are near-uniform brown; the ceiling is a dark slab |
+| **where the light is** | the whole frame is in sunlight or in graded shade; the sky is a blue wall behind the buildings | ~~**one sunbeam on the floor.** The walls are near-uniform brown; the ceiling is a dark slab~~ — **R7**: 2.52:1 across the side walls, monotone, and a ceiling with 12.4 luma of relief in it |
 | **the window** | an opening onto a street full of objects | ~~a bright rectangle onto an empty grey plane with a hard horizon~~ — **R5**: a street, 20.2 m deep, with a catenary over it |
 | **the sky** | towering cumulus with lit rims, deep cyan at the zenith | a flat band with one soft white smear |
 | **the AC** | a box with a fan grille and louvres **on the outside wall, in view** | a small block on the yard, only visible if you walk to the far side of the room |
@@ -227,7 +227,7 @@ to 66 and the check called a correctly lit room "a hole". It now asks the picker
 is the same fix R5's window probe needed: **measure the surface, not the rectangle.** Floor mean 70.2, spread
 46.2 luma.
 
-### R7 — the light is a solid, not a gradient — **IN PROGRESS**
+### R7 — the light is a solid, not a gradient — **DONE**
 
 R1–R6 fixed what is in the frame and what is on the glass. They did not fix what the light *does*, and the
 table's first row is still the worst one: *"the whole frame is in sunlight or in graded shade"* against
@@ -272,18 +272,46 @@ of the reference's fourth row and it survives every rung above because none of t
   the architrave's reveal and the skirting's top edge become edges the new term can fall across. No new object
   and no new state: it is how the surfaces the room already has are finished.
 
-**Gate.** `tools/check-light.mjs`, on the frame, and it must fail before the change:
+**Gate.** `tools/check-light.mjs` (8 clauses). It was written first and failed 4 of them against the tree it
+was written for — the walls at 1.19:1, non-monotone, the ceiling at 4.1, the room at 2.7:1 — and passes now
+at 2.52:1, monotone in every step, 12.3 and 6.3:1. The last two clauses are the ones that keep it honest:
+closing the cloth 55 % must take light off the wall beside the window (44 % of it, measured), so the patch is
+the light's and not a texture's; and the solar row must still be the kernel's 1440 W, so a renderer may not
+move a number the physics is answerable for.
 
-  * the walls' luma across the room is **at least 1.8:1** from the near third to the far third, and is
-    *monotone* in distance from the aperture — a bright near wall is not allowed to come from a hot spot
-    somewhere else;
-  * the ceiling's own spread rises from 4.1 luma to **at least 12** — the joists must be lit, not coloured;
-  * the room's overall range across walls, ceiling and floor reaches **6:1**, against the reference's 9:1 and
-    today's 2.7:1 (peak 171 on the floor against 63.8 on the far wall);
-  * the patch on the floor keeps its shape and its position when the curtain is closed partway — the light
-    moves with the cloth, it is not re-shaded by hand;
-  * and the instrument's own numbers do not move: this rung changes where light lands in the picture, not one
-    watt in the kernel.
+**As built, and the four things that were wrong on the way.** The fill was gated on `n.y > 0.5`, so vertical
+surfaces collected nothing and a constant ambient set every wall. That is fixed by three terms, each derived
+rather than tuned: the sunlit patch as a source (traced from the aperture along the sun, its extent the
+aperture's own at the solar slope), the window as an **area** light — its area over `PI d² + area`, which is
+the form factor and which saturates near the opening instead of running away — and the jamb as **diffuse**
+rather than a spotlight, `0.42 + 0.58 cos`, because a wall beside an opening is lit by the bright reveal and
+not by a square-on cosine that goes to zero exactly where the wall is parallel to the glass.
+
+1. *Adding light everywhere made the room flatter.* A flat gain on the form factor took the near wall 85 → 87.5
+   and the far wall 63.8 → 70.2: the room got brighter and the **ratio fell**, 1.33 → 1.25. Light added
+   everywhere is the ambient with more arithmetic. What had to grow was the *difference*, which meant the
+   ambient coming down (1.34 → 0.86) so the window's light could be the difference.
+2. *The far wall was pinned at 64 no matter what the window did* — it moved by tenths while the term meant to
+   light it changed by a factor of four. That is what an ambient-dominated surface looks like, and it is why
+   the fix is a balance rather than a brightness.
+3. *The gate was pooling three walls into one series.* The 2 m bin came out brighter than the 1 m bin on a
+   frame where both walls fell away from the window: the bins were mixing the side walls (which have a distance
+   to walk) with the window wall and the wall behind (which do not). It measures each side wall's own series
+   now, and the lesson is the one R6 already paid for — measure the surface, not the rectangle.
+4. *The room's "range" was a mean.* The mean of every wall pixel is the value of the room's **middle** and
+   cannot see a room that is half sunlit plaster and half grey corner. It is a 5th-to-95th percentile now,
+   which is the measure the reference's own 9:1 is stated in.
+
+The ceiling needed one more idea to hold a shadow: its joist bands were a colour, and the well between boards
+is now a geometry — 40 mm deep, its own shading normal tilted into it, its floor darker, and its mouth scaled
+by how square-on it is to the aperture. That took its spread from 4.1 to 12.3 luma.
+
+**What it cost elsewhere.** `check-room`'s floor mean went 70.2 → 67.5 while its spread went 46.2 → 54.3 — a
+floor that lost even wash and gained a sunbeam and a shadow — so its mean-only threshold, which was always a
+proxy for contrast, now says what it meant. `check-instrument` counted "panel" as dark and *within 14 levels
+of neutral*, and a room with a dark side is dark: 18.7 % of the shut panel's rectangle read as panel, all of
+it correctly shaded ceiling. The room's shadow is never neutral — its ambient is the timber, so dark pixels
+peak at 6–8 levels of channel spread while the overlay is under 4 — and the band is 5 now, reading 1.4 %.
 
 ## 3. What this plan deliberately does not do
 
