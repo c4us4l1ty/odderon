@@ -30,12 +30,17 @@ Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`arti
 | **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | a desk, a lamp, a fuse box |
 | **the frame itself** | no HUD at all | ~~a 340 px panel down the left side, and a 51-button instrument list below it~~ — **R6**: at rest, no panel and no button on the glass |
 
-**THE AC REGRESSION IS FIXED, IN THE FIRST INCREMENT (R1, this branch).** The unit now hangs on the outside
-face of the window wall, right of the opening, 2.15–2.75 m × 0.90–1.45 m — and that rectangle is *measured*,
-not chosen: sweeping every standing position in the room and every ray through the aperture, the wall right of
-the window (below the sill) is the part any eye inside can see, and the left third and everything above the
-window are hidden by the wall itself from every reachable angle. It reads as an AC now too — a polar grille
-of rings and spokes with a fan that turns at the kernel's part load — rather than as corrugation.
+**THE AC REGRESSION IS FIXED, IN THE FIRST INCREMENT (R1, this branch).** The unit hangs on the outside
+face of the window wall, straddling its right jamb at 1.62–2.22 m × 0.90–1.45 m. It reads as an AC — a polar
+grille of rings and spokes with a fan that turns at the kernel's part load — rather than as corrugation.
+
+**THE RECTANGLE ABOVE WAS WRONG, AND THE GATE LET IT THROUGH.** R1 first placed it at 2.15–2.75 m, entirely
+outboard of the right jamb, and this paragraph described that rectangle as *measured* because the sweep had
+been run — but the sweep was only ever asked whether **any** view named the unit, and the answer was 5 of
+20160, 0.02 %. A rectangle that a person cannot turn to face is not a measured placement; it is the reach
+gate's floor, which was "more than zero". The end-to-end pass caught it, the floor is now 20 rays, and the
+unit straddles the jamb: **47 of 20160**. The lesson is the one this document keeps re-learning, one level up:
+**a gate with no floor certifies a placement nobody can see.**
 
 The deeper finding is the one to keep: **the room's own gate could not see it.** `check-scene.mjs` proved the
 manifest covered the id, and the id had laws, a consequence and an owner. None of that asks whether a person
