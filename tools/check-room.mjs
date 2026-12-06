@@ -343,6 +343,13 @@ try {
         return x.getImageData(0, 0, img.width, img.height).data;
       };
       const [A, B] = await Promise.all([load(openB64), load(shutB64)]);
+      // WHAT COUNTS AS "THE VIEW". Everything the glass can show, by the manifest's names: the sky's own
+      // outside-ground, the street R5 put there, and the condenser hanging on the wall. The cloth is included
+      // because a pixel it covers IS in the opening -- that is what makes this a test of blocking.
+      const OUTSIDE = new Set([
+        "outside-ground", "street-ground", "street-poles", "street-wire", "terrace", "terrace-roof",
+        "ac-condenser",
+      ]);
       const P = px(A);
       const Q = px(B);
       const W = A.width;
@@ -393,7 +400,17 @@ try {
           const d = Math.abs(L(P, i) - L(Q, i));
           const lp = L(P, i);
           if (lp > 120) bright++;
-          if (lp > 110 && P[i + 2] > P[i] + 8) {
+          // IS THIS PIXEL THE OPENING? Ask the picker, do not infer it from the colour.
+          //
+          // R5 put a STREET behind the glass, and this line had been finding the window by "bright and
+          // sky-coloured" -- which is now a description of the terrace's pale parapet and the far pavement, not
+          // of the opening. Measured with the curtain down: 2760 pixels matched the colour rule, only 446 of
+          // them were in the aperture at all, and the check reported that nothing had blocked the light on a
+          // frame where the cloth covered the whole pane. The rule is the same one `check-street` uses -- the
+          // page's own picker, sampled on the same grid -- so what is measured is the surface that is actually
+          // there. Anything past the glass counts: the street is as much "the view" as the sky was.
+          const h = window.__helicity.pick(x, y, W, H);
+          if (h && (OUTSIDE.has(h.id) || h.id === "curtain")) {
             winN++;
             if (Math.abs(lp - L(Q, i)) > 15) winChanged++;
           }
@@ -590,7 +607,7 @@ try {
     const o = window.__helicity, cv = document.getElementById("gl");
     const note = document.getElementById("note");
     const out = {};
-    for (const id of ["desk", "ceiling", "floor", "wall"]) {
+    for (const id of ["desk", "ceiling", "floor", "walls"]) {
       let aim = null;
       outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.5; pitch <= 0.5; pitch += 0.05) {
         o.walker.yaw = yaw; o.walker.pitch = pitch;

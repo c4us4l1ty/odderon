@@ -187,7 +187,12 @@ try {
 
   // The one that matters: nothing behind the eye. The ceiling plane used to return t = -7.7 for a
   // downward ray, so the nearest hit under a floor-facing crosshair was a ceiling over the player's head.
-  if (aims.throughWindow === null || aims.throughWindow === "outside-ground") {
+  //
+  // "NOT AN INTERIOR SURFACE" IS THE ASSERTION, and since R5 the street is what is out there: a ray through the
+  // open window names the terrace or the road, which is correct and is the whole point of the rung. This line
+  // used to insist on null or 'outside-ground' and called a working street a pick behind the eye.
+  const OUTSIDE = ["outside-ground", "street-ground", "terrace", "terrace-roof", "street-poles", "street-wire"];
+  if (aims.throughWindow === null || OUTSIDE.includes(aims.throughWindow)) {
     ok(`a ray leaving through the window names ${JSON.stringify(aims.throughWindow)}, not an interior surface`);
   } else {
     fail(`a ray leaving through the window named ${JSON.stringify(aims.throughWindow)} -- a pick behind the eye`);
@@ -206,7 +211,7 @@ try {
     window.__helicity.setCurtain(false);
     return { open: open && open.id, closed: closed && closed.id };
   });
-  if (curtain.open === null || curtain.open === "outside-ground" || curtain.open === "wall") {
+  if (curtain.open === null || OUTSIDE.includes(curtain.open) || curtain.open === "walls") {
     ok(`with the curtain open the window is a hole (picked ${JSON.stringify(curtain.open)})`);
   } else {
     fail(`with the curtain open the picker found ${JSON.stringify(curtain.open)} in the opening`);

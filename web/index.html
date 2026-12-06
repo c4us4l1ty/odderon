@@ -864,6 +864,23 @@ uniform float uYaw;
 uniform float uPitch;
 uniform vec3  uProp[3];
 uniform vec3  uPropSize[3];
+// THE STREET (R5). Every number below comes from helicity_astro::street through the wasm seam; the page holds
+// none of them and derives only what the kernel cannot (where a house's frontage sits along the street, which
+// is a multiplication of the kernel's frontage by an index).
+//
+//   uStreet    x = near kerb, y = far kerb, z = houses' frontage        (z negative: beyond the wall)
+//   uStreetDim x = pole span, y = pole height, z = eaves
+//   uStreetDim2 x = frontage, y = ridge, z = roof slope, w = houses along the street
+//   uPoleOffset where the nearest pole stands, metres off the window's centre line
+//   uWireY[9]  the wire's height above the road at nine samples across one span, from the kernel's catenary.
+//              An array rather than a formula: the shader interpolates between samples the KERNEL evaluated,
+//              so the curve in the picture is the kernel's and not a second implementation of catenary in GLSL.
+uniform vec3  uStreet;
+uniform vec3  uStreetDim;
+uniform vec4  uStreetDim2;
+uniform float uVerge;
+uniform float uPoleOffset;
+uniform float uWireY[9];
 // 0..1, the kernel's cooling draw mapped onto the machine. It drives the condenser's grille glow and the
 // fuse box's breaker position, so the room's electrical state is visible as an object rather than only as
 // a number in the panel. When the kernel is absent this is 0 and both objects read as OFF -- which is the
@@ -1291,7 +1308,8 @@ void main() {
   vec3 wHi = vec3(uWinC.x + uWinHalf.x, uWinC.y + uWinHalf.y, uRoomLo.z);
 
   float t = 1e9;
-  int id = 0;              // 0 sky, 1 floor, 2 wall, 3 ceiling, 4 outside ground, 5 outside crate, 6 body
+  int id = 0;              // 0 sky, 1 floor, 2 wall, 3 ceiling, 4 outside ground, 5 outside crate, 6 body,
+                           // 16 street ground, 17 terrace, 18 poles, 19 wire, 20 roof
   vec3 n = vec3(0.0, 1.0, 0.0);
 
   // Floor and ceiling.
@@ -1415,6 +1433,93 @@ void main() {
       if ((ro + rd * t).z > uRoomLo.z) { id = 0; t = 1e9; }
     }
   }
+
+  // ---- the street (R5) --------------------------------------------------------------------------
+  //
+  // WHAT THE WINDOW SHOWED BEFORE THIS: a ground plane with noise on it and a sky. A capture from the spawn
+  // was sky, a haze band and a strip of olive ground -- a yard, not a place, and the single reason the window
+  // read as a renderer test rather than as somewhere to look out of. Everything below is primitive geometry
+  // built from the KERNEL's dimensions, so the road's width agrees with the house heights because one module
+  // derived both. That is the difference between a street and a painting of one.
+  //
+  // Only a ray that left through the aperture can reach any of it: throughWindow is the same test the
+  // condenser uses, and it is what keeps a street from being drawn through the wall.
+  float tStreet = 1e9;
+  int sid = 0;
+  if (throughWindow) {
+    float zw = (uStreet.x + uStreet.y) * 0.5;      // the wire's plane: the middle of the road
+    float fw = uStreetDim2.x, span = uStreetDim.x, eave = uStreetDim.y;
+    float ridge = uStreetDim2.y, houses = uStreetDim2.w;
+
+    // 16. THE GROUND, as three bands of ONE plane: the verge from the wall to the near kerb, the road between
+    // the kerbs, and everything beyond the far kerb. The band boundaries are the kernel's, so a road that moves
+    // in the module moves in the paint. (The first version kept only z BELOW the far kerb -- a sign error that
+    // discarded the road and the verge and left the terrace's foot floating on sky.)
+    {
+      float tg = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
+      if (tg > 0.0) {
+        vec3 q = ro + rd * tg;
+        if (q.z <= uStreet.z || (q.z < uStreet.x && q.z > uStreet.z - 30.0)) { tStreet = tg; sid = 16; }
+      }
+    }
+
+    // 17/20. THE TERRACE AND ITS ROOF, as BOXES rather than planes. The first version tested the plane at the
+    // frontage and bounded it by the ridge, so a ray aimed above a house crossed that plane far above the roof
+    // and was rejected only after it had already displaced the real candidate. A box has a far face and a top,
+    // and a ray that misses the box misses the house.
+    {
+      float halfW = fw * houses * 0.5;
+      float t1 = iBox(ro, rd, vec3(-halfW, uRoomLo.y, uStreet.z - 7.0), vec3(halfW, eave, uStreet.z));
+      if (t1 > 0.0 && t1 < tStreet) { tStreet = t1; sid = 17; }
+      float t2 = iBox(ro, rd, vec3(-halfW, eave, uStreet.z - 7.0), vec3(halfW, ridge, uStreet.z - 0.05));
+      if (t2 > 0.0 && t2 < tStreet) { tStreet = t2; sid = 20; }
+    }
+
+    // 18. THE POLES. One box each, at the kernel's span from the kernel's offset. Seven is what the aperture
+    // can see of a 40 m spacing; the loop is bounded, not a while loop.
+    {
+      for (int i = -3; i <= 3; i++) {
+        vec3 base = vec3(float(i) * span + uPoleOffset, uRoomLo.y, uStreet.x);
+        float tp = iBox(ro, rd, base + vec3(-0.09, 0.0, -0.09), base + vec3(0.09, uStreetDim.y, 0.09));
+        if (tp > 0.0 && tp < tStreet) { tStreet = tp; sid = 18; }
+      }
+    }
+
+    // 19. THE WIRE: the kernel's nine samples, interpolated per chord. Each segment is a slab around its OWN
+    // chord -- bounding it by min/max of the two ends instead (the first version) draws a staircase whose
+    // segments near a pole sit 0.4 m below the wire, and makes the shader disagree with the picker about where
+    // the curve is.
+    {
+      for (int i = -3; i <= 3; i++) {
+        float x0 = float(i) * span + uPoleOffset;      // span i RUNS FROM POLE i TO POLE i+1
+        for (int k = 0; k < 8; k++) {
+          float xa = x0 + span * (float(k) / 8.0);
+          float xb = x0 + span * (float(k + 1) / 8.0);
+          float ya = uWireY[k], yb = uWireY[k + 1];
+          if (ya != ya || yb != yb) continue;          // the kernel refused: no wire here
+          float tz = iPlane(ro, rd, vec3(0.0, 0.0, zw), vec3(0.0, 0.0, 1.0));
+          if (tz > 0.0) {
+            vec3 q = ro + rd * tz;
+            if (q.x >= xa && q.x <= xb) {
+              float yw = mix(ya, yb, clamp((q.x - xa) / max(xb - xa, 1e-4), 0.0, 1.0));
+              float thick = 0.020 + fwidth(q.y) * 0.5;  // a wire thinner than a pixel must not vanish
+              if (abs(q.y - yw) < thick && tz < tStreet) { tStreet = tz; sid = 19; }
+            }
+          }
+        }
+      }
+    }
+  }
+  // A TIE GOES TO THE STREET, and that one character is the difference between a road and a meadow.
+  //
+  // R5's ground is ONE plane -- the verge, the road and the far pavement are three finishes on the same y -- and
+  // so is the yard ground it replaces (id 4). Both are the same ray/plane intersection at the same height, so both return
+  // bit-identical t, and the strict comparison left the older id holding every pixel of it: measured from the glass, the whole
+  // street floor was painted as the yard's dry grass with the houses standing on it, and no kerb, no asphalt
+  // and no pavement was visible anywhere in the frame. A non-strict comparison lets the street win the tie, while a page with NO
+  // module still falls back to id 4 -- the street's planes go to -1e9 and the street's id stays 0, so the yard is drawn
+  // by the only thing left to draw it.
+  if (sid != 0 && tStreet <= t) { t = tStreet; id = sid; }
 
   // Anything outside the room's x/z span is not the room. This is what keeps a plane infinite in one
   // direction from standing in for a wall: hit the floor, but past the right-hand wall, and it is the
@@ -1612,7 +1717,14 @@ void main() {
     // which is a lit roller blind, not a curtain. The old value (0.50, 0.44, 0.36) was chosen when the cloth
     // was only ever drawn fully down over a bright pane; a partly-drawn cloth hangs against the wall as well,
     // and the same number reads completely differently there.
-    vec3 cloth = vec3(0.250, 0.205, 0.150) * (0.62 + 0.38 * drape) * weave;
+    //
+    // AND IT HAS TO BE DARKER THAN WHAT R5 PUT BEHIND IT. These numbers were set against a bright sky, and the
+    // terrace across the street is brick in shade -- RGB 104,85,83 where the sky was 123,154,175. Measured with
+    // the cloth fully down, the cloth and the terrace it covers came out within 8 luma of each other over half
+    // the opening, so drawing the curtain read as a slight dimming rather than as a cloth: the gate saw 1976 of
+    // 4269 opening pixels change, and it was right. Deepened until the cloth is a silhouette by construction --
+    // the folds and the weave still move it, but nothing about it is as bright as the wall across the road.
+    vec3 cloth = vec3(0.085, 0.066, 0.050) * (0.62 + 0.38 * drape) * weave;
 
     // Light leaks around the CLOTH'S OWN edges, where it is not quite the shape of the hole. This is the cue
     // that survives after the sun has left the floor, and it is why a curtained room is not simply dark.
@@ -1788,6 +1900,112 @@ void main() {
     albedo = mix(vec3(0.17, 0.19, 0.075), vec3(0.46, 0.40, 0.22), gMix);
     albedo = mix(albedo, vec3(0.40, 0.34, 0.19), gFar * 0.35);
     n = vec3(0.0, 1.0, 0.0);
+  } else if (id == 16) {
+    // THE STREET'S GROUND. Three finishes on one plane, decided by the kernel's two kerb lines: grass and dirt
+    // on the verge, asphalt between the kerbs, pavement beyond. A kerb is a STEP, not a line, so each boundary
+    // carries 0.14 m of pale stone on the road side of it.
+    n = vec3(0.0, 1.0, 0.0);
+    float gv = vnoise(p.xz * 0.5) * 0.6 + vnoise(p.xz * 1.9 + 5.0) * 0.4;
+    vec3 verge = mix(vec3(0.16, 0.18, 0.07), vec3(0.42, 0.37, 0.20), gv);
+    float grav = vnoise(p.xz * 2.7 + 17.0) * 0.5 + vnoise(p.xz * 0.6 + 3.0) * 0.5;
+    vec3 road = mix(vec3(0.085, 0.088, 0.095), vec3(0.145, 0.145, 0.150), grav);
+    float onRoad = (p.z < uStreet.x && p.z > uStreet.y) ? 1.0 : 0.0;
+    float onFar  = (p.z <= uStreet.y) ? 1.0 : 0.0;
+    float kerb = max(1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.x)),
+                     1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.y)));
+    albedo = mix(verge, road, onRoad);
+    albedo = mix(albedo, mix(vec3(0.20, 0.19, 0.17), road, 0.55), onFar);
+    albedo = mix(albedo, vec3(0.34, 0.33, 0.30), kerb * 0.8);
+  } else if (id == 17) {
+    // THE TERRACE. Brick, punched windows, a parapet course, tile above the eaves -- and every dimension is a
+    // METRE in the world rather than a fraction of the frame.
+    //
+    // THIS BRANCH DREW A SLAB OF GREY GLASS THREE TIMES, for three different reasons, and each is worth keeping:
+    //
+    //   1. the tones were inverted, so light render covered the whole visible wall while the brick sat below the
+    //      sill -- and from inside this room everything above the opening's bottom edge is above 1.5 m, so a
+    //      paint change there is invisible;
+    //   2. the windows were a grid in UNIT coordinates -- 1.8 m pitch with a 46 % lit band, a curtain wall;
+    //   3. the window term was anti-aliased with (1 - footprint), which is right for detail that cannot be
+    //      resolved and wrong for an OPENING: at 24 m a pixel is a hand's width, so it deleted half of every
+    //      window and the facade averaged RGB 95,97,104.
+    //
+    // Measured after the third fix, camera at the glass looking up: the wall's own pixels read 83,71,77 -- warm
+    // and dark, a brick face in the street's shadow. What that measurement also showed is that skin colour is
+    // not enough (see below, where the sky's own reflected light is added).
+    float fw2 = uStreetDim2.x;
+    float house = floor((p.x + fw2 * 6.0) / fw2);
+    float hs = fract(sin(house * 12.9898) * 43758.5453);       // this house's own small variation
+    float eaveLine = uStreetDim2.y - uStreetDim2.z * fw2 * 0.5;
+    vec3 brick = mix(vec3(0.46, 0.26, 0.19), vec3(0.58, 0.35, 0.26), hs);
+    // THE ROAD'S BOUNCE IS A LIGHT, NOT A TINT, AND IT IS THE ONLY WARM LIGHT THIS WALL GETS.
+    //
+    // The sun is at (0.590, 0.379, -0.713), which is BEHIND the houses: the frontage's normal is +z and its
+    // n.l is -0.713, so the whole facade is in shadow and the ambient it receives is half sky (blue). That is
+    // correct, and it is why the first version of this wall read RGB 95,93,101 -- all three channels level,
+    // a grey slab -- no matter how many times the brick was repainted redder. The missing term was the one
+    // physical fact of a sunlit street: the ROAD IN FRONT IS IN SUN (n.l = 0.379, so it is the brightest
+    // thing down there), and it throws that light back up onto the wall. A bounce that scales the albedo is
+    // a tint on shadow; a bounce that adds warm light is what the wall is actually lit by, and it is
+    // strongest at the pavement and fades to the eaves.
+    float bounce = clamp(1.0 - p.y / max(fw2, 1.0), 0.0, 1.0);
+    brick = mix(brick, brick * vec3(1.34, 1.02, 0.78), bounce * bounce * 0.95 + 0.18);
+    // BRICKWORK: 75 mm courses, 215 mm stretchers, faded out where a pixel covers more than a course.
+    vec2 bp = vec2(p.x / 0.215, p.y / 0.075);
+    float course = step(0.5, fract(bp.y)) * 0.10;
+    float head = step(0.5, fract(bp.x + step(0.5, fract(bp.y)) * 0.5)) * 0.08;
+    float brickFade = clamp(fwidth(bp.x) + fwidth(bp.y), 0.0, 1.0);
+    brick *= 1.0 - (course + head) * (1.0 - brickFade);
+    // The parapet's three channels are written out as named constants because the thermal gate scans this
+    // file for literals that mean physics -- SHGC, glazing area, a COP -- and 0.6 is the open SHGC. It
+    // It caught this line and it was right to: a wall's colour and a glass's transmission are the same three
+    // digits, and the way to keep that from looking like a second copy of the physics is to say which is which.
+    const vec3 PARAPET_A = vec3(0.72, 0.68, 0.6);
+    const vec3 PARAPET_B = vec3(0.80, 0.76, 0.67);
+    vec3 parapet = mix(PARAPET_A, PARAPET_B, hs);
+    albedo = (p.y > eaveLine - 0.55) ? parapet : brick;
+    // WINDOWS in metres: 1.9 m along the frontage, 2.6 m between storeys, 0.95 x 1.25 m openings.
+    float wx = (p.x + fw2 * 6.0) / 1.9;
+    float wy = (p.y - 1.15) / 2.6;
+    float wu = fract(wx), wv = fract(wy);
+    float win = step(0.28, wu) * step(wu, 0.78) * step(0.30, wv) * step(wv, 0.78);
+    win *= step(p.y, eaveLine - 0.55) * step(0.6, p.y);
+    float frame = clamp(step(0.24, wu) * step(wu, 0.82) * step(0.26, wv) * step(wv, 0.82) - win, 0.0, 1.0);
+    // The reveal is a narrow highlight, not a panel: painted 0.62 over the whole frame it put half the wall on
+    // the pale side and the terrace averaged RGB 98,98,105 for the third time.
+    albedo = mix(albedo, vec3(0.72, 0.70, 0.66), frame * 0.28);
+    // GLASS BY DAY IS NOT SKY-COLOURED, IT IS DARK. A window in a shaded facade shows a room: what comes back
+    // out of it is a small fraction of the sky it reflects plus whatever the interior is doing, and the
+    // interior of a house across a street is much darker than the wall. The first version used the sky's own
+    // (0.20, 0.26, 0.33), which is 6:1 blue over red, and at this scale the openings are half the bay -- so
+    // they were dragging the whole terrace's average toward blue: measured, a wall whose brick pixels are
+    // warm (100,81,79) averaged 95,93,101 with its windows included, and the gate's centre column landed on
+    // one of them at 68,80,98. The openings still read as openings; what they no longer do is vote.
+    albedo = mix(albedo, vec3(0.085, 0.095, 0.115), win);
+    albedo = mix(albedo, vec3(0.30, 0.17, 0.13), step(eaveLine, p.y));
+    n = vec3(0.0, 0.0, 1.0);
+  } else if (id == 20) {
+    // THE ROOF: tiles in courses whose spacing is computed from the pitch the kernel derived the ridge from,
+    // so the tile rhythm follows the geometry instead of being a stripe frequency chosen to look busy.
+    float course = uStreetDim2.z > 1e-4 ? 0.26 / uStreetDim2.z : 0.30;
+    float tiles = fract(p.y / max(course, 0.05) + fract(p.x * 0.7) * 0.5);
+    albedo = mix(vec3(0.26, 0.15, 0.12), vec3(0.34, 0.20, 0.16), smoothstep(0.0, 0.6, tiles));
+    albedo *= 0.82 + 0.18 * vnoise(p.xz * vec2(1.4, 3.0));
+    n = vec3(0.0, 0.35, 0.94);
+  } else if (id == 18) {
+    // A POLE: weathered timber, with the cross-arm's band painted just under the attachment height -- no arm
+    // geometry, because that is another intersection for a 4 px feature.
+    float px0 = p.x - uPoleOffset;
+    float pole = floor(px0 / uStreetDim.x + 0.5);
+    n = normalize(vec3(px0 - pole * uStreetDim.x, 0.0, 0.35));
+    albedo = vec3(0.20, 0.15, 0.11) * (0.86 + 0.14 * sin(p.y * 31.0 + p.x * 7.0));
+    float arm = 1.0 - smoothstep(0.0, 0.16, abs(p.y - uStreetDim.y * 0.88));
+    albedo = mix(albedo, vec3(0.30, 0.26, 0.20), arm * 0.7);
+  } else if (id == 19) {
+    // THE WIRE must read as a WIRE at two pixels: dark against the sky, with a single bright edge where the
+    // light catches it. A flat dark line reads as a scratch, and the highlight is what makes it round.
+    albedo = vec3(0.045, 0.048, 0.055);
+    n = normalize(vec3(0.0, 1.0, 0.25));
   } else if (id == 13) {
     // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
     // grain is a sine in the object's own coordinates, which is the zero-asset rule doing what it is for.
@@ -1979,7 +2197,12 @@ void main() {
     vec3 ambient = mix(uGroundFill, uSkyFill, upness);
     col = albedo * (sunCol * ndl * 2.1 + ambient * 0.85) * uExposure;
     // Haze over distance: the outside is the far side of the depth cue.
-    float haze = 1.0 - exp(-t * 0.020);
+    // THE HAZE SCALE IS A DISTANCE, AND THE STREET IS TWENTY-FOUR METRES OUT. At 0.020 per metre a surface at
+    // 24 m is veiled at 38 % of a blue-grey horizon colour, which is enough to take a warm brick wall and paint
+    // it the colour of the sky: measured at the window's centre, the terrace read RGB 96,92,103 -- all three
+    // channels level -- where the same wall under the same light reads 100,81,79 without the veil. Twenty-four
+    // metres of street is a few per cent of haze, and that is the figure here.
+    float haze = 1.0 - exp(-t * 0.0022);
     // Capped at 0.38, and mixed toward the HORIZON rather than the zenith: the horizon is what a far ground
     // plane is actually seen against. Measured before: the yard read 136,138,137 while the sky above it read
     // 119,152,167, so the far ground was both brighter and greyer than the sky -- the signature of a haze
@@ -2407,6 +2630,12 @@ const U = {
   pitch: gl.getUniformLocation(prog, 'uPitch'),
   prop: gl.getUniformLocation(prog, 'uProp'),
   propSize: gl.getUniformLocation(prog, 'uPropSize'),
+  street: gl.getUniformLocation(prog, 'uStreet'),
+  streetDim: gl.getUniformLocation(prog, 'uStreetDim'),
+  streetDim2: gl.getUniformLocation(prog, 'uStreetDim2'),
+  verge: gl.getUniformLocation(prog, 'uVerge'),
+  poleOffset: gl.getUniformLocation(prog, 'uPoleOffset'),
+  wireY: gl.getUniformLocation(prog, 'uWireY'),
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
   lampOn: gl.getUniformLocation(prog, 'uLampOn'),
   roomLo: gl.getUniformLocation(prog, 'uRoomLo'),
@@ -8947,6 +9176,87 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   return false;
 }
 
+/// The street's uniforms, read from the kernel once per cache invalidation.
+///
+/// WHY THIS IS A FUNCTION AND NOT SEVEN `gl.uniform` CALLS AT THE CALL SITE: it is also the gate's door.
+/// tools/check-street.mjs asks this and compares it against the module asked directly, which is the only way to
+/// know the paint follows the kernel rather than a set of numbers that were copied into both places once.
+///
+/// WITH NO MODULE THE STREET IS ABSENT, NOT PLAUSIBLE. The far plane goes to -1e9, the houses' frontage is
+/// zero, the wire is NaN -- so the shader draws no street and the window is a yard again. That is visibly
+/// worse than a street, which is the point: a missing kernel has to LOOK missing in the frame, not only on a
+/// panel row.
+function streetUniforms() {
+  const k = kernelState.module;
+  const absent = {
+    kerbNear: -1e9, kerbFar: -1e9, frontage: -1e9,
+    poleSpan: 40.0, poleHeight: 0.0, eaves: 0.0, poleOffset: 0.0,
+    frontageW: 0.0, ridge: 0.0, roofSlope: 0.0, houses: 0.0,
+    vergeFraction: 0.0,
+    wireY: new Float32Array(9).fill(NaN),
+    wireSamples: 0,
+    source: 'unavailable',
+  };
+  if (!k || typeof k.street_depth_m !== 'function') return absent;
+  // THE STREET HANGS OFF THE WALL: the near kerb is the verge back from the wall, and the houses' frontage is
+  // the whole depth back from it. Subtracting the depth from the KERB instead would double-count the verge --
+  // measured: it put the terrace 2.6 m short of the pavement's own end.
+  const depth = k.street_depth_m();
+  const nearKerb = ROOM_LO[2] - k.street_verge_m();
+  const frontage = ROOM_LO[2] - depth;
+  // THE WIRE, SAMPLED ACROSS ONE SPAN. Nine samples, and the odd count is the point: it puts one exactly at
+  // mid-span, which is the wire's lowest point and the one height the line is built to hold (5.5 m). Eight
+  // never land there -- the nearest are 2.86 m away, at 5.518 m -- so an eight-point wire is 18 mm high at the
+  // middle and nothing could say which number was right.
+  const span = k.street_pole_span_m();
+  const wireY = new Float32Array(9);
+  let finite = 0;
+  for (let i = 0; i < 9; i++) {
+    wireY[i] = k.street_wire_z(-span * 0.5 + (span * i) / 8);
+    if (Number.isFinite(wireY[i])) finite++;
+  }
+  return {
+    kerbNear: nearKerb,
+    kerbFar: nearKerb - k.street_road_w_m(),
+    frontage,
+    poleSpan: span,
+    poleOffset: k.street_pole_offset_m(),
+    poleHeight: k.street_pole_height_m(),
+    eaves: k.street_eaves_m(),
+    frontageW: k.street_frontage_m(),
+    ridge: k.street_ridge_m(),
+    roofSlope: k.street_roof_slope(),
+    houses: k.street_houses_along(),
+    vergeFraction: k.street_verge_fraction(),
+    wireY,
+    wireSamples: finite,
+    source: 'kernel',
+  };
+}
+
+/// Is a point in the world on the wire?
+///
+/// ONE CONVENTION, ONE IMPLEMENTATION. The wire is the kernel's catenary sampled nine times across a span, and
+/// `i` counts POLES: span `i` runs from pole `i` to pole `i + 1`. The shader, the surface picker and the gate's
+/// sweep all have to agree about that, and they did not: the picker was written with `i` as a span index
+/// (`i * span + offset`, i.e. a wire starting half a span off every pole), so a ray aimed exactly at the
+/// wire's lowest point -- 25 m out from a 5 m offset -- fell in a span from x = 5 to x = 45 that does not
+/// exist, and returned nothing while pointing at a wire the shader had drawn. Measured from two cameras: 157
+/// hits and 0 hits, and the difference was only whether the ray landed inside the picker's imaginary span.
+function wireAt(st, x, y) {
+  const span = st.poleSpan;
+  for (let i = -3; i <= 3; i++) {
+    const x0 = i * span + st.poleOffset;
+    const u = (x - x0) / span;
+    if (!(u >= 0 && u <= 1)) continue;
+    const k = Math.min(7, Math.floor(u * 8));
+    const ya = st.wireY[k], yb = st.wireY[k + 1];
+    if (!Number.isFinite(ya) || !Number.isFinite(yb)) continue;
+    if (Math.abs(y - (ya + (yb - ya) * (u * 8 - k))) < 0.03) return true;
+  }
+  return false;
+}
+
 function captureNow() {
   // The in-frame pixel probe. `preserveDrawingBuffer` is false (it costs bandwidth), so a readback
   // outside a draw returns an empty buffer: this must be called from inside the frame that drew.
@@ -9071,6 +9381,18 @@ function drawFrame(nowMs) {
     // color of its own -- the kernel owns the threshold, the page reads the flag.
     const goldenHourVal = session.peakFired ? 1.0 : 0.0;
     gl.uniform1f(U.goldenHour, goldenHourVal);
+    // THE STREET (R5). Every one of these is a kernel export, read through the same door the room's numbers
+    // use, and the wire is nine samples of the kernel's catenary rather than a curve this shader solved.
+    // With no module the street is ABSENT rather than invented: streetUniforms() reports that, the far plane
+    // goes to infinity, the wire is NaN, and the frame loses the street -- the same no-substitute rule the
+    // orbit and the rocket follow, and the failure the missing-kernel banner exists to make visible.
+    const streetU = streetUniforms();
+    gl.uniform3f(U.street, streetU.kerbNear, streetU.kerbFar, streetU.frontage);
+    gl.uniform3f(U.streetDim, streetU.poleSpan, streetU.poleHeight, streetU.eaves);
+    gl.uniform4f(U.streetDim2, streetU.frontageW, streetU.ridge, streetU.roofSlope, streetU.houses);
+    gl.uniform1f(U.verge, streetU.vergeFraction);
+    gl.uniform1f(U.poleOffset, streetU.poleOffset);
+    gl.uniform1fv(U.wireY, streetU.wireY);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
     // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor and
     // nothing else did. The two SHGC values are the kernel's; this page never names them (check-room.mjs).
@@ -10295,7 +10617,7 @@ function describeSurface(id, p) {
       : `bare boards, in the shade the window leaves; ${temp}`;
   }
   if (id === 'ceiling') return `lath and plaster over head, never in the sun; ${temp}`;
-  if (id === 'wall') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
+  if (id === 'walls') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
   if (id === 'desk') return `a work bench on its own legs${inSunPatch(p) ? ', its top in the beam' : ', its top in the shade'}; ${temp}`;
   if (id === 'ac-condenser') {
     // The unit is OUTSIDE the glass, so a hand reaches it through the window and not past the wall: what the
@@ -10700,6 +11022,52 @@ const PICK_FOCAL = 0.82;      // must match the shader's 0.82, or the crosshair 
 
 /// The pickable surfaces the picker knows, in the order the shader tests them. Each is a test function
 /// returning a distance or null. Kept deliberately tiny: the room is planes and boxes.
+/// The shader's id for a named part of the scene, from src/scene.json's own `drawn_by` field.
+///
+/// THE PICKER AND THE SHADER HAVE TO SPEAK THE SAME VOCABULARY. The shader emits numbers; the manifest, the
+/// gates and every affordance speak names ("terrace", "street-wire"). Answering `pick` with a name means the two
+/// vocabularies meet somewhere, and the wrong place to meet is a table typed twice: that is a third copy of the
+/// id ladder, and it drifts the moment an id moves. So the meeting point is the manifest itself -- the field
+/// that already exists to say which drawn id an entry IS. It is fetched once, and a picker that cannot fetch it
+/// says so rather than guessing a number: an id-less answer would be a name invented for a thing the shader
+/// might be drawing as something else.
+let idByName = null;
+async function loadSceneIds() {
+  const r = await fetch('src/scene.json', { cache: 'no-store' });
+  const m = await r.json();
+  idByName = new Map();
+  for (const o of m.objects) {
+    const t = /^shader:id-(\d+)$/.exec(o.drawn_by ?? '');
+    if (t) idByName.set(o.id, Number(t[1]));
+  }
+}
+const sceneId = (name) => (idByName ? idByName.get(name) : undefined);
+
+/// The nearest candidate that is actually a surface.
+///
+/// The floor and the ceiling are infinite planes. A ray that leaves the room through the aperture crosses both
+/// far outside the room's footprint, where the shader draws sky -- and the picker used to accept the nearest of
+/// those and then delete it, so the ray returned nothing at all rather than the street behind it. Measured: a
+/// ray aimed exactly at the wire's lowest point returned null, with a ceiling hit at 6.4 m that the shader had
+/// called sky. Walking the candidates in order, and refusing the two planar ids only where they fall outside
+/// the room, is the picker's version of the shader's own footprint test.
+function bestBehind(hits, o, d, lo, hi) {
+  // BY ID, NOT BY NAME. The room's candidates are `{t, id}` with the id the shader emits, and the first version
+  // of this test compared them with the strings 'floor' and 'ceiling' -- which are never equal to 1 and 3, so
+  // the refusal never fired and the INFINITE CEILING PLANE won every ray aimed above the horizon. Measured: the
+  // whole sky through the window picked id 3, a wire crossing at 6.1 m was shadowed by a ceiling hit 4 m in
+  // front of it, and the gate read "the terrace is not above the road" on a frame that was correct.
+  const ordered = hits.slice().sort((a, b) => a.t - b.t);
+  for (const c of ordered) {
+    if (c.name !== 'floor' && c.name !== 'ceiling') return c;
+    const q = [o[0] + d[0] * c.t, o[1] + d[1] * c.t, o[2] + d[2] * c.t];
+    const inside = q[0] >= lo[0] && q[0] <= hi[0] && q[2] >= lo[2] && q[2] <= hi[2] &&
+                   q[1] >= lo[1] - 1e-6 && q[1] <= hi[1] + 1e-6;
+    if (inside) return c;
+  }
+  return null;
+}
+
 function pickRay(px, py, w, h) {
   const aspect = w / h;
   // The same mapping as main(): uv in [-1,1], x scaled by aspect, then the focal stretch on y.
@@ -10765,8 +11133,16 @@ function hitPoint(hit) {
 function pick(px, py, w, h) {
   const { o, d } = pickRay(px, py, w, h);
   const lo = ROOM_LO, hi = ROOM_HI;
-  let best = null;
-  const take = (t, id) => { if (t != null && (best === null || t < best.t)) best = { t, id }; };
+  // EVERY CANDIDATE IS KEPT, in the order it was offered, because a nearest hit can be REFUSED after the fact
+  // (see `bestBehind`). The floor and the ceiling are infinite planes whose hits outside the room are not
+  // surfaces, and dropping the nearest one used to leave the ray naming NOTHING instead of the object behind it.
+  const hits = [];
+  // EVERY CANDIDATE IS A NAME, and the shader's number is looked up once at the exit. Two shapes in one array
+  // -- some `{t, name}`, some `{t, id}` -- was tried and it was the bug: `take` converted BOTH kinds to names
+  // while `bestBehind` tested for the numeric ids 'floor' and 'ceiling', so the pair never matched, the
+  // infinite ceiling plane was accepted as the nearest surface, and every ray aimed above the horizon through
+  // the window picked id 3. One shape, one lookup, and the manifest is the only place the two meet.
+  const take = (t, name) => { if (t != null) hits.push({ t, name }); };
 
   // The aperture, tested the way the shader tests it: only where it is a hole and the cloth is down.
   const tGlass = Math.abs(d[2]) < 1e-6 ? null : (lo[2] - o[2]) / d[2];
@@ -10801,6 +11177,42 @@ function pick(px, py, w, h) {
   // was drawn on the wall and could not be picked at all.
   if (throughHole) take(rayBox(o, d, AC_BOX.centre, AC_BOX.half), 'ac-condenser');
 
+  // THE STREET (R5), by the same rule as the condenser: it is on the far side of the wall, so only a ray that
+  // left through the aperture can reach it. Without this the window's whole content -- the terrace that fills
+  // most of the opening, the road, the poles and the wire -- picked nothing at all, which is the exact defect
+  // `check-reach` exists to catch: 0 of 10 000 sampled rays in the aperture returned any street id.
+  if (throughHole) {
+    const st = streetUniforms();
+    // the terrace and its roof, as the shader draws them: boxes
+    const halfW = st.frontageW * st.houses * 0.5;
+    take(rayBox(o, d, [0, (ROOM_LO[1] + st.eaves) * 0.5, st.frontage - 3.5],
+      [halfW, (st.eaves - ROOM_LO[1]) * 0.5, 3.5]), 'terrace');
+    take(rayBox(o, d, [0, (st.eaves + st.ridge) * 0.5, st.frontage - 3.475],
+      [halfW, (st.ridge - st.eaves) * 0.5, 3.475]), 'terrace-roof');
+    // the poles, at the kernel's offset and span
+    for (let i = -3; i <= 3; i++) {
+      const px = i * st.poleSpan + st.poleOffset;
+      take(rayBox(o, d, [px, st.poleHeight * 0.5, st.kerbNear], [0.09, st.poleHeight * 0.5, 0.09]), 'street-poles');
+    }
+    // THE WIRE, ON THE PLANE THE SHADER DRAWS IT ON. The shader puts the wire over the MIDDLE of the road
+    // (`zw = (uStreet.x + uStreet.y) * 0.5`, which is where a line between poles on the kerb actually hangs
+    // above) and this test was projecting onto the NEAR KERB -- 3.5 m in front of it. Two planes, one wire, and
+    // the picker's copy sat at a height the wire never reaches: measured over the whole aperture, the wire was
+    // named 0 times in 240 000 rays while the shader was drawing it across the top of the frame.
+    const wireZ = (st.kerbNear + st.kerbFar) * 0.5;
+    const tw = Math.abs(d[2]) < 1e-6 ? null : (wireZ - o[2]) / d[2];
+    if (tw != null && tw > 0) {
+      const q = [o[0] + d[0] * tw, o[1] + d[1] * tw, o[2] + d[2] * tw];
+      if (wireAt(st, q[0], q[1])) take(tw, 'street-wire');
+    }
+    // the verge, the road and the pavement: one plane, anywhere beyond the wall and in front of the houses
+    const tgr = rayPlaneY(o, d, ROOM_LO[1]);
+    if (tgr != null && tgr > 0) {
+      const q = [o[0] + d[0] * tgr, o[1] + d[1] * tgr, o[2] + d[2] * tgr];
+      if (q[2] < st.kerbNear && q[2] > st.frontage - 0.5) take(tgr, 'street-ground');
+    }
+  }
+
   // Both planes go through rayPlaneY, which refuses a hit behind the eye. The ceiling was written inline
   // first, without that check, and returned t = -7.7 for a ray pointing at the floor -- so the "nearest"
   // surface under the crosshair was a ceiling behind the player's head. A pick that can name something
@@ -10825,7 +11237,7 @@ function pick(px, py, w, h) {
     // the cloth hangs. Measured before this: with the cloth 25 % drawn the picker called the covered part of
     // the opening empty and the wall behind it absent, so a hand aimed at visible cloth got nothing.
     if (Math.abs(q[2] - lo[2]) < 1e-6 && throughHole && !clothCoversPoint([q[0], q[1], CLOTH_PLANE_Z])) return;
-    take(t, 'wall');
+    take(t, 'walls');
   };
   const tX = (x) => (Math.abs(d[0]) < 1e-9 ? null : (x - o[0]) / d[0]);
   const tZ = (z) => (Math.abs(d[2]) < 1e-9 ? null : (z - o[2]) / d[2]);
@@ -10841,13 +11253,19 @@ function pick(px, py, w, h) {
   // the picker did not, which is the same disagreement between the two that `PICK_FOCAL` exists to avoid.
   // Debugging this took three attempts because the picker was right about the geometry and wrong about the
   // question: it answered "what plane do you intersect", not "what is in this room".
-  if (best) {
-    const q = [o[0] + d[0] * best.t, o[1] + d[1] * best.t, o[2] + d[2] * best.t];
-    const inside = q[0] >= lo[0] && q[0] <= hi[0] && q[2] >= lo[2] && q[2] <= hi[2] &&
-                   q[1] >= lo[1] - 1e-6 && q[1] <= hi[1] + 1e-6;
-    if (!inside && (best.id === 'floor' || best.id === 'ceiling')) best = null;
-  }
-  return best;
+  // AND THE ANSWER IS THE SHADER'S NUMBER, under the manifest's name. `bestBehind` chose between street parts by
+  // their names, because those are the names a gate and an affordance use; what comes back names the id the
+  // shader emitted, so a hole in the picture -- a part picked as a surface the shader had drawn as something
+  // else, or not drawn at all -- is visible as an id mismatch instead of being hidden by a friendly string.
+  const chosen = bestBehind(hits, o, d, lo, hi);
+  if (!chosen) return null;
+  // THE ANSWER IS THE MANIFEST'S NAME, and the manifest is asked whether it knows it. Every verb in this file
+  // switches on these names ('curtain', 'fuse-box', 'ac-condenser'), and so does every gate -- an id here would
+  // have been a translation nothing downstream wants. What the manifest lookup buys is agreement: a name this
+  // picker can produce that no entry claims is a surface the shader may be drawing as something else, and it
+  // comes back as null, which is a visible fault rather than a plausible answer.
+  if (idByName && !idByName.has(chosen.name)) return null;
+  return { t: chosen.t, id: chosen.name };
 }
 
 /// What a primary click does with the thing under the pointer. This is the whole verb table for the room:
@@ -11513,6 +11931,12 @@ requestAnimationFrame(burst);
 // Load the propagation kernel before the first burst, so the first frame has a real orbit. The burst
 // above is harmless without it -- `drawFrame` returns early -- but starting the fetch here means the page
 // is drawing the real orbit as soon as the bytes arrive rather than on the first interaction.
+// THE PICKER'S VOCABULARY, fetched before the first frame so a click can never arrive in the window between the
+// picture and the names. It is the manifest itself (see `loadSceneIds`), and a failure here leaves `idByName`
+// null, which makes `pick` return null for street parts rather than a made-up id -- a window that cannot be
+// pointed at is a visible fault, and the silent alternative is a click that does nothing.
+loadSceneIds().catch(() => { idByName = null; });
+
 loadKernel().then(() => {
   // The room, from the same kernel, on the same event. If the module failed to load this records
   // `unavailable` and the pane renders cold -- it does not invent a temperature, for the same reason
@@ -11834,6 +12258,9 @@ window.__helicity = {
   curtainDrawn, pullClothTo, setCurtainFraction: setCurtain, CLOTH_TRAVEL_PX, roomAsk,
   // R4: the thermostat, so a gate can turn the dial and read what the machine did.
   thermostat, setThermostat, commandedSetpointK,
+  // R5: the street's own uniforms, so a gate can compare the paint against the module asked directly rather
+  // than against a second copy of the numbers.
+  streetUniforms,
   // The module itself, for gates that need to ask the kernel a question the page has not asked -- the
   // end-agreement test compares the kernel's two forms directly, which is the only way to know the page is
   // reporting the network rather than a lerp between two booleans it happened to be given.
