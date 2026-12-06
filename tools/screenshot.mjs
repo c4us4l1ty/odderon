@@ -190,6 +190,23 @@ if (hideUi) {
   await new Promise((r) => setTimeout(r, 200));
 }
 
+// NOTHING IS STILL ARMED. The quiet window above says the counter stopped moving; it does not say the page has
+// nothing left to draw. `state.needsFrame` set means a frame is waiting on the main thread, and on a starved
+// SwiftShader runner it can land a second later -- measured in CI: settled after 616 ms, then 1 frame inside the
+// idle window, on a page that was correctly idle by the time it was asked. `needsFrame` is the page's own
+// statement of the same fact, so wait for it (with a ceiling that is its own finding if it trips) rather than
+// for a duration. Reported in the failure JSON, which already prints `needsFrame`: it printed `false` there and
+// that was the evidence, read one line too late.
+{
+  const deadline = Date.now() + 10000;
+  let armed = true;
+  while (armed && Date.now() < deadline) {
+    armed = await page.evaluate(() => window.__helicity?.state?.needsFrame === true);
+    if (armed) await new Promise((r) => setTimeout(r, 50));
+  }
+  if (armed) console.error("\na frame stayed armed for 10 s after the page settled: the render loop is not consuming it.");
+}
+
 // Prove the frame is *static* rather than merely paused: sample again after settled, and expect exactly
 // zero new frames. `tools/check-shell.mjs` makes the same assertion; repeating it here means a capture
 // cannot silently be of an animation mid-flight. Note that the earlier version of this file reported
