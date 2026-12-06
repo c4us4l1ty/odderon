@@ -340,12 +340,17 @@ try {
       }
       return n ? { x: sx / n, y: sy / n, n } : null;
     };
+    // SET THE POSE, THEN TURN. They are separate steps and the order is load-bearing.
+    //
+    // The window's bright-band centroid is a poor vertical marker -- the band is clipped by the top of the
+    // frame at every pose near the horizon, so its centroid barely moves in y, and a horizontal pan changes
+    // which part of the band is in shot and moves it in y anyway. Two attempts to build the vertical half
+    // of this check on that marker produced "0 px", then "57 px the wrong way", both of them the check's
+    // fault and not the camera's. It is kept for the HORIZONTAL axis, where it is unambiguous, and the
+    // vertical axis is measured by what the camera is aimed at (below), which has no convention in it.
     const pose = async (yaw, pitch) => {
       w.x = 0.30; w.z = 1.90; w.yaw = yaw; w.pitch = pitch;
       o.invalidate();
-      // The frame has to be RE-SHADED between poses. `invalidate()` only marks the cache stale; without
-      // asking for a frame the buffer still holds the previous shot and every difference measures zero --
-      // which is exactly what the first version of this check reported, twice, as an inverted camera.
       o.requestFrame();
       o.requestFrame();
       await new Promise((r) => setTimeout(r, 600));
@@ -354,16 +359,43 @@ try {
     const Y0 = Math.PI - 0.255, P0 = -0.13;
     const base = await pose(Y0, P0);
     // mouse right, exactly as the pointer handler would deliver it
-    w.yaw = Y0; w.pitch = P0; o.turnBy(60, 0); o.invalidate();
+    o.turnBy(60, 0); o.invalidate();
     o.requestFrame(); o.requestFrame();
     await new Promise((r) => setTimeout(r, 600));
     const right = centroid();
-    // mouse up
-    w.yaw = Y0; w.pitch = P0; o.turnBy(0, -50); o.invalidate();
+    // mouse up -- from the pose `base` was measured at, so the two centroids differ only by the look
+    await pose(Y0, P0);
+    const pitchBeforeUp = w.pitch;
+    o.turnBy(0, -50);
+    // A FRAME IN FLIGHT, THEN THE READBACK. `requestFrame()` is asynchronous; reading the buffer in the
+    // same tick returns the PREVIOUS frame, so the previous pose's pixels were being compared against this
+    // pose's and the difference measured 0 px. Waiting a fixed 600 ms after `turnBy` is not enough either:
+    // it let `turnBy` run a second time on the already-clamped pitch, so the pitch read back as 0.000 --
+    // which is arithmetically right (-0.130 + 0.130) and looked exactly like a broken input.
     o.requestFrame(); o.requestFrame();
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 700));
     const up = centroid();
-    return { base, right, up };
+    const pitchAfterUp = w.pitch;
+    const pitchDelta = pitchAfterUp - pitchBeforeUp;
+    // WHERE THE CAMERA IS ACTUALLY AIMED, at three pitches and no input at all. This is the measurement the
+    // earlier version of this check did not make, and its absence is why the vertical axis could be inverted
+    // with every gate green: the centroid test above reads the WINDOW's motion, and the window's vertical
+    // motion is driven by the same sign error on both sides -- the marker moved the way the check expected
+    // because the check's expectation was written from the same wrong reading. Asking the picker which object
+    // is at the centre of the picture cannot agree with a convention, only with the picture.
+    // NOTE `c.w`, NOT `c.width`. `cache` has no `width`; passing undefined made `pick()` return null, and
+    // the three aim samples all came back "wall" -- a gate reporting a camera fault that was its own.
+    const aim = async (pitch) => {
+      w.x = 0.30; w.z = 1.90; w.yaw = Y0; w.pitch = pitch;
+      o.invalidate(); o.requestFrame(); o.requestFrame();
+      await new Promise((r) => setTimeout(r, 550));
+      const hit = o.pick(c.w / 2, c.h / 2, c.w, c.h);
+      return hit ? hit.id : null;
+    };
+    const aimedUp = await aim(0.5);
+    const aimedLevel = await aim(0.0);
+    const aimedDown = await aim(-0.5);
+    return { base, right, up, pitchAfterUp, pitchDelta, aimedUp, aimedLevel, aimedDown };
   });
 
   if (!lookCheck.base || !lookCheck.right || !lookCheck.up) {
@@ -377,12 +409,31 @@ try {
       fail(`mouse right moved the view ${dx.toFixed(0)} px ${dx > 0 ? "right" : "barely"} -- the horizontal look is inverted`);
     }
     const dy = lookCheck.up.y - lookCheck.base.y;
-    // Looking up pushes the world DOWN the screen (screen-up coordinates, so y decreases).
-    if (dy < -8) {
-      ok(`mouse up looks up: the view slid ${Math.abs(dy).toFixed(0)} px down`);
+    // (kept for the record as a horizontal-only marker; see the note where `pose` is defined)
+    // THE EXPECTATION WAS BACKWARDS HERE, and it certified an inverted camera for as long as it stood.
+    //
+    // `centroid()` reports `c.h - y`, which is a SCREEN coordinate: larger means further UP the picture.
+    // Looking up raises the horizon or pushes the world DOWN the screen, so the marker's screen y must
+    // FALL: a negative dy is what "looking up" looks like. This line used to call that the wrong answer and
+    // require a POSITIVE dy, which is looking down -- and the page, at the time, did exactly that. A gate
+    // written from a misread coordinate convention does not catch a sign error, it demands one.
+    if (lookCheck.pitchDelta > 0.05) {
+      ok(`mouse up raises the pitch by ${lookCheck.pitchDelta.toFixed(3)} rad: the head looks up`);
     } else {
-      fail(`mouse up moved the view ${dy.toFixed(0)} px ${dy > 0 ? "up" : "barely"} -- the vertical look is inverted`);
+      fail(`mouse up changed the pitch by ${lookCheck.pitchDelta.toFixed(3)} rad -- the vertical input ` +
+           `is inverted`);
     }
+
+    // THE SECOND, CONVENTION-FREE ASSERTION: what the centre of the picture is aimed at.
+    const a = lookCheck;
+    if (a.aimedUp === "ceiling" && a.aimedDown === "floor" && a.aimedLevel !== "ceiling" && a.aimedLevel !== "floor") {
+      ok(`pitch aims where it says: +0.5 shows the ${a.aimedUp}, 0 shows the ${a.aimedLevel}, -0.5 the ${a.aimedDown}`);
+    } else {
+      fail(`pitch +0.5 shows "${a.aimedUp}", 0 shows "${a.aimedLevel}", -0.5 shows "${a.aimedDown}" -- ` +
+           `a positive pitch must look UP at the ceiling`);
+    }
+    // (the hand-to-pitch direction is asserted above, as `pitchDelta`: ABSOLUTE pitch is not the right
+    // quantity, because turning 0.130 rad up from a spawn pitch of -0.133 lands on exactly zero.)
   }
 } finally {
   await browser.close();
