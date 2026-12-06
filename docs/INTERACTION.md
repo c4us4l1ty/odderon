@@ -166,6 +166,19 @@ overlay, and **every saved picture lost its instrument panel** while the live pa
 caught it at once. `check-script-syntax` now rejects a double hyphen in any HTML comment, because the failure is
 silent by design and the check costs nothing.
 
+**And a third report of an inverted camera, which was the real one.** `turnBy` added `dy` to the pitch, so
+dragging the mouse up turned the head down. Asking the renderer instead of reasoning about conventions makes
+it unarguable: with the yaw held still, a pitch of +0.5 puts the ceiling at the centre of the picture and
+-0.5 puts the floor there, so **positive pitch is up** and the mouse-vertical sign was the wrong way round.
+The horizontal axis was checked at the same time and was correct, holding yaw still and watching the desk's
+centroid slide left on a rightward mouse.
+
+`check-walk` had a vertical assertion and it **demanded the bug**. It read the marker's screen y, called a
+downward slide "looking down", and required it. That is the failure mode to remember: *a gate written from a
+misread coordinate convention does not catch a sign error, it encodes one.* The gate now asks two questions
+that cannot agree with a convention -- what object is at the centre of the picture at three known pitches,
+and which way does the pitch move when the mouse goes up -- and it fails when the sign is reverted.
+
 The lesson is not "a bug in a prop". It is that **a read-out that nothing can disturb is a read-out nobody
 has tested**: the bars were wrong for as long as they existed, and no gate noticed, because no verb ever
 asked the panel a question. Giving a hand access to an instrument is the cheapest test of the instrument.''

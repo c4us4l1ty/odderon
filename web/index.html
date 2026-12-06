@@ -9920,9 +9920,22 @@ function turnBy(dx, dy) {
   // marker that "rose" in the raw buffer had actually fallen on the screen, and the first version of this
   // measurement read it the wrong way round and reported the vertical axis as correct. It was not.
   //
-  // For a camera whose right vector is cross(up, forward), screen-up is +up, so `S + up*u` with increasing u
-  // has to be looking UP -- which makes pitch an angle measured DOWNWARD, and a mouse-up must DECREASE it.
-  walker.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, walker.pitch + cy * LOOK_SENS));
+  // THE SIGN, MEASURED TWICE AND WRONG THE FIRST TIME. Ask the RENDERER which way it is aiming rather than
+  // reasoning about conventions, and the answer is unambiguous: with the yaw held still and the picker
+  // reading the centre of the picture,
+  //
+  //   uPitch  +0.5  ->  the centre shows the CEILING
+  //   uPitch   0    ->  the centre shows the wall
+  //   uPitch  -0.5  ->  the centre shows the FLOOR
+  //
+  // so a POSITIVE pitch looks UP, and moving the mouse UP (dy < 0) must INCREASE it. The old line added
+  // `cy`, which did the opposite, and no gate could see it: the horizontal axis was right, so the page felt
+  // "mostly fine", and every measurement of the vertical axis was of a STATE FLAG rather than of where the
+  // camera pointed. Reported as "the controls still feel inverted, especially the vertical camera", and it
+  // was right. The horizontal axis was checked the same way at the same time -- the desk's centroid slid
+  // LEFT on a rightward mouse, i.e. the head turned right -- and it is correct, which is why only this sign
+  // changes.
+  walker.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, walker.pitch - cy * LOOK_SENS));
   state.lastInput = performance.now();
 }
 
