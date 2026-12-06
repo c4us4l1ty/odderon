@@ -361,23 +361,46 @@ try {
       // -- measured, when the controls strip and the "capture the mouse" button were added, the floor mean
       // fell from 70.5 to 63.2 with the scene unchanged, because the strip and the button cover two thirds
       // of the region this samples. A metric that its own UI can move is a metric that measures the UI.
+      // ...AND R6 TOOK ALMOST ALL OF IT AWAY. The instrument is shut unless it is asked for, so the correct
+      // exclusion is now the rectangles of whatever chrome is actually PAINTED -- not the corner the panel
+      // used to occupy. The old line excluded the panel's full rectangle unconditionally, and with the panel
+      // closed that rectangle is the room's own left third: measured, the floor mean fell from 82 to 66 and
+      // this check called a correctly lit room "a hole". The overlay list is unchanged; what changed is that
+      // a shut panel and a faded tab have no rectangle to exclude, so `filter` drops them by itself.
       const hud = document.getElementById("hud").getBoundingClientRect();
       const sx = W / window.innerWidth;
       const sy = H / window.innerHeight;
+      const painted = (el) => {
+        if (!el) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.02;
+      };
       const overlays = ["hud", "controls", "capture", "toggle", "crosshair"]
         .map((id) => document.getElementById(id))
-        .filter(Boolean)
+        .filter(painted)
         .map((el) => el.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0);
+      const panelPainted = painted(document.getElementById("hud"));
       const inHud = (x, y) =>
-        (x < hud.right * sx && y < hud.bottom * sy) ||
+        (panelPainted && x < hud.right * sx && y < hud.bottom * sy) ||
         overlays.some((r) => x >= r.left * sx - 2 && x <= r.right * sx + 2 && y >= r.top * sy - 2 && y <= r.bottom * sy + 2);
       const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
 
       let n = 0, so = 0, ss = 0, peak = 0, warm = 0, lit = 0, so2 = 0;
-      for (let y = Math.floor(H * 0.72); y < H; y += 2) {
+      // THE FLOOR IS A SURFACE, NOT A STRIP OF THE FRAME. This block used to sample the bottom 28 % of the
+      // image and call it the floor, which was true while the camera was pinned and the panel covered the
+      // left third: the timber that strip contained was genuinely all floor, and the darkness the panel hid
+      // was excluded by rectangle. R6 removed the panel and let the player look anywhere, and the same
+      // rectangle now measures "whatever is at the bottom of the picture" -- measured at the spawn, 66.0 mean
+      // luma against 82 when the panel's corner was excluded, and this check called a correctly lit room a
+      // hole. The page's own picker already knows which pixels are boards; asking it is the difference
+      // between measuring the floor and measuring the frame.
+      const cv = document.getElementById("gl");
+      for (let y = Math.floor(H * 0.40); y < H; y += 2) {
         for (let x = 0; x < W; x += 2) {
           if (inHud(x, y)) continue;
+          const h = window.__helicity.pick(x, y, cv.width, cv.height);
+          if (!h || h.id !== "floor") continue;
           const i = (y * W + x) * 4;
           const lo = L(P, i), ls = L(Q, i);
           n++; so += lo; ss += ls; so2 += lo * lo;

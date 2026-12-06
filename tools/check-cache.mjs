@@ -81,6 +81,13 @@ if (!(await counters())) {
 const results = [];
 const check = (name, ok, detail = "") => results.push({ name, ok, detail });
 
+// THE CONTROL HAS TO BE ON THE GLASS TO BE CLICKED. R6 made the instrument summonable, so a page freshly
+// loaded has no expose buttons drawn at all and `page.click` on one waits for a hidden element until it times
+// out -- which reads as a broken cache and was a broken assumption. Opening it is what a person does before
+// turning a dial; the panel's presence is not what this file is measuring (that is `check-instrument`), so
+// open it once and measure the cache underneath.
+await page.evaluate(() => window.__helicity.setInstrument(true));
+
 /** run `fn`, wait for it to settle, and report which paths the cache took */
 async function paths(fn, waitMs = 550) {
   const a = await counters();

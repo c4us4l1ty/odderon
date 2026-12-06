@@ -44,6 +44,18 @@
      read it: the panel sets it, and the banner starts after it. A second copy of 348 is exactly how this
      drifted the first time. */
   :root { --hud-w: min(340px, calc(100vw - 16px)); --hud-left: 8px; --hud-right: calc(var(--hud-left) + var(--hud-w)); }
+  /* THE INSTRUMENT IS SUMMONABLE, NOT RESIDENT (R6, docs/ROOM-DEPTH.md).
+   *
+   * `IMPORTANT-2.md`'s thesis is that the frame freezes as a PAINTING when you stand still, and a 340px
+   * console permanently down the left third of it is not a painting. The panel is still the instrument --
+   * every reading in it is the measurement it always was -- but it is on the glass only when it is asked
+   * for: `I` or `Tab`, or the small tab at the edge, or a tap on it. At rest the frame carries nothing but
+   * the room and one 6px sight, which is what a person looking out of a window sees.
+   *
+   * `display:none` rather than opacity or an off-screen translate, because this is measured on the
+   * SCREENSHOT and not on a class: a panel faded to 2 % still puts pixels on the glass, and a check that
+   * asks about a CSS class would call that a closed panel.
+   */
   #hud {
     position: fixed; top: var(--hud-left); left: var(--hud-left); z-index: 40;   /* above #nokernel, so neither hides the other */
     padding: 10px 12px; border-radius: 6px;
@@ -51,7 +63,36 @@
     backdrop-filter: blur(6px);
     width: var(--hud-w);
     user-select: none;
+    /* The panel can be taller than the window once it is open -- it always could -- so it scrolls, and it
+       scrolls INSIDE itself so the room behind it never moves. */
+    max-height: calc(100vh - 2 * var(--hud-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
+  #hud.hidden { display: none; }
+  /* THE TAB, AND WHY IT IS NOT PAINTED AT REST.
+   *
+   * The rung is literal: "at rest with no input, the rendered page contains no panel and no buttons." A tab
+   * pinned to the edge is a button on the glass, however small -- so it is not painted until the pointer asks
+   * for it. `body.aware` is set by ANY pointer movement or key press and cleared 2.2 s after the last one, so
+   * the frame carries nothing at all while a person stands still and the room is the only thing moving. That
+   * is the state the painting is in.
+   *
+   * IT IS CSS, NOT A FRAME, and that matters: the fade has to work while the page is drawing nothing, or
+   * "reveal the tab" would itself schedule a frame and R2 would fail. A transition on opacity costs the
+   * compositor and no shade.
+   */
+  #toggle {
+    position: fixed; top: 50%; left: 0; transform: translateY(-50%); z-index: 41;
+    padding: 14px 7px; border-radius: 0 6px 6px 0; cursor: pointer; writing-mode: vertical-rl;
+    background: rgba(10,12,15,.55); border: 1px solid #232a33; border-left: 0; color: #93a1b0;
+    font: inherit; font-size: 10px; letter-spacing: .14em; text-transform: uppercase;
+    opacity: 0; pointer-events: none; transition: opacity .22s ease;
+  }
+  body.aware #toggle, #toggle:focus-visible { opacity: .6; pointer-events: auto; }
+  body.aware #toggle:hover { opacity: 1; }
+  /* While the instrument is open the tab is the way OUT, so it stays -- and says so. */
+  #hud:not(.hidden) ~ #toggle { opacity: 1; pointer-events: auto; }
   #hud h1 { margin: 0 0 8px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #7d8b9c; font-weight: 600; }
   /* A row is label left, value right. The value had no width of its own and no wrap rule, so a long
      one -- "unavailable: Failed to fetch" -- overran straight into its own label and printed as
@@ -66,13 +107,6 @@
   hr { border: 0; border-top: 1px solid #232a33; margin: 8px 0; }
   #note { margin-top: 8px; color: #59646f; font-size: 11px; line-height: 1.4; }
 
-  #toggle {
-    position: fixed; top: 8px; right: 8px; z-index: 11;
-    padding: 8px 10px; border-radius: 6px; cursor: pointer;
-    background: rgba(10,12,15,.82); border: 1px solid #232a33; color: #cfd6de;
-    font: inherit;
-  }
-  #toggle:active { background: #1a2028; }
   /* THE CROSSHAIR IS ONLY HONEST WHEN THE POINTER IS CAPTURED. With the cursor visible the player is aiming
      where the cursor is, and a dot in the middle of the screen would be a second, false centre. */
   body.locked { cursor: none; }
@@ -82,26 +116,24 @@
     border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.55);
     z-index: 12; pointer-events: none; opacity: 0; transition: opacity .18s ease;
   }
-  #capture {
-    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 14;
-    padding: 7px 10px; border-radius: 6px; cursor: pointer;
-    background: rgba(10,12,15,.86); border: 1px solid #33424f; color: #dfe6ee; font: inherit; font-size: 12px;
-  }
-  #capture:hover { background: #1a2028; }
-  /* The controls strip sits at the bottom of the canvas, out of the HUD's way and out of the window's.
-     It is deliberately quiet: the picture is the product, and this is a signpost, not a caption. */
+  /* NOTHING AT REST BUT THE SIGHT. The "capture the mouse" sign was a resident instruction, and the
+     gesture it named is the one thing every player already tries: clicking the picture. It is still in the
+     page -- as the last line of the panel, and as the prompt the panel shows the first time it is summoned
+     while the pointer is free -- but it is not on the glass while you are standing in the room. Its
+     visibility follows the panel's own class rather than a second attribute: two flags that must agree is
+     how the first version of the R6 button got its label wrong.
+     `#capture` is the same element the panel's line points at, so a pointer-dispatched click lands on the
+     same listener it always did. */
+  #hud.hidden ~ #capture { display: none; }
+  /* THE CONTROLS, INSIDE THE INSTRUMENT. They were a fixed strip in the bottom-right corner of the canvas --
+     a second resident overlay, and the one a person looking at the room reads as a caption on a painting.
+     They keep their quiet type and nothing else: no background, no border, no position, because they are a
+     block of the panel now and the panel already has a background. */
   #controls {
-    /* Bottom-RIGHT, not centred: the instrument panel owns the left third of a desktop window and a centred
-       strip ended up half behind it -- measured in the first screenshot, which started mid-sentence at
-       "drag to look". */
-    position: fixed; right: 14px; bottom: 14px;
-    z-index: 13; padding: 9px 13px; border-radius: 10px;
-    background: rgba(10,12,15,.78); border: 1px solid #232a33; color: #b9c4cf;
-    font-size: 12px; line-height: 1.6; letter-spacing: .02em; text-align: right;
-    white-space: nowrap;
-    transition: opacity .7s ease; pointer-events: none;
+    padding: 0; margin: 0 0 2px;
+    color: #b9c4cf;
+    font-size: 11px; line-height: 1.65; letter-spacing: .02em;
   }
-  @media (max-width: 760px) { #controls { font-size: 10px; padding: 5px 8px; white-space: normal; max-width: 190px; } }
   #controls .k { color: #e8eef5; }
   #measure {
     margin-top: 10px; width: 100%; padding: 7px 8px; border-radius: 5px; cursor: pointer;
@@ -229,8 +261,14 @@
   needs a Rust toolchain, so a sandboxed preview with neither can only show the geometry — which is
   exactly what this is.</span>
 </div>
-<div id="hud">
+<div id="hud" class="hidden">
   <h1>Helicity · Block 1 instrument</h1>
+  <!-- THE CONTROLS LIVE IN THE PANEL NOW. They were a permanent strip at the bottom-right, which is a second
+       thing on the glass at rest and the one `IMPORTANT-2.md` is most explicit about: the room should need no
+       caption. They are here, verbatim, as the panel's first block: a signpost you can summon, not a sign
+       taped to the window. The block is styled as part of the panel. -->
+  <div id="controls"><span class="k">click the picture</span> to take the pointer &middot; <span class="k">ESC</span> gives it back<br>WASD / arrows to walk &middot; <span class="k">Shift+R</span> to respawn at the window<br><span class="k">I</span> or <span class="k">Tab</span> to close this instrument &middot; move the mouse to find its tab</div>
+  <hr>
 
   <div class="row"><span>frame time</span><span class="big" id="m-frame">—</span></div>
   <div class="row"><span>p95</span><span id="m-p95">—</span></div>
@@ -722,7 +760,12 @@
   <div id="note" class="muted"></div>
 </div>
 
-<button id="toggle" aria-label="Toggle instrument">hide</button>
+<!-- THE ONLY THING ON THE GLASS AT REST, and it is deliberately almost nothing: a 7px sliver of the
+     instrument's own edge, at the middle of the left side, at 55 % opacity. R6's claim is that the frame
+     freezes as a painting; a tab you have to look for is part of the room's furniture, an open console is
+     not. `aria-expanded` is kept honest by `setInstrument()` rather than written here, because a static
+     attribute is a claim that goes stale the first time the panel is opened. -->
+<button id="toggle" type="button" aria-controls="hud" aria-expanded="false" aria-label="Open instrument">instrument</button>
 <div id="crosshair" aria-hidden="true"></div>
 <!-- A LABELLED AFFORDANCE, not a hidden gesture. The first press on the canvas captures the pointer anyway,
      but a player who has not pressed yet has no way to know that. "click to start" is a sentence, not a
@@ -732,7 +775,6 @@
 <!-- THE CONTROLS. A dedicated element, not the panel's note line: that line belongs to the benchmark and
      gets rewritten the moment the renderer reports in, which is how the first version of this hint lived
      for about 200 ms. This one sits over the canvas and clears itself on the first key press. -->
-<div id="controls"><span class="k">click the picture</span> to look around<br>WASD / arrows to walk<br><span class="k">ESC</span> frees the cursor &middot; <span class="k">Shift+R</span> respawn</div>
 
 <script type="module">
 // =============================================================================================
@@ -2745,6 +2787,10 @@ const state = {
   needsFrame: true,
   lastInput: 0,
   dirty: true,
+  // R6, page state rather than room state: whether the "the picture takes the pointer" prompt has already
+  // been offered. It is shown once, the first time the instrument is opened with a free pointer, and never
+  // again -- a hint that reappears is an advert.
+  instrumentSeen: false,
   scale: 1.0,               // render scale; the documented fallback is 0.5
   useHalfRes: false,
   exposure: 1.0,        // stops; the control a camera operator actually turns
@@ -3276,6 +3322,10 @@ const roomState = {
   // curtains.
   curtainFraction: 0,
   curtain: false,
+  // THE INSTRUMENT, open or shut (R6). Off at rest: the frame is a painting, and a console over it is the
+  // thing that stops it being one. `setInstrument()` is the only writer; the class, the tab and
+  // `aria-expanded` are all painted from this, so no second path can leave them disagreeing.
+  instrument: false,
   solarW: NaN,
   lightFraction: NaN,
   coolingW: NaN,
@@ -11844,6 +11894,8 @@ $('measure').addEventListener('click', async () => {
 // picture actually matters, so the page has to hand the frame over itself. A data URL in an <a download>
 // works in Firefox for Android and Chrome without a permission prompt, and the file lands in Downloads
 // where it can be attached to a message.
+// THE PICTURE. Both capture paths live in the panel, so summoning the instrument is what makes them
+// reachable -- R6 did not remove a verb, it moved the door.
 $('snap').addEventListener('click', async () => {
   const note = $('snap-note');
   note.textContent = 'capturing...';
@@ -11870,10 +11922,85 @@ $('snap').addEventListener('click', async () => {
   }
 });
 
-$('toggle').addEventListener('click', () => {
-  const hud = $('hud');
-  const hidden = hud.classList.toggle('hidden');
-  $('toggle').textContent = hidden ? 'show' : 'hide';
+// ---------------------------------------------------------------------------------------------
+// R6: the instrument is SUMMONABLE, NOT RESIDENT
+// ---------------------------------------------------------------------------------------------
+//
+// `IMPORTANT-2.md` asks for a frame that freezes as a painting when you stand still. A 340px console down the
+// left third of every frame is not a painting, and neither is a control strip in the corner of one -- so both
+// are off the glass at rest, and the only thing left is the room and a 6px sight. Everything the panel did,
+// it still does; you just have to ask for it.
+//
+// THE STATE IS THE PAGE'S, NOT THE DOM'S. `roomState.instrument` is the single truth, `setInstrument()` is
+// the only writer, and the class, the tab's label and `aria-expanded` are all painted from it -- the same
+// rule setCurtain() follows, for the same reason: the first version of THIS button was two independent
+// writers (a click handler toggling a class, and a `hide`/`show` label written separately), and any second
+// path that opens the panel would have left the label lying.
+function setInstrument(open) {
+  roomState.instrument = !!open;
+  const hud = $('hud'), tab = $('toggle');
+  hud.classList.toggle('hidden', !roomState.instrument);
+  // `aware` keeps the tab reachable for a person who is USING it: closing the panel would otherwise hide the
+  // only way back in at the exact moment they were looking at it.
+  if (roomState.instrument) noteAware();
+  tab.textContent = roomState.instrument ? 'close' : 'instrument';
+  tab.setAttribute('aria-expanded', roomState.instrument ? 'true' : 'false');
+  tab.setAttribute('aria-label', roomState.instrument ? 'Close instrument' : 'Open instrument');
+  // The panel's own picture is composited into a capture (see `capturePicture`), so opening it changes
+  // nothing about what a capture LOOKS like -- but it does change what is on screen, and the renderer has
+  // to be told. Under render-on-demand an unpainted change is a change nobody sees.
+  requestFrame();
+}
+
+/// The first time the instrument is summoned, say the one thing a newcomer cannot guess: the picture takes
+/// the pointer when you click it. This replaces the resident "capture the mouse" button, which R6 took off
+/// the glass -- and it is shown HERE rather than on load because a prompt is exactly the sort of thing the
+/// rung is about: available when asked for, absent when not.
+function instrumentOpenedFirstTime() {
+  if (state.instrumentSeen || look.locked) return;
+  state.instrumentSeen = true;
+  $('capture').hidden = false;
+  $('capture').focus({ preventScroll: true });
+}
+
+// THE FRAME IS A PAINTING UNTIL A HAND MOVES. `aware` is the page's one statement of "someone is here": any
+// pointer movement, any key, any touch sets it; it clears itself 2.2 s after the last one. The tab is painted
+// from it (see the stylesheet), so at rest there is no button on the glass at all -- which is R6's claim --
+// and the moment a hand moves there is one, at the edge, saying where it is.
+//
+// IT IS A CLASS FLIP AND A CSS TRANSITION, NOT A FRAME: revealing the tab must not schedule a shade, or the
+// first thing the rung's own claim about idleness would break is the affordance R6 added.
+let awareTimer = 0;
+function noteAware() {
+  if (!document.body.classList.contains('aware')) document.body.classList.add('aware');
+  clearTimeout(awareTimer);
+  awareTimer = setTimeout(() => document.body.classList.remove('aware'), 2200);
+}
+window.addEventListener('pointermove', noteAware, { passive: true });
+window.addEventListener('pointerdown', noteAware, { passive: true });
+window.addEventListener('touchstart', noteAware, { passive: true });
+window.addEventListener('keydown', noteAware);
+
+$('toggle').addEventListener('click', () => setInstrument(!roomState.instrument));
+
+// `I` and `Tab` open it, `Escape` closes it. `Tab` is prevented only while the panel is SHUT, so keyboard
+// navigation inside an open panel still works normally -- swallowing Tab unconditionally would make the
+// instrument unreachable by keyboard the moment it was open, which is a worse defect than the one this
+// fixes. Both are ignored while the pointer is captured: a captured pointer means the player is looking
+// around, and turning their head should never open a console over the room.
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const onCanvas = e.target === document.body || e.target === $('gl') || e.target === $('toggle') ||
+    e.target === window || e.target === document;
+  if ((e.code === 'KeyI' || e.code === 'Tab') && !roomState.instrument && !look.locked && onCanvas) {
+    e.preventDefault();
+    setInstrument(true);
+    instrumentOpenedFirstTime();
+    return;
+  }
+  if ((e.key === 'Escape' || e.code === 'Escape') && roomState.instrument && !look.locked) {
+    setInstrument(false);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -12293,6 +12420,10 @@ window.__helicity = {
   roomClock: { settleS: ROOM_SETTLE_S, rate: roomState.clockScale, shadeK: ROOM_SHADE_K },
   roomMoving,
   setCurtain,
+  // R6: the instrument's one door. A gate opens it, reads every row, and closes it again -- and, more to the
+  // point, a gate can ask the page whether the panel is on the glass without guessing from a CSS class that
+  // something else might have set.
+  setInstrument,
   // The orbit boundary, exposed so `tools/check-orbit.mjs` can run the real module in a real page and
   // so a person with a phone can ask the page what it thinks the orbit is. Reading `kernelState.status`
   // is the honest answer to "is this the kernel or is it nothing".
