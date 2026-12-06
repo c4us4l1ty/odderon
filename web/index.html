@@ -9969,6 +9969,8 @@ document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', look.locked);
   const btn = $('capture');
   if (btn) btn.textContent = look.locked ? 'ESC releases the mouse' : 'capture the mouse';
+  // The drag is the fallback, and it is stood down by the lock rather than by the attempt at one.
+  look.drag = false;
   if (look.locked) {
     clearControlsHint();
     // and any earlier refusal is now false: the pointer IS captured.
@@ -9988,13 +9990,19 @@ canvas.addEventListener('pointerdown', (e) => {
   look.pressT = performance.now();
   state.lastInput = performance.now();
   if (look.locked) return;
-  if (!capturePointer()) {
-    // Fallback: own the pointer while it is down, so a drag that leaves the element keeps steering.
-    look.drag = true;
-    look.lastX = e.clientX;
-    look.lastY = e.clientY;
-    canvas.setPointerCapture?.(e.pointerId);
-  }
+  // ARM THE DRAG FIRST, AND LET THE LOCK DISARM IT. This used to ask `capturePointer()` and arm the drag
+  // only when it returned false -- that is, only when the API was MISSING. A browser that has the API and
+  // refuses the call (an iframe without `allow`, a page without user activation, the cooldown after Esc)
+  // returns normally, so `capturePointer()` reported success, the drag was never armed, and the mouse did
+  // nothing at all. Measured with `requestPointerLock` stubbed to a silent no-op -- which is what a refusal
+  // looks like from here -- a 60 px vertical drag moved the pitch by 0.000 in both directions. The player
+  // gets no look and no message. Arming first costs nothing: `pointermove` ignores drags while locked, and
+  // the lock handler disarms it.
+  look.drag = true;
+  look.lastX = e.clientX;
+  look.lastY = e.clientY;
+  canvas.setPointerCapture?.(e.pointerId);
+  capturePointer();                       // best effort; if it takes, `pointerlockchange` stands the drag down
 });
 
 canvas.addEventListener('pointerup', (e) => {

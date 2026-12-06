@@ -179,6 +179,14 @@ misread coordinate convention does not catch a sign error, it encodes one.* The 
 that cannot agree with a convention -- what object is at the centre of the picture at three known pitches,
 and which way does the pitch move when the mouse goes up -- and it fails when the sign is reverted.
 
+**And the fallback that could not fall back.** Checking the fix with the pointer lock *refused* rather than
+absent — `requestPointerLock` stubbed to a silent no-op, which is what a refusal looks like from the page —
+showed the drag doing nothing at all: a 60 px drag moved the pitch by `0.000` in both directions. The press
+armed the drag only if `capturePointer()` returned false, and that function can only report whether the
+**method exists**; a browser that has it and declines the call returns normally. So the page armed neither
+input. The drag is now armed by the press and stood down by `pointerlockchange`, which is the only thing that
+knows whether the lock was granted.
+
 The lesson is not "a bug in a prop". It is that **a read-out that nothing can disturb is a read-out nobody
 has tested**: the bars were wrong for as long as they existed, and no gate noticed, because no verb ever
 asked the panel a question. Giving a hand access to an instrument is the cheapest test of the instrument.''
