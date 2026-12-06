@@ -349,10 +349,22 @@ try {
       const H = A.height;
 
       // The HUD covers the top-left; exclude it or every statistic is about the panel.
+      // EXCLUDE EVERY OVERLAY, NOT JUST THE PANEL. This statistics block exists to describe the PICTURE,
+      // and a pixel of chrome is not a picture pixel. The first version only excluded the instrument panel
+      // -- measured, when the controls strip and the "capture the mouse" button were added, the floor mean
+      // fell from 70.5 to 63.2 with the scene unchanged, because the strip and the button cover two thirds
+      // of the region this samples. A metric that its own UI can move is a metric that measures the UI.
       const hud = document.getElementById("hud").getBoundingClientRect();
       const sx = W / window.innerWidth;
       const sy = H / window.innerHeight;
-      const inHud = (x, y) => x < hud.right * sx && y < hud.bottom * sy;
+      const overlays = ["hud", "controls", "capture", "toggle", "crosshair"]
+        .map((id) => document.getElementById(id))
+        .filter(Boolean)
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
+      const inHud = (x, y) =>
+        (x < hud.right * sx && y < hud.bottom * sy) ||
+        overlays.some((r) => x >= r.left * sx - 2 && x <= r.right * sx + 2 && y >= r.top * sy - 2 && y <= r.bottom * sy + 2);
       const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
 
       let n = 0, so = 0, ss = 0, peak = 0, warm = 0, lit = 0, so2 = 0;

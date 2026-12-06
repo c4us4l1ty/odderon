@@ -10,7 +10,11 @@
  *
  *   1. THE BODY MOVES. Holding a movement key for a known wall-clock duration moves the eye by
  *      WALK_SPEED x duration, within tolerance, and walking does not turn the head.
- *   2. THE POINTER NAMES THINGS. `pick()` returns a surface id the manifest already knows, for a ray aimed
+ *   2. THE POINTER IS CAPTURED AND ESC RELEASES IT. The platform's Pointer Lock is the only way to look
+ *      past the edge of the window, and a page that captures a pointer it cannot release is a trap; both
+ *      directions are measured, along with the settle window that stops the act of capturing from spinning
+ *      the head, and the per-event clamp that stops a bogus delta from doing the same.
+ *   3. THE POINTER NAMES THINGS. `pick()` returns a surface id the manifest already knows, for a ray aimed
  *      at the floor, at the ceiling, and at the props -- and it never returns something behind the eye.
  *
  * ## What it cannot do
@@ -212,6 +216,67 @@ try {
   } else {
     fail(`with the curtain closed the picker found ${JSON.stringify(curtain.closed)}, not the curtain`);
   }
+  // --- 5. THE POINTER IS CAPTURED, AND ESC GIVES THE CURSOR BACK ---
+  //
+  // A drag has three defects a player feels and cannot name: the turn stops at the window edge, you cannot
+  // turn further than one screen width without lifting, and the cursor sits over the picture pointing at
+  // nothing. This section measures that the platform's answer is actually in place, and -- the part that
+  // matters more -- that getting INTO it and OUT of it both work, because a page that captures a pointer and
+  // cannot release it is a page the player cannot leave.
+  const lock = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const gl = document.getElementById("gl");
+    const w = window.__helicity.walker;
+    const yaw0 = w.yaw, pitch0 = w.pitch;
+    // the press that captures must not itself turn the head
+    gl.dispatchEvent(new PointerEvent("pointerdown", { clientX: 500, clientY: 350, bubbles: true, pointerId: 1 }));
+    await sleep(400);
+    const justCaptured = { yaw: w.yaw, pitch: w.pitch, locked: document.pointerLockElement === gl };
+    gl.dispatchEvent(new PointerEvent("pointerup", { clientX: 500, clientY: 350, bubbles: true, pointerId: 1 }));
+    await sleep(50);
+    // a captured motion event is a delta, not a position
+    window.dispatchEvent(new MouseEvent("mousemove", { movementX: 60, movementY: 0, bubbles: true }));
+    await sleep(120);
+    const turned = { yaw: w.yaw, pitch: w.pitch };
+    // an absurd synthetic delta must not be able to spin the head (a transition artefact is not a person)
+    window.dispatchEvent(new MouseEvent("mousemove", { movementX: 100000, movementY: 100000, bubbles: true }));
+    await sleep(80);
+    const afterSpike = { yaw: w.yaw, pitch: w.pitch };
+    // and Escape must release, whichever side of the boundary implements it
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    await sleep(400);
+    return {
+      yaw0, pitch0, justCaptured, turned, afterSpike,
+      released: document.pointerLockElement !== gl,
+      crosshair: getComputedStyle(document.getElementById("crosshair")).opacity,
+    };
+  });
+
+  if (lock.justCaptured.locked) ok("the first press captures the pointer (Pointer Lock)");
+  else fail("the first press did not capture the pointer");
+
+  if (Math.abs(lock.justCaptured.yaw - lock.yaw0) < 1e-6 && Math.abs(lock.justCaptured.pitch - lock.pitch0) < 1e-6) {
+    ok("capturing the pointer does not move the head -- no transition jump");
+  } else {
+    fail(`capturing the pointer turned the head by ${(lock.justCaptured.yaw - lock.yaw0).toFixed(3)} rad`);
+  }
+
+  const dyaw = lock.turned.yaw - lock.yaw0;
+  if (Math.abs(dyaw) > 0.10 && Math.abs(dyaw) < 0.25) {
+    ok(`captured motion turns the head: 60 px of movement = ${dyaw.toFixed(3)} rad (sensitivity 0.0026)`);
+  } else {
+    fail(`60 px of captured motion turned the head ${dyaw.toFixed(3)} rad; expected about -0.156`);
+  }
+
+  const spikeYaw = Math.abs(lock.afterSpike.yaw - lock.turned.yaw);
+  if (spikeYaw < 0.18 && lock.afterSpike.pitch <= 0.62 + 1e-6) {
+    ok(`a bogus 100,000 px delta is clamped to ${spikeYaw.toFixed(3)} rad, not obeyed`);
+  } else {
+    fail(`a bogus 100,000 px delta turned the head ${spikeYaw.toFixed(3)} rad -- no per-event clamp`);
+  }
+
+  if (lock.released) ok("Escape gives the cursor back");
+  else fail("Escape left the pointer captured -- the player cannot leave the view");
 } finally {
   await browser.close();
   if (server) server.kill();

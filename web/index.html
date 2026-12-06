@@ -73,6 +73,21 @@
     font: inherit;
   }
   #toggle:active { background: #1a2028; }
+  /* THE CROSSHAIR IS ONLY HONEST WHEN THE POINTER IS CAPTURED. With the cursor visible the player is aiming
+     where the cursor is, and a dot in the middle of the screen would be a second, false centre. */
+  body.locked { cursor: none; }
+  body.locked #crosshair { opacity: 1; }
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.55);
+    z-index: 12; pointer-events: none; opacity: 0; transition: opacity .18s ease;
+  }
+  #capture {
+    position: fixed; left: 8px; bottom: 8px; z-index: 13;
+    padding: 7px 10px; border-radius: 6px; cursor: pointer;
+    background: rgba(10,12,15,.82); border: 1px solid #2d3a47; color: #cfd6de; font: inherit; font-size: 12px;
+  }
+  #capture:hover { background: #1a2028; }
   /* The controls strip sits at the bottom of the canvas, out of the HUD's way and out of the window's.
      It is deliberately quiet: the picture is the product, and this is a signpost, not a caption. */
   #controls {
@@ -80,12 +95,13 @@
        strip ended up half behind it -- measured in the first screenshot, which started mid-sentence at
        "drag to look". */
     position: fixed; right: 14px; bottom: 14px;
-    z-index: 13; padding: 8px 12px; border-radius: 10px; max-width: 260px;
+    z-index: 13; padding: 9px 13px; border-radius: 10px;
     background: rgba(10,12,15,.78); border: 1px solid #232a33; color: #b9c4cf;
-    font-size: 12px; line-height: 1.55; letter-spacing: .02em; text-align: right;
+    font-size: 12px; line-height: 1.6; letter-spacing: .02em; text-align: right;
+    white-space: nowrap;
     transition: opacity .7s ease; pointer-events: none;
   }
-  @media (max-width: 620px) { #controls { font-size: 10px; padding: 5px 8px; max-width: 200px; } }
+  @media (max-width: 760px) { #controls { font-size: 10px; padding: 5px 8px; white-space: normal; max-width: 190px; } }
   #controls .k { color: #e8eef5; }
   #measure {
     margin-top: 10px; width: 100%; padding: 7px 8px; border-radius: 5px; cursor: pointer;
@@ -695,11 +711,16 @@
 </div>
 
 <button id="toggle" aria-label="Toggle instrument">hide</button>
+<div id="crosshair" aria-hidden="true"></div>
+<!-- A LABELLED AFFORDANCE, not a hidden gesture. The first press on the canvas captures the pointer anyway,
+     but a player who has not pressed yet has no way to know that -- and "click to start" is a sentence, not
+     a hint you have to find. -->
+<button id="capture" type="button">capture the mouse</button>
 
 <!-- THE CONTROLS. A dedicated element, not the panel's note line: that line belongs to the benchmark and
      gets rewritten the moment the renderer reports in, which is how the first version of this hint lived
      for about 200 ms. This one sits over the canvas and clears itself on the first key press. -->
-<div id="controls">WASD / arrows walk<br>drag to look &middot; click to touch<br><span class="k">Shift+R</span> respawn</div>
+<div id="controls"><span class="k">click the picture</span> to look around<br>WASD / arrows to walk<br><span class="k">ESC</span> frees the cursor &middot; <span class="k">Shift+R</span> respawn</div>
 
 <script type="module">
 // =============================================================================================
@@ -1607,7 +1628,25 @@ void main() {
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
-    albedo = vec3(0.34, 0.32, 0.19);   // sunlit yard: dry grass and earth, olive rather than grey
+    // SUNLIT YARD, with something in it. Measured from the window: the ground outside was a single flat
+    // olive-grey plane with no feature at any distance, which is what makes a view read as a backdrop rather
+    // than as land. Two scales of value noise -- clumps of dry grass and patches of bare earth -- plus a
+    // footprint fade so the far field does not alias into a dither. No object, no id, no state: it is how
+    // the ground is finished.
+    // AND THE VARIATION HAS TO BE WORTH SOMETHING. The first version varied between 0.30 and 0.40, which
+    // under a sunlit sky is about one and a half 8-bit levels: invisible. Measured in a close-up, the yard
+    // was still a flat field. A dry meadow is not a slightly-different-olive; it is grass with earth showing
+    // through, which is a factor of two. Noise that does not move the number is a decoration.
+    vec2 gp = p.xz;
+    // METRES, NOT CENTIMETRES. The first frequencies were 1.7 and 5.3 per unit, so the clumps were 20 cm
+    // across -- at the distance the window shows, that is a texture below one pixel and the footprint fade
+    // deleted it. A meadow's patches are metres wide, and that is the scale that survives to the eye.
+    float gNear = vnoise(gp * 0.22) * 0.62 + vnoise(gp * 0.85 + 11.0) * 0.38;
+    float gFar  = vnoise(gp * 0.045 + 3.0);
+    float gf = clamp(fwidth(gp.x) + fwidth(gp.y), 0.0, 1.0);
+    float gMix = mix(gNear, 0.5, clamp(gf * 0.45, 0.0, 1.0));
+    albedo = mix(vec3(0.17, 0.19, 0.075), vec3(0.46, 0.40, 0.22), gMix);
+    albedo = mix(albedo, vec3(0.40, 0.34, 0.19), gFar * 0.35);
     n = vec3(0.0, 1.0, 0.0);
   } else if (id == 13) {
     // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
@@ -1764,6 +1803,14 @@ void main() {
     // 119,152,167, so the far ground was both brighter and greyer than the sky -- the signature of a haze
     // that has replaced the surface instead of veiling it.
     vec3 hazeCol = mix(vec3(0.060, 0.400, 0.700), vec3(0.020, 0.260, 0.660), 0.4) * uExposure;
+    // THE HORIZON IS NOT A LINE. A ground plane meeting a sky sphere at the eye's own height produces a
+    // razor edge across the window -- measured in a close-up: the yard met the sky in one pixel of hard
+    // boundary, which is the tell of two geometries rather than one atmosphere. Real horizontal haze
+    // takes about a degree to do it, so the last three degrees of ground are pulled toward the horizon
+    // colour and the join stops being visible as a join.
+    float toHorizon = clamp(1.0 - abs(rd.y) * 34.0, 0.0, 1.0);
+    vec3 hz = mix(vec3(0.060, 0.400, 0.700), vec3(0.020, 0.260, 0.660), 0.4) * uExposure;
+    col = mix(col, hz, pow(toHorizon, 2.2) * 0.75);
     emit(mix(col, hazeCol, haze * 0.38));
     return;
   }
@@ -9616,46 +9663,161 @@ function say(text) {
 // pitch are the same two numbers the shader already used as constants, and position is the room's own
 // bounds. The sun is left alone -- it is the one thing in this frame that must not move when you do.
 
-let dragging = false;
-let lastX = 0, lastY = 0, pressX = 0, pressY = 0;
+// THE POINTER IS CAPTURED, NOT DRAGGED.
+//
+// A drag has three defects that a player feels immediately and cannot name. The cursor walks off the
+// window and the turn stops at the edge. You cannot turn further than one screen width without lifting
+// and re-pressing, which in a room with four walls is a constant interruption. And the cursor sits over the
+// picture where it cannot help -- there is nothing to point at that a crosshair does not already point at.
+//
+// Pointer Lock is the platform's answer and it is what every first-person view uses: the cursor is hidden,
+// motionX/motionY keep arriving past the edge of the window, and ESC gives the cursor back, because that is
+// the browser's own gesture and no page can take it away. Nothing in this handler may invent a second way
+// to release the pointer: a page that swallows ESC is a page the player cannot leave.
+//
+// THE FALLBACK IS REAL, NOT A DECORATION. Lock can be refused -- an unsupported browser, an iframe without
+// the permission, a platform that requires a gesture the page did not get -- and the drag is the behaviour
+// that works everywhere. So the drag stays, and the page tracks which one it is actually in.
+const LOOK_SENS = 0.0026;      // radians per pixel of mouse motion, in both modes
+const PITCH_MAX = 0.62;        // about 35 degrees; past that the frame is mostly one plane
+
+const look = {
+  locked: false,
+  drag: false,        // fallback only: pressed and moving with the cursor visible
+  lastX: 0, lastY: 0,
+  pressX: 0, pressY: 0,
+  pressT: 0,
+  settleUntil: 0,     // the lock transition emits motion that is not the player moving
+};
+// MEASURED, and it is the first thing a player would feel: the press that captures the pointer arrives with
+// a delta the platform synthesises while the cursor is being taken away. Unfiltered, the very act of
+// starting to play spun the head 1.56 rad and drove the pitch into its clamp -- the player would look at the
+// ceiling before touching a key. So the first 150 ms after a lock change are ignored, and any single event
+// larger than a screen's worth of motion is clamped: a delta that big is a transition or a bogus synthetic
+// event, never a person moving a mouse.
+const LOOK_SETTLE_MS = 150;
+// 60 px, not 120. Measured: the first clamp let a single bogus event turn the head 0.31 rad -- eighteen
+// degrees in one frame, which a player feels as a snap even though it is 0.1 % of what the event asked for.
+// A person's fast flick is a few tens of pixels per event; 60 px is 0.156 rad, and anything larger is a
+// transition artefact or a synthetic event.
+const LOOK_MAX_STEP = 60;      // px per event
+
+/// Turn the head. One function, because two copies of a clamp is two clamps that can disagree.
+function turnBy(dx, dy) {
+  // The clamp is on the EVENT, not on an accumulated total: a person moving a mouse produces a few tens of
+  // pixels per event, and anything past the clamp is not a person.
+  const cx = Math.max(-LOOK_MAX_STEP, Math.min(LOOK_MAX_STEP, dx));
+  const cy = Math.max(-LOOK_MAX_STEP, Math.min(LOOK_MAX_STEP, dy));
+  walker.yaw -= cx * LOOK_SENS;
+  walker.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, walker.pitch - cy * LOOK_SENS));
+  state.lastInput = performance.now();
+}
+
+/// Ask for the pointer capture. Called from a gesture, because the browser requires one -- either the first
+/// press on the canvas or the "capture the mouse" affordance, which is the same call from a button that is
+/// visible and labelled rather than hidden in a gesture the player has to guess.
+function capturePointer() {
+  const el = canvas;
+  const req = el.requestPointerLock?.bind(el);
+  if (!req) return false;                 // no API: the drag is the whole interface, and it works
+  try {
+    // THE PLAIN CALL, with no options. The first version asked for raw (`unadjustedMovement`) motion and
+    // retried without the option when that was refused -- measured, the refusal fires pointerlockerror and
+    // the retry then succeeds, so the page showed "this browser refused the pointer capture" over a picture
+    // whose pointer was captured. A refusal message that is printed when nothing was refused is worse than
+    // no message: it teaches the player not to believe the next one. Raw motion is a nicety; the lock is the
+    // feature.
+    const r = req();
+    if (r && typeof r.catch === 'function') r.catch(() => { look.locked = false; });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  look.locked = document.pointerLockElement === canvas;
+  look.settleUntil = performance.now() + LOOK_SETTLE_MS;
+  // The crosshair is only honest when the pointer is captured: with a visible cursor, the player is aiming
+  // where the cursor is, and a dot in the middle of the screen would be a second, false centre.
+  document.body.classList.toggle('locked', look.locked);
+  const btn = $('capture');
+  if (btn) btn.textContent = look.locked ? 'ESC releases the mouse' : 'capture the mouse';
+  if (look.locked) {
+    clearControlsHint();
+    // and any earlier refusal is now false: the pointer IS captured.
+    if (note && note.dataset.refusal === 'pointer') { note.dataset.refusal = ''; note.textContent = ''; }
+  }
+});
+
+document.addEventListener('pointerlockerror', () => {
+  // Refused. Say so where the player is looking, and fall back to the drag without pretending otherwise.
+  look.locked = false;
+  if (note) { note.textContent = 'this browser refused the pointer capture \u2014 drag to look instead'; note.dataset.refusal = 'pointer'; }
+});
 
 canvas.addEventListener('pointerdown', (e) => {
-  // The canvas is a first-person view: it owns the pointer while dragging, so a drag that leaves the
-  // element (or the window) keeps steering instead of stopping at the edge.
-  dragging = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  pressX = e.clientX;
-  pressY = e.clientY;
-  canvas.setPointerCapture?.(e.pointerId);
+  look.pressX = e.clientX;
+  look.pressY = e.clientY;
+  look.pressT = performance.now();
   state.lastInput = performance.now();
+  if (look.locked) return;
+  if (!capturePointer()) {
+    // Fallback: own the pointer while it is down, so a drag that leaves the element keeps steering.
+    look.drag = true;
+    look.lastX = e.clientX;
+    look.lastY = e.clientY;
+    canvas.setPointerCapture?.(e.pointerId);
+  }
 });
 
 canvas.addEventListener('pointerup', (e) => {
-  dragging = false;
-  canvas.releasePointerCapture?.(e.pointerId);
-  // A CLICK, not a drag. A drag that moved more than a few pixels was the player turning their head; a
-  // press that stayed put was the player putting a finger on something. Without this test, every look
-  // would also be a grab, which is how first-person hand interfaces become unusable.
-  const moved = Math.hypot(e.clientX - pressX, e.clientY - pressY);
-  if (moved < 5) activate(e);
+  if (look.drag) {
+    look.drag = false;
+    canvas.releasePointerCapture?.(e.pointerId);
+  }
+  // A CLICK, not a drag. A press that stayed put was the player putting a hand on something; a press that
+  // travelled was the player turning their head. In locked mode every press is a click, because the cursor
+  // never moved and the crosshair did the aiming.
+  const moved = look.locked ? 0 : Math.hypot(e.clientX - look.pressX, e.clientY - look.pressY);
+  const quick = performance.now() - look.pressT < 400;
+  if (moved < 5 && quick) activate(e);
   state.lastInput = performance.now();
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  // 0.0026 rad per pixel: a 1280 px drag turns the head 3.3 rad, a little more than half a turn, which is
-  // the sensitivity a person expects from a first-person view without a settings menu.
-  const k = 0.0026;
-  walker.yaw -= (e.clientX - lastX) * k;
-  // Pitch is clamped to +-0.62 rad (about 35 degrees). Not a preference: the floor is a plane and the
-  // ceiling is a plane, and past that angle the frame is mostly one of them.
-  walker.pitch = Math.max(-0.62, Math.min(0.62, walker.pitch - (e.clientY - lastY) * k));
-  lastX = e.clientX;
-  lastY = e.clientY;
-  state.lastInput = performance.now();
+  if (look.locked) return;        // captured motion arrives as mousemove, below
+  if (!look.drag) return;
+  if (performance.now() < look.settleUntil) { look.lastX = e.clientX; look.lastY = e.clientY; return; }
+  turnBy(e.clientX - look.lastX, e.clientY - look.lastY);
+  look.lastX = e.clientX;
+  look.lastY = e.clientY;
   requestFrame();
 });
+
+// Captured motion. movementX/movementY are deltas from the platform, not positions, so they keep arriving
+// when the cursor is at the edge of the window -- which is the whole reason for the lock.
+window.addEventListener('mousemove', (e) => {
+  if (!look.locked) return;
+  if (performance.now() < look.settleUntil) return;
+  const dx = e.movementX || 0;
+  const dy = e.movementY || 0;
+  if (dx === 0 && dy === 0) return;
+  turnBy(dx, dy);
+  requestFrame();
+});
+
+// ESC FREES THE CURSOR. Chrome and Firefox do this themselves, but a page that depends on the browser's own
+// handling is locked in every context where it does not apply -- an embedded frame, a kiosk shell, a
+// platform that has rebound the key. So the page asks for the release as well. This does NOT swallow the
+// key: nothing is prevented and nothing is re-locked on the way out, so the browser's own behaviour and this
+// one produce the same state, and pressing Escape can never trap the player in the picture.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' && e.code !== 'Escape') return;
+  if (!look.locked) return;
+  document.exitPointerLock?.();
+});
+if ($('capture')) $('capture').addEventListener('click', () => capturePointer());
 
 // WASD and the arrow keys. `code` rather than `key`, so the same physical keys work on AZERTY and on a
 // layout where W is not where the label says.
@@ -9824,8 +9986,18 @@ function pick(px, py, w, h) {
 /// curtain calls `setCurtain()`, which calls the kernel, which is the same path the button takes.
 function activate(mouseEvent) {
   const rect = canvas.getBoundingClientRect();
-  const px = (mouseEvent.clientX - rect.left) * (canvas.width / rect.width);
-  const py = (mouseEvent.clientY - rect.top) * (canvas.height / rect.height);
+  let px, py;
+  if (look.locked) {
+    // THE CURSOR DOES NOT MOVE WHILE IT IS CAPTURED. This is not an optimisation: clientX/clientY are frozen
+    // at the position the lock engaged, so using them would mean every click after the first picked the same
+    // spot -- the player would aim at the desk and toggle the curtain. In this mode the crosshair is the
+    // aim, and the crosshair is the centre of the canvas.
+    px = canvas.width / 2;
+    py = canvas.height / 2;
+  } else {
+    px = (mouseEvent.clientX - rect.left) * (canvas.width / rect.width);
+    py = (mouseEvent.clientY - rect.top) * (canvas.height / rect.height);
+  }
   const hit = pick(px, py, canvas.width, canvas.height);
   if (!hit) return null;
   switch (hit.id) {
