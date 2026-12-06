@@ -3872,6 +3872,14 @@ function roomElapsedS(nowMsArg) {
 /// frame, where the zone's own time constant is 44 min.
 /// The room's temperature at a given elapsed time, PURE: it reads the kernel and writes nothing.
 ///
+/// `curtain` is a CLOTH POSITION (or a boolean, which `curtainDrawn()` resolves). It used to be documented
+/// as a boolean and every caller passed `roomState.curtain`, which was fine while the cloth had two
+/// positions and is a defect the moment it has a fraction: `roomMoving()` below passed the boolean, so a
+/// cloth 40 % drawn was simulated as FULLY DRAWN and compared against the settled temperature of the real
+/// 40 % -- a permanent disagreement, so the page scheduled frames forever. The room never went idle, which
+/// is claim 3, and the symptom on CI was `screenshot the frame` exiting 3 with "drew N frame(s) while idle"
+/// on a picture that looked perfectly correct.
+///
 /// Split out of `roomTemperature()` because `roomMoving()` needs the same number but must NOT touch
 /// `roomState.elapsedS`. `roomMoving()` is a query, and it is called from `updateHud()` on a 100 ms
 /// timer as well as from the render loop. When it called `roomTemperature()` directly, every HUD tick
@@ -3900,7 +3908,7 @@ function roomTempK(curtain, fromK, elapsedS) {
 function roomTemperature(nowMsArg) {
   const t = roomElapsedS(nowMsArg);
   roomState.elapsedS = t;
-  return roomTempK(roomState.curtain, roomState.fromK, t);
+  return roomTempK(roomState.curtainFraction, roomState.fromK, t);
 }
 
 /// The plant's part load, 0..1: cooling demand over cooling capacity, minus whatever a hand has switched
@@ -3984,7 +3992,14 @@ function setCurtain(curtain) {
   // A move that changes which state the room is heading for -- open to shut -- starts a new trajectory,
   // because that is what `fromK` is for: the room it is leaving.
   const target = curtainDrawn(curtain);
+  // A HAND ON THE CLOTH CONTINUES THE ROOM'S CLOCK. The clock restarts when the room changes which way it
+  // is heading (a toggle) and CONTINUES when the cloth is only partly moved (a pull). The old third clause
+  // -- `|| curtainChangedAt === 0` -- meant that on a page whose clock had not started yet, every pull
+  // reset it to t = 0, so a hand moving the cloth kept the room's state permanently at the start of its
+  // trajectory and the page never went idle. Measured: `screenshot the frame` exited 3 ("drew while idle")
+  // on a frame that looked entirely correct.
   const wasMoving = roomState.curtain;
+  const booting = roomState.curtainChangedAt === 0;
   // The room it is leaving, read BEFORE the state changes or the trajectory restarts.
   //
   // ONLY IF A TRAJECTORY HAS ACTUALLY RUN. This function is also called once at boot, from
@@ -3993,14 +4008,21 @@ function setCurtain(curtain) {
   // seconds into nothing: the clamped 319.41 K. Capturing that as the starting point started the room at
   // 46.3 C. Measured before this guard: the page opened reading 319.41 K where the settled open room is
   // 346.82 K -- a 27.4 K error, on the first frame, from a function trying to be careful.
-  const nowK = Number.isFinite(roomState.fromK) ? roomTemperature() : NaN;
-  roomState.fromK = Number.isFinite(nowK) ? nowK : roomState.fromK;
+  // `fromK` is where the CURRENT trajectory began. A pull does not begin a new one -- it continues the one
+  // in flight at a slightly different gain -- so it must not overwrite the origin with the room's present
+  // temperature. That would be a slow-motion version of the teleport `fromK` exists to prevent: every drag
+  // frame would declare "the room has been at this temperature all along", and the cooling the player just
+  // watched would be erased a few pixels at a time. It is captured only when the clock restarts.
+  const nowK = booting ? NaN : (Number.isFinite(roomState.fromK) ? roomTemperature() : NaN);
+  if (booting || wasMoving !== roomState.curtain) {
+    roomState.fromK = Number.isFinite(nowK) ? nowK : roomState.fromK;
+  }
   roomState.curtainFraction = target;
   roomState.curtain = target >= 0.5;
   // The clock restarts when the room changes which way it is heading, and CONTINUES when the cloth is only
   // partly moved. See the note above: restarting on every drag frame froze the room for the length of the
   // drag.
-  if (wasMoving !== roomState.curtain || roomState.curtainChangedAt === 0) {
+  if (booting || wasMoving !== roomState.curtain) {
     roomState.curtainChangedAt = performance.now();
     roomState.elapsedS = 0;
   }
@@ -9246,8 +9268,20 @@ function roomMoving(nowMsArg) {
   // would write `roomState.elapsedS` from this clock, and this function is called from `updateHud()`
   // on a timer as well as from the render loop -- see `roomTempK`.
   const t = roomElapsedS(nowMsArg);
-  if (t >= ROOM_SETTLE_S) return false;  // the window is over
-  const now = roomTempK(roomState.curtain, roomState.fromK, t);
+  // THE WINDOW STARTS FROM WHERE THE ROOM ACTUALLY IS, not from t = 0. `ROOM_SETTLE_S` is measured from the
+  // moment a trajectory BEGAN, and while a pull continues a trajectory the clock keeps running -- so after a
+  // cloth is moved a few minutes in, `t` can exceed the window while the room is still far from its target,
+  // and this returned false with the room visibly moving. The window is now "time to cover the remaining
+  // distance at the zone's own rate", which is the same 4800 s for a fresh toggle (the distance is the whole
+  // gap) and shorter for a room that is nearly there.
+  if (t >= ROOM_SETTLE_S) {
+    const nowShort = roomTempK(roomState.curtainFraction, roomState.fromK, ROOM_SETTLE_S);
+    const targetShort = roomState.settledK;
+    return Number.isFinite(nowShort) && Number.isFinite(targetShort) &&
+      Math.abs(nowShort - targetShort) > ROOM_SHADE_K;
+  }
+  // THE REAL POSITION, not the boolean. See `roomTempK`.
+  const now = roomTempK(roomState.curtainFraction, roomState.fromK, t);
   const target = roomState.settledK;
   return Number.isFinite(now) && Number.isFinite(target) && Math.abs(now - target) > ROOM_SHADE_K;
 }
@@ -11331,9 +11365,21 @@ requestFrame();
 const BURST_MS = 400;
 const burstStart = performance.now();
 function burst() {
+  // THE WINDOW IS CHECKED BEFORE THE DRAW IS REQUESTED, and that order is the whole fix.
+  //
+  // `requestFrame()` does not draw: it sets `needsFrame` and arms a renderLoop. So a link of this chain
+  // that is armed inside the window but RUNS outside it still sets `needsFrame` and a frame is drawn -- one
+  // frame, after the page has already been measured as settled. On a fast machine the window and the frames
+  // coincide; on a software rasteriser at 1600x1000 (CI), one frame took about a second, so the link armed
+  // at t = 399 ms drew at t = 1.4 s. Measured on CI: `screenshot the frame` settled at frame 9 and then saw
+  // frame 10 arrive inside its idle window, and exited 3 (drew 1 frame while idle) over a picture
+  // that was completely static. The check was right and this chain was the defect it caught; the first
+  // version of the burst was one rAF chain of known length by WALL CLOCK, which is not the same thing as
+  // a chain that cannot outlive its window.
   state.lastInput = performance.now();
+  if (performance.now() - burstStart >= BURST_MS) return;
   requestFrame();
-  if (performance.now() - burstStart < BURST_MS) requestAnimationFrame(burst);
+  requestAnimationFrame(burst);
 }
 requestAnimationFrame(burst);
 
@@ -11417,7 +11463,21 @@ loadKernel().then(() => {
       note.textContent = 'orbit source ' + kernelState.status;
     }
   }
-  requestFrame();
+  // ONE FRAME FOR THE WHOLE ARRIVAL, AND IT IS ALREADY SCHEDULED.
+  //
+  // This block used to end with an unconditional `requestFrame()`. On a fast machine that lands inside the
+  // load burst and is indistinguishable from it; on a slow one -- CI at 1600x1000, where a single shade is
+  // about a second -- this block runs AFTER `setCurtain()` has already requested a frame, so the page draws
+  // once more and then a second time for this line, and the second one can land after the instrument has
+  // been measured as settled. Measured on `main`, before R3 existed:
+  //
+  //   "settled": { "frames": 9 },  "drewWhileIdle": 1,  "framesDrawn": 10
+  //
+  // -- one stray frame, an intermittent red `screenshot the frame`, and a picture that was completely
+  // correct. `setCurtain()` above is the one that has to draw, because the room is wrong until it has
+  // (the panel and the picture both read the kernel's answer). This line had no such claim: everything it
+  // could show has already invalidated the cache and asked for a frame. So it asks only if nothing has.
+  if (!state.needsFrame) requestFrame();
 });
 
 // A capture hook for tools/check-shell.mjs. `preserveDrawingBuffer` is false (it costs bandwidth and

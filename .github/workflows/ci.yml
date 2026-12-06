@@ -511,6 +511,12 @@ jobs:
         # toggle cannot express a hand holding a cloth part-way down. This checks the four places that have
         # to agree (the thermal module, the wasm seam, the shader, and the picker) and drives a REAL mouse
         # drag, because a proportional function wired to nothing passes every arithmetic check there is.
+        #
+        # IT BELONGS HERE, BESIDE THE REACH GATE, and the first version of this step did not: it was added
+        # to the shell-claims job, which has no `npm install` and no unpack-chromium -- the exact workflow
+        # defect the comment above the walk gate records from last time. Measured: `scene manifest` and every
+        # other step in that job passed, `the cloth is a position` failed, and the failure read like a
+        # product regression. A browser gate's home is the job that has a browser.
         if: always()
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib

@@ -853,11 +853,17 @@ fn a_half_drawn_curtain_passes_half_and_the_draw_follows() {
     let open_shgc = z.shgc.value;
     let closed_shgc = z.curtain_closed().shgc.value;
     let half = z.curtain_at(0.5).shgc.value;
-    assert!((half - 0.5 * (open_shgc + closed_shgc)).abs() < 1e-12, "half is the mean, got {half}");
+    assert!(
+        (half - 0.5 * (open_shgc + closed_shgc)).abs() < 1e-12,
+        "half is the mean, got {half}"
+    );
 
     // The gain is linear in the fraction, so 25 % drawn is three quarters of the way from 120 to 1440.
     let quarter = z.curtain_at(0.25).solar_gain(&outdoors);
-    assert!((quarter - 0.75 * 1_440.0 - 0.25 * 120.0).abs() < 1.0, "got {quarter:.1} W");
+    assert!(
+        (quarter - 0.75 * 1_440.0 - 0.25 * 120.0).abs() < 1.0,
+        "got {quarter:.1} W"
+    );
 
     // THE DRAW IS NOT LINEAR, and that is the interesting part: ASHRAE's cyclic degradation coefficient
     // makes the unit progressively less efficient as it unloads, so the draw falls by less than the load
@@ -871,12 +877,23 @@ fn a_half_drawn_curtain_passes_half_and_the_draw_follows() {
         let zone = z.curtain_at(f);
         let cooling = ac.cooling_to_hold(&zone, &outdoors, &occupant());
         let draw = ac.draw_for(cooling).expect("the unit can meet the load");
-        assert!(draw < previous + 1e-9, "the draw rose between {f:.1} and the step before it");
+        assert!(
+            draw < previous + 1e-9,
+            "the draw rose between {f:.1} and the step before it"
+        );
         previous = draw;
         draws.push(draw);
     }
-    assert!((draws[0] - 713.0).abs() < 2.0, "open draw is 713 W, got {:.1}", draws[0]);
-    assert!((draws[10] - 304.0).abs() < 2.0, "closed draw is 304 W, got {:.1}", draws[10]);
+    assert!(
+        (draws[0] - 713.0).abs() < 2.0,
+        "open draw is 713 W, got {:.1}",
+        draws[0]
+    );
+    assert!(
+        (draws[10] - 304.0).abs() < 2.0,
+        "closed draw is 304 W, got {:.1}",
+        draws[10]
+    );
     // Shallower than proportional: the midpoint of the draw is ABOVE the midpoint of the two ends.
     let mid = (draws[0] + draws[10]) / 2.0;
     assert!(
