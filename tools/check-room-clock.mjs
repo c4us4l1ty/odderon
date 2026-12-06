@@ -579,6 +579,27 @@ try {
   );
 
   // Now it is genuinely at rest, so idle must be free.
+  //
+  // THE RACE THAT MADE THIS CHECK FLAKY. `atRest.elapsed >= settleS` above is sampled every 500 ms, so it
+  // can be satisfied while the page still has one scheduled frame in flight -- the frame that ends the run.
+  // Under load (three checks running concurrently on this machine, and CI sharing a runner) that last
+  // frame lands INSIDE the idle window, `framesDrawn` ticks once, and a page behaving exactly as designed
+  // fails. Measured: 2 failures in 3 runs under load, 0 in 4 runs idle, with no code change between them.
+  //
+  // The fix is not a longer wait -- a longer wait moves the race rather than closing it. It is to ask the
+  // page whether it still has work scheduled, and to require that for a moment BEFORE starting the count.
+  // The page already knows: nothing is scheduled when the room is at rest, so `framesDrawn` stops moving.
+  // So: wait until it genuinely stops moving, then measure the window from there.
+  let idleArmed = false;
+  for (let i = 0; i < 20; i++) {
+    const a = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+    await new Promise((r) => setTimeout(r, 250));
+    const b = await page.evaluate(() => window.__helicity.bench.framesDrawn);
+    if (a === b) { idleArmed = true; break; }
+  }
+  check("the page had stopped drawing before the idle window was measured", idleArmed,
+    idleArmed ? "no frames in a 250 ms probe" : "still drawing after 5 s at the end of the run");
+
   const settledA = await page.evaluate(() => window.__helicity.bench.framesDrawn);
   await new Promise((r) => setTimeout(r, 2500));
   const settledB = await page.evaluate(() => window.__helicity.bench.framesDrawn);
