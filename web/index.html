@@ -9469,7 +9469,7 @@ function startWalking() {
   walker.walking = true;
   let prev = performance.now();
   const step = (now) => {
-    const dt = Math.min(0.05, (now - prev) / 1000);   // capped: a stalled tab must not teleport the body
+    const dt = Math.min(20 / 1000, (now - prev) / 1000);   // 20 ms cap: a stalled tab must not teleport the body
     prev = now;
     moveBody(dt);
     if (walker.keys.size === 0) {
