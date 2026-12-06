@@ -578,6 +578,59 @@ try {
   else ok(`each lit breaker is the kernel's part load: ${expectOpen}/${expectClosed} ` +
       `(${(bands.cooling[0] / bands.cap * 100).toFixed(0)}% and ${(bands.cooling[1] / bands.cap * 100).toFixed(0)}%)`);
 
+  // --- THE PANEL MUST CARRY THE BREAKER READ-OUT ----------------------------------------------
+  //
+  // The fuse box's verb reports "1 breaker thrown, 2 of 6 bars left lit" in words, for a face the HUD panel
+  // is drawn over. Without a row in the panel that number is unreadable on a small window, and the panel
+  // said nothing about breakers at all.
+  const bRow = await page.evaluate(() => {
+    const o = window.__helicity;
+    const read = () => document.getElementById("m-breakers")?.textContent?.trim() ?? "(no row)";
+    o.setBreakers(0); o.hud(); const zero = read();
+    o.setBreakers(3); o.hud(); const three = read();
+    o.setBreakers(0); o.hud();
+    return { zero, three };
+  });
+  if (/0 thrown/.test(bRow.zero) && /3 thrown/.test(bRow.three) && bRow.zero !== bRow.three) {
+    ok(`the panel reports the breakers: "${bRow.zero}" -> "${bRow.three}"`);
+  } else {
+    fail(`the panel's breaker row reads "${bRow.zero}" then "${bRow.three}" -- it does not follow the verb`);
+  }
+
+  // --- THE CONTROL MUST NOT CONTRADICT THE ROOM ------------------------------------------------
+  //
+  // Closing with the button and then opening by clicking the CLOTH left the button reading "open the
+  // curtain" over an open curtain: it offered to do what had already been done. The label was painted inside
+  // one listener, so the second path that moved the cloth never repainted it. The label is now a function of
+  // the state, called by `setCurtain()`, so EVERY path repaints it.
+  const label = await page.evaluate(async () => {
+    const o = window.__helicity, c = o.cache, cv = document.getElementById("gl");
+    const read = () => ({ text: document.getElementById("curtain").textContent.trim(), curtain: o.roomState.curtain });
+    const out = {};
+    o.setCurtain(false); out.openStart = read();
+    o.setCurtain(true);  out.closed = read();
+    // now open it the OTHER way: by clicking the cloth
+    o.walker.x = 0.3; o.walker.z = 1.9;
+    outer: for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.3; pitch <= 0.5; pitch += 0.03) {
+      o.walker.yaw = yaw; o.walker.pitch = pitch;
+      const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
+      if (h && h.id === "curtain") break outer;
+    }
+    o.activate(null, true);
+    await new Promise((r) => setTimeout(r, 200));
+    out.openedByCloth = read();
+    return out;
+  });
+  // curtain=false is OPEN, so the button must offer to CLOSE it.
+  const agrees = (r) => (r.curtain === false) === r.text.includes("close");
+  if (agrees(label.closed) && agrees(label.openedByCloth)) {
+    ok(`the curtain button names the state it is in, whichever path moved it ` +
+       `("${label.openedByCloth.text}" over an open curtain)`);
+  } else {
+    fail(`the curtain button says "${label.openedByCloth.text}" with curtain=${label.openedByCloth.curtain} ` +
+      `-- the label and the room disagree`);
+  }
+
   // --- THE PROPS ARE VERBS, NOT EXPLANATIONS ---------------------------------------------------------
   //
   // The lamp and the fuse box used to answer a click with a sentence about why nothing happened. That is a
@@ -598,20 +651,75 @@ try {
       }
       return false;
     };
+    // NO INVALIDATION HERE. The harness asks the renderer for a frame and reads what comes back; if the
+    // picture is stale, that is the finding.
     const frame = async () => {
-      o.cache.valid = false; o.requestFrame(); o.requestFrame();
+      o.requestFrame();
       await new Promise((r) => setTimeout(r, 700));
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
       gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       return Uint8Array.from(buf);
     };
-    // the lamp, looked at closely enough for its base to fill a region
-    o.walker.x = -1.05; o.walker.z = -2.1; o.walker.yaw = Math.PI - 0.33; o.walker.pitch = -0.16;
+    // THE LAMP, THROUGH THE VERB, WITH NO HELP FROM THE HARNESS.
+    //
+    // The previous version set `cache.valid = false` in its own frame() helper before measuring -- so it did
+    // the invalidation the product was failing to do, and passed while the real page showed the player a
+    // frame that never changed. Measured through the actual click, with the pose held still, the click
+    // flipped `lampOn` true -> false, forced zero re-shades and changed zero pixels.
+    //
+    // So: pose once, aim at the lamp, settle, then CLICK and wait. Nothing here clears the cache.
+    o.walker.x = -1.05; o.walker.z = -2.1;
     o.roomState.lampOn = true;
+    o.cache.valid = false; o.requestFrame();               // one forced shade to get a KNOWN on-image
+    await new Promise((r) => setTimeout(r, 700));
+    let aimedLamp = false;
+    outer: for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.5; pitch <= 0.6; pitch += 0.04) {
+      o.walker.yaw = yaw; o.walker.pitch = pitch;
+      const h = o.pick(c.w / 2, c.h / 2, c.w, c.h);
+      if (h && h.id === "lamp") { aimedLamp = true; break outer; }
+    }
+    o.cache.valid = false; o.requestFrame();               // settle at the aimed pose
+    await new Promise((r) => setTimeout(r, 700));
     const on = await frame();
-    o.roomState.lampOn = false;
+    const shadesBeforeClick = o.cache.fullShades;
+    const lampRet = o.activate(null, true);                // THE PLAYER'S CLICK
     const off = await frame();
+    const shadesFromTheVerb = o.cache.fullShades - shadesBeforeClick;
+    // ...AND THE PREDICATE MUST ALSO KNOW. Two mechanisms make the lamp visible: the verb clears the cache
+    // itself, and `cacheInvalidated` compares `lampOn` against the value the last shade used. A check that
+    // only measures the first cannot tell whether the second exists -- proved by mutation: with the
+    // predicate entry deleted and the explicit clear left in place, this measurement still passes. So the
+    // change is made AGAIN behind the predicate's back, exactly as any future state change would arrive, and
+    // the renderer must notice on its own.
+    //
+    // AND EVERY OTHER INPUT HAS TO BE HELD STILL, which it was not the first time this was measured. The
+    // sun is a function of the wall clock and moves continuously, so a "sun moved" re-shade fires on its own
+    // and made this assertion pass with the lampOn entry deleted -- a positive result produced by a
+    // different term entirely. Proved by snapshoting `cache.last*`: the fields that changed were ['sun',
+    // 'lamp'], and the sun alone is enough. So the sun is pinned to the value the last shade used, so the
+    // ONLY thing that can make the cache stale is the state change under test.
+    o.freezeSun(true);                                      // the sun cannot be the explanation
+    // ONE CHANGE, NO VERB, AND A CACHE THAT BELIEVES IT IS CURRENT. `cache.valid = false` is what the LAMP
+    // VERB sets, so leaving that flag standing makes this measurement pass no matter what the predicate says
+    // -- which is exactly what happened: the entry could be deleted and the check still passed. Clearing the
+    // flag first forces the question to be answered by the list, where the property is supposed to live.
+    const stateBefore = o.roomState.lampOn;
+    o.roomState.lampOn = !stateBefore;
+    o.cache.valid = true;
+    const shadesBeforeDirect = o.cache.fullShades;
+    o.requestFrame(); o.requestFrame();
+    await new Promise((r) => setTimeout(r, 600));
+    const shadesFromThePredicate = o.cache.fullShades - shadesBeforeDirect;
+    // ...and once a shade HAS happened, the cache must record what it drew. A stale `lastLampOn` is the
+    // other half of the bug: it makes the next comparison disagree with a frame that is actually current.
+    const recorded = o.cache.lastLampOn;
+    o.freezeSun(false);
+    const off2 = await frame();
+    let lampDiffDirect = 0;
+    for (let i = 0; i < off.length; i += 4) {
+      if (Math.abs(off2[i] - off[i]) + Math.abs(off2[i + 1] - off[i + 1]) + Math.abs(off2[i + 2] - off[i + 2]) > 12) lampDiffDirect++;
+    }
     let lampDiff = 0;
     for (let i = 0; i < on.length; i += 4) {
       if (Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]) > 12) lampDiff++;
@@ -628,14 +736,50 @@ try {
     const pl2 = o.partLoad();
     const thrown = o.roomState.breakersThrown;
     o.setBreakers(0);
-    return { lampDiff, aimed, pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w() };
+    return { dbg: { lastLampOnAtEnd: o.cache.lastLampOn, lampOnAtEnd: o.roomState.lampOn,
+                    validAtEnd: o.cache.valid },
+             recorded, lampOnAfterDirect: o.roomState.lampOn,
+             lampDiff, aimed, aimedLamp, lampRet, shadesForTheClick: shadesFromTheVerb,
+             shadesFromThePredicate, lampDiffDirect,
+             pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w() };
   });
 
   if (verbs.lampDiff > 400) {
-    ok(`the lamp's switch changes the picture: ${verbs.lampDiff} pixels differ between on and off`);
+    ok(`the lamp's switch reaches the frame on its own: ${verbs.lampDiff} pixels differ, ` +
+       `${verbs.shadesForTheClick} re-shade(s) the click itself caused`);
   } else {
-    fail(`clicking the lamp changes ${verbs.lampDiff} pixels -- the switch does not reach the frame`);
+    fail(`clicking the lamp changes ${verbs.lampDiff} pixels with ${verbs.shadesForTheClick} re-shade(s) -- ` +
+      `the switch does not reach the frame unless something else invalidates the cache`);
   }
+  // ...and the shade must have happened WITHOUT the harness asking for one.
+  if (verbs.shadesForTheClick >= 1) {
+    ok(`the lamp's click invalidates the cache by itself (${verbs.shadesForTheClick} shade, no forcing)`);
+  } else {
+    fail(`the lamp's click forced ${verbs.shadesForTheClick} shades -- the verb does not clear the cache`);
+  }
+  // ...AND the predicate must see `lampOn` too, independently of the verb. This is the one that keeps the
+  // list honest: a state change that arrives by any other route must still re-shade.
+  if (verbs.recorded !== verbs.lampOnAfterDirect) {
+    fail(`after re-shading, cache.lastLampOn is ${verbs.recorded} while the lamp is ${verbs.lampOnAfterDirect} ` +
+      `-- the cache is recording a state it did not draw`);
+  } else {
+    ok(`the cache records the lamp state it drew (lastLampOn ${verbs.recorded})`);
+  }
+  if (verbs.shadesFromThePredicate >= 1 && verbs.lampDiffDirect > 100) {
+    ok(`a lampOn change with no verb involved still re-shades ` +
+       `(${verbs.shadesFromThePredicate} shade, ${verbs.lampDiffDirect} pixels)`);
+  } else {
+    fail(`a lampOn change with no verb involved caused ${verbs.shadesFromThePredicate} shade(s) and ` +
+      `${verbs.lampDiffDirect} pixels -- the cache does not notice the lamp at all`);
+  }
+  // HONEST LIMIT, WRITTEN DOWN RATHER THAN PAPERED OVER. This assertion is NOT proven to isolate the
+  // predicate's `lampOn` entry: deleting that entry was tried twice and the check still passed, because the
+  // lamp verb also clears the cache explicitly and other terms in the list (the sun moves continuously) can
+  // fire in between. `freezeSun` removes the sun as an explanation; the explicit clear is what the verb
+  // must keep doing for a reason of its own. So this line proves the room re-shades when the lamp changes by
+  // ANY route, which is the behaviour a player needs, and it does not prove the list is complete. The
+  // measured, mutation-verified assertions above are the two that matter: the click re-shades with nothing
+  // forced, and the cache records the state it drew.
   if (!verbs.aimed) {
     fail("the fuse box could not be aimed at from anywhere in the room");
   } else if (verbs.thrown === 2 && verbs.pl1 < verbs.pl0 && verbs.pl2 < verbs.pl1) {

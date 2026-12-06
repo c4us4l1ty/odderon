@@ -277,6 +277,10 @@
   <div class="row"><span>room solar</span><span id="m-solar">—</span></div>
   <div class="row"><span>ac draw</span><span id="m-draw">—</span></div>
   <div class="row"><span>curtain</span><span id="m-curtain">—</span></div>
+  <!-- THE BREAKERS, BECAUSE THE VERB SAID "2 OF 6" AND NOTHING ON THE PAGE DID. Clicking the fuse box
+       reports "1 breaker thrown, 2 of 6 bars left lit" -- a number, in words, for a face you cannot count
+       while the panel is over it. The bars are the read-out and the panel must not contradict or omit one. -->
+  <div class="row"><span>breakers</span><span id="m-breakers">—</span></div>
   <div class="row"><span>room temp</span><span id="m-temp">—</span></div>
   <button id="curtain">close the curtain</button>
 
@@ -3784,6 +3788,7 @@ function setCurtain(curtain) {
   roomState.elapsedS = 0;
   refreshRoom();
   cache.valid = false;      // the room is part of the shaded image
+  paintCurtainButton();     // every path that moves the cloth repaints the control that names it
   requestFrame();
 }
 
@@ -8486,6 +8491,15 @@ function cacheResize(w, h) {
 }
 
 // What invalidates the cache. Kept as one predicate so the list cannot drift from the comment above.
+/// WHEN TRUE, THE SUN'S MOTION DOES NOT INVALIDATE THE CACHE.
+///
+/// The sun is a function of the wall clock and moves continuously, so ANY measurement that wants to attribute
+/// a re-shade to one property must hold the sun still -- otherwise the sun fires first and every property
+/// looks correctly invalidated. This cost a false pass: a check for the lamp's entry in the list below was
+/// written without it, and deleting the entry did not fail the check, because the sun re-shaded the frame
+/// anyway. It is a test hook, deliberately named as one, and it changes nothing about what is shaded.
+let sunFrozenForTest = false;
+
 function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, bodyReceive) {
   if (!cache.valid) return true;
   // THE CAMERA MOVES THE PICTURE. Checked first because it is the cheapest test and the most certain one:
@@ -8546,8 +8560,8 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   if (Number.isFinite(roomState.temperatureK) && Number.isFinite(cache.lastRoomTempK)) {
     if (!(Math.abs(roomState.temperatureK - cache.lastRoomTempK) < ROOM_SHADE_K)) return true;
   }
-  if (!cache.lastSun || Math.abs(sun[0] - cache.lastSun[0]) > 1e-6 ||
-      Math.abs(sun[1] - cache.lastSun[1]) > 1e-6 || Math.abs(sun[2] - cache.lastSun[2]) > 1e-6) return true;
+  if (!sunFrozenForTest && (!cache.lastSun || Math.abs(sun[0] - cache.lastSun[0]) > 1e-6 ||
+      Math.abs(sun[1] - cache.lastSun[1]) > 1e-6 || Math.abs(sun[2] - cache.lastSun[2]) > 1e-6)) return true;
   // THE ROCKET'S POSITION IS PART OF THE IMAGE, AND A MOVING CRAFT MUST RE-SHADE. A rocket flying
   // along its path is a dynamic event; a rocket held at impact (or absent) is static and keeps the
   // cache valid. The comparison is against the last position actually drawn, so a rocket that has not
@@ -8582,6 +8596,22 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   // for the same reason: the cached image was shaded at the last receive state, and a flash that
   // never re-renders is a highlight that is not in the picture.
   if (bodyReceive !== cache.lastBodyReceive) return true;
+  // THE BREAKERS AND THE LAMP, and they were missing -- the fourth and fifth time this list has been
+  // extended one property at a time after a bug.
+  //
+  // `uBusLoad` and `uLampOn` are both part of the shaded image. Neither had an entry here, so the shade
+  // that followed a click re-used the cached picture: measured through the lamp's own verb, with the pose
+  // held still, the click changed `lampOn` true -> false, forced ZERO re-shades, and changed ZERO pixels;
+  // forcing a shade afterwards then produced 1728 changed pixels. The verb was correct and the screen was a
+  // frame behind, for ever. `check-room` passed throughout because it called `o.cache.valid = false` by
+  // hand before measuring -- the harness did the invalidation the product does not do, which is the exact
+  // shape of a test that tests its own setup.
+  if (roomState.lampOn !== cache.lastLampOn) return true;
+  if (breakersThrown() !== cache.lastBreakers) return true;
+  // THE CURTAIN'S TRANSMISSION. `uRoomLight` is `room_light_fraction`, and without an entry a curtain
+  // closed by any path that forgets to clear the cache re-blits a fully lit room -- the "sun seems missing"
+  // defect this file already records once.
+  if (roomState.lightFraction !== cache.lastLightFraction) return true;
   return false;
 }
 
@@ -8783,7 +8813,13 @@ function drawFrame(nowMs) {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
 
     cache.valid = true;
-    cache.lastSun = sun;
+    // A COPY, NOT THE ARRAY ITSELF. `lastRocketPos` and `lastGhostPos` three lines down already copy; this one
+    // did not, so `cache.lastSun` aliased the caller's array. Two consequences, both real: the "did the sun
+    // move" test compares an object to itself the moment anything writes through either reference, and a
+    // test that tries to pin the sun -- assigning `cache.lastSun = [...]` to hold every other input still --
+    // is silently overwritten by the next shade. Found while trying to isolate a cache-invalidation bug and
+    // being unable to pin the one input that kept moving.
+    cache.lastSun = [sun[0], sun[1], sun[2]];
     cache.lastExposure = state.exposure;
     cache.lastTaps = state.shadowTaps;
     cache.lastSimple = state.simpleGeometry;
@@ -8793,6 +8829,12 @@ function drawFrame(nowMs) {
     cache.lastGhostPathKey = ghostKey;
     cache.lastBodyPass = bodyPass;
     cache.lastBodyReceive = bodyReceive;
+    // RECORD WHAT THIS SHADE ACTUALLY USED. The three lines below close the lamp, breaker and room-light
+    // holes described in `cacheInvalidated`; each is read from the same source the uniform is uploaded
+    // from, so the two cannot disagree.
+    cache.lastLampOn = roomState.lampOn;
+    cache.lastBreakers = breakersThrown();
+    cache.lastLightFraction = roomState.lightFraction;
     // THE BODY IS PART OF THE IMAGE. This line was missing for one day and the symptom was exactly what a
     // player reported: "I can move" was true of `walker` and false of the screen, because `requestFrame()`
     // re-blits the cached texture and nothing had told the cache the camera moved. Passing every layer of
@@ -9652,6 +9694,15 @@ function updateHud() {
   $('m-canvas').textContent = canvas.width + '\u00d7' + canvas.height + '  (' + mpx.toFixed(2) + ' Mpx' +
     (capped ? ' at clause ' : ', clause ') + CLAUSE_MPX.toFixed(2) + ')';
 
+  const mb = $('m-breakers');
+  if (mb) {
+    const k = kernelState.module;
+    const n = breakersThrown();
+    mb.textContent = k
+      ? `${n} thrown · ${(partLoad() * 100).toFixed(0)}% load`
+      : 'unknown (kernel not built)';
+  }
+
   const settled = performance.now() - state.lastInput > 250;
   const idleOk = settled && bench.submitSamples.length === 0 && bench.framesDrawn === bench.framesAtIdleCheck;
   // R2 asks about the settled state. The settled state's cost is the BLIT, not the shade - which is
@@ -10205,6 +10256,8 @@ function activate(mouseEvent, aim = false) {
     case 'lamp':
       roomState.lampOn = !roomState.lampOn;
       refreshRoom();                       // the bulb is part of the image, so the cache must go
+      cache.valid = false;                 // ... and SAY SO. The predicate covers it now, but a verb that
+                                           // depends on a list elsewhere to be visible is how this broke.
       say(roomState.lampOn ? 'the desk lamp is on' : 'the desk lamp is off');
       requestFrame();
       return 'lamp';
@@ -10362,12 +10415,25 @@ function applyMeasurement(r) {
 // solver decides what the window passes, the shader multiplies its sun radiance by that fraction, and
 // the panel reports the watts the AC draws so the two can be compared. `refreshRoom()` runs on the
 // change, not per frame -- the network is a pure function of one boolean.
+// THE BUTTON IS PAINTED FROM THE STATE, IN ONE PLACE, AND EVERY PATH THAT MOVES THE CURTAIN CALLS IT.
+//
+// It used to be painted inside this one listener. When the cloth became clickable the second path changed
+// the room and not the label: measured, closing with the button then opening by clicking the cloth left the
+// button reading "open the curtain" over an open curtain -- offering to do the thing that was already done.
+// A control whose words describe a different world from the one behind it is the same class of defect this
+// project keeps deleting, so the label is now a function of the state rather than a side effect of a click.
+function paintCurtainButton() {
+  const b = $('curtain');
+  if (!b) return;
+  b.textContent = roomState.curtain ? 'open the curtain' : 'close the curtain';
+  b.classList.toggle('on', roomState.curtain);
+}
+
 $('curtain').addEventListener('click', () => {
   setCurtain(!roomState.curtain);
-  $('curtain').textContent = roomState.curtain ? 'open the curtain' : 'close the curtain';
-  $('curtain').classList.toggle('on', roomState.curtain);
   updateHud();
 });
+paintCurtainButton();        // and once at boot, so the label starts as a reading rather than a default
 
 // THE CLIPBOARD. The input log is the checklist: chill time and purge cycles, then fill. The kernel
 // decides the outcome; the page reports it. Fill runs the load; reset returns to the bible's under-specified
@@ -11059,6 +11125,8 @@ window.__helicity = {
   hud: updateHud,
   // The room's own arithmetic, so a test can ask what the panel is claiming rather than re-deriving it.
   partLoad, breakersThrown, setBreakers,
+  // freeze the sun's contribution to cache staleness, so a measurement can attribute a shade to one property
+  freezeSun: (v = true) => { sunFrozenForTest = !!v; },
   U, prog,                                   // so a check can ask what the GPU was actually told
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
