@@ -24,6 +24,15 @@ transformation so published planetary elements can be fed in directly. The kerne
 Rust compiled to WASM; the page is a single `web/index.html`; every
 block ships a CI gate (`tools/check-*.mjs`) that someone else can run.
 
+Three laws were added on 2026-12-03, after reading the build against the brief, and none of them is
+implemented yet: **law 9 — nothing drawn is inert** ([`docs/INTERACTION.md`](docs/INTERACTION.md)); the
+scale contract behind the 4,000 ly world, which is a *data* problem and not a precision one
+([`docs/SCALE.md`](docs/SCALE.md)); and **one universe, many lives**, which is what a save actually is
+([`docs/LIFE.md`](docs/LIFE.md)). The shortest honest statement of where the build is: the kernel is real
+and measured, the session exists and is gated, **the room does not look like a room**, and every verb in
+the game is still a DOM button. That debt is recorded as **D7** in
+[`docs/DECISIONS.md`](docs/DECISIONS.md) rather than left to be discovered.
+
 **Start here: [`docs/README.md`](docs/README.md)** — the documentation index, in reading order, with an
 authority table for which document decides what.
 

@@ -41,6 +41,35 @@ const src = m[1];
 // The HTML holds the script at a line offset; report the page's own line numbers, not the extract's.
 const offset = html.slice(0, m.index).split("\n").length - 1;
 
+// --- a direct backtick scan, added 2026-12-03 after the fifth occurrence -----------------------
+//
+// The parse below catches the defect but reports it as a JavaScript syntax error in the middle of GLSL,
+// which is confusing enough that the same mistake kept being made. This scan finds the actual cause and
+// names the page line: any backtick inside a GLSL template literal is a bug, wherever it appears, because
+// it terminates the literal -- in a comment it reads as typography and is invisible.
+{
+  const fragStart = html.indexOf("const FRAG = `");
+  if (fragStart >= 0) {
+    const bodyStart = fragStart + "const FRAG = `".length;
+    const close = html.indexOf("}`;", bodyStart);
+    if (close > bodyStart) {
+      const body = html.slice(bodyStart, close);
+      const hits = [];
+      body.split("\n").forEach((line, i) => {
+        if (line.includes("`")) {
+          hits.push({ line: html.slice(0, bodyStart).split("\n").length + i, text: line.trim().slice(0, 90) });
+        }
+      });
+      if (hits.length) {
+        for (const h of hits) console.error(`  FAIL backtick inside the GLSL template literal, page line ${h.line}: ${h.text}`);
+        console.error(`\n${hits.length} stray backtick(s). The count can stay even while the literal breaks;`);
+        console.error("move the character out of the comment (write 'emit' or the like, not a quoted form).");
+        process.exit(1);
+      }
+    }
+  }
+}
+
 const dir = await mkdtemp(join(tmpdir(), "helicity-syntax-"));
 const file = join(dir, "module.mjs");
 await writeFile(file, src);

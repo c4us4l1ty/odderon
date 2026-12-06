@@ -92,7 +92,7 @@ the *odd* state of things — the failure, the asymmetry, the design that should
 
 ---
 
-## 3. The Eight Laws → enforcement mechanisms
+## 3. The Nine Laws → enforcement mechanisms
 
 A design principle that isn't enforced is a wish. Each law gets a mechanism, most of them cheap:
 
@@ -106,6 +106,7 @@ A design principle that isn't enforced is a wish. Each law gets a mechanism, mos
 | 6 | **Near-zero CPU, integrated GPU, browser, scales to 100k ly.** | Event-driven kernel: the universe is a **queryable function of time**, never a per-frame loop. Presentation freezes entirely when nothing changes. Measured acceptance criteria, not adjectives (see §8 for the gate table). Hierarchical frames: `i128` sectors + `f64` local frames. |
 | 7 | **Open-ended.** Pad tech, CEO, backyard inventor, freelancer, pirate, terraformer, megastructure captain — none required. | No quest gates. Contracts, clients, and customers are **data generated from real catalogs and real economics**; the career ladder is an emergent consequence of reputation and balance sheet, not a state machine. Systems first, content second. |
 | 8 | **Learning must be addictive; no jargon barrier, no googling "retrograde".** | Language lives in the world, not in a wiki: the Eidos visor shows cause and effect before it shows a term. Terms are introduced *after* the player has already succeeded at the thing. A scripted "first 30 minutes" acceptance test run in CI as a design requirement, with telemetry on where players quit. |
+| 9 | **Nothing drawn is inert.** Every object, from the room's curtain to a star, is addressable and behaves as it does in reality — or it is not drawn. | A **scene manifest** plus `tools/check-scene.mjs` (`INTERACTION.md`), failing in both directions: a drawn thing with no state/affordance entry is *decoration*; an affordance with no refusal path is *silent*; a seventh gesture is refused; a physical verb reachable only through a DOM control is a Law 4 violation. Affordability comes from the object-as-parameter-set rule, not from scripts. |
 
 ---
 
@@ -290,7 +291,9 @@ The failure mode for a vision this large is building one subsystem perfectly for
 antidote is a slice that is *small in scope but complete in promise*.
 
 **There is exactly one ladder, and it lives in
-[`GAME-DESIGN-BIBLE.md` §17](GAME-DESIGN-BIBLE.md) — Block 1 *The Room* through Block 7 *The Museum*.**
+[`GAME-DESIGN-BIBLE.md` §17](GAME-DESIGN-BIBLE.md) — Block 1 *The Room* through Block 27 *The drawer, at golden
+hour*. The first six rows are the original ladder; Blocks 20–27 are the playable-session era, recorded there
+with their gates. Row 19 was where the ladder stopped being written down, not where the work stopped.**
 An earlier draft of this file proposed a parallel M1–M4 sequence; it was a second source of truth for
 the same plan, so it is deleted rather than reconciled. Two ladders is how a project ends up with a
 Block 4 that contradicts an M3.
