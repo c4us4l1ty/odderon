@@ -131,8 +131,19 @@ function manifestIdsSoFar() {
 }
 
 // R1a — the shader's emit sites must all be in the manifest.
+//
+// AND "ID 0 IS THE SKY, NOT AN OBJECT" WAS AN EXEMPTION NOBODY WAS HOLDING TO.
+//
+// This used to skip 0 with that comment, on the reasoning that the sky is a background and not a thing. But a
+// background is still DRAWN, and law 9 says nothing is drawn that has no state: the sky is the largest surface
+// in the frame, it is what a ray through the aperture ends on, and every other id the shader assigns has an
+// entry -- so 0 was the one surface in the room the manifest did not have to describe. That gap is not
+// theoretical. An earlier edit renamed `back-wall` to `sky` and kept `shader:id-7`, which is the BACK WALL at
+// +z; the manifest then listed a sky drawn as a wall and no back wall at all, and this gate passed it, because
+// 0 was skipped and 7 was still claimed. Measured: the frame can name `sky` on 150 of 150 aperture samples and
+// the manifest's `sky` entry was claiming the ids of a different surface. So 0 is required like the rest --
+// with no exemption to hide in.
 for (const id of [...drawn].sort((a, b) => a - b)) {
-  if (id === 0) continue; // 0 is the sky, not an object
   if (!manifestIdsSoFar().has(id)) {
     fail("R1", `shader can emit id ${id} and no manifest entry claims it — that is decoration`);
   }
