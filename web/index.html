@@ -63,11 +63,13 @@
     backdrop-filter: blur(6px);
     width: var(--hud-w);
     user-select: none;
-    /* The panel can be taller than the window once it is open -- it always could -- so it scrolls, and it
-       scrolls INSIDE itself so the room behind it never moves. */
-    max-height: calc(100vh - 2 * var(--hud-left));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    /* NO `max-height`, ON PURPOSE, AND IT IS NOT AN OVERSIGHT. Capping the panel at the viewport looks like
+       the obvious way to keep a 10 000 px instrument reachable, and it broke the saved picture: the capture
+       code cuts the panel's SVG to `frameH - r.top`, which is the slice the frame can show, and a capped
+       panel reports the viewport as its height -- so on a 390 x 844 phone the cut was 6 px short of the panel
+       and `check-hud-capture` failed the phone case, which had passed on every run before. The panel stays
+       uncapped and the page scrolls, exactly as it always did; R6 changed where the instrument lives, not how
+       tall it is. */
   }
   #hud.hidden { display: none; }
   /* THE TAB, AND WHY IT IS NOT PAINTED AT REST.
