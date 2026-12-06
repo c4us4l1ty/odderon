@@ -83,9 +83,9 @@
     z-index: 12; pointer-events: none; opacity: 0; transition: opacity .18s ease;
   }
   #capture {
-    position: fixed; left: 8px; bottom: 8px; z-index: 13;
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 14;
     padding: 7px 10px; border-radius: 6px; cursor: pointer;
-    background: rgba(10,12,15,.82); border: 1px solid #2d3a47; color: #cfd6de; font: inherit; font-size: 12px;
+    background: rgba(10,12,15,.86); border: 1px solid #33424f; color: #dfe6ee; font: inherit; font-size: 12px;
   }
   #capture:hover { background: #1a2028; }
   /* The controls strip sits at the bottom of the canvas, out of the HUD's way and out of the window's.
@@ -9695,7 +9695,7 @@ const look = {
 // ceiling before touching a key. So the first 150 ms after a lock change are ignored, and any single event
 // larger than a screen's worth of motion is clamped: a delta that big is a transition or a bogus synthetic
 // event, never a person moving a mouse.
-const LOOK_SETTLE_MS = 150;
+const LOOK_SETTLE_MS = 90;      // long enough to outlast the transition event, short enough to feel instant
 // 60 px, not 120. Measured: the first clamp let a single bogus event turn the head 0.31 rad -- eighteen
 // degrees in one frame, which a player feels as a snap even though it is 0.1 % of what the event asked for.
 // A person's fast flick is a few tens of pixels per event; 60 px is 0.156 rad, and anything larger is a
@@ -9803,6 +9803,12 @@ window.addEventListener('mousemove', (e) => {
   const dx = e.movementX || 0;
   const dy = e.movementY || 0;
   if (dx === 0 && dy === 0) return;
+  // THE FIRST REAL MOVEMENT ENDS THE SETTLE EARLY. The transition's synthetic delta is ONE event; a person
+  // moving a mouse sends five or ten inside the same window. Measured: with the window fixed at 150 ms, a
+  // deliberate flick of 140 px in the first tenth of a second was swallowed whole -- the head did not turn,
+  // and the player would conclude the mouse was broken. So the window protects against the transition and
+  // then gets out of the way on the first genuine event after it.
+  look.settleUntil = 0;
   turnBy(dx, dy);
   requestFrame();
 });
