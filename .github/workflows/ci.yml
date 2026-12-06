@@ -480,10 +480,21 @@ jobs:
       # and becomes a failure the moment a picking path lands -- the checker says so in its own output.
       - name: scene manifest
         run: node tools/check-scene.mjs
+      # THE BROWSER DOES NOT COME FOR FREE IN THIS JOB, and the first version of this step assumed it did.
+      # The comment said "runs here only because this job already has Chromium available" -- it did not:
+      # this job had no `npm install` and no unpack-chromium step, so `check-walk.mjs` exited on a missing
+      # `puppeteer-core` module. Measured: `scene manifest` passed and `walk and pick gate` failed, which
+      # reads exactly like a product defect and was a workflow defect. The two steps below are what the
+      # room job does, and they are here in that order for the same reason.
+      - run: npm install --no-audit --no-fund
+      - name: chromium (SwiftShader)
+        run: node tools/unpack-chromium.mjs
       - name: walk and pick gate
-        # Needs a browser: this measures that the body moves by WALK_SPEED and that the pointer names
-        # surfaces. Runs here only because this job already has Chromium available for the room check.
+        # This one needs a real page: it measures that the body moves at WALK_SPEED, that the pointer is
+        # captured and released, and that a ray names the surface it is aimed at.
         if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
         run: node tools/check-walk.mjs
       - name: scene manifest table
         # Prints the coverage table into the log, so a reviewer sees `2 addressable / 10 passive`
