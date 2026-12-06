@@ -434,6 +434,13 @@ if (server_) server.close();
 for (const [tag, msg] of checks) console.log(`  ${tag} ${msg}`);
 console.log("");
 if (checks.some(([t]) => t === "FAIL")) {
+  // ALSO AS A WORKFLOW ANNOTATION. A failure in CI is otherwise only a step name and an exit code: the run's
+  // logs could not be fetched at all while this defect was being chased, and the check-run annotations were
+  // the one channel that answered. `::error::` costs nothing locally and is the difference between "a step
+  // failed" and "this clause failed, at this value".
+  if (process.env.GITHUB_ACTIONS) {
+    for (const [tag, msg] of checks) if (tag === "FAIL") console.log(`::error::${msg}`);
+  }
   console.log("HUD capture check FAILED");
   process.exit(1);
 }
