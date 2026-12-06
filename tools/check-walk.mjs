@@ -231,8 +231,15 @@ try {
     // the press that captures must not itself turn the head
     gl.dispatchEvent(new PointerEvent("pointerdown", { clientX: 500, clientY: 350, bubbles: true, pointerId: 1 }));
     await sleep(400);
+    // THE PRESS IS A CLICK UNLESS THE CURSOR MOVES, and this harness presses and then goes straight to
+    // captured motion. Now that the drag is armed by the PRESS rather than by a refused lock, a vertical
+    // drag is armed here too -- so the mouse-up has to be in the same place as the mouse-down, or the page
+    // reads the release as a drag and calls `turnBy` with the distance travelled. That produced a junk
+    // -0.156 rad pitch inside a check that is not about dragging, and then a second reading of 0.000.
+    // (0.400 s after the press, so it is a click, not a long press.)
     const justCaptured = { yaw: w.yaw, pitch: w.pitch, locked: document.pointerLockElement === gl };
     gl.dispatchEvent(new PointerEvent("pointerup", { clientX: 500, clientY: 350, bubbles: true, pointerId: 1 }));
+    await sleep(60);
     await sleep(50);
     // a captured motion event is a delta, not a position
     window.dispatchEvent(new MouseEvent("mousemove", { movementX: 60, movementY: 0, bubbles: true }));
@@ -277,6 +284,54 @@ try {
 
   if (lock.released) ok("Escape gives the cursor back");
   else fail("Escape left the pointer captured -- the player cannot leave the view");
+
+  // --- 5b. THE DRAG FALLBACK, WHEN THE LOCK IS REFUSED RATHER THAN ABSENT ---
+  //
+  // `capturePointer()` returns true if the METHOD EXISTS; whether the browser granted it is only known from
+  // the `pointerlockchange` event, which arrives later, or never. The page armed its drag only when that
+  // call returned false, so in a frame that has the API and refuses it -- an iframe without `allow`, a
+  // click without user activation, the cooldown after Escape -- the drag was never armed and the mouse did
+  // NOTHING. Measured with `requestPointerLock` stubbed to a silent no-op, which is exactly what a refusal
+  // looks like from the page: a 60 px drag changed the pitch by 0.000 in both directions, with no message.
+  //
+  // A second page, because the stub has to be installed before the page's own listeners.
+  const dragPage = await browser.newPage();
+  await dragPage.setViewport({ width: 760, height: 520 });
+  await dragPage.setCacheEnabled(false);
+  await dragPage.evaluateOnNewDocument(() => {
+    Element.prototype.requestPointerLock = function () { return undefined; };   // present, and silently refused
+  });
+  await dragPage.goto(baseUrl, { waitUntil: "networkidle0" });
+  await new Promise((r) => setTimeout(r, 1600));
+  const dragLook = await dragPage.evaluate(async () => {
+    const o = window.__helicity, cv = document.getElementById("gl");
+    const out = { locked: !!document.pointerLockElement };
+    const run = async (dy) => {
+      o.walker.yaw = 2.487; o.walker.pitch = 0; o.invalidate(); o.requestFrame();
+      await new Promise((r) => setTimeout(r, 500));
+      const before = o.walker.pitch;
+      const r = cv.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const opts = (cy) => ({ bubbles: true, clientX: x, clientY: cy, pointerId: 1, pointerType: "mouse", isPrimary: true });
+      cv.dispatchEvent(new PointerEvent("pointerdown", opts(y)));
+      for (let i = 1; i <= 8; i++) cv.dispatchEvent(new PointerEvent("pointermove", opts(y + dy * i / 8)));
+      cv.dispatchEvent(new PointerEvent("pointerup", opts(y + dy)));
+      await new Promise((r2) => setTimeout(r2, 400));
+      return +(o.walker.pitch - before).toFixed(3);
+    };
+    out.up = await run(-60);
+    out.down = await run(60);
+    return out;
+  });
+  if (dragLook.locked) {
+    fail("the stub did not prevent the pointer lock, so the fallback was not exercised");
+  } else if (dragLook.up > 0.05 && dragLook.down < -0.05) {
+    ok(`a refused pointer lock falls back to the drag: up ${dragLook.up} rad, down ${dragLook.down} rad`);
+  } else {
+    fail(`with the pointer lock refused, a 60 px drag moved the pitch by ${dragLook.up} up and ` +
+      `${dragLook.down} down -- the drag fallback is not armed`);
+  }
+  await dragPage.close();
 
   // --- 6. THE FRAME TURNS WITH THE HEAD; IT DOES NOT SHEAR ---
   //
