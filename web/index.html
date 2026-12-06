@@ -1723,15 +1723,55 @@ void main() {
       // faded out instead of aliasing into streaks. This is the same rule the ceiling's joists use.
       float cFoot = clamp(fwidth(cp.x) + fwidth(cp.y), 0.0, 1.0);
       n = mix(n, 0.52, cFoot);
-      float cover = smoothstep(0.44, 0.70, n) * smoothstep(0.032, 0.075, rd.y) * (1.0 - cFoot * 0.9);
+      // THE DECK WAS AN OVERCAST. The threshold pair 0.44..0.70 covers roughly half of a value-noise field,
+      // and measured through the window it put a FLOOR under the sky: the tenth percentile of luma from
+      // elevation 0.2 to 0.6 sat at 120-121, unmoving, while the gradient beneath it fell from 168 toward 124.
+      // The sky therefore climbed toward its brightest band, not because the gradient was wrong but because
+      // cloud was laid over most of it at a brightness above the sky's own. The reference is a handful of
+      // towering cumulus in open blue -- cover wants to be sparse, and the clear sky between the billows is
+      // where the deep blue and the vertical gradient are visible at all.
+      float cover = smoothstep(0.46, 0.70, n) * smoothstep(0.032, 0.075, rd.y) * (1.0 - cFoot * 0.9);
       // Lit from the sun side, and shaded where the billow faces away from it. Measured against the
       // reference's cloud face -- RGB 130,166,171 -- which is not white at all: a cumulus in a blue sky is
       // CYAN, because the light inside it has come through sky. The first version used 0.74,0.77,0.82 and
       // 1.06,1.02,0.95, which is a warm white, and warm white beside a cyan sky is the tell of a painted
       // sky rather than a photographed one.
+      // THE LIT COLOUR WAS A WASH, AND THE COMMENT ABOVE IT NAMED THE FAILURE IT WAS MAKING.
+      //
+      // The paragraph above records the target -- RGB 130,166,171 off the reference's cloud face -- and then the
+      // constant under it was 0.78,0.90,0.96, which through emit()'s tonemap is sRGB 175,182,184: neutral to
+      // within 9 levels, i.e. white. Measured through the window from two metres back, that is exactly what the
+      // sky was: the top of the visible band read RGB 137,160,176 at 22 % saturation while the middle band read
+      // 85,142,172 at 50 %, so the picture went PALE AS IT CLIMBED and the deepest blue sat where the houses are.
+      //
+      // A CUMULUS IS MOSTLY ITS OWN SHADE, LIT ON A SMALL PART OF ITS FACE. The first correction mixed the whole
+      // covered area from the shaded colour to the lit one on sunward^2, which at this window's elevations (0.0
+      // to 0.68 rad, sunward 0.75 to 0.99) put the lit colour on nearly every cloud pixel, so the cloud's mean
+      // luma beat the sky's and the picture still grew brighter as it climbed. Real cumulus is the other way
+      // round: a bright rim on the face the light comes through, a body darker than the blue around it, and a
+      // composite that lets some sky through its thin edges. The two constants are the INVERSE TONEMAP of the
+      // colours they claim to be, which is the arithmetic the gradient's own comment documents and this term had
+      // skipped -- 130,166,171 for the rim, 104,132,146 for the shaded body.
+      // THE SHADING RANGE WAS SQUEEZED INTO A BAND THAT DOES NOTHING.
+      //
+      // sunward is dot(normal, sun) * 0.5 + 0.5, so a face pointing straight AT the sun scores 1.0 and one
+      // pointing straight away scores 0.0. The sun here is at azimuth 0.59, 0.38, -0.71 and the window looks
+      // down -z, so the sun is nearly IN FRONT of the viewer: measured across this aperture's whole band,
+      // sunward runs 0.88 to 0.92 and pow(sunward, 5) never leaves 0.51 to 0.62. Every cloud pixel therefore got
+      // the same middling lit colour -- a uniform cream deck with no rim and no shaded body -- which is why the
+      // sky brightened as it climbed and why the brightest part of a billow was its middle.
+      //
+      // The value that has a full range here is the REMAPPED one: sunward's upper half stretched back over 0..1.
+      // That is not a fudge; it is what "shaded against lit" means once the light is known to come from in front
+      // of the eye rather than across the sky. At 0.88 the face is shaded, at 0.92 it is lit, and a billow shows
+      // a rim on one side and a body on the other, which is the thing the reference's clouds do.
       float sunward = clamp(dot(normalize(vec3(rd.x, 0.35, rd.z)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-      vec3 cloudLit = mix(vec3(0.34, 0.48, 0.61), vec3(0.78, 0.90, 0.96), sunward);
-      sc = mix(sc, cloudLit, cover * 0.95);
+      float litFace = clamp((sunward - 0.80) / 0.18, 0.0, 1.0);
+      litFace *= litFace;
+      vec3 cloudLit = mix(vec3(0.161, 0.307, 0.415),   // 104,132,146 -- the shaded body, darker than the sky
+                          vec3(0.294, 0.636, 0.710),   // 130,166,171 -- the rim the light comes through
+                          litFace);
+      sc = mix(sc, cloudLit, cover * 0.82);
     }
 
     // The sun: a real disc (0.53 degrees) plus a forward-scattering halo. The disc is a smoothstep on the
@@ -1741,7 +1781,17 @@ void main() {
     if (uSimple < 0.5) {
       sc += vec3(1.0, 0.96, 0.88) * smoothstep(cosHalf - 0.00002, cosHalf + 0.00002, sunDot) * 14.0;
     }
-    sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 12.0) * 0.16;
+    // THE HALO WAS A BLANKET, AND IT WAS THE WASH.
+    //
+    // The forward-scattering term was pow(sunDot, 12) * 0.16, and the sun sits at elevation 0.379 rad INSIDE the
+    // band this window delivers (0.0 to 0.68 from the glass). Measured: sunDot^12 evaluates to 0.82 at elevation
+    // 0.2 and 0.997 at 0.4, so a term described as a halo around the disc was adding 0.13 to 0.16 of LINEAR light
+    // to every square degree of the visible sky. That is a fifth of the sky's own blue, added as near-white, and
+    // it is why the picture brightened as it climbed (luma 111 at elevation 0.1 to 140 at 0.4) while the body of
+    // the gradient was doing exactly what its comment says. A halo is a few degrees wide; an exponent of 12 on a
+    // cosine is about 41 degrees. It is now 900 -- 4.7 degrees -- which is the forward-scattering lobe around a
+    // sun this size, and the intensity is scaled to keep the disc's own neighbourhood as bright as it was.
+    sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 900.0) * 0.42;
 
     // AERIAL PERSPECTIVE: the horizon band washes out, because that is what 20 km of air does.
     // THE WASH WAS THE BUG, and it took three measurements to see it. Every version that mixed toward a

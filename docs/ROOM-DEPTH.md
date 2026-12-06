@@ -25,7 +25,7 @@ Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`arti
 | --- | --- | --- |
 | **where the light is** | the whole frame is in sunlight or in graded shade; the sky is a blue wall behind the buildings | ~~**one sunbeam on the floor.** The walls are near-uniform brown; the ceiling is a dark slab~~ — **R7**: 2.52:1 across the side walls, monotone, and a ceiling with 12.4 luma of relief in it |
 | **the window** | an opening onto a street full of objects | ~~a bright rectangle onto an empty grey plane with a hard horizon~~ — **R5**: a street, 20.2 m deep, with a catenary over it |
-| **the sky** | towering cumulus with lit rims, deep cyan at the zenith | a flat band with one soft white smear |
+| **the sky** | towering cumulus with lit rims, deep cyan at the zenith | ~~a flat band with one soft white smear~~ — **R8**: clear sky 64 % saturated at the top of the view (RGB 60,133,168), deepening 1.34:1 to 2.45:1 blue-over-red upward, cloud lit on its sunward face |
 | **the AC** | a box with a fan grille and louvres **on the outside wall, in view** | a small block on the yard, only visible if you walk to the far side of the room |
 | **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | a desk, a lamp, a fuse box |
 | **the frame itself** | no HUD at all | ~~a 340 px panel down the left side, and a 51-button instrument list below it~~ — **R6**: at rest, no panel and no button on the glass |
@@ -317,6 +317,53 @@ proxy for contrast, now says what it meant. `check-instrument` counted "panel" a
 of neutral*, and a room with a dark side is dark: 18.7 % of the shut panel's rectangle read as panel, all of
 it correctly shaded ceiling. The room's shadow is never neutral — its ambient is the timber, so dark pixels
 peak at 6–8 levels of channel spread while the overlay is under 4 — and the band is 5 now, reading 1.4 %.
+
+### R8 — the sky is air, not a backdrop — **DONE**
+
+R1–R7 fixed the room. The sky was the last row of the table, and it is the largest single surface in the frame:
+through a 2.3 x 1.44 m opening it is most of what a player sees of the outside world.
+
+**The source said it was finished, and that was the trap.** `web/index.html`'s sky block is a model of this
+project's own method: it cites the reference's RGB 49,141,169, inverts the tonemap to derive its constants, and
+records three separate passes where a haze term neutralised the hue and was removed. Every comment was true. The
+picture was still wrong, and nothing in the repository measured it — exactly the gap R1's reach gate found, one
+level up: **the code can be right about a thing and the picture can still be wrong about it.**
+
+**Measured, from where a person stands** (two poses, sky pixels sampled through the picker and read off the
+shaded target):
+
+- The clear sky at the top of the view read **RGB 137,160,176, 22 % saturated** — white with a blue tinge —
+  against **85,142,172, 50 %** in the middle. The picture went PALE AS IT CLIMBED, and the deepest blue sat
+  where the houses are. Three causes, each found by isolation:
+  1. **The lit-cloud colour was a wash.** The comment named the target (130,166,171) and the constant under it
+     was 0.78,0.90,0.96, which through `emit()`'s tonemap is **RGB 175,182,184** — neutral to within 9 levels.
+     The inversion the gradient's own comment documents had simply been skipped on this term. Both ends of the
+     cloud's shading are now the inverse tonemap of the colours they claim: 130,166,171 lit, 104,132,146 shaded.
+  2. **The halo was a blanket.** `pow(sunDot, 12) * 0.16` put **0.13 to 0.16 of linear white light on every
+     square degree of the visible sky**, because the sun sits at elevation 0.379 rad — inside the 0.0–0.68 band
+     this window delivers. A "halo" was adding a fifth of the sky's own blue as white. It is now `pow(sunDot,
+     900)` — 4.7 degrees, the forward-scattering lobe around a disc this size.
+  3. **The deck was an overcast, and its shading had no range.** `smoothstep(0.44, 0.70, n)` covered most of the
+     field, putting a floor at luma 120–121 under the whole upper band; and `sunward` runs 0.88–0.92 across this
+     aperture (the sun is nearly in front of the eye), so `pow(sunward, 5)` never left 0.51–0.62 and every cloud
+     pixel got the same middling colour. Coverage is now 0.46–0.70 and the lit face is a rim, not the billow.
+
+**Measured after:** clear sky at the top of the view **64 % saturated (RGB 60,133,168)**; blue-over-red deepens
+**1.34:1 to 2.45:1** upward; clear-sky luma falls 124 → 120; the billows are paler than the sky they sit in
+(59 % against 64 %) and brighter on their sunward face in 7 of 10 sampled strips.
+
+**Gate.** `tools/check-sky.mjs`, five clauses, all stated on the band of elevation the aperture actually
+delivers across two standing poses: (A) the sky deepens upward, in blue-over-red; (B) the clear sky keeps its
+colour and darkens upward — **cloud excluded**, because the reference's own cloud face (luma 159) is brighter
+than its sky (luma 124), and a first version of this clause measured the whole band and punished the clouds for
+being lit; (C) within a billow, the sunward face is brighter, tested per pose per strip after a first version
+grouped strips across both poses and called two different pictures one billow; (D) the spread of luma is that of
+air rather than a constant.
+
+Both of the clause shapes that were wrong were wrong in the same direction: they measured a mixture and drew a
+conclusion about a part. The gate now separates clear sky from cloud before saying anything about either, and
+it was shown failing on the shipped frame (four clauses) and again on the restored defect (the bright neutral
+cloud), so its green is earned rather than assumed.
 
 ## 3. What this plan deliberately does not do
 
