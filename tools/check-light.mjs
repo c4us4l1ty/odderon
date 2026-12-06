@@ -180,12 +180,36 @@ try {
   const reads = await page.evaluate(() => {
     const k = (window.__helicity.kernel && window.__helicity.kernel.module) || null;
     const row = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+    // EVERY SURFACE IN THE FRAME ANSWERS IN A SENTENCE. The fall-through used to be `id; temp`, so aiming out
+    // of the window read "street-ground; 74 C, at rest" and the breaker panel -- which a tap throws a bar on --
+    // read "fuse-box; 74 C, at rest". 2.4 % of the spawn frame's rays landed on an id with no sentence, and
+    // three of those ids are the room's interactive objects. This walks a grid over the whole frame and asks
+    // each drawn surface what it says, which is the only way to catch a surface nobody thought to click.
+    const cv = document.getElementById("gl");
+    const seen = new Map();
+    for (let y = 0; y < cv.height; y += 6) {
+      for (let x = 0; x < cv.width; x += 6) {
+        const h = window.__helicity.pick(x, y, cv.width, cv.height);
+        if (!h || seen.has(h.id)) continue;
+        const point = h.point || window.__helicity.hitPoint(h);
+        seen.set(h.id, window.__helicity.describeSurface(h.id, point));
+      }
+    }
+    const leaks = [...seen].filter(([id, says]) => says.startsWith(`${id};`) || says.startsWith("a surface this room has not found words for"));
     return {
       solar: row("m-solar"),
       temp: row("m-temp"),
       kernelSolar: k ? Math.round(k.room_solar_w(0)) : NaN,
+      surfaces: seen.size,
+      leaks: leaks.map(([id, says]) => `${id} -> "${says.slice(0, 60)}"`),
     };
   });
+
+  check(
+    `every surface the frame can name answers in a sentence, not an id (${reads.surfaces} distinct)`,
+    reads.surfaces > 5 && reads.leaks.length === 0,
+    reads.leaks.length ? `leaked: ${reads.leaks.join("; ")}` : "no id reaches the glass",
+  );
 
   const open = await page.evaluate(measure);
 

@@ -1459,7 +1459,17 @@ void main() {
     // 1.95..2.55 m -- above head height from inside, so it crosses the sky through the TOP of the window
     // rather than sitting on the sill. Reaching it also needs the sightline to stop being clipped to the
     // aperture's own rectangle: see the outside block, where the wall is tested as a solid.
-    float tBox = iBox(ro, rd, vec3(2.15, 0.90, -3.80), vec3(2.75, 1.45, -3.60));
+    // THE UNIT IS SEEN THROUGH THE GLASS, NOT PAST THE JAMB.
+    //
+    // It hung from x = 2.15 to 2.75, and the aperture runs from -0.15 to 2.15 -- so the whole machine sat
+    // BEHIND the right jamb and was drawn only when a ray happened to catch it through the last centimetre of
+    // glass at a grazing angle. Measured by check-reach: the unit was named in 5 of 20160 swept views, 0.02 %,
+    // and the gate passed because its floor is "more than zero". R1's whole claim is that the condenser hangs
+    // ON THE WALL, IN VIEW; a machine you can see from one pose in twenty thousand, if you walk to the window
+    // and turn, is the regression R1 was written to reverse. It now straddles the jamb: the outer third reads
+    // as mounted on the face of the building, the inner part is framed by the opening, and it is in the
+    // picture from anywhere in the room that can see that corner of the glass.
+    float tBox = iBox(ro, rd, vec3(1.62, 0.90, -3.80), vec3(2.22, 1.45, -3.60));
     float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;
     // THE ROCKET PATH. The sounding rocket's trajectory, sampled by the page from the kernel and
     // uploaded as a uniform array of scene-unit points. Each sample is a small sphere, so the path
@@ -2203,7 +2213,10 @@ void main() {
     // The angle comes from uFrame, the same frame clock the grain uses, so at zero load the blade stops --
     // which is the truth when the unit is off.
     albedo = vec3(0.56, 0.55, 0.52);                       // the painted casing, off-white, as real ones are
-    vec3 lo = vec3(2.15, 0.90, -3.80), hi = vec3(2.75, 1.45, -3.60);
+    // The same box the picker and the geometry test use -- see AC_BOX. It straddles the right jamb so that it
+    // is in the frame from anywhere the corner of the glass can be seen, and so that a hand reaches it through
+    // the opening rather than past the wall.
+    vec3 lo = vec3(1.62, 0.90, -3.80), hi = vec3(2.22, 1.45, -3.60);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
     vec3 ar = abs(rel);
@@ -2793,7 +2806,13 @@ const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
 // 650 mm wide, 600 mm tall and 150 mm deep, hung so its top is above the sill, and it stands 100 mm
 // proud of the wall so its front face
 // catches the sun. The shader carries the same numbers in `iBox`.
-const AC_BOX = { centre: [2.45, 1.175, -3.70], half: [0.30, 0.275, 0.10] };
+/// THE CONDENSER, on the outside face of the window wall, straddling the right jamb.
+///
+/// It used to sit from 2.15 to 2.75 and the aperture ends at 2.15, so the machine was behind the wall: named in
+/// 5 of 20160 swept views, and invisible from the spawn. The box is 0.60 x 0.55 x 0.20 m -- a small split unit,
+/// which is what the reference image hangs there -- and its inner third is now inside the opening's own width,
+/// so a hand reaches it through the glass from anywhere that corner is visible.
+const AC_BOX = { centre: [1.92, 1.175, -3.70], half: [0.30, 0.275, 0.10] };
 
 // THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source: three props,
 // each a box with a centre and a half-extent, matching `uProp`/`uPropSize` in the shader and the entries in
@@ -10808,6 +10827,10 @@ function clothCoversPoint(q) {
 /// offset, and so does the picker -- a cloth picked at the glass line and drawn 60 mm in front of it is an
 /// object you can aim at and miss.
 const CLOTH_PLANE_Z = ROOM_LO[2] + 0.06;
+/// The band at the head of the opening where the cloth bunches on its rail. 0.16 of the aperture is 23 cm of a
+/// 1.44 m opening: the depth of a gathered curtain at the head, and the thing a hand reaches for when the
+/// window is bare -- see the picker's cloth branch for the measurement that made this necessary.
+const CURTAIN_RAIL_BAND = 0.16;
 
 /// The world point a SCREEN position names, in room metres, using the same ray the picker marched.
 ///
@@ -10875,6 +10898,51 @@ function describeSurface(id, p) {
   if (id === 'ceiling') return `lath and plaster over head, never in the sun; ${temp}`;
   if (id === 'walls') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
   if (id === 'desk') return `a work bench on its own legs${inSunPatch(p) ? ', its top in the beam' : ', its top in the shade'}; ${temp}`;
+  // WHAT A HAND IS TOLD WHEN IT TOUCHES A THING, for every surface the picker can name.
+  //
+  // The fall-through below used to be `id; temp` -- and that is an internals leak a person sees: aimed out of
+  // the window at the road it read "street-ground; 74 C, at rest", and at the breaker panel it read
+  // "fuse-box; 74 C, at rest" even though a click there genuinely throws a bar. Measured on the spawn frame:
+  // 2.4 % of the rays land on an id with no sentence, and three of them are the interactive objects. The
+  // manifest has an authored `passive` description for every passive surface (src/scene.json), so these are
+  // not invented here -- they say the same thing the manifest does, in one line, because a sentence read off a
+  // wall has to fit in the line the room gives it.
+  //
+  // AND AN INTERACTIVE OBJECT MUST NOT DESCRIBE ITSELF AS PASSIVE, which is the manifest's own rule (check-scene
+  // fails an entry that has both). These three branches say what the HAND does, which is the one thing a
+  // person pointing at them needs and the one thing the id was standing in for.
+  if (id === 'street-ground') {
+    return `the road beyond the glass: the verge, the carriageway and the far pavement, one plane cut into ` +
+      `three by the kerb lines; ${temp}`;
+  }
+  if (id === 'terrace') {
+    return `the terrace across the street: six frontages under one eaves line and a pitched roof, ` +
+      `its windows dark at this hour; ${temp}`;
+  }
+  if (id === 'terrace-roof') {
+    return `the tiled roof over the terrace, eaves to ridge on the pitch the street's own dimensions give ` +
+      `it; courses and all, and never in this room's sun; ${temp}`;
+  }
+  if (id === 'street-poles') return `a distribution pole on the near verge, one of a line of them; ${temp}`;
+  if (id === 'street-wire') return `the wire between two poles, hanging in its own catenary; ${temp}`;
+  if (id === 'outside-ground') return `the ground past the opening, seen and never reached; ${temp}`;
+  if (id === 'sky') {
+    return `the sky above the street: pale at the horizon and deep at the zenith, with the cloud deck ` +
+      `across it; the one thing in this room a hand can never reach`;
+  }
+  if (id === 'crate') return `a crate out in the yard, on the far side of the glass; ${temp}`;
+  if (id === 'fuse-box') {
+    return `the breaker panel: ${breakersThrown()} of six bars thrown, and the lamp above them is the ` +
+      `machine's part load -- a tap throws another, or puts them all back`;
+  }
+  if (id === 'lamp') {
+    return `the desk lamp, ${roomState.lampOn ? 'lit: the only light in here that is not the sun\'s' : 'off, catching the daylight from the side'}; a tap switches it`;
+  }
+  if (id === 'curtain') {
+    const f = roomState.curtain;
+    return `the cloth at the glazing, ${f < 0.02 ? 'drawn back to the top' : `${Math.round(f * 100)}% down`}; ` +
+      `a pull takes it further, and the room's solar gain goes with it`;
+  }
   if (id === 'ac-condenser') {
     // The unit is OUTSIDE the glass, so a hand reaches it through the window and not past the wall: what the
     // sentence reports is that arrangement rather than pretending the hand is in the yard.
@@ -10899,7 +10967,11 @@ function describeSurface(id, p) {
       `${Math.round(draw)} W of draw, ${load === null ? 'capacity unknown' : `${Math.round(load * 100)}% of what it can do at that setting`}; ` +
       `reachable through this window, and a tap takes the dial colder`;
   }
-  return `${id}; ${temp}`;
+  // AND NOTHING REACHES THIS WITHOUT A SENTENCE ANY MORE. If a new id is drawn and not described, the answer
+  // says so in words rather than printing the id, because an id on the glass is an internals leak wherever it
+  // comes from -- but the omission is still a defect, and `tools/check-light.mjs` fails on an id whose only
+  // sentence is this one.
+  return `a surface this room has not found words for yet; ${temp}`;
 }
 
 
@@ -11415,7 +11487,21 @@ function pick(px, py, w, h) {
     const tCloth = Math.abs(d[2]) < 1e-6 ? null : (CLOTH_PLANE_Z - o[2]) / d[2];
     if (tCloth != null && tCloth > 0) {
       const q = [o[0] + d[0] * tCloth, o[1] + d[1] * tCloth, o[2] + d[2] * tCloth];
-      if (clothCoversPoint(q) &&
+      // THE CLOTH, AND THE RAIL IT HANGS FROM.
+      //
+      // `clothCoversPoint` is the right test for "does the cloth hide this" and the WRONG one for "is there
+      // cloth here to take hold of": with the curtain open it answers false everywhere, so the only state the
+      // fill gesture starts from -- R3's own "pull the cloth down" -- had nothing to grab. Measured by
+      // sweeping the whole frame from four poses at cloth 0: the picker named the curtain in NONE of them, and
+      // at 0.3, 0.55 and 1.0 it named it in 185, 347 and 613 samples. The cloth was reachable only once
+      // somebody had already moved it.
+      //
+      // A headed curtain has a rail across the top of the opening, and the bunch of cloth at the head of an
+      // open one is at that rail. So the top band of the aperture is addressable in every state -- it is a
+      // real thing that is really there -- and the rest of the opening is addressable exactly where the cloth
+      // actually hangs. Taking hold at the rail is what a hand does.
+      const onRail = q[1] > (WINDOW_CENTRE[1] + WINDOW_HALF[1]) - 2 * WINDOW_HALF[1] * CURTAIN_RAIL_BAND;
+      if ((clothCoversPoint(q) || onRail) &&
           Math.abs(q[0] - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
           Math.abs(q[1] - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) take(tCloth, 'curtain');
     }
@@ -11514,7 +11600,18 @@ function pick(px, py, w, h) {
   // shader emitted, so a hole in the picture -- a part picked as a surface the shader had drawn as something
   // else, or not drawn at all -- is visible as an id mismatch instead of being hidden by a friendly string.
   const chosen = bestBehind(hits, o, d, lo, hi);
-  if (!chosen) return null;
+  // THE SKY IS A SURFACE. A ray aimed through the opening at nothing used to return null, so a click on the
+  // largest thing in the frame did nothing at all -- and no sentence was possible for it. Measured along a
+  // horizontal scan across the aperture at the spawn: 11 of 45 samples returned null, all of them open sky
+  // between the pole and the terrace. The room draws it as id 7 and the manifest names it, so the picker names
+  // it too: if the ray went through the hole and hit nothing beyond, what it hit is the sky.
+  if (!chosen) {
+    if (!throughHole) return null;
+    const tSky = 1e6;
+    const point = [o[0] + d[0] * tSky, o[1] + d[1] * tSky, o[2] + d[2] * tSky];
+    if (idByName && !idByName.has('sky')) return null;
+    return { t: tSky, id: 'sky', point };
+  }
   // THE ANSWER IS THE MANIFEST'S NAME, and the manifest is asked whether it knows it. Every verb in this file
   // switches on these names ('curtain', 'fuse-box', 'ac-condenser'), and so does every gate -- an id here would
   // have been a translation nothing downstream wants. What the manifest lookup buys is agreement: a name this
