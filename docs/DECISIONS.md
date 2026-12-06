@@ -24,6 +24,9 @@ the loser.
 | V&V, export formats, Proof-of-Flight, HIL, credibility rungs | `CREDIBILITY.md` | — |
 | **Hardware targets** | `GRAPHICS.md` §1 and bible §13.4 (must agree) | — |
 | **What to build next, in what order** | bible §17 (block ladder) | — |
+| **Reach, frames, catalogue streaming, surface fidelity** | **`SCALE.md`** | `IMPORTANT-1.md` §C arithmetic (see D8) |
+| **What is player-addressable; what "interactive" means** | **`INTERACTION.md`** (law 9) | the fixed-camera diorama and the button-verb pattern (see D7) |
+| **What a save is; many playthroughs** | **`LIFE.md`** | the word "world" doing two jobs (see D10) |
 
 ---
 
@@ -138,6 +141,130 @@ honest caveat that none of it is measured yet.
 
 ---
 
+### D7 — The world was a diorama with buttons (opened 2026-12-03)
+
+The brief says every object, from the smallest in the room to the largest structure, must behave as it
+does in reality. The build does not: `web/index.html` has **no pointer or keyboard handler at all** (the
+only listener is `resize`), its twelve drawn entities are addressed by **one** DOM button (*close the
+curtain*, `#curtain`), and none of bible §5.2's six canonical gestures exists in the room — the visor is
+`#visor-flip`, a button. Forty `<button>` elements in total carry every verb in the game, which is a
+**Law 4 violation** (*zero UI: hands-on, physical controls and real instruments only*), accumulated
+because each block was graded on its kernel wiring rather than on its hands.
+
+**Decision as asked — "everything interactive", made falsifiable:**
+
+> **Nothing is drawn that has no state. Nothing has state that has no affordance. Nothing has an
+> affordance that refuses silently.**
+
+- A new document, **`INTERACTION.md`**, carries the law, the six-gesture vocabulary, the scale table, and
+  the affordability argument: *an object is a parameter set, and its verbs are derived from the laws it
+  obeys* — the generalisation of bible §6.7's "the apartment is a spacecraft".
+- Enforcement is a **scene manifest** plus `tools/check-scene.mjs`, failing in both directions like
+  `check-classes.mjs`: a drawn thing with no entry is **decoration**; an entry with no affordance is
+  **inert**; an affordance with no refusal path is **silent**; a seventh gesture is refused; a physical
+  verb reachable only through a DOM control is **Law 4**.
+- **Deleted:** the fixed camera as the room's viewpoint; the `<button>` as the room's verb mechanism
+  (buttons remain for instruments and admin, never for the world); and the claim that Block 1 is
+  complete — its five measurement claims stand, but *"wake up, walk"* is now an open row.
+- **Not deleted:** the kernel work behind the forty buttons. That work is why a physical version is
+  possible at all; the presenter, not the physics, is the debt.
+
+**Why this is a decision and not a to-do:** it changes what "done" means for every block from here. A
+block that ships kernel wiring behind a button panel is no longer finished.
+
+### D8 — 4,000 light-years, and the claim that the float is the problem (opened 2026-12-03)
+
+`IMPORTANT-1.md` §C states that f64 "loses millimetre precision" at 8,000 ly and prescribes local frames
+and rebasing. The prescription is right; the arithmetic is wrong by about ten orders of magnitude, and
+the brief also asks for a *1:1* world whose precision requirement was never separated from its *data*
+requirement.
+
+**Decision as asked — precision is not the constraint; honesty is:**
+
+`SCALE.md` splits "1:1" into four claims (metric, population, perceptual, surface) and records that the
+first three are achievable and **surface 1:1 at metre resolution is not** — planetary basemaps are
+30–463 m/px, and sub-metre data exists only where a spacecraft was targeted. The arithmetic that closes
+the scaling question:
+
+| Distance | f64 resolution | Catalogue error | Verdict |
+| --- | --- | --- | --- |
+| 4,000 ly (3.784×10¹⁹ m) | 8.4 km | ±30 pc ≈ 9.3×10¹⁷ m at 0.82 mas | **the number is 10¹⁴ times better than the fact** |
+| 8,000 ly (7.568×10¹⁹ m) | 16.8 km | worse still | same conclusion |
+
+So **no wider number type is ever needed for reach**: 4,000 → 8,000 → galaxy is a data operation, not a
+rewrite. The real precision problem is *local* — an interaction frame must not hold an absolute
+barycentric position, because subtracting two 1.5×10¹¹ m numbers discards the metres the physics needs.
+The frame ladder (`SCALE.md` §2) fixes that, and the kernel already behaves this way (`Elements` are
+relative; `propagate` is frame-free).
+
+- **Deleted:** the open tension "one octree of catalogues, or one kernel with several?" (§3 above). The
+  answer is **one kernel; tiles are a cache of truth, not a source of truth** — and the `no_std` +
+  `forbid(unsafe_code)` seam means the kernel structurally *cannot* hold a backend.
+- **Corrected:** `IMPORTANT-1.md` §C's "millimetre precision at 8,000 ly" — millimetre precision is lost
+  at ≈2 AU; at 8,000 ly what is lost is 16.8 km, which is irrelevant.
+- **Added:** the rule that **the drawn set is bounded by the instrument and the 1.07 Mpx pixel budget, not
+  by catalogue size** — which is why doubling the world adds reach, not frame cost.
+- **Refused:** "zoom forever and find more structure". Fractal detail is physics where it is real
+  (turbulence, extinction, resonance) and a **stopping rule** for where knowledge ends — never a
+  generator of world. That would collide with Law 2.
+
+### D9 — Surfaces: fake the appearance, never the state (opened 2026-12-03)
+
+D8 records that surface 1:1 at metre resolution is impossible. The brief's answer: fake it, as the
+industry fakes water and day/night cycles.
+
+**Decision as asked — synthesis is permitted, under three rules:**
+
+> **Synthesis may refine appearance. It may never refine state. And it must be separable from state by
+> one toggle.**
+
+`SCALE.md` §5 defines three bands: **L0 measured** (SRTM 30 m, MOLA 463 m/px, LROC/HiRISE 0.25–0.5 m/px
+where targeted), **L1 derived** (resampling and slope, with a stated bound), **L2 synthesised** (sub-band
+detail drawn from *that body's own measured* crater size–frequency, slope histogram and albedo variance).
+
+1. **Interaction withdraws the lie** — a landing, traverse or sample must be inside L0 or a declared L1
+   bound, or the kernel refuses and says the surface is not measured there.
+2. **The visor reveals the seam** — visor up fades L2 and shows the edge of what humanity measured. This
+   gives bible §5.2's visor its most important job.
+3. **If it cannot be switched off it is not synthesis, it is a lie** — `check-surface.mjs` fails a
+   synthesised pixel with no provenance tag, or an L2 patch inside the interaction radius.
+
+- **Deleted:** the implicit claim that "1:1 surfaces" is a data problem to be solved later. It is a
+  *fidelity band* problem, and it is solved by labelling.
+- **Refused:** faked day/night. The catalogue has measured rotation rates and the kernel has the real sun
+  direction; **fake texture, never ephemeris.** Faked lighting would be a regression from something
+  already more honest than most games.
+- **Kept, and now load-bearing:** `GRAPHICS.md`'s rule that every procedural pattern ships its
+  antiderivative — L2 is procedural detail, so it must filter; and the no-deferred-passes rule, so L2 is
+  evaluated analytically per pixel.
+
+### D10 — "World" meant both the universe and a save (opened 2026-12-03)
+
+The brief's Minecraft analogy asks for many playthroughs — a company in one, a pirate in another. But
+Minecraft's worlds differ because a seed generates them, and Helicity's universe is not generated (Law 2).
+One word, two meanings, is the defect D2 punished.
+
+**Decision as asked — one sky, many lives:**
+
+| Term | What it is | How many |
+| --- | --- | --- |
+| **The Universe** | the real sky: catalogue rows, ephemerides, physics | **one**, shared |
+| **A Life** | one playthrough: epoch, action log, company, ledger, open loops | many, per slot |
+
+A Life is a **manifest plus an action log** — kilobytes, because world state is a function of time
+(`VISION.md` §5.1). Divergence comes from different logs, not different skies. Proper motion then makes
+two lives at different epochs *visibly* different (Barnard's Star: 10.3″/yr) — the same universe, aged.
+
+- **Added (`LIFE.md`):** the bundle format; the shareability rule — **a Life is shareable iff its
+  catalogue content is OPEN or referenced**, so a bundle smuggling GATED rows is refused; epoch pinning,
+  which is why scaling to 8,000 ly cannot invalidate a career; and **Esse is per-life while the archive is
+  global**, which closes the obvious exploit of farming ratings with trivial lives.
+- **Deleted:** "world" as a synonym for the universe. The word now means a Life, and `LIFE.md` says so.
+- **Carried across lives, deliberately:** the archive, reputation, contacts and protégés. **Not carried:**
+  company balance, Esse ratings, open loops, unlocked knowledge.
+
+---
+
 ## 3. Contradictions left open on purpose
 
 Recorded so they are not mistaken for oversights.
@@ -145,7 +272,7 @@ Recorded so they are not mistaken for oversights.
 | Tension | Why it is not resolved yet | What will resolve it |
 | --- | --- | --- |
 | `GRAPHICS.md` claims vs. measured reality | Nothing has been rendered. Resolving this by argument would produce exactly the false confidence that killed the last build. | R1/R2/R3 on Reference A and B, published with the misses. |
-| Bigger route: is the world one octree of catalogues, or one kernel with several? | Cheap to defer; expensive to get wrong late. | Block 1 decides the frame hierarchy; Block 6 decides catalogue streaming. |
+| ~~Bigger route: is the world one octree of catalogues, or one kernel with several?~~ **Closed by D8** | — | Resolved in `SCALE.md` §3: one kernel, tiles are a cache of truth, and the `no_std` + `forbid(unsafe)` seam forbids a compiled-in backend. |
 | Mobile fidelity | A zero-UI first-person sim on a 2017 mid-range phone is the riskiest requirement in the set. | The bible's pre-mortem already sets the pivot: mobile becomes design-and-review only. Say so publicly if it happens. |
 | Where the player's *first* moment of awe is | The doctrine says "never announce it" and "ration by act", which is deliberately under-specified. | Playtesting. It cannot be designed on paper. |
 

@@ -6,18 +6,23 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | --- | --- | --- | --- |
 | 1 | [`IMPORTANT-1.md`](../IMPORTANT-1.md) | The original vision, in full: hard physics, real universe, zero UI, Eidos/Akashi/Esse, open-ended sandbox. | **The non-negotiables.** Nothing may contradict these. |
 | 2 | [`IMPORTANT-2.md`](../IMPORTANT-2.md) | The second brief: the "Shadows of a Summer Noon" art direction, the nobody-on-Earth start, the four life paths. | as above |
-| 3 | [`VISION.md`](VISION.md) | The thesis, the flywheel, the eight laws and what enforces each one, crate layout, determinism, data pipeline, the honest tension table. | Architecture. |
-| 4 | [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md) | The playable design: the Loop of Consequence, five pillars with falsifiable tests, the pedagogy machine, failure design, onboarding minute by minute, session architecture, progression without XP, Esse/Akashi/Eidos, **the block ladder (§17)**. | Gameplay and build order. |
+| 3 | [`VISION.md`](VISION.md) | The thesis, the flywheel, the **nine** laws and what enforces each one, crate layout, determinism, data pipeline, the honest tension table. | Architecture. |
+| 4 | [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md) | The playable design: the Loop of Consequence, five pillars with falsifiable tests, the pedagogy machine, failure design, onboarding minute by minute, session architecture, progression without XP, Esse/Akashi/Eidos, **the block ladder (§17, Blocks 1–27)**. | Gameplay and build order. |
 | 5 | [`GRAPHICS.md`](GRAPHICS.md) | The renderer: Analytical Perceptual Reconstruction, the two target GPUs, the five innovations, the memory envelope, and the R1–R3 tests. | **All rendering and frame cost.** |
-| 5b | [`crates/`](../crates/) | The kernel, as it actually exists: `helicity-dmath` (transcendentals, `no_std`, no host libm), `helicity-astro` (two-body propagation), `helicity-dmath-wasm` (the determinism shell). | **What is built.** Every claim in `docs/` about existing code is checked against this directory. |
+| 5b | [`crates/`](../crates/) | The kernel, as it actually exists: `helicity-dmath` (transcendentals, `no_std`, no host libm), `helicity-astro` (orbital mechanics, time systems, thermal, survey seam), `helicity-dmath-wasm` (the boundary shell). | **What is built.** Every claim in `docs/` about existing code is checked against this directory. |
 | 5c | [`ci/`](../ci/) | The gates: `kernel-policy.sh` (six mechanically enforced laws), `determinism.sh` (native vs wasm32 hash comparison), `annotate.sh` (failure reporting). | **What is enforced.** A rule not in here is a rule that is merely intended. |
+| 5d | [`tools/`](../tools/) | 61 `check-*.mjs` gates, one per block or claim, plus the harness (`serve`, `determinism`, `screenshot`, `verify-math`). | **What is checked.** A claim with no checker is a claim, not a fact. |
 | 6 | [`ART-DIRECTION.md`](ART-DIRECTION.md) | The look and how it is calibrated: art sun, box occluders, fill light, histogram targets, deliberate-looking-wrong choices. | The visual target. |
 | 7 | [`PERFORMANCE.md`](PERFORMANCE.md) | Platform doctrine that survives any renderer: no game loop, events not ticks, audio carries latency, zero allocation, idle = nothing scheduled. | Platform behaviour. |
 | 8 | [`IMMERSION.md`](IMMERSION.md) | Why there are no loading screens, the diegetic boot, the 8.6-order descent, the nine rules, the hitch budget. | Transitions. |
 | 9 | [`CREDIBILITY.md`](CREDIBILITY.md) | How the claims get earned: the rung ladder, the V&V suite with tolerances, the export bridge, Proof-of-Flight, HIL, the honest limits. | Claims and evidence. |
 | 10 | [`DATA-LICENSING.md`](DATA-LICENSING.md) | Which public datasets may ship in a commercial build, which may not, the per-file manifest, the two CI gates, and why catalogue uncertainty is a game mechanic. | **Data rights — a shipping gate.** |
-| 11 | [`BUILD-PLAN.md`](BUILD-PLAN.md) | How the work is actually done: the three layers, the toolchain, the build→instrument→measure→correct loop, what "Block 1 done" means as five measurable claims, and the risks specific to the way we build. | **Process.** |
-| 12 | [`DETERMINISM.md`](DETERMINISM.md) | The six determinism rules and how CI enforces each; the golden hash; and the **CI-as-compiler** loop that exists because the dev sandbox has no Rust. | **Correctness of replay + how Rust gets built.** |
+| 11 | [`CLASSES.md`](CLASSES.md) | The class-certification gate: `OPEN`/`GATED`, `src/classes.json`, and `check-classes.mjs` failing in both directions. | **What the kernel may contain at all.** |
+| 12 | [`SCALE.md`](SCALE.md) | Reach and frames: the four meanings of "1:1", the precision-vs-catalogue-error arithmetic, the frame ladder, tiles, and the L0/L1/L2 surface bands. | **Distance, catalogue streaming, surface fidelity.** |
+| 13 | [`INTERACTION.md`](INTERACTION.md) | Law 9, *nothing drawn is inert*: the interaction chain, the six gestures, the scale table, the affordability argument, and the scene manifest. | **What is player-addressable.** |
+| 14 | [`LIFE.md`](LIFE.md) | One universe, many lives: what a save is, epoch pinning, the shareability rule, and per-life Esse. | **The shape of a saved game.** |
+| 15 | [`BUILD-PLAN.md`](BUILD-PLAN.md) | How the work is actually done: the three layers, the toolchain, the build→instrument→measure→correct loop, what "Block 1 done" means as five measurable claims, and the risks specific to the way we build. | **Process.** |
+| 16 | [`DETERMINISM.md`](DETERMINISM.md) | The six determinism rules and how CI enforces each; the golden hash; and the **CI-as-compiler** loop that exists because the dev sandbox has a different toolchain. | **Correctness of replay + how Rust gets built.** |
 
 ## Which document wins
 
@@ -25,37 +30,51 @@ When two documents disagree, [`DECISIONS.md`](DECISIONS.md) decides. It holds th
 register of every contradiction that has been closed, with what was deleted as a result. It is short,
 it is binding, and it is the first place to look before changing a number that appears twice.
 
+---
+
 ## Where the project stands
 
-The previous attempt failed and is not represented in this repository. **The project restarts from
-here.** Documents were written against that earlier build and carried residue from it — file paths,
-benchmark history, a cost table, a claim that a build existed. That residue has been removed:
-measurements that belonged to the abandoned build are labelled as doctrine or deleted, and anything
-described as a file is a **plan** until it is in `git ls-files`.
+Status as of 2026-12-03. **The status of record is [`BUILD-PLAN.md` §4b](BUILD-PLAN.md)** — that table is
+kept current, rung by rung, with the measurement that closed each row. This section is a summary and is
+deliberately not allowed to contradict it.
 
-**Something does exist now, and this section is required to say so.** The kernel is real and it is
-tested: `docs/BUILD-PLAN.md` §4b tracks the ladder rung by rung with the measurement that closed each
-one. In one paragraph:
+**What exists and is tested:**
 
-- **`helicity-dmath`** — our own `sin`, `cos`, `exp`, `ln`, `atan2`, `sqrt`, `cosh`, `sinh`, `acos`,
-  `asin`, `pow`, in `no_std`, with no libm symbol anywhere. Errors are measured in the test suite, not
-  asserted in a comment.
-- **`helicity-astro`** — the universal-variable two-body propagator, validated against analytic
-  invariants rather than against itself: one period returns to the start within 0.17 µm after ten
-  periods, and a single propagation over 1000 periods conserves specific energy bit-exactly.
-- **The determinism gate is armed** at `0xde40c5c2bd62aadb` and reproduced by a native x86-64 build
-  and a wasm32 module in the same CI job.
+- **`helicity-dmath`** — our own `sin`, `cos`, `atan`, `atan2`, `exp`, `ln`, `pow`, `sqrt`, `cosh`, `sinh`,
+  `acos`, `asin` in `no_std` with no libm symbol. Errors measured in the suite, not asserted in a comment.
+- **`helicity-astro`** — ~24.4 k lines across ~45 modules and **40 integration test files**. Two-body
+  propagation (energy conserved bit-exactly over 1000 periods), state↔elements, first-order J2 secular
+  *and* the full J2/J3/J4 field through Dormand–Prince 5(4), Lambert to ~1e-9, ecliptic frames, Hohmann
+  transfers, Schwarzschild periapsis advance (Mercury's 43.0″/century within 1 %), time systems
+  (UTC 1972–2026, leap-second table, typed refusals), ground stations, pass prediction, thermal network,
+  company/economy/city/contracts, anomaly and Elo, survey seam, `Prov` provenance.
+- **The determinism gate is armed** at `0xde40c5c2bd62aadb`, reproduced natively and in wasm32 by CI.
+- **The shell renders and has been measured on real silicon** — Reference B, Mali-G51: full shade 26.63 ms,
+  `blitFramebuffer` 1.27 ms, texture-read pass 1.65 ms. R2 is *supported* (1.27 ms against a 1.5 ms
+  budget) and **claim 4 is still open** because no single direct per-frame measurement exists (§4b).
+- **The playable session exists**: Blocks 20–27 — mission arc, orbital mission with light-cone, ghost run,
+  protégé, survey/museum/mail, clipboard, ending, anomaly resolve — each with its own `check-*-session.mjs`
+  gate. **61 gates** in `tools/`.
 
-**What does not exist:** the shell. No pixel has been shaded, and `GRAPHICS.md` is therefore still a
-specification — an authoritative one, but a plan. There is no thermal solver, no room, no catalogue.
-The next deliverable remains **Block 1, *The Room*** (bible §17) — but it now sits on a kernel that
-can already say where a spacecraft is, which is a different starting position from a year of design.
+**What does not exist, stated plainly:**
 
-**And the honest caveat about *how* this is being built:** there is no local Rust toolchain, so CI is
-the compiler. That has one real advantage — native-vs-wasm agreement is testable from Day 1 on a
-different machine — and one real cost, recorded in `BUILD-PLAN.md` §2.4: every error costs a
-round trip, and one class of bug (a stale value in a numerical loop) can survive compilation entirely
-and be caught only by the invariant tests. Both have already happened here.
+- **No star catalogue.** No `data/` directory; the shipped binary has zero stars. The `Survey` *seam* is
+  built; no backend is. `CLASSES.md` §4 lists 12 of 14 classes as `absent`.
+- **No ephemeris** (`deep-space-ephemeris`), no surface path, no frame *graph*, no Life bundle format, no
+  scene manifest. `SCALE.md`, `INTERACTION.md` and `LIFE.md` describe these as plans and say so in their
+  own text.
+- **No hand.** `web/index.html` has no pointer or keyboard handler; every verb is a DOM `<button>`. That
+  is a Law 4 violation recorded as **D7** in `DECISIONS.md`, and it is the largest single piece of debt in
+  the project.
+- **The room does not look like a room.** It is an honest thermal chamber — twelve ray-traced primitives,
+  one affordance — and `BUILD-PLAN.md` §4b says so in its own words.
+
+**The honest caveat about *how* this is built:** the sandbox toolchain is 1.85.0 while CI pins 1.83.0, so
+**CI is the compiler of record**. A local pass is evidence; a pinned-toolchain pass is proof. And GPU
+timings from this sandbox are meaningless (SwiftShader) — **the only performance measurement is the
+user's**, on Reference A and B.
+
+---
 
 ## House rules for these documents
 
@@ -66,3 +85,7 @@ and be caught only by the invariant tests. Both have already happened here.
    decides, and the loser is corrected in the same commit.
 4. **A claim above its evidence is retracted publicly.** `CREDIBILITY.md` §1 forbids speaking rung-6
    language from rung 1, and that applies to the design documents too.
+5. **A document with no code is written as a plan.** `SCALE.md`, `INTERACTION.md` and `LIFE.md` are new
+   and have no implementation behind them; each carries a "what is not built" section for that reason.
+6. **Fake the appearance, never the state.** Where synthesis is permitted (`SCALE.md` §5), it must be
+   separable from state by one toggle, and interaction must withdraw it.
