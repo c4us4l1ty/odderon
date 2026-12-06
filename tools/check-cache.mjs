@@ -39,7 +39,12 @@ const server = createServer(async (req, res) => {
     res.writeHead(404).end("not found");
   }
 });
-const port = 8931;
+// ITS OWN PORT. This file and `check-shell.mjs` both spawned a server on 8931, and a suite run -- every gate,
+// in `ls` order -- had them overlapping for a second: the second server could not bind, the first was killed by
+// whichever finished first, and a page then loaded against nothing. Measured: `check-shell` passed and
+// `check-cache` failed 15 of its 32 assertions, then passed twice on its own. A gate that only passes when run
+// by itself is not a gate.
+const port = 8932;
 await new Promise((r) => server.listen(port, "0.0.0.0", r));
 
 const browser = await puppeteer.launch({

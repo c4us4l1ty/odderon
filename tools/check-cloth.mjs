@@ -126,6 +126,12 @@ try {
     // Square on to the window, standing back far enough to see the whole opening: the same seat for every
     // position, so the sky count is a measurement of the cloth and not of the camera.
     o.walker.x = 1.0; o.walker.z = 1.2; o.walker.yaw = Math.PI; o.walker.pitch = 0.0;
+    // ... every name the glass can show: the sky (no id), the yard, the street R5 put behind it, and the
+    // condenser on the wall. Anything with one of these behind it is "outside"; anything else is the room.
+    const OUTSIDE = new Set([
+      "outside-ground", "street-ground", "street-poles", "street-wire", "terrace", "terrace-roof",
+      "ac-condenser",
+    ]);
     const rows = [];
     for (let i = 0; i <= n; i++) {
       const f = i / n;
@@ -142,10 +148,16 @@ try {
         if (h && h.id === "curtain") picked++;
         const i4 = ((c.h - 1 - gy) * c.w + gx) * 4;
         const r = buf[i4], g = buf[i4 + 1], b = buf[i4 + 2];
-        // SKY, by colour: the yard is grey-blue and warmer than the zenith. The window is the only place in
-        // this frame where a saturated blue reaches the eye, which is why the count is a measurement of the
-        // opening and not of the sky behind the camera.
-        if (b > r + 12 && g > r) sky++;
+        // THE OUTSIDE, SEEN THROUGH THE OPENING -- asked of the picker, not inferred from a colour.
+        //
+        // This used to count "blue" pixels, which was a synonym for the sky while the window looked onto a yard.
+        // R5 put a street behind the glass and the synonym broke in the most confusing way available: the count
+        // sat at exactly 337 for every position of the cloth -- the terrace's own glazing, which is blue, does
+        // not move, and is not the opening -- so the check reported that the sky was not reading the fraction
+        // while the cloth was working perfectly. What the assertion is about is the view the cloth covers, and
+        // the manifest's names for that view are these. Sky is counted by having no id at all, which is all a
+        // blue pixel above the roofline ever was.
+        if (h === null || OUTSIDE.has(h.id)) sky++;
       }
       const k = (o.kernel && o.kernel.module) || null;
       rows.push({
@@ -176,7 +188,7 @@ try {
     ["solar", -1, "solar gain falls"],
     ["draw", -1, "AC draw falls"],
     ["light", -1, "the shader's light fraction falls"],
-    ["sky", -1, "sky in the opening shrinks"],
+    ["sky", -1, "the outside in the opening shrinks"],
     ["picked", +1, "pixels the picker names cloth grow"],
   ]) {
     const bad = monotone(key, dir);

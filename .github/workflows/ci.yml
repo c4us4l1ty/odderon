@@ -389,6 +389,15 @@ jobs:
         run: node tools/check-room.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # R5. The street is a painting rung, so the only honest check is the picture measured through the page's
+      # own picker: what the aperture names, in metres, and what colour the facade is. It also needs the module
+      # (every dimension it compares is asked of the kernel) and a browser (the frame is read back from the
+      # cache), which is why it belongs in this job and nowhere else -- and it is why the shell job, which has
+      # no module, could never have caught the picker naming nothing outside the glass.
+      - name: the street outside the window is the kernel's, and the aperture names it
+        run: node tools/check-street.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       # THE ABSENCE HAS TO BE VISIBLE, and this job is the only place it can be tested: it has the built
       # module AND a browser, so it can take the module away and look at what the page does. On a clean
       # clone the page said `— no kernel` over a hole onto a flat horizon, and a reader reasonably

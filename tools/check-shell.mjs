@@ -109,6 +109,23 @@ async function settled(quietMs = 700, timeoutMs = 20000) {
 const settle = await settled();
 if (!settle.settled) fail0.push("never settled: frames kept being drawn for 20 s after load");
 
+// ...AND THE FRAME ALREADY ARMED HAS TO LAND BEFORE THE IDLE WINDOW OPENS.
+//
+// `state.needsFrame` is set by `requestFrame()` and consumed by the render loop, so a page can be perfectly
+// quiet for 700 ms -- nothing changing, nothing scheduled -- with one frame STILL ARMED: `loadKernel().then()`
+// arms it at the end of its chain, and on a starved runner the loop has not got round to it yet. Measured in CI
+// (SwiftShader, two cores): settled after 631 ms, then **1 frame drawn in the idle window**, and this job has
+// correctly called that a broken render-on-demand for as long as it has existed -- but the page was right and
+// the window was early. `needsFrame === false` is the page's own statement that it has nothing left to draw,
+// which is the exact thing this measurement is about, so wait for it rather than guessing at a duration.
+let armed = true;
+const armedDeadline = Date.now() + 10000;
+while (armed && Date.now() < armedDeadline) {
+  armed = await page.evaluate(() => window.__helicity?.state?.needsFrame === true);
+  if (armed) await new Promise((r) => setTimeout(r, 50));
+}
+if (armed) fail0.push("a frame stayed armed for 10 s after the page settled — the render loop is not consuming it");
+
 const report = await page.evaluate(() => {
   const o = window.__helicity;
   if (!o) return { fatal: "window.__helicity missing — the module did not run" };

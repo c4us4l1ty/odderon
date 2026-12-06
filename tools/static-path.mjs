@@ -31,6 +31,13 @@ import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const WEB_ROOT = fileURLToPath(new URL("../web", import.meta.url));
+/// The scene manifest, served at `/src/scene.json`. It is not under `web/` because it is not the page's file:
+/// it is the repository's statement of what the page draws, read by four node gates and by the page itself, and
+/// a copy under `web/` would be a second copy of the truth. The page asks for it so the picker can answer with
+/// the shader's own id (see `loadSceneIds` in `web/index.html`), and a probe found the consequence of forgetting
+/// this root: `fetch('src/scene.json')` returned 404, every street pick returned null, and the frame's whole
+/// window picked nothing -- a gate would have called that a broken street.
+export const SRC_ROOT = fileURLToPath(new URL("../src", import.meta.url));
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const DIST_ROOT = resolve(REPO_ROOT, "dist");
 
@@ -49,12 +56,14 @@ export function isInside(base, full) {
  * @param {object} [roots]
  * @param {string} [roots.webRoot]   directory served for ordinary paths
  * @param {string} [roots.distRoot]  directory served for `/dist/*`
+ * @param {string} [roots.srcRoot]   directory served for `/src/scene.json`, and nothing else
  * @param {string} [roots.index]     file served for `/`
  * @returns {string | null} absolute file path, or null if the request must be refused
  */
 export function resolveStaticPath(rawUrl, roots = {}) {
   const webRoot = resolve(roots.webRoot ?? WEB_ROOT);
   const distRoot = resolve(roots.distRoot ?? DIST_ROOT);
+  const srcRoot = resolve(roots.srcRoot ?? SRC_ROOT);
   const index = roots.index ?? "index.html";
 
   // Take the pathname off with the URL parser. It collapses `.` and `..` exactly as a browser does,
@@ -78,6 +87,11 @@ export function resolveStaticPath(rawUrl, roots = {}) {
 
   // `/dist/` and `/dist` are both build output. `/dist-secrets/` must NOT be, which is why this is a
   // segment test and not a `startsWith("/dist")`.
+  // THE MANIFEST IS ONE FILE, NOT A DIRECTORY. `/src` is opened to exactly `src/scene.json` -- the file a gate
+  // and the page both read -- rather than to the source tree, which holds the kernel and has no business on a
+  // web server. An allowlist of one is a smaller surface than a root with a rule attached to it.
+  if (pathname === "/src/scene.json") return resolve(srcRoot, "scene.json");
+
   const isDist = pathname === "/dist" || pathname.startsWith("/dist/");
   const base = isDist ? distRoot : webRoot;
   const rel = isDist ? pathname.slice("/dist".length) : pathname;

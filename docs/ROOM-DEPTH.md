@@ -133,11 +133,59 @@ stops at 30 °C, so a window unit in this room is always working. The sentence's
 dead in this room, which the gate records as a measurement rather than asserting a scenario that cannot
 happen.
 
-### R5 — the street outside the window
+### R5 — the street outside the window — **DONE**
+
 The window is the emotional promise: *"outside the window, past the power lines … the faint white condensation
 plume of a rocket test firing"*. Everything in the reference's exterior is a clean primitive — catenary power
 lines, a tiled roof, corrugated siding (a sine extrusion), grass as instanced ribbons — and all of it is the
 project's own 0-KB-asset rule. This is the rung that turns the window from a bright rectangle into a world.
+
+**As built.** `helicity_astro::street` is the rung's whole arithmetic: a `Street` from the room's window wall,
+with the verge, both kerbs, the road, the far pavement, six frontages, a 35° pitch derived to a ridge, a pole
+span and a **catenary** — `y = a·cosh(x/a)` solved in closed form from the attachment height and the clearance
+the line must hold, not a parabola chosen to look slack (the parabola misses it by 0.13 mm at this span, which
+the test records rather than claims). The design hash is a `u64` the page never sees. Fifteen `street_*`
+exports carry it to the page; the shader holds none of the numbers.
+
+What the page derives is only what the kernel cannot: where each house sits along the street (frontage × index),
+and the wire's plane, which is the middle of the road because that is where a line between two kerbside poles
+actually hangs. Nine wire samples across a span, an **odd** count on purpose: it puts one exactly at mid-span,
+which is the one height the line is built to hold (5.5 m). Eight never land there — the nearest are 2.86 m
+away, at 5.518 m — so an eight-point wire is 18 mm high at the middle and nothing could say which was right.
+
+**What the rung found, and it is all in the picker.** (1) An out-of-room hit on the **infinite** floor or
+ceiling plane was accepted as the nearest candidate and then deleted, so a ray leaving through the aperture
+named *nothing* rather than the street behind it; candidates are now kept and the planar ids are refused only
+where they fall outside the room (`bestBehind`). (2) The picker and the shader disagreed about the wire's span
+origin — one used `i·span + offset`, the other `cx − span/2` — so a ray aimed at the wire's lowest point fell in
+a span that does not exist; one helper, `wireAt`, serves both now, and the wire is picked 981 times in the
+aperture. (3) The picker projected the wire onto the **near kerb** while the shader draws it over the **middle
+of the road** — 3.5 m apart, so the picker's copy sat at a height the wire never reaches. (4) The street's
+ground is one plane at the same height as the yard ground it replaced, and a **strict** `<` left the yard
+winning every pixel: the road was painted as meadow, no kerb and no asphalt visible anywhere. (5) The facade
+was sky-lit — the sun is *behind* the houses, `n·l` on the frontage is −0.71 — so repainting the brick changed
+nothing; the missing term was the sunlit road throwing light back up at the wall, which is now an additive warm
+bounce, strongest at the pavement. (6) `0.60` in the parapet's colour tripped `check-room`'s SHGC scan, which
+was right: a wall's colour and a glass's transmission are the same three digits.
+
+**Gate.** `tools/check-street.mjs`, six parts: the module is asked directly and the page's uniform block is
+compared to it (8 dimensions, exact); the street hangs off the wall and is 20.2 m deep; the roof's ridge is the
+pitch over half the frontage; the wire holds 5.5 m at mid-span, *sags below its own chord* at the quarter-span,
+and is symmetric to the bit; the aperture names every part of the street through the page's own picker
+(terrace 21 021, street-ground 63 355, street-poles 9 038, street-wire 981); the ground is under the houses,
+measured in metres from the picker's hits; the terrace reads as brick — **median** RGB 104,85,83 over 9 485
+pixels, 60 % of them warmer in red than blue — rather than a slab of glass; and with the module hidden the
+street is absent (frontage −1e9, wire NaN) and the window is a yard again, which is what no-substitute means.
+
+The median is the point: two earlier versions of that probe read a single pixel the picker called `terrace`,
+which at 24 m is a coin flip between brick and **glazing** — half a bay — so it kept reporting a grey-blue wall
+on a warm facade. A median is the value a wall has and a window does not.
+
+R5 also forced three other gates to stop meaning what they used to mean, and each is recorded where it lives:
+`check-room` found its window by "bright and sky-coloured", which after R5 described the terrace's parapet
+rather than the opening, and now asks the picker; `check-cloth` counted "blue" pixels as sky, which was the
+terrace's own glazing, and now asks the picker for the view the cloth covers; `check-walk` called a ray that
+named the terrace "a pick behind the eye", which was true when the window looked onto grass.
 
 ### R6 — the frame carries no buttons
 51 `<button>` elements, ~30 of them the instrument console, laid out down the left side. `IMPORTANT-2.md`'s

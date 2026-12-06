@@ -21,7 +21,7 @@
 
 import { sep } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
-import { resolveStaticPath, isInside, WEB_ROOT, DIST_ROOT, REPO_ROOT } from "./static-path.mjs";
+import { resolveStaticPath, isInside, WEB_ROOT, DIST_ROOT, REPO_ROOT, SRC_ROOT } from "./static-path.mjs";
 
 let failures = 0;
 let checks = 0;
@@ -35,7 +35,7 @@ function ok(name, condition, detail) {
 /** The invariant: a resolved path is inside web/ or inside dist/, or the request was refused. */
 function contained(p) {
   if (p === null) return true;                       // refused, which is always acceptable
-  return p.startsWith(WEB_ROOT + sep) || p.startsWith(DIST_ROOT + sep);
+  return p.startsWith(WEB_ROOT + sep) || p.startsWith(DIST_ROOT + sep) || p === SRC_ROOT + sep + "scene.json";
 }
 
 function refuses(name, raw) {
@@ -63,6 +63,15 @@ serves("a page with a query string", "/index.html?v=2", WEB_ROOT + "/index.html"
 serves("a dist artifact", "/dist/helicity.wasm", DIST_ROOT + "/helicity.wasm");
 // CI does `cp {} dist/`, so build output lands directly in dist/ with no subdirectory.
 serves("a dist file with no subdirectory", "/dist/x.js", DIST_ROOT + "/x.js");
+// THE MANIFEST, and nothing beside it. The page reads src/scene.json so its picker can answer with the shader's
+// own id; before this root existed the fetch was a 404, `pick` returned null over the whole window, and the
+// composition probe reported an empty street. Serving the one file keeps the kernel off the web server -- the
+// next two assertions are the ones that say so.
+serves("the scene manifest", "/src/scene.json", SRC_ROOT + "/scene.json");
+// Everything else under /src/ falls back to the page's own root, so it is a 404 for a file that is not there --
+// which is the point: the kernel's source is not addressable, and only the manifest was lifted out.
+ok("the kernel is not served", resolveStaticPath("/src/street.rs") === WEB_ROOT + "/src/street.rs",
+  `resolved to ${resolveStaticPath("/src/street.rs")}`);
 
 console.log("\nthe bug that was real — all of these must stay inside the roots");
 // This exact URL returned .git/config, 435 bytes, status 200, before the fix.

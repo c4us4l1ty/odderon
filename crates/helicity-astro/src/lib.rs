@@ -239,6 +239,18 @@ pub mod company;
 /// carries that it arrives as a person). See [`visor::visor_mode`] and [`visor::help_state`].
 pub mod visor;
 
+/// The street outside the window: the exterior's dimensions, as numbers.
+///
+/// R5 of `docs/ROOM-DEPTH.md`. The exterior — a verge, a road, a terrace of houses, the poles and the
+/// wire between them — is a *painting* rung, and the temptation is to hang it in the shader as literals.
+/// The project's rule forbids that: nothing is drawn that has no state, and a number written into a
+/// shader is a number nothing can check. [`street::Street`] owns the dimensions and derives what is
+/// derivable — the sag a wire is allowed from the attachment height and the clearance it must hold, the
+/// ridge from the eaves and the pitch — and [`street::Street::wire`] is the catenary the wire actually
+/// takes, solved in closed form rather than approximated with a parabola. The pole span is **pinned and
+/// said to be pinned**: a span is set by a conductor's allowable tension, which this project does not
+/// model, so any derivation of it would be arithmetic dressed as physics.
+///
 /// The city is the quest board — contract generation (§11.1).
 ///
 /// §11.1: *"No quest markers. Contracts arrive as paper, phone calls, people at the gate, and
@@ -255,6 +267,8 @@ pub mod visor;
 /// code into linear memory and reads the contract back; it holds no catalog, no generation rule,
 /// and no channel-picking logic. See [`city::contract_generate`].
 pub mod city;
+
+pub mod street;
 
 /// Awe budgeting (§10).
 ///

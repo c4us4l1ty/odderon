@@ -100,6 +100,101 @@
    ]
   },
   {
+   "id": "street-ground",
+   "drawn_by": "shader:id-16",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "gesture": null,
+   "passive": "the verge, the road between the kerbs and the far pavement: three bands of ONE plane, whose boundaries are the kernel's own dimensions (street_verge_m, street_road_w_m, street_frontage_m). Nothing here moves or is addressable -- it is ground -- and it is an entry rather than bare shader code because the shader can emit its id, and a drawn id with no entry is decoration. The road's WIDTH is the one number on it that matters: 7 m kerb to kerb, derived with the verge and the pavement from one module, so the street cannot end up 12 m wide in front of 5.2 m houses.",
+   "laws": [
+    "graphics/analytical-surface",
+    "street/dimensions"
+   ],
+   "consequence": [
+    "street-extent"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "terrace",
+   "drawn_by": "shader:id-17",
+   "state": [
+    "surface",
+    "frontage-w",
+    "eaves-m",
+    "ridge-m"
+   ],
+   "affordances": [],
+   "gesture": null,
+   "passive": "the terrace across the street: six frontages of 5.4 m, eaves at 5.2 m, a 35 degree pitch to a ridge at 7.09 m, all from helicity_astro::street. It is drawn as a box up to the eaves and a second box up to the ridge, and the paint -- brick courses, punched windows at 1.9 m centres, a parapet course -- is the page's. The first two versions of this facade both read as grey glass for reasons that are now recorded in the shader: inverted tones below the sill (invisible from inside the room) and a window grid in unit coordinates rather than metres (a curtain wall). Its distance is the composition: at 12 m the terrace filled the whole aperture and the window came back as a wall with windows on it.",
+   "laws": [
+    "graphics/analytical-surface",
+    "street/dimensions",
+    "street/catenary"
+   ],
+   "consequence": [
+    "street-extent"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "street-poles",
+   "drawn_by": "shader:id-18",
+   "state": [
+    "span-m",
+    "height-m"
+   ],
+   "affordances": [],
+   "gesture": null,
+   "passive": "the distribution poles along the near verge: 7 m tall, 40 m apart, half a span off the window's centre line. That offset is a composition fact rather than a surveying one and the kernel's comment says so: on multiples of the span a pole stood 4 m outside the window at the exact bearing the player looks out along and cut the view in two. The 40 m span itself is AUTHORED, not derived, because a span is set by a conductor's allowable tension and this project models no conductor.",
+   "laws": [
+    "street/dimensions"
+   ],
+   "consequence": [
+    "street-extent"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "street-wire",
+   "drawn_by": "shader:id-19",
+   "state": [
+    "height-m-above-road",
+    "sag-m"
+   ],
+   "affordances": [],
+   "gesture": null,
+   "passive": "the wire between the poles: a catenary, y = a*cosh(x/a), solved in closed form in helicity_astro::street from the span and the sag, and sampled at eight points per span for the shader to interpolate. The sag is not a taste value -- it is the difference between the attachment height (6.4 m) and the clearance the line must hold over the road (5.5 m), so the wire is as slack as a line built to that clearance is. A parabola through the same three points misses it by 0.13 mm at this span, which is recorded in the test rather than claimed as a visible difference: the reason to use the catenary is that it is correct.",
+   "laws": [
+    "street/catenary"
+   ],
+   "consequence": [
+    "street-extent"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "terrace-roof",
+   "drawn_by": "shader:id-20",
+   "state": [
+    "surface",
+    "pitch"
+   ],
+   "affordances": [],
+   "gesture": null,
+   "passive": "the tiled roof above the eaves, to the ridge: the pitch the kernel derives (35 degrees, rise over run 0.700), painted in courses whose spacing is computed from that pitch rather than chosen to look busy. It is a separate id from the facade because a ray that hits the roof has hit a different surface at a different angle, and because the roof is the top edge of the world in this window: above it is sky, and the gate measures that boundary.",
+   "laws": [
+    "graphics/analytical-surface",
+    "street/dimensions"
+   ],
+   "consequence": [
+    "street-extent"
+   ],
+   "replayable": false
+  },
+  {
    "id": "orbiting-body",
    "drawn_by": "shader:id-6",
    "state": [
