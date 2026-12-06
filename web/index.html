@@ -857,6 +857,7 @@ uniform vec3  uPropSize[3];
 // a number in the panel. When the kernel is absent this is 0 and both objects read as OFF -- which is the
 // truth, not a substitute.
 uniform float uBusLoad;
+uniform float uLampOn;       // 1 = the desk lamp is switched on; 0 = it is off. A hand switch, not physics.
 uniform vec3  uRoomLo;      // the inside room's inner corner (x, y, z), scene units
 uniform vec3  uRoomHi;      // ... and its far corner. A box, because a room is one.
 
@@ -1699,9 +1700,14 @@ void main() {
     // THE BREAKERS, and the first version of them failed for a measurable reason: an albedo change on a
     // surface in shadow is invisible. A 0.55-albedo bar inside a 1/9-light corner renders at 0.06 -- the
     // same dark grey as the panel around it. These are EMISSIVE instead, because a lit breaker is a lamp,
-    // and a lamp does not depend on the room's light. The count is the kernel's draw: of six slots, the
-    // number lit is uBusLoad * 6, so the panel shows 3 of 6 at the open-curtain rest (draw 713 W) and 2 of 6
-    // closed (304 W) from the kernel's own watts -- and zero when the kernel is silent.
+    // and a lamp does not depend on the room's light. The count is the kernel's PART LOAD: of six slots, the
+    // number lit is uBusLoad * 6, so the panel shows 4 of 6 at the open-curtain rest (2235 W of cooling
+    // against a 3549 W capacity) and 2 of 6 closed (915 W), and zero when the kernel is silent.
+    //
+    // THIS COMMENT USED TO SAY 3 and 2, and it was wrong in a way worth keeping: it described the bars as
+    // scaled from the DRAW. uBusLoad is room_cooling_w / ac_capacity_w -- both thermal -- and the numbers
+    // it claimed came from dividing cooling watts by an electrical rating. The old denominator lit all
+    // six in both states; see the uniform's own comment at the upload site.
     if (abs(r14.z) > 0.9) {
       float slot = (r14.y * 0.5 + 0.5) * 6.0;          // 0..6 from bottom to top
       float band = floor(slot);
@@ -1985,11 +1991,15 @@ void main() {
   // day. A north-facing room still sees several hundred lux from a 2.3 x 1.44 m window.
   // THE BREAKERS EMIT. A lit breaker is a small green lamp, and a lamp in a dark corner is exactly what
   // makes a room read as inhabited at a glance -- it is the cheapest light in the frame and it is the
-  // kernel's: fuseGlow is uBusLoad, which is room_cooling_w / 760.
+  // kernel's: fuseGlow is uBusLoad, the kernel's part load (cooling over capacity).
   // The lamp's bulb is lit by the room's own daylight through the aperture -- uRoomLight is the network's
   // ratio, so closing the curtain dims this without any page-side constant.
+  //
+  // THE LAMP'S SWITCH IS A SEPARATE FACTOR, and it multiplies the bulb only -- the shade still catches the
+  // room's light when the bulb is cold, which is what a real lamp looks like from the side. A term that
+  // switched the whole prop off would make it vanish, which is the failure mode this file keeps finding.
   vec3 emissive = vec3(0.55, 1.35, 0.70) * fuseGlow * 0.55
-                + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6;
+                + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6 * uLampOn;
   // CORNER OCCLUSION, and this is the term the room was missing.
   //
   // Every surface in the room was receiving the same ambient, so all six read as one flat value and the
@@ -2217,6 +2227,7 @@ const U = {
   prop: gl.getUniformLocation(prog, 'uProp'),
   propSize: gl.getUniformLocation(prog, 'uPropSize'),
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
+  lampOn: gl.getUniformLocation(prog, 'uLampOn'),
   roomLo: gl.getUniformLocation(prog, 'uRoomLo'),
   roomHi: gl.getUniformLocation(prog, 'uRoomHi'),
   bodyOn: gl.getUniformLocation(prog, 'uBodyOn'),
@@ -2850,6 +2861,17 @@ const roomState = {
   // Simulated seconds per real second. DERIVED, not chosen -- see `ROOM_SETTLE_S` and `ROOM_SHADE_K`
   // below for the two bounds it sits between, and the comment there for the measurement that set them.
   clockScale: 240,
+  // WHETHER THE DESK LAMP IS SWITCHED ON. A room after dark is not the brief's scene (this is a sunlit
+  // peak-summer day), so the lamp is not here to solve darkness -- it is here because a lamp is the one
+  // object in the room a hand expects to work, and until now pressing it produced a sentence explaining
+  // why it did not.
+  //
+  // It costs one boolean and one term in the shader. The bulb's brightness is STILL the room's own daylight
+  // (uRoomLight) multiplied by this switch: the lamp is not a second, invented light source bolted onto a
+  // physical room -- it adds a term the network does not model, and it says so, rather than pretending a
+  // 6 W desk bulb changes a 120 kJ/K zone's trajectory.
+  lampOn: true,
+  breakersThrown: 0,     // how many of the fuse box's five switchable breakers a hand has pulled
   curtainChangedAt: 0,   // performance.now() ms, in the page's own clock
   elapsedS: 0,           // simulated seconds since the curtain last moved
   temperatureK: NaN,     // zone temperature, from the kernel
@@ -3672,6 +3694,51 @@ function roomTemperature(nowMsArg) {
   const t = roomElapsedS(nowMsArg);
   roomState.elapsedS = t;
   return roomTempK(roomState.curtain, roomState.fromK, t);
+}
+
+/// The plant's part load, 0..1: cooling demand over cooling capacity, minus whatever a hand has switched
+/// off. THIS IS THE ONLY PLACE THE FRACTION IS COMPUTED.
+///
+/// It used to be inline at the uniform upload, as `roomState.coolingW / 760` -- a thermal load over an
+/// electrical rating. That is the bug this whole pass started from: all six bars lit in both curtain states,
+/// so the read-out read nothing. The fix was `ac_capacity_w()`, and the reason the fix belongs in a named
+/// function is that a second copy of this arithmetic appeared within the hour, in the verb that throws a
+/// breaker. Two copies of one physical quantity is precisely how the first denominator survived review.
+function partLoad() {
+  const k = kernelState.module;
+  const capW = k ? k.ac_capacity_w() : 0;
+  const cur = roomState.coolingW;
+  if (!Number.isFinite(cur) || cur <= 0 || !Number.isFinite(capW) || capW <= 0) return 0;
+  // A thrown breaker takes its sixth of the load away: the panel is telling you what it is still supplying.
+  const share = Math.min(1, cur / capW);
+  const gone = breakersThrown() / 6;
+  return Math.max(0, share - gone);
+}
+
+/// HOW MANY BREAKERS A HAND HAS PULLED, 0..5. Five because the sixth is the supply: a panel with every
+/// switch off still has a live feed, which is why real panels have a main.
+function breakersThrown() {
+  return Math.max(0, Math.min(5, roomState.breakersThrown || 0));
+}
+
+/// Pull `n` breakers. Each one removes a sixth of the plant's part load from the panel's read-out.
+///
+/// WHY THIS IS A CLAMP ON THE PART LOAD AND NOT A NEW THERMAL MODEL. Throwing a breaker on this panel takes
+/// cooling away, and the honest consequence would be a room that warms up because the AC is running at less
+/// than the load -- which is a second thermal trajectory, a second kernel, and a claim this page cannot
+/// currently make honestly. What the panel CAN say truthfully is that the load it is supplying has fallen,
+/// and that is exactly what the bars draw: part load, which is the physical quantity the display already
+/// owns. So a thrown breaker subtracts its share, and the panel shows the plant doing less. It is drawn as
+/// a switch on a display that reads a number, and it does not pretend to have changed the weather.
+function setBreakers(n) {
+  roomState.breakersThrown = Math.max(0, Math.min(5, n | 0));
+  cache.valid = false;
+  requestFrame();
+  updateHud();
+  const lit = Math.max(0, Math.round(partLoad() * 6) - roomState.breakersThrown);
+  say(roomState.breakersThrown === 0
+    ? 'the breaker is reset: the panel reads the full load again'
+    : `${roomState.breakersThrown} breaker${roomState.breakersThrown > 1 ? 's' : ''} thrown, ${lit} of 6 bars left lit`);
 }
 
 /// Apply a curtain state, start its trajectory, and invalidate the cache.
@@ -8642,10 +8709,23 @@ function drawFrame(nowMs) {
     gl.uniform3fv(U.propSize, PROP_HALVES.flat());
     // THE BUS LOAD, as a fraction of the condenser's own maximum draw. The kernel owns the watts; this is
     // the ratio the picture colours. Where the kernel is silent the ratio is 0 and the machine reads OFF.
-    const busFrac = Number.isFinite(roomState.coolingW) && roomState.coolingW > 0
-      ? Math.min(1, roomState.coolingW / 760)   // 713 W measured at the open-curtain rest, 304 W closed
-      : 0;
+    // THE BREAKERS READ PART LOAD, AND THEY USED TO READ IT WRONG.
+    //
+    // This was the cooling watts over a constant that was an ELECTRICAL rating, and the two are a
+    // COP apart. The cooling load is 2235 W open and 915 W closed, and neither is near that rating. Both saturated
+    // and all six breakers lit whichever way the curtain went -- a read-out that read nothing. It survived
+    // because six lit bars look like a working panel; only toggling the curtain and finding the identical
+    // picture shows it up.
+    //
+    // The denominator is the machine's own cooling capacity, asked of the kernel (1091 W rated * COP 3.253
+    // = 3549 W) rather than written here, because a page that re-derives a physical quantity beside the
+    // kernel is exactly how the first denominator got there. Part load is then 63 % open and 26 % closed:
+    // four bars and two, which is what `thermal.rs` says the plant is doing.
+    // One function for the fraction, because the verb that pulls a breaker and the uniform that draws the
+    // bars must not compute the same physical quantity twice -- that is how the denominators diverged here.
+    const busFrac = partLoad();
     gl.uniform1f(U.busLoad, busFrac);
+    gl.uniform1f(U.lampOn, roomState.lampOn ? 1.0 : 0.0);
     gl.uniform1f(U.roomTemp, Number.isFinite(roomState.temperatureK) ? roomState.temperatureK : 0.0);
     gl.uniform1f(U.settledOpenK, Number.isFinite(roomState.settledOpenK) ? roomState.settledOpenK : 0.0);
     // Hiding the body when there is no orbit is the same rule as everywhere else in this file: no
@@ -10050,7 +10130,7 @@ function pick(px, py, w, h) {
 /// What a primary click does with the thing under the pointer. This is the whole verb table for the room:
 /// two entries, and each one is a function that already existed. Nothing here invents a behaviour -- the
 /// curtain calls `setCurtain()`, which calls the kernel, which is the same path the button takes.
-function activate(mouseEvent) {
+function activate(mouseEvent, aim = false) {
   const rect = canvas.getBoundingClientRect();
   let px, py;
   if (look.locked) {
@@ -10060,9 +10140,28 @@ function activate(mouseEvent) {
     // aim, and the crosshair is the centre of the canvas.
     px = canvas.width / 2;
     py = canvas.height / 2;
-  } else {
+  } else if (aim) {
+    // AN EXPLICIT AIM: act on whatever the crosshair is over. This is the verb form a keyboard or gamepad
+    // takes, and it is what a locked pointer means -- and it is the only way a harness can exercise a verb
+    // without depending on where a synthesised pointer event happens to land. It fell out of an earlier edit
+    // and the fuse box's click did nothing for an hour while every state flag looked correct; the branch is
+    // now the first thing under `locked`, where `aim` and `locked` mean the same thing.
+    px = canvas.width / 2;
+    py = canvas.height / 2;
+  } else if (mouseEvent) {
     px = (mouseEvent.clientX - rect.left) * (canvas.width / rect.width);
     py = (mouseEvent.clientY - rect.top) * (canvas.height / rect.height);
+  }
+  if (px === undefined) return null;      // no pointer and no aim: there is nothing to act on
+  // AN EXPLICIT AIM POINT OVERRIDES THE POINTER. `activate(null)` is not a trick for tests: it is the verb
+  // form a keyboard or gamepad takes -- "act on what the crosshair is over" -- and it is also what a locked
+  // pointer means. Without this, the only way to exercise a click in a harness is through a real pointer
+  // event, which the lock deliberately makes unrepresentative (clientX/clientY are frozen). The first
+  // version of the lamp test called `activate({clientX: 0, clientY: 0})` and picked the top-left corner,
+  // which is how a working verb looked broken for an hour.
+  if (aim) {
+    px = canvas.width / 2;
+    py = canvas.height / 2;
   }
   const hit = pick(px, py, canvas.width, canvas.height);
   if (!hit) return null;
@@ -10071,12 +10170,17 @@ function activate(mouseEvent) {
       setCurtain(!roomState.curtain);
       return 'curtain';
     case 'fuse-box':
-      // No DC bus in the kernel yet, so there is no breaker to throw. It refuses out loud rather than
-      // doing nothing: an object that swallows a click is the defect this whole document is about.
-      say('the fuse box reads the cooling draw; there is no bus in the kernel to throw a breaker against yet');
+      // THROWING THE BREAKER IS A REAL ACTION WITH A REAL CONSEQUENCE: it takes one of the six bars away.
+      // The bars are the kernel's part load, so a hand that removes a bar is a hand that has changed the
+      // load -- which means the switch has to be an input to that number, not a decoration drawn beside it.
+      // `setBreakers()` below clamps the part load; see its comment for why the clamp is in part-load units.
+      setBreakers(breakersThrown() >= 5 ? 0 : breakersThrown() + 1);
       return 'fuse-box';
     case 'lamp':
-      say('the lamp is lit by the room\'s own daylight — close the curtain and watch it dim');
+      roomState.lampOn = !roomState.lampOn;
+      refreshRoom();                       // the bulb is part of the image, so the cache must go
+      say(roomState.lampOn ? 'the desk lamp is on' : 'the desk lamp is off');
+      requestFrame();
       return 'lamp';
     default:
       return hit.id;
@@ -10927,6 +11031,10 @@ window.__helicity = {
   // THE HUD PAINTER, exposed for the panel-lag check: `m-temp` is otherwise only as fresh as the 100 ms
   // `updateHud` interval, so a check that reads the panel next to `roomState` is comparing two moments.
   hud: updateHud,
+  // The room's own arithmetic, so a test can ask what the panel is claiming rather than re-deriving it.
+  partLoad, breakersThrown, setBreakers,
+  U, prog,                                   // so a check can ask what the GPU was actually told
+
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.
   roomState,

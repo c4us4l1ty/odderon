@@ -1,258 +1,270 @@
 {
-  "schema": 1,
-  "scene": "room",
-  "doc": "docs/INTERACTION.md \u2014 law 9, nothing drawn is inert. Read by tools/check-scene.mjs, which parses the shader's id ladder out of web/index.html and fails in both directions. A `passive` entry is an explicit model decision with a named reason; it is not the absence of a decision.",
-  "objects": [
-    {
-      "id": "floor",
-      "drawn_by": "shader:id-1",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "a surface the body stands on; contact mechanics are not modelled yet, so walking is not addressable",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "walls",
-      "drawn_by": "shader:id-2",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "the window wall carries the aperture, which is addressable through the curtain; the other walls have no verb until the room has objects on them",
-      "laws": [
-        "graphics/analytical-surface",
-        "thermal-network/convective-loss"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "ceiling",
-      "drawn_by": "shader:id-3",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "no verb; the ceiling matters only as a radiating surface in the zone balance",
-      "laws": [
-        "graphics/analytical-surface",
-        "thermal-network/convective-loss"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "outside-ground",
-      "drawn_by": "shader:id-4",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "seen through the aperture and never reached; the ground beyond is the depth cue, not a place yet",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "ac-condenser",
-      "drawn_by": "shader:id-5",
-      "state": [
-        "running",
-        "draw-w"
-      ],
-      "affordances": [],
-      "gesture": "the-tap",
-      "passive": "the unit is drawn outside the window and its draw is READ on the wall meter, never commanded: there is no thermostat affordance yet (INTERACTION.md \u00a77 names this as the first object to make addressable)",
-      "laws": [
-        "thermal-network/vapour-compression",
-        "dc-bus/load"
-      ],
-      "consequence": [
-        "zone-temperature",
-        "ac-draw",
-        "bus-load"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "orbiting-body",
-      "drawn_by": "shader:id-6",
-      "state": [
-        "orbit-state",
-        "pass",
-        "receive"
-      ],
-      "affordances": [],
-      "passive": "observable only: the kernel predicts its pass and light-time arrival and the page reads those; the room has no pointer that can pick it, so observation is an instrument reading rather than an interaction",
-      "laws": [
-        "astro/propagate",
-        "astro/passes",
-        "astro/lighttime"
-      ],
-      "consequence": [
-        "debrief-pass",
-        "comms-arrival"
-      ],
-      "replayable": true
-    },
-    {
-      "id": "back-wall",
-      "drawn_by": "shader:id-7",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "the wall the camera faces away from; no verb until something is mounted on it",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "curtain",
-      "drawn_by": "shader:id-8",
-      "state": [
-        "open",
-        "closed"
-      ],
-      "affordances": [
-        "draw"
-      ],
-      "gesture": "the-fill",
-      "laws": [
-        "thermal-network/solar-gain"
-      ],
-      "consequence": [
-        "zone-temperature",
-        "ac-draw",
-        "m-curtain"
-      ],
-      "refuses": [
-        "draw-while-torn"
-      ],
-      "replayable": true,
-      "addressed_by_hand": true
-    },
-    {
-      "id": "orbit-path",
-      "drawn_by": "shader:id-9",
-      "state": [
-        "trail"
-      ],
-      "affordances": [],
-      "passive": "a drawing of the body's past path; it has no state of its own beyond the kernel's trajectory",
-      "laws": [
-        "astro/propagate"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "rocket",
-      "drawn_by": "shader:id-10",
-      "state": [
-        "position",
-        "mass",
-        "thrust"
-      ],
-      "affordances": [
-        "launch",
-        "throttle",
-        "gimbal"
-      ],
-      "gesture": "the-crank",
-      "laws": [
-        "rocket/equation",
-        "astro/propagate"
-      ],
-      "consequence": [
-        "apogee",
-        "downrange",
-        "mission-score"
-      ],
-      "refuses": [
-        "launch-without-fill",
-        "launch-with-dry-tank"
-      ],
-      "replayable": true,
-      "addressed_by_hand": true,
-      "in_room": false
-    },
-    {
-      "id": "ghost-path",
-      "drawn_by": "shader:id-11",
-      "state": [
-        "trail"
-      ],
-      "affordances": [],
-      "passive": "the counterfactual trail, drawn in China-marker yellow; derived from the kernel's ghost trajectory",
-      "laws": [
-        "ghost/counterfactual"
-      ],
-      "replayable": true
-    },
-    {
-      "id": "ghost-rocket",
-      "drawn_by": "shader:id-12",
-      "state": [
-        "position"
-      ],
-      "affordances": [],
-      "passive": "the counterfactual craft at the same clock time as the real one; read-only by design, because changing it would change the counterfactual being compared",
-      "laws": [
-        "ghost/counterfactual"
-      ],
-      "replayable": true
-    },
-    {
-      "id": "desk",
-      "drawn_by": "shader:id-13",
-      "state": [
-        "position",
-        "extent"
-      ],
-      "affordances": [],
-      "passive": "a fixed surface the lamp stands on and the sun patch crosses; it has no verb until a hand exists (INTERACTION.md \u00a77 makes it the first object to pick)",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "fuse-box",
-      "drawn_by": "shader:id-14",
-      "state": [
-        "breaker-count"
-      ],
-      "affordances": [],
-      "gesture": "the-crank",
-      "passive": "the breaker count is READ from the kernel's draw (room_cooling_w / 760) and drawn as emissive bars: 3 of 6 lit open, 2 of 6 closed. It cannot be thrown yet because there is no DC bus in the kernel to throw it against",
-      "laws": [
-        "thermal-network/vapour-compression"
-      ],
-      "consequence": [
-        "bus-load-display"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "lamp",
-      "drawn_by": "shader:id-15",
-      "state": [
-        "lit"
-      ],
-      "affordances": [],
-      "passive": "driven by the kernel's light fraction: closing the curtain drops SHGC 0.60 -> 0.05, so the lamp dims with the room. No switch yet -- the object is a read-out of the network, not a load on it",
-      "laws": [
-        "thermal-network/solar-gain"
-      ],
-      "consequence": [
-        "lamp-brightness"
-      ],
-      "replayable": false
-    }
-  ]
+ "schema": 1,
+ "scene": "room",
+ "doc": "docs/INTERACTION.md \u2014 law 9, nothing drawn is inert. Read by tools/check-scene.mjs, which parses the shader's id ladder out of web/index.html and fails in both directions. A `passive` entry is an explicit model decision with a named reason; it is not the absence of a decision.",
+ "objects": [
+  {
+   "id": "floor",
+   "drawn_by": "shader:id-1",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "passive": "a surface the body stands on; contact mechanics are not modelled yet, so walking is not addressable",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "walls",
+   "drawn_by": "shader:id-2",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "passive": "the window wall carries the aperture, which is addressable through the curtain; the other walls have no verb until the room has objects on them",
+   "laws": [
+    "graphics/analytical-surface",
+    "thermal-network/convective-loss"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "ceiling",
+   "drawn_by": "shader:id-3",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "passive": "no verb; the ceiling matters only as a radiating surface in the zone balance",
+   "laws": [
+    "graphics/analytical-surface",
+    "thermal-network/convective-loss"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "outside-ground",
+   "drawn_by": "shader:id-4",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "passive": "seen through the aperture and never reached; the ground beyond is the depth cue, not a place yet",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "ac-condenser",
+   "drawn_by": "shader:id-5",
+   "state": [
+    "running",
+    "draw-w"
+   ],
+   "affordances": [],
+   "gesture": "the-tap",
+   "passive": "the unit is drawn outside the window and its draw is READ on the wall meter, never commanded: there is no thermostat affordance yet (INTERACTION.md \u00a77 names this as the first object to make addressable)",
+   "laws": [
+    "thermal-network/vapour-compression",
+    "dc-bus/load"
+   ],
+   "consequence": [
+    "zone-temperature",
+    "ac-draw",
+    "bus-load"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "orbiting-body",
+   "drawn_by": "shader:id-6",
+   "state": [
+    "orbit-state",
+    "pass",
+    "receive"
+   ],
+   "affordances": [],
+   "passive": "observable only: the kernel predicts its pass and light-time arrival and the page reads those; the room has no pointer that can pick it, so observation is an instrument reading rather than an interaction",
+   "laws": [
+    "astro/propagate",
+    "astro/passes",
+    "astro/lighttime"
+   ],
+   "consequence": [
+    "debrief-pass",
+    "comms-arrival"
+   ],
+   "replayable": true
+  },
+  {
+   "id": "back-wall",
+   "drawn_by": "shader:id-7",
+   "state": [
+    "surface"
+   ],
+   "affordances": [],
+   "passive": "the wall the camera faces away from; no verb until something is mounted on it",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "curtain",
+   "drawn_by": "shader:id-8",
+   "state": [
+    "open",
+    "closed"
+   ],
+   "affordances": [
+    "draw"
+   ],
+   "gesture": "the-fill",
+   "laws": [
+    "thermal-network/solar-gain"
+   ],
+   "consequence": [
+    "zone-temperature",
+    "ac-draw",
+    "m-curtain"
+   ],
+   "refuses": [
+    "draw-while-torn"
+   ],
+   "replayable": true,
+   "addressed_by_hand": true
+  },
+  {
+   "id": "orbit-path",
+   "drawn_by": "shader:id-9",
+   "state": [
+    "trail"
+   ],
+   "affordances": [],
+   "passive": "a drawing of the body's past path; it has no state of its own beyond the kernel's trajectory",
+   "laws": [
+    "astro/propagate"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "rocket",
+   "drawn_by": "shader:id-10",
+   "state": [
+    "position",
+    "mass",
+    "thrust"
+   ],
+   "affordances": [
+    "launch",
+    "throttle",
+    "gimbal"
+   ],
+   "gesture": "the-crank",
+   "laws": [
+    "rocket/equation",
+    "astro/propagate"
+   ],
+   "consequence": [
+    "apogee",
+    "downrange",
+    "mission-score"
+   ],
+   "refuses": [
+    "launch-without-fill",
+    "launch-with-dry-tank"
+   ],
+   "replayable": true,
+   "addressed_by_hand": true,
+   "in_room": false,
+   "addressed_by": "dom",
+   "debt": "its launch is <button id=\"rocket-launch\">, so the craft is visible and cannot be touched: the verb exists, the reach does not. Recorded rather than fixed here because the rocket's verbs are a session's worth of design, not a click"
+  },
+  {
+   "id": "ghost-path",
+   "drawn_by": "shader:id-11",
+   "state": [
+    "trail"
+   ],
+   "affordances": [],
+   "passive": "the counterfactual trail, drawn in China-marker yellow; derived from the kernel's ghost trajectory",
+   "laws": [
+    "ghost/counterfactual"
+   ],
+   "replayable": true
+  },
+  {
+   "id": "ghost-rocket",
+   "drawn_by": "shader:id-12",
+   "state": [
+    "position"
+   ],
+   "affordances": [],
+   "passive": "the counterfactual craft at the same clock time as the real one; read-only by design, because changing it would change the counterfactual being compared",
+   "laws": [
+    "ghost/counterfactual"
+   ],
+   "replayable": true
+  },
+  {
+   "id": "desk",
+   "drawn_by": "shader:id-13",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a fixed surface the lamp stands on and the sun patch crosses. It stays passive on purpose: its verbs (put something down, take something up) are inventory verbs, and the room has nothing to put down yet. INTERACTION.md \u00a77 made it the first object to pick, and picking now works -- the verb is what is missing, not the reach",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "fuse-box",
+   "drawn_by": "shader:id-14",
+   "state": [
+    "breaker-count",
+    "breakers-thrown"
+   ],
+   "affordances": [
+    "throw"
+   ],
+   "gesture": "the-crank",
+   "laws": [
+    "thermal-network/vapour-compression"
+   ],
+   "consequence": [
+    "bus-load-display",
+    "part-load"
+   ],
+   "replayable": true,
+   "refuses": [
+    "throw-past-five"
+   ],
+   "addressed_by_hand": true
+  },
+  {
+   "id": "lamp",
+   "drawn_by": "shader:id-15",
+   "state": [
+    "lit"
+   ],
+   "affordances": [
+    "switch"
+   ],
+   "laws": [
+    "thermal-network/solar-gain"
+   ],
+   "consequence": [
+    "lamp-brightness"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  }
+ ]
 }

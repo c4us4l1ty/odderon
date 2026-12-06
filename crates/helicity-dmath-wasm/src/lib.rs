@@ -448,6 +448,27 @@ pub extern "C" fn room_cooling_w(curtain: u32) -> f64 {
     }
 }
 
+/// Cooling the unit can deliver at full speed, W -- the denominator a part-load fraction needs.
+///
+/// THE DENOMINATOR WAS AN ELECTRICAL WATTAGE. `web/index.html` drew its breaker bars as
+/// `room_cooling_w / 760`, dividing a THERMAL load by a number that is an ELECTRICAL draw, and the two are a
+/// COP apart. Measured on the shipped page: open curtain 2235 W cooling and closed 915 W, against a
+/// threshold of 760 W in both cases -- so all six breakers lit in both states and the "read-out" read
+/// nothing. It was invisible in a screenshot because six lit bars look like a working panel; only toggling
+/// the curtain and finding the same picture shows it. Capacity is `rated_draw_w * COP` = 1091 * 3.253 =
+/// **3549 W**, so the honest part load is 63 % open and 26 % closed: four bars and two.
+///
+/// Returned as a number rather than left to the page to recompute, because a page that re-derives a
+/// physical quantity beside the kernel is exactly how the first denominator got there.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_capacity_w() -> f64 {
+    let unit = helicity_astro::thermal::VapourCompression::window_unit();
+    match unit.capacity_w() {
+        Some(w) if w.is_finite() && w > 0.0 => w,
+        _ => 0.0,
+    }
+}
+
 /// Electrical draw of the unit doing that cooling, W.
 ///
 /// This is the number on a meter, and the one the bible says "visibly falls": **713 W to 304 W**, a 57%
