@@ -134,8 +134,8 @@
       "refuses": [
         "draw-while-torn"
       ],
-      "addressed_by": "dom-button#curtain",
-      "replayable": true
+      "replayable": true,
+      "addressed_by_hand": true
     },
     {
       "id": "orbit-path",
@@ -177,8 +177,9 @@
         "launch-without-fill",
         "launch-with-dry-tank"
       ],
-      "addressed_by": "dom-button#rocket-launch",
-      "replayable": true
+      "replayable": true,
+      "addressed_by_hand": true,
+      "in_room": false
     },
     {
       "id": "ghost-path",

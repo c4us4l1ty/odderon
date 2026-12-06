@@ -798,6 +798,18 @@ uniform float uSettledOpenK;// the room's settled temperature with the curtain o
 //
 // They are constants of the room, not per-frame values, and they cost three ray-vs-box tests -- which is
 // what the box test already costs for the crate. R3 is untouched: still one pass, one target, no lookups.
+// THE BODY. Until 2026-12-03 the camera was a constant in this shader -- vec3 ro = vec3(0.30, 1.52, 1.90)
+// -- so the player could look at the room and never enter it. That is the difference between a diorama and
+// a place, and it is the cheapest fix in this whole file: two uniforms and an eye height, because a
+// ray-marched renderer has no geometry to move. Walking is changing a vector.
+//
+// uEye is the eye in scene units, y = eye height above the floor. uYaw is where the head is turned, in
+// radians, measured the same way the room's window wall is (-z). Pitch is fixed: looking up and down is a
+// separate gesture and the room's first claim is about where the sun's patch lands on the floor, which a
+// re-aimed pitch would move.
+uniform vec3  uEye;
+uniform float uYaw;
+uniform float uPitch;
 uniform vec3  uProp[3];
 uniform vec3  uPropSize[3];
 // 0..1, the kernel's cooling draw mapped onto the machine. It drives the condenser's grille glow and the
@@ -998,6 +1010,25 @@ void emit(vec3 c) {
   outColor = vec4(c, 1.0);
 }
 
+// Cheap value noise. Two hashes and a smoothstep of the fractional parts -- enough for a cloud silhouette,
+// and deliberately not a simplex implementation: what a cumulus needs is a warped low-frequency field, not
+// a perfect noise basis, and every extra instruction here is paid twice (GRAPHICS.md, ALU-for-bandwidth).
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main() {
   vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;
   uv.x *= uRes.x / uRes.y;
@@ -1014,7 +1045,7 @@ void main() {
   // The room is an interior box, the camera sits inside it, and the window is a gap in one wall. That
   // makes the whole scene one ray-versus-six-planes test rather than a new pass: R3's one-target rule
   // and the 1-draw-call count are untouched.
-  vec3 ro = vec3(0.30, 1.52, 1.90);
+  vec3 ro = uEye;
   // THE CAMERA LOOKS TOWARD THE SUN, and that decided the whole orientation. sunDirection() returns
   // (0.585, 0.395, -0.708) for a late-November declination, so daylight travels toward +z and -x. A
   // window is only a window if the sun is on its far side: put the pane in the +z wall, as the first
@@ -1026,8 +1057,8 @@ void main() {
   // frames the window right-of-center and opens the left half of the room, which is where a person stands.
   // The elevation is untouched: the room's first claim is about the sun's patch, and pitch changes where
   // the patch lands.
-  const float YAW = PI - 0.255;     // fw = (0.252, 0, -0.968): toward -z, 14.6 degrees right
-  const float PITCH = -0.133;
+  float YAW = uYaw;                 // the head's turn; the room's window wall is -z
+  float PITCH = uPitch;             // the head's tilt; dragged, clamped well short of straight up/down
   // PITCH was declared and never used in the original camera -- the forward vector was horizontal, so the
   // room's own horizon sat at the vertical center. Applied properly it is a spherical forward vector; the
   // first attempt at this put cos(PITCH) in the Y term and aimed the camera at the ceiling, which is a
@@ -1210,13 +1241,51 @@ void main() {
   vec3 p = ro + rd * t;
 
   if (id == 0) {
-    // Sky: gradient plus a small sun glow. highp matters here (GRAPHICS.md §1). This is also what fills
-    // every pixel the box does not cover, so "no hit" is a colour rather than an uninitialised variable.
+    // THE SKY, and it is the emotional centre of this frame: through a 2.3 x 1.44 m opening it is all a
+    // player can see of the outside world. Until now it was two flat bands, which is the single reason the
+    // picture read as a renderer test rather than as a place.
+    //
+    // Everything here is per-pixel arithmetic on the ray direction -- no texture, no lookup, no pass. That
+    // is the only kind of sky R3 permits, and it is also what ART-DIRECTION asks for: the cumulus billows
+    // that make the look are SDFs along the view ray, not a painted image.
     float upp = clamp(rd.y, 0.0, 1.0);
     vec3 sc = mix(vec3(0.62, 0.72, 0.86), sky, pow(upp, 0.55));
+
+    // A real gradient, not a lerp: the horizon is paler and warmer than the zenith by several stops, and
+    // that asymmetry is most of what makes a sky read as air rather than as a backdrop.
+    vec3 horizon = mix(vec3(0.80, 0.83, 0.88), vec3(1.00, 0.92, 0.78), uGoldenHour);
+    vec3 zenith  = mix(vec3(0.30, 0.46, 0.74), vec3(0.46, 0.40, 0.52), uGoldenHour);
+    sc = mix(horizon, zenith, pow(clamp(rd.y, 0.0, 1.0), 0.42));
+
+    // CUMULUS. Domain-warped value noise sampled on the ray, so the cloud is a function of direction and
+    // not a texture: two octaves of a hash, warped once, thresholded softly. Flat-bottomed, because a
+    // cumulus base is a condensation level -- the cloud only exists above a constant altitude, so the
+    // height of the ray at a fixed distance decides whether there is anything there.
+    if (rd.y > 0.006 && uSimple < 0.5) {
+      vec2 cuv = rd.xz / max(rd.y, 0.04) * 0.085;        // the cloud plane, projected
+      vec2 warp = vec2(vnoise(cuv * 0.55), vnoise(cuv * 0.55 + vec2(5.2, 1.3)))
+                * 1.15;
+      float n = vnoise(cuv + warp) * 0.68 + vnoise(cuv * 2.7 + warp * 1.4) * 0.32;
+      float cover = smoothstep(0.52, 0.78, n) * smoothstep(0.006, 0.10, rd.y);
+      // lit from the sun side, and shaded where the billow faces away from it
+      float sunward = clamp(dot(normalize(vec3(rd.x, 0.35, rd.z)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+      vec3 cloudLit = mix(vec3(0.74, 0.77, 0.82), vec3(1.06, 1.02, 0.95), sunward);
+      sc = mix(sc, cloudLit, cover * 0.92);
+    }
+
+    // The sun: a real disc (0.53 degrees) plus a forward-scattering halo. The disc is a smoothstep on the
+    // dot product at the disc's own cosine, so it has the right angular size rather than being a dot.
     float sunDot = max(dot(rd, uSunDir), 0.0);
-    if (uSimple < 0.5) sc += vec3(1.0, 0.93, 0.80) * pow(sunDot, 900.0) * 2.2;
-    sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 18.0) * 0.055;
+    float cosHalf = cos(uSunHalfAngle);
+    if (uSimple < 0.5) {
+      sc += vec3(1.0, 0.96, 0.88) * smoothstep(cosHalf - 0.00002, cosHalf + 0.00002, sunDot) * 14.0;
+    }
+    sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 12.0) * 0.16;
+
+    // AERIAL PERSPECTIVE: the horizon band washes out, because that is what 20 km of air does.
+    float wash = pow(1.0 - clamp(rd.y, 0.0, 1.0), 6.0);
+    sc = mix(sc, horizon * 1.04, wash * 0.55);
+
     emit(sc);
     return;
   }
@@ -1450,6 +1519,16 @@ void main() {
 
   // Inside. The direct term exists only where the aperture can be seen from this point.
   float beam = apertureVis(p, uSunDir, wLo, wHi, uRoomLo.z) * uRoomLight;
+  // THE MULLION. A bare parallelogram of light on a floor is the signature of a box with a hole in it. A
+  // real window has a frame, and the frame's shadow crosses whatever the beam lands on -- it is the cue
+  // that tells an eye "that light came through a window" rather than "that surface is brighter". Traced by
+  // marching the point back along the sun to the glazing plane and asking whether it lands on a bar.
+  if (beam > 0.01) {
+    vec3 backToGlass = p - uSunDir * ((p.z - uRoomLo.z) / max(uSunDir.z, -1e-4));
+    vec2 g = abs(backToGlass.xy - uWinC.xy);
+    // two bars: a vertical one 22 mm wide and a horizontal one, 30 % up the aperture
+    if (g.x < 0.014 || abs(backToGlass.y - (uWinC.y - uWinHalf.y * 0.35)) < 0.014) beam *= 0.10;
+  }
   float ndl = max(dot(n, uSunDir), 0.0);
 
   // Daylight through the opening, from every direction the hole subtends: a soft fill that falls off
@@ -1526,7 +1605,24 @@ void main() {
   // ratio, so closing the curtain dims this without any page-side constant.
   vec3 emissive = vec3(0.55, 1.35, 0.70) * fuseGlow * 0.55
                 + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6;
-  vec3 amb = ambWarm * thermal;                      // the room's own emission, in its own band
+  // CORNER OCCLUSION, and this is the term the room was missing.
+  //
+  // Every surface in the room was receiving the same ambient, so all six read as one flat value and the
+  // box looked like a paper model. What an eye actually uses to read a room is that light is *scarce* in
+  // corners: two walls meet at 90 degrees and each hides half the sky from the other. The proxy is a
+  // distance to the nearest two edges, which is the classic cheap AO and is honest as a proxy -- it is a
+  // shading term on surfaces, not an object, so law 9 does not apply to it.
+  //
+  // Cost: four max/min pairs. No ray, no lookup, no extra target.
+  float dFloor = max(p.y - uRoomLo.y, 0.0);
+  float dCeil  = max(uRoomHi.y - p.y, 0.0);
+  vec2 intoWall = min(p.xz - uRoomLo.xz, uRoomHi.xz - p.xz);
+  float dWall = max(0.0, min(intoWall.x, intoWall.y));
+  float ocf = clamp(dFloor * 2.6, 0.0, 1.0) * clamp(dWall * 1.7, 0.0, 1.0);
+  float occ = mix(0.52, 1.0, pow(ocf, 0.55));
+  // The ceiling sees even less: it faces down into the room and never sees the sky.
+  if (n.y < -0.5) occ *= 0.82;
+  vec3 amb = ambWarm * thermal * occ;                // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
   col = albedo * (lit + fillCol + amb) * uExposure + emissive;
 
@@ -1649,12 +1745,12 @@ const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
 const PROP_CENTRES = [
   [ -0.95, 0.33, -3.20 ],   // desk, against the window wall, its right end in the sun beam
   [ -1.92, 1.50, -3.53 ],   // fuse box (0.09 deep, so it sits proud of the wall at z = -3.60)
-  [ -0.45, 0.235, -3.34 ],  // the lamp, standing on the desk near its right end
+  [ -0.58, 0.93, -3.30 ],  // the lamp, standing ON the desk: desk top is 0.72, so this spans 0.72..1.14
 ];
 const PROP_HALVES = [
   [ 0.58, 0.33, 0.20 ],
   [ 0.16, 0.115, 0.045 ],
-  [ 0.075, 0.235, 0.075 ],
+  [ 0.085, 0.21, 0.085 ],
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1715,6 +1811,9 @@ const U = {
   curtain: gl.getUniformLocation(prog, 'uCurtain'),
   winC: gl.getUniformLocation(prog, 'uWinC'),
   winHalf: gl.getUniformLocation(prog, 'uWinHalf'),
+  eye: gl.getUniformLocation(prog, 'uEye'),
+  yaw: gl.getUniformLocation(prog, 'uYaw'),
+  pitch: gl.getUniformLocation(prog, 'uPitch'),
   prop: gl.getUniformLocation(prog, 'uProp'),
   propSize: gl.getUniformLocation(prog, 'uPropSize'),
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
@@ -1787,6 +1886,39 @@ gl.bindVertexArray(vao);
 // no requestAnimationFrame loop when idle. A loop that runs at 60 Hz but draws a cached frame is
 // not render-on-demand, it is a loop — and it would pass a naive fps measurement while burning the
 // battery the phone is meant to keep. The loop below is *requested*, never perpetual.
+
+// THE WALKER. The player is a body at an eye height, not a camera bolted to a tripod.
+//
+// First-order movement with no acceleration: this is an instrument panel, and a person crossing a small
+// room does not need momentum modelled. The bounds are the room's own walls inset by a shoulder width, so
+// walking into a wall stops you at the wall rather than at a number somebody guessed.
+const WALK_EYE_Y = 1.62;        // eye height, m. 1.62 is a person standing; the room is 2.64 m tall.
+const WALK_SPEED = 1.55;        // m/s. A relaxed walk; 1.4 is the textbook figure, 1.55 covers on-screen
+const WALK_MARGIN = 0.34;       // shoulder half-width, m: how close a body may get to a wall
+const WALK_SPAWN = { x: 0.30, z: 1.90, yaw: Math.PI - 0.255 };
+
+function walkerBounds() {
+  const lo = [-2.60, 0.00, -3.60], hi = [2.60, 2.64, 2.40];
+  return { lo, hi };
+}
+
+function clampWalker() {
+  const { lo, hi } = walkerBounds();
+  const m = WALK_MARGIN;
+  walker.x = Math.min(hi[0] - m, Math.max(lo[0] + m, walker.x));
+  walker.z = Math.min(hi[2] - m, Math.max(lo[2] + m, walker.z));
+}
+
+const walker = {
+  x: WALK_SPAWN.x,
+  z: WALK_SPAWN.z,
+  yaw: WALK_SPAWN.yaw,
+  // keys currently held, by KeyboardEvent.code
+  keys: new Set(),
+  // a numeric pitch offset in radians, from dragging on the canvas
+  pitch: -0.133,
+  walking: false,
+};
 
 const state = {
   needsFrame: true,
@@ -8091,6 +8223,10 @@ function drawFrame(nowMs) {
     gl.uniform1f(U.curtain, roomState.curtain ? 1.0 : 0.0);
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
+    // THE BODY. Walking is changing a uniform: a ray-marched renderer has no geometry to move.
+    gl.uniform3f(U.eye, walker.x, WALK_EYE_Y, walker.z);
+    gl.uniform1f(U.yaw, walker.yaw);
+    gl.uniform1f(U.pitch, walker.pitch);
     gl.uniform3fv(U.roomLo, ROOM_LO);
     gl.uniform3fv(U.roomHi, ROOM_HI);
     // THE FURNITURE. Static, uploaded per shade (not per frame) because the room does not move.
@@ -9110,20 +9246,272 @@ setInterval(updateHud, 100);
 
 const note = $('note');
 
-canvas.addEventListener('pointermove', (e) => {
-  // A small camera nudge, so "input" is not a fiction: this genuinely changes the image.
-  const k = 0.0016;
-  sunDir[0] = Math.cos(SUN_ELEVATION) * Math.cos(SUN_AZIMUTH) + e.clientX * k * 0.02;
-  sunDir[1] = Math.sin(SUN_ELEVATION) + e.clientY * k * 0.02;
-  // sunDir is recomputed per frame from the sun's declination (see sunDirection()).
+/// Say something in the instrument's own note line. Used by refusals: an object that cannot answer must say
+/// so where the player is looking, not in the console. Falls back to the console if the element is absent.
+function say(text) {
+  if (note) { note.textContent = text; return; }
+  console.log(`[helicity] ${text}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE BODY: walking and looking. This replaces the "camera nudge" that used to live here.
+// ---------------------------------------------------------------------------------------------
+//
+// The nudge was honest about itself -- its comment read "a small camera nudge, so 'input' is not a
+// fiction" -- and what it did was rewrite `sunDir` from the client coordinates. The sun moved when you
+// moved the mouse and the room did not. `tools/check-scene.mjs` recorded the consequence: three pointer
+// handlers, no picking path, nothing touchable.
+//
+// Now the pointer turns the head (a drag) and the keyboard moves the body. Neither invents a value: yaw and
+// pitch are the same two numbers the shader already used as constants, and position is the room's own
+// bounds. The sun is left alone -- it is the one thing in this frame that must not move when you do.
+
+let dragging = false;
+let lastX = 0, lastY = 0, pressX = 0, pressY = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  // The canvas is a first-person view: it owns the pointer while dragging, so a drag that leaves the
+  // element (or the window) keeps steering instead of stopping at the edge.
+  dragging = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  pressX = e.clientX;
+  pressY = e.clientY;
+  canvas.setPointerCapture?.(e.pointerId);
   state.lastInput = performance.now();
-  bench.submitSamples.length = 0;   // a new burst: previous frames are not this state
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  dragging = false;
+  canvas.releasePointerCapture?.(e.pointerId);
+  // A CLICK, not a drag. A drag that moved more than a few pixels was the player turning their head; a
+  // press that stayed put was the player putting a finger on something. Without this test, every look
+  // would also be a grab, which is how first-person hand interfaces become unusable.
+  const moved = Math.hypot(e.clientX - pressX, e.clientY - pressY);
+  if (moved < 5) activate(e);
+  state.lastInput = performance.now();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  // 0.0026 rad per pixel: a 1280 px drag turns the head 3.3 rad, a little more than half a turn, which is
+  // the sensitivity a person expects from a first-person view without a settings menu.
+  const k = 0.0026;
+  walker.yaw -= (e.clientX - lastX) * k;
+  // Pitch is clamped to +-0.62 rad (about 35 degrees). Not a preference: the floor is a plane and the
+  // ceiling is a plane, and past that angle the frame is mostly one of them.
+  walker.pitch = Math.max(-0.62, Math.min(0.62, walker.pitch - (e.clientY - lastY) * k));
+  lastX = e.clientX;
+  lastY = e.clientY;
+  state.lastInput = performance.now();
   requestFrame();
 });
 
-let dragging = false;
-canvas.addEventListener('pointerdown', () => { dragging = true; state.lastInput = performance.now(); });
-canvas.addEventListener('pointerup',   () => { dragging = false; state.lastInput = performance.now(); });
+// WASD and the arrow keys. `code` rather than `key`, so the same physical keys work on AZERTY and on a
+// layout where W is not where the label says.
+const MOVE_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+]);
+window.addEventListener('keydown', (e) => {
+  if (!MOVE_KEYS.has(e.code)) return;
+  // Arrow keys scroll the page by default, which steals the input and jumps the view.
+  e.preventDefault();
+  if (walker.keys.has(e.code)) return;
+  walker.keys.add(e.code);
+  state.lastInput = performance.now();
+  startWalking();
+});
+window.addEventListener('keyup', (e) => {
+  if (!MOVE_KEYS.has(e.code)) return;
+  walker.keys.delete(e.code);
+});
+// A tab switch or a lost focus must not leave a key held down: the browser never delivers the keyup, and
+// the body walks into a wall forever. Measured the hard way.
+window.addEventListener('blur', () => walker.keys.clear());
+
+// ---------------------------------------------------------------------------------------------
+// PICKING: what is under the pointer.
+// ---------------------------------------------------------------------------------------------
+//
+// `tools/check-scene.mjs` measured the room at three pointer handlers and `picking: NONE`, and that was the
+// accurate statement of the defect: the pointer could turn the head and could not name anything. This is
+// the picker. It marches the same ray the shader marches -- same eye, same yaw, same pitch, same 0.82
+// focal stretch -- and returns the nearest surface, as an id the manifest in `src/scene.json` already
+// names. No second geometry model: if the shader and the picker disagreed about where the curtain is, the
+// manifest check would still pass and the player would be lied to.
+
+const PICK_FOCAL = 0.82;      // must match the shader's 0.82, or the crosshair lies
+
+/// The pickable surfaces the picker knows, in the order the shader tests them. Each is a test function
+/// returning a distance or null. Kept deliberately tiny: the room is planes and boxes.
+function pickRay(px, py, w, h) {
+  const aspect = w / h;
+  // The same mapping as main(): uv in [-1,1], x scaled by aspect, then the focal stretch on y.
+  const ux = (px / w) * 2 - 1;
+  const uy = -((py / h) * 2 - 1);
+  const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
+  // Clamped here as well as in the drag handler. The handler is not the only writer: a test, a script or a
+  // future input device can set `walker.pitch` directly, and past +-PI/2 the forward vector's horizontal
+  // component changes sign -- which silently flips the yaw, so "look up" becomes "look behind you".
+  const PITCH_LIMIT = 1.45;
+  const pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, walker.pitch));
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const fw = [sy * cp, sp, cy * cp];
+  const rf = [cy, 0, -sy];                                 // right = cross(up, fw) normalised
+  const dir = [
+    fw[0] + rf[0] * ux * aspect,
+    fw[1] + uy * PICK_FOCAL,          // the shader's own vertical term: up * uv2.y * 0.82
+    fw[2] + rf[2] * ux * aspect,
+  ];
+  const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  return { o: [walker.x, WALK_EYE_Y, walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
+}
+
+function rayPlaneY(o, d, y) {
+  if (Math.abs(d[1]) < 1e-6) return null;
+  const t = (y - o[1]) / d[1];
+  return t > 0 ? t : null;
+}
+
+function rayBox(o, d, centre, half) {
+  let tmin = -Infinity, tmax = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const lo = centre[i] - half[i], hi = centre[i] + half[i];
+    if (Math.abs(d[i]) < 1e-9) {
+      if (o[i] < lo || o[i] > hi) return null;
+      continue;
+    }
+    let t1 = (lo - o[i]) / d[i], t2 = (hi - o[i]) / d[i];
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+  return tmax > 0 ? (tmin > 0 ? tmin : tmax) : null;
+}
+
+/// Returns `{ id, t, point }` for the nearest thing along the ray, or null for the sky.
+function pick(px, py, w, h) {
+  const { o, d } = pickRay(px, py, w, h);
+  const lo = ROOM_LO, hi = ROOM_HI;
+  let best = null;
+  const take = (t, id) => { if (t != null && (best === null || t < best.t)) best = { t, id }; };
+
+  // The aperture, tested the way the shader tests it: only where it is a hole and the cloth is down.
+  const tGlass = Math.abs(d[2]) < 1e-6 ? null : (lo[2] - o[2]) / d[2];
+  let throughHole = false;
+  if (tGlass != null && tGlass > 0) {
+    const hx = o[0] + d[0] * tGlass, hy = o[1] + d[1] * tGlass;
+    if (Math.abs(hx - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
+        Math.abs(hy - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) throughHole = true;
+  }
+  if (throughHole && roomState.curtain) take(tGlass, 'curtain');
+
+  // The props, by the manifest's own names.
+  PROP_CENTRES.forEach((c, i) => {
+    const id = ['desk', 'fuse-box', 'lamp'][i];
+    take(rayBox(o, d, c, PROP_HALVES[i]), id);
+  });
+
+  // Both planes go through rayPlaneY, which refuses a hit behind the eye. The ceiling was written inline
+  // first, without that check, and returned t = -7.7 for a ray pointing at the floor -- so the "nearest"
+  // surface under the crosshair was a ceiling behind the player's head. A pick that can name something
+  // behind you is worse than no pick at all.
+  take(rayPlaneY(o, d, lo[1]), 'floor');
+  take(rayPlaneY(o, d, hi[1]), 'ceiling');
+
+  // WHAT IS OUTSIDE THE BOX IS NOT IN THE ROOM. The floor and the ceiling are infinite planes, so a ray
+  // that leaves through the window comes back with t = 17 to a ceiling far beyond the wall -- and worse, a
+  // ray heading slightly up picks that ceiling instead of the sky, because 17 < the 23 m the ground would
+  // need. The shader has always rejected this ("anything outside the room's x/z span is not the room");
+  // the picker did not, which is the same disagreement between the two that `PICK_FOCAL` exists to avoid.
+  // Debugging this took three attempts because the picker was right about the geometry and wrong about the
+  // question: it answered "what plane do you intersect", not "what is in this room".
+  if (best) {
+    const q = [o[0] + d[0] * best.t, o[1] + d[1] * best.t, o[2] + d[2] * best.t];
+    const inside = q[0] >= lo[0] && q[0] <= hi[0] && q[2] >= lo[2] && q[2] <= hi[2] &&
+                   q[1] >= lo[1] - 1e-6 && q[1] <= hi[1] + 1e-6;
+    if (!inside && (best.id === 'floor' || best.id === 'ceiling')) best = null;
+  }
+  return best;
+}
+
+/// What a primary click does with the thing under the pointer. This is the whole verb table for the room:
+/// two entries, and each one is a function that already existed. Nothing here invents a behaviour -- the
+/// curtain calls `setCurtain()`, which calls the kernel, which is the same path the button takes.
+function activate(mouseEvent) {
+  const rect = canvas.getBoundingClientRect();
+  const px = (mouseEvent.clientX - rect.left) * (canvas.width / rect.width);
+  const py = (mouseEvent.clientY - rect.top) * (canvas.height / rect.height);
+  const hit = pick(px, py, canvas.width, canvas.height);
+  if (!hit) return null;
+  switch (hit.id) {
+    case 'curtain':
+      setCurtain(!roomState.curtain);
+      return 'curtain';
+    case 'fuse-box':
+      // No DC bus in the kernel yet, so there is no breaker to throw. It refuses out loud rather than
+      // doing nothing: an object that swallows a click is the defect this whole document is about.
+      say('the fuse box reads the cooling draw; there is no bus in the kernel to throw a breaker against yet');
+      return 'fuse-box';
+    case 'lamp':
+      say('the lamp is lit by the room\'s own daylight — close the curtain and watch it dim');
+      return 'lamp';
+    default:
+      return hit.id;
+  }
+}
+
+let walkRaf = 0;
+function startWalking() {
+  if (walkRaf) return;
+  walker.walking = true;
+  let prev = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, (now - prev) / 1000);   // capped: a stalled tab must not teleport the body
+    prev = now;
+    moveBody(dt);
+    if (walker.keys.size === 0) {
+      walker.walking = false;
+      walkRaf = 0;
+      requestFrame();
+      return;
+    }
+    requestFrame();
+    walkRaf = requestAnimationFrame(step);
+  };
+  walkRaf = requestAnimationFrame(step);
+}
+
+function moveBody(dt) {
+  const k = walker.keys;
+  const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+  const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+  if (fwd === 0 && strafe === 0) return;
+  // yaw is measured with the window wall at -z, so forward is (sin yaw, cos yaw) and right is its
+  // perpendicular. The same convention the shader's forward vector uses -- one convention, not two.
+  const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
+  const len = Math.hypot(fwd, strafe) || 1;
+  const v = (WALK_SPEED * dt) / len;
+  walker.x += (sy * fwd + cy * strafe) * v;
+  walker.z += (cy * fwd - sy * strafe) * v;
+  clampWalker();
+  state.lastInput = performance.now();
+  requestFrame();
+}
+
+// Reset the body to the spawn, so a player who has walked into a corner can get out without reloading.
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyR' || !e.shiftKey) return;
+  walker.x = WALK_SPAWN.x;
+  walker.z = WALK_SPAWN.z;
+  walker.yaw = WALK_SPAWN.yaw;
+  walker.pitch = -0.133;
+  clampWalker();
+  state.lastInput = performance.now();
+  requestFrame();
+});
 
 // The shadow is 65% of the frame, so these two controls are the only affordable quality levers on a
 // phone whose entire budget is 45% flat-fill. Switching either MUST invalidate the cache or it will
@@ -9887,6 +10275,10 @@ async function capturePicture() {
 // here, or the only way to find out is to look at the picture and guess.
 window.__helicity = {
   state, bench, gl, cache,
+  // THE BODY, exposed so a test can ask where the player is and what is under the pointer. A movement
+  // claim that can only be checked by eye is not a claim: `tools/check-walk.mjs` reads these, pushes a
+  // key, and measures the distance walked.
+  walker, pick, activate, pickRay,
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.
   roomState,

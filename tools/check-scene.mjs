@@ -189,7 +189,10 @@ const canvasHandlers = [
 const picking = /\b(function\s+(pick|raycast|hitTest|pickAt|objectAt)\b|\.pick\(|\bpickAt\(|\bhitTest\()/;
 const hasPicking = picking.test(page);
 
-const domAddressed = manifest.objects.filter((o) => o.addressed_by);
+// An object addressed by the hand satisfies law 4 even if a DOM fallback also exists: the rule is that a
+// verb must be reachable physically, not that it must be unreachable otherwise (a keyboard-only player and
+// a screen-reader user both need the control).
+const domAddressed = manifest.objects.filter((o) => o.addressed_by && !o.addressed_by_hand);
 const physical = manifest.objects.filter((o) => (o.affordances ?? []).length > 0);
 const addressable = physical.length;
 

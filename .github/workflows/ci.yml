@@ -480,6 +480,11 @@ jobs:
       # and becomes a failure the moment a picking path lands -- the checker says so in its own output.
       - name: scene manifest
         run: node tools/check-scene.mjs
+      - name: walk and pick gate
+        # Needs a browser: this measures that the body moves by WALK_SPEED and that the pointer names
+        # surfaces. Runs here only because this job already has Chromium available for the room check.
+        if: always()
+        run: node tools/check-walk.mjs
       - name: scene manifest table
         # Prints the coverage table into the log, so a reviewer sees `2 addressable / 10 passive`
         # on every push rather than having to run it to find out.

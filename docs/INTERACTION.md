@@ -248,9 +248,26 @@ publishing `12 drawn / 1 addressable / 0 gestures` as the failure output.
 
 Per `DECISIONS.md` §4, a decision without a deletion is a compromise.
 
-**Measured 2026-12-03** by `tools/check-scene.mjs`: 12 ids in the shader's ladder, 12 manifest entries,
-**2 addressable** (curtain, rocket), **10 explicitly passive with a named reason**, 2 verbs reachable only
-through a DOM control, and no picking path. Shown failing three ways before it was trusted: a deleted
+**Measured 2026-12-03** by `tools/check-scene.mjs`: 15 ids in the shader's ladder, 15 manifest entries,
+**2 addressable** (curtain, rocket), **13 explicitly passive with a named reason**.
+
+**And now measured a second way**, by `tools/check-walk.mjs`, because a picker that exists is not a picker
+that works. Nine checks: the body moves **1.54 m** when W is held for one second at 1.55 m/s; walking does
+not turn the head; a body pushed outside the room is clamped back in; aiming down names the floor, up names
+the ceiling, and at the desk names the desk; a ray that leaves through the window names **null** rather
+than an interior surface; the opening picks the hole with the curtain up and the **cloth** with it down.
+
+Three defects it caught, all of them mine, all of the same shape — *the picker answered a different
+question than the one the picture asks*:
+
+1. the vertical term was `+1.0 * uy` where the shader uses `* 0.82`, so the picker's rays were splayed
+   wider than the shader's and a crosshair on the floor named the ceiling;
+2. the ceiling plane was written inline without the positive-`t` test, so a downward ray "hit" a ceiling
+   7.7 m behind the eye;
+3. the floor and ceiling are **infinite planes**, so a ray leaving through the window returned t = 17 to a
+   ceiling outside the building. The shader has always rejected that — *"anything outside the room's x/z
+   span is not the room"* — and the picker did not. It answered *"which plane do you intersect"* when the
+   question was *"what is in this room"*. Shown failing three ways before it was trusted: a deleted
 manifest row (*"shader can emit id 8 and no manifest entry claims it — that is decoration"*), an invented
 entry (*"manifest claims shader:id-14, which no shader assignment ever produces"*), and an affordance with
 neither consequence nor refusal (*"that is a silent affordance"*).
