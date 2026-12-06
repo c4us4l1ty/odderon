@@ -202,6 +202,51 @@ impl Zone {
         }
     }
 
+    /// The same room with the curtain in an ARBITRARY position, `0.0` open to `1.0` closed.
+    ///
+    /// A cloth drawn a third of the way down passes a third of what the open window passes. That is a
+    /// model, and naming it as one matters: SHGC is not *exactly* linear in coverage (light leaking round
+    /// a half-drawn hem is more than half a closed curtain), but it is the first-order behaviour of a
+    /// covered aperture and it is what a person feels when they pull a curtain halfway. The alternative --
+    /// two states and nothing between -- means a cloth cannot be held anywhere but the ends of its travel,
+    /// which is not what a hand does to a curtain.
+    ///
+    /// The two ends are **the module's own**, `small_apartment_room()` and `curtain_closed()`, so this
+    /// introduces no third SHGC and no new constant at all. `0.0` and `1.0` reproduce those two exactly,
+    /// which is the property `tests/thermal.rs` pins: a fraction that disagreed with the toggle at its ends
+    /// would give the page two different curtains depending on which one it asked.
+    pub fn curtain_at(&self, fraction: f64) -> Zone {
+        let f = if fraction.is_finite() {
+            fraction.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // THE ENDS ARE THE TOGGLE STATES THEMSELVES, not a lerp that ought to agree with them. Writing
+        // `open + (closed - open) * 1.0` gets 0.050000000000000044 where `curtain_closed()` says 0.05 --
+        // 4e-17 apart, which is nothing thermally and is exactly the kind of nothing that makes an
+        // equality assertion between the two curtains false forever. Returning the two zones by name
+        // means "fully drawn" and "closed" are the same object by construction, which is the property the
+        // page needs: it asks the kernel both ways.
+        if f <= 0.0 {
+            return *self;
+        }
+        if f >= 1.0 {
+            return self.curtain_closed();
+        }
+        let open_shgc = self.shgc.value;
+        let closed_shgc = self.curtain_closed().shgc.value;
+        Zone {
+            shgc: Quantity {
+                value: open_shgc + (closed_shgc - open_shgc) * f,
+                prov: Prov::Derived {
+                    method: "shgc-in-coverage",
+                },
+                sigma: self.shgc.sigma,
+            },
+            ..*self
+        }
+    }
+
     /// Solar gain through the glazing, W.
     ///
     /// `irradiance × area × SHGC`. Three multiplied numbers, and the whole of the bible's curtain experiment:

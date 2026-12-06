@@ -77,13 +77,22 @@ affordance that refuses silently* — is currently violated by the largest surfa
 **Gate:** a harness sweeps the crosshair and clicks every id it finds; each must produce a sentence or a state
 change. A silent surface fails.
 
-### R3 — the curtain can be taken hold of (the fill gesture)
+### R3 — the curtain can be taken hold of (the fill gesture) — **DONE (#166)**
 Today the cloth is a toggle. The gesture table (`INTERACTION.md` §5) says a cloth hanging in front of you is
 **the fill**: *quarter-turn, then hold* — for us, grab and pull, and how far you pull is how far it is drawn.
 This is the object in the room a player's hand goes to first, and it is the visible end of the thermal chain.
 **Gate:** a press-and-drag across the window must move the cloth *proportionally*, and the room's light,
 solar gain and AC draw must follow it continuously. The kernel currently takes a **boolean** curtain; the
 honest version takes a **fraction**, so this rung has a kernel change, not just a page change.
+
+**As built.** `Zone::curtain_at(f)` is linear in coverage between the module's own open and closed SHGC, and
+returns the two toggle states *by name* at its ends, so "fully drawn" and "closed" are the same object.
+Five `*_at(f)` exports carry it across the seam. In the shader `clothCovers(q)` decides three things from one
+line -- what the ray stops on, what the aperture lets through, and what the shaft shows -- because a second
+copy of that test is how the drawn cloth and the moved sun patch drift apart. `tools/check-cloth.mjs` gates
+it: ends exact against the toggle, monotone across eleven positions, the kernel *called* (a counting door,
+since the light fraction is exactly linear and a lerp reproduces it to 14 places), the picker following the
+cloth, a real mouse drag, and the sun patch shrinking as a subset.
 
 ### R4 — the thermostat (the AC becomes commanded, not merely read)
 `INTERACTION.md` §7 names this as the first object to make addressable, and it is the payoff of claim 2:

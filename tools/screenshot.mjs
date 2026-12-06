@@ -232,7 +232,19 @@ if (settled.timedOut) {
   process.exit(2);
 }
 if (drewWhileIdle !== 0) {
+  // SAY WHAT WAS STILL MOVING, not just how many frames arrived. "drew 1 frame while idle" has cost this
+  // project two investigations (2026-12-03: `main` failed this step intermittently with exactly that, on a
+  // picture that was completely correct) because a count with no cause is not a diagnosis. The state that
+  // can still be scheduling frames is small enough to print.
+  const why = await page.evaluate(() => ({
+    needsFrame: window.__helicity?.state?.needsFrame ?? null,
+    roomMoving: window.__helicity?.roomMoving?.() ?? null,
+    curtainFraction: window.__helicity?.roomState?.curtainFraction ?? null,
+    elapsedS: Math.round(window.__helicity?.roomState?.elapsedS ?? -1),
+    kernel: window.__helicity?.kernel?.status ?? null,
+  })).catch(() => null);
   console.error(`\ndrew ${drewWhileIdle} frame(s) while idle — render-on-demand is broken, or this window`);
   console.error("overlaps the settle. Either way the capture is not of a static frame.");
+  console.error(`state at the failure: ${JSON.stringify(why)}`);
   process.exit(3);
 }

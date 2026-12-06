@@ -64,13 +64,31 @@ const src = await readFile(join(ROOT, "web", "index.html"), "utf8");
 // name inside a `///` comment, so the claim "the page asks the kernel for a temperature at a given time"
 // stayed green while the thing it described was gone. A gate must fail when the code it names changes.
 const code = src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+// THE FRACTION FORMS COUNT. R3 made the cloth a position, so the page asks for the trajectory and the
+// settled temperature AT A FRACTION -- and the first version of these two patterns named only the boolean
+// exports, which the page no longer calls, so this failed on a page that was doing exactly the right thing.
+// The pattern is widened to the two names and not loosened to `room_settled` anything: a call site is still
+// required, comments are still stripped, and a page that stopped calling either form still fails.
 check(
   "the page calls the kernel's trajectory export (a real call site, not a comment)",
-  /k\.room_temperature_from_k\s*\(/.test(code),
+  /k\.room_temperature_from_k(_at)?\s*\(/.test(code),
 );
+// THE SETTLED TEMPERATURE IS ASKED FOR THROUGH THE DOOR NOW. `roomAt(k, 'room_settled_k_at', f)` is a real
+// call site -- the same function object at the same seam -- and a literal `k.room_settled_k_at(` can no
+// longer exist because the gate that watches this seam (`check-cloth.mjs`) requires the counting door. So
+// this accepts either spelling, and the clause below forbids the only thing that matters: a second, uncounted
+// call site.
 check(
   "the page asks for the settled temperature too (a real call site, not a comment)",
-  /k\.room_settled_k\s*\(/.test(code),
+  /k\.room_settled_k(_at)?\s*\(/.test(code) || /roomAt\(k, 'room_settled_k_at'/.test(code),
+);
+// ... AND THROUGH THE DOOR THE CLOTH GATE WATCHES. `roomAt()` is the one place the page asks for a room
+// number at a cloth position; without this, the counting that `check-cloth.mjs` relies on could be
+// bypassed by a second direct call site and the gate would still pass.
+check(
+  "every room quantity at a fraction goes through roomAt()",
+  (code.match(/roomAt\(/g) || []).length >= 5 &&
+    !/k\.room_(solar_w|light_fraction|cooling_w|draw_w|settled_k)_at\s*\(/.test(code),
 );
 
 // AND THE EXPORT LIST MUST NAME EVERY EXPORT THE PAGE CALLS. The `needed` array in `loadKernel()` is
@@ -111,10 +129,16 @@ check("the page continues the trajectory from the temperature it is leaving", /r
 // would start passing again the moment someone reintroduced a `room_settled_k` fallback inside the helper.
 const fnBody = (name) => (new RegExp(`function ${name}\\([^)]*\\) \\{([\\s\\S]*?)\\n\\}`).exec(src) || [])[1] || "";
 const tempChain = fnBody("roomTemperature") + fnBody("roomTempK");
+// THE CLAIM, NOT THE SPELLING. Two things are asserted and neither is the export's name: exactly one call to
+// the trajectory (in either its boolean or its fraction form) and NO read of a settled temperature inside
+// the temperature path. R3 renamed the export the page calls, and the earlier pattern failed a page that was
+// doing exactly the right thing while still passing a page that read `room_settled_k_at` -- the same
+// "gate names a spelling" failure this file records for `room_temperature_k` above.
+const calls = (re) => (tempChain.match(re) || []).length;
 check(
   "roomTemperature() is one trajectory call, not a different law per curtain state",
-  /room_temperature_from_k\(/.test(tempChain) && !/room_settled_k\(/.test(tempChain),
-  tempChain.includes("room_settled_k") ? "it reads room_settled_k() -- the teleport" : "one call, no settled fallback",
+  calls(/room_temperature_from_k(_at)?\(/g) >= 1 && calls(/room_settled_k(_at)?\(/g) === 0,
+  /room_settled_k(_at)?\(/.test(tempChain) ? "it reads a settled temperature -- the teleport" : "one call, no settled fallback",
 );
 check("the trajectory runs in both directions, so an open curtain can still be moving",
   /function roomMoving/.test(src) && /roomMoving\(\)/.test(src));

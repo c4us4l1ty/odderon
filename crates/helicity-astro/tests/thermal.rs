@@ -817,3 +817,98 @@ fn the_constants_are_defined_not_guessed() {
         "the Celsius offset is exact"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// 6. The curtain as a FRACTION: the fill gesture, and why its ends must be the toggle's ends
+// ---------------------------------------------------------------------------------------------
+//
+// R3 of `docs/ROOM-DEPTH.md`. `INTERACTION.md` §5 calls a cloth hanging in front of you **the fill** --
+// grab it and how far you pull is how far it is drawn. Until this existed the model could only be open or
+// shut, so the single object a player's hand goes to first had two positions and no travel.
+//
+// The property that matters is not "the fraction works". It is that **the fraction agrees with the toggle
+// at both ends**, because the page asks the kernel both ways: the HUD's curtain row goes through the
+// fraction, and `room_light_fraction(1)` goes through `curtain_closed()`. If the two disagreed, one of
+// them would be lying about the same room, and the picture and the meter would drift apart by whatever
+// the disagreement was.
+
+/// `curtain_at(0.0)` is the open room and `curtain_at(1.0)` is the closed one, exactly.
+#[test]
+fn a_half_open_curtain_has_the_two_toggle_states_as_its_ends() {
+    let open = room();
+    let closed = open.curtain_closed();
+    assert_eq!(open.curtain_at(0.0).shgc.value, open.shgc.value);
+    assert_eq!(open.curtain_at(1.0).shgc.value, closed.shgc.value);
+    // And the solar gain follows, because it is the same multiplication.
+    let outdoors = summer();
+    assert!((open.curtain_at(0.0).solar_gain(&outdoors) - 1_440.0).abs() < 1.0);
+    assert!((open.curtain_at(1.0).solar_gain(&outdoors) - 120.0).abs() < 1.0);
+}
+
+/// Half-drawn passes half of what open passes (in the SHGC term), and the draw falls between the two.
+#[test]
+fn a_half_drawn_curtain_passes_half_and_the_draw_follows() {
+    let z = room();
+    let outdoors = summer();
+    let open_shgc = z.shgc.value;
+    let closed_shgc = z.curtain_closed().shgc.value;
+    let half = z.curtain_at(0.5).shgc.value;
+    assert!(
+        (half - 0.5 * (open_shgc + closed_shgc)).abs() < 1e-12,
+        "half is the mean, got {half}"
+    );
+
+    // The gain is linear in the fraction, so 25 % drawn is three quarters of the way from 120 to 1440.
+    let quarter = z.curtain_at(0.25).solar_gain(&outdoors);
+    assert!(
+        (quarter - 0.75 * 1_440.0 - 0.25 * 120.0).abs() < 1.0,
+        "got {quarter:.1} W"
+    );
+
+    // THE DRAW IS NOT LINEAR, and that is the interesting part: ASHRAE's cyclic degradation coefficient
+    // makes the unit progressively less efficient as it unloads, so the draw falls by less than the load
+    // does. Pinned here because "the draw follows the cloth" is the visible claim and this is what
+    // following it actually looks like -- monotone, and shallower than the gain.
+    let ac = VapourCompression::window_unit();
+    let mut previous = f64::INFINITY;
+    let mut draws = Vec::new();
+    for i in 0..=10 {
+        let f = i as f64 / 10.0;
+        let zone = z.curtain_at(f);
+        let cooling = ac.cooling_to_hold(&zone, &outdoors, &occupant());
+        let draw = ac.draw_for(cooling).expect("the unit can meet the load");
+        assert!(
+            draw < previous + 1e-9,
+            "the draw rose between {f:.1} and the step before it"
+        );
+        previous = draw;
+        draws.push(draw);
+    }
+    assert!(
+        (draws[0] - 713.0).abs() < 2.0,
+        "open draw is 713 W, got {:.1}",
+        draws[0]
+    );
+    assert!(
+        (draws[10] - 304.0).abs() < 2.0,
+        "closed draw is 304 W, got {:.1}",
+        draws[10]
+    );
+    // Shallower than proportional: the midpoint of the draw is ABOVE the midpoint of the two ends.
+    let mid = (draws[0] + draws[10]) / 2.0;
+    assert!(
+        draws[5] > mid,
+        "a half-drawn curtain should draw more than the midpoint {mid:.1} W, got {:.1} W -- \
+         if it sits exactly at the midpoint the degradation term has been lost",
+        draws[5]
+    );
+}
+
+/// A fraction outside 0..1 is clamped, not propagated: a hand cannot pull a curtain past its rail.
+#[test]
+fn the_fraction_is_clamped_and_nan_is_open() {
+    let z = room();
+    assert_eq!(z.curtain_at(-3.0).shgc.value, z.shgc.value);
+    assert_eq!(z.curtain_at(9.0).shgc.value, z.curtain_closed().shgc.value);
+    assert_eq!(z.curtain_at(f64::NAN).shgc.value, z.shgc.value);
+}

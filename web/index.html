@@ -812,7 +812,7 @@ uniform float uSimple;      // 1 = drop per-pixel features to buy shadow quality
 uniform float uExposure;    // stops: the setting every real camera exposes by hand
 uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
 uniform float uRoomLight;   // how much sun is in the room, 0..1, from the thermal network
-uniform float uCurtain;     // 0 = open, 1 = closed; the geometry the light travels through
+uniform float uCurtain;     // how far the cloth is DRAWN, 0 = open, 1 = closed; the geometry the light travels through
 uniform vec3  uWinC;        // window centre in scene units: the HOLE in the outside wall
 uniform vec2  uWinHalf;     // window half-extent
 uniform float uBodyOn;      // 1 = the kernel gave a body position; 0 = there is no orbit to draw
@@ -918,6 +918,27 @@ float barTest(vec3 gq) {
   return min(bx, by);
 }
 
+// ---------- where the cloth hangs ---------------------------------------------------------------
+//
+// THE CLOTH IS A POSITION, NOT A BOOLEAN. R3 of docs/ROOM-DEPTH.md: the gesture table makes a curtain
+// the *fill* -- grab and pull, and how far you pull is how far it is drawn. uCurtain is a fraction, so
+// the cloth hangs from the head of the opening down to that fraction of its height, which is also what the
+// thermal network models when it is asked for the SHGC at that fraction.
+//
+// ONE FUNCTION, THREE CALLERS: the aperture test (does the cloth hide this point of the opening?), the
+// beam test (does the sun get past it?) and the cloth's own surface. A second copy of this line is how the
+// drawn cloth and the missing sun patch would drift apart -- a player would watch the cloth cover half the
+// window and the floor's patch not move.
+//
+// Measured in metres from the head of the opening, so the hem is a real height: at uCurtain = 0.5 the
+// cloth reaches 720 mm down a 1440 mm window and covers its top half. The first version measured from the
+// SILL, which covered the bottom half and looked exactly as plausible in a still frame.
+bool clothCovers(vec3 q) {
+  if (uCurtain <= 0.001) return false;
+  float fromHead = (uWinC.y + uWinHalf.y) - q.y;
+  return fromHead <= 2.0 * uWinHalf.y * uCurtain;
+}
+
 // ---------- the light shaft ------------------------------------------------------------------
 //
 // The reference image is not a picture of a room, it is a picture of LIGHT TRAVELLING: a low sun rakes
@@ -947,6 +968,9 @@ float shaftVis(vec3 p) {
   // The bars survive as a faint banding (0.72 of the light), never as a cut: you see the glazing bar in
   // the beam the way you see it in real light, as a slightly darker line, not as a slot.
   float bars = 0.72 + 0.28 * smoothstep(0.006, 0.030, barTest(q));
+  // The beam in the AIR is the beam through the cloth too: a half-drawn curtain leaves the shaft in the
+  // lower half of the opening and takes it out of the upper half, which is the cue that sells the pull.
+  if (clothCovers(q)) return 0.0;
   return dx * dy * bars;
 }
 
@@ -1125,7 +1149,14 @@ float apertureVis(vec3 p, vec3 sd, vec3 wLo, vec3 wHi, float wallZ) {
   float pen = max(k * tan(uSunHalfAngle), 1e-4);
   float mx = 1.0 - smoothstep(-pen, pen, dx);
   float my = 1.0 - smoothstep(-pen, pen, dy);
-  return mx * my;
+  // AND THE CLOTH, at the point this sunward ray crosses the glazing. apertureVis asked only whether the
+  // ray got through the HOLE, so with a fraction on the uniform a cloth halfway down would have left the
+  // floor's patch exactly as wide as an open window's -- the cloth would have been drawn and the room's
+  // light would not have known about it. The edge is soft over the same penumbra the aperture's own edges
+  // use, because it is the same Sun.
+  float covered = clothCovers(q) ? (1.0 - smoothstep(-pen, pen, (uWinC.y + uWinHalf.y) - q.y
+        - 2.0 * uWinHalf.y * uCurtain)) : 0.0;
+  return mx * my * (1.0 - covered);
 }
 
 // ---------- analytical filter integration (GRAPHICS.md innovation 3) ----------------------------
@@ -1269,6 +1300,11 @@ void main() {
   // the only one tested against the window rectangle.
   // The four walls. tWindowWall is the one with the hole in it; the other three are solid.
   float tWindowWall = iPlane(ro, rd, vec3(0.0, 0.0, uRoomLo.z), vec3(0.0, 0.0, 1.0));
+  // The cloth is a QUIET cloth: it hangs 60 mm in front of the glazing on its own rail, not in the wall
+  // plane. Drawing it at the wall would put a hem exactly in the same pixels as the window's own depth
+  // and read as a decal painted on the glass -- the defect this project has already fixed once for the
+  // pane itself.
+  float tCloth = iPlane(ro, rd, vec3(0.0, 0.0, uRoomLo.z + 0.06), vec3(0.0, 0.0, 1.0));
   float tLeft  = iPlane(ro, rd, vec3(uRoomLo.x, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
   float tRight = iPlane(ro, rd, vec3(uRoomHi.x, 0.0, 0.0), vec3(-1.0, 0.0, 0.0));
   float tBehind = iPlane(ro, rd, vec3(0.0, 0.0, uRoomHi.z), vec3(0.0, 0.0, -1.0));
@@ -1284,13 +1320,25 @@ void main() {
       throughWindow = true;
       // THE CURTAIN IS A SURFACE IN THE OPENING, not a tint painted on what lies behind it. The first
       // version shaded the cloth from the floor's own position, so closing the curtain darkened the room
-      // without ever showing a curtain -- the ray had already left through the hole. Geometry first: if
-      // the cloth is down, the ray stops at the glass line.
-      if (uCurtain > 0.5) {
-        id = 8;             // cloth, at the window plane
-        throughWindow = false;   // and NOT through it: the outside block below would overwrite this
+      // without ever showing a curtain -- the ray had already left through the hole. Geometry first: the
+      // ray goes on to the glass line and stops there only if the cloth is hanging in its way.
+      //
+      // THIS USED TO BE a test on uCurtain against 0.5, and a boolean was correct while the cloth had two
+      // positions. With a fraction it is visibly wrong: a cloth a tenth of the way down would black out the
+      // whole opening. The test now happens on the CLOTH'S OWN PLANE, so the part of the pane above the hem
+      // still shows the yard and the part below it shows cloth.
+      if (tCloth > 0.0 && tCloth < tWindowWall) {
+        vec3 cq = ro + rd * tCloth;
+        if (clothCovers(cq) && all(lessThan(abs(cq.xy - uWinC.xy), uWinHalf))) {
+          id = 8;             // cloth, on its rail in front of the glass
+          t = tCloth;
+          throughWindow = false;   // and NOT through it: the outside block below would overwrite this
+        } else {
+          id = 0;             // open here: the ray goes outside
+          t = 1e9;
+        }
       } else {
-        id = 0;             // open: the ray goes outside
+        id = 0;
         t = 1e9;
       }
     }
@@ -1524,12 +1572,24 @@ void main() {
   //
   // A curtain has to BE something, not tint what is behind it. An earlier version shaded the cloth from
   // the floor's own position, which darkened the room without ever showing a curtain: the ray had already
-  // left through the hole. This is geometry -- the ray stops at the glass line -- because "the sun is
-  // blocked" and "you can see the thing blocking it" are two different claims and only one of them was
+  // left through the hole. This is geometry -- the ray stops on the cloth's own plane -- because "the sun
+  // is blocked" and "you can see the thing blocking it" are two different claims and only one of them was
   // true.
   if (id == 8) {
     vec3 wp = ro + rd * t;
     vec2 ac = (wp.xy - (uWinC.xy - uWinHalf)) / (2.0 * uWinHalf);
+    // WHERE THE HEM IS, in the cloth's own vertical coordinate: 1.0 at the head of the opening, 0.0 at the
+    // sill, and uCurtain at the bottom of the cloth. This used to be read off the aperture (ac.y),
+    // which was right while the cloth either filled the opening or was not there. Hung part-way it is
+    // wrong twice: the hem shadow would sit at the sill instead of at the hem, and the cloth would glow at
+    // the bottom edge the way it glows at the top.
+    float hem = clamp(uCurtain, 0.001, 1.0);
+    float fromHead = clamp((1.0 - ac.y) / hem, 0.0, 1.0);
+    // The hem is a physical bottom edge: the cloth gathers and turns away there, so it is darker and takes
+    // the seam that a bolt of cloth actually has.
+    float hemLine = 1.0 - smoothstep(0.86, 1.0, fromHead);
+    // The rail: the cloth hangs from it, so its top edge is in a shadow of its own.
+    float rail = smoothstep(0.0, 0.10, fromHead);
 
     // Folds hang vertically, so they vary across the width and not with height. Sampling this from the
     // aperture coordinate means the folds stay attached to the window as the eye moves, rather than
@@ -1541,15 +1601,43 @@ void main() {
     // where the cloth turns away. Mid-tone, and well below the sky it covers -- a lit curtain seen from
     // inside reads darker than the window, not brighter. The first version was near-white and read as a
     // roller blind, which is the wrong object entirely.
-    vec3 cloth = vec3(0.50, 0.44, 0.36) * (0.56 + 0.44 * drape) * weave;
+    // DARKER THAN THE GLASS BEHIND IT, and warmer. This is the cue that makes the cloth read as a cloth: a
+    // backlit curtain seen from inside is a silhouette with the day glowing through the weave, so it must sit
+    // BELOW the pane it covers rather than beside it. Measured before this change at 45 % drawn: the cloth
+    // landed at 146-165 luma against a 97-luma wall and a 130-luma sky -- brighter than both and near-neutral,
+    // which is a lit roller blind, not a curtain. The old value (0.50, 0.44, 0.36) was chosen when the cloth
+    // was only ever drawn fully down over a bright pane; a partly-drawn cloth hangs against the wall as well,
+    // and the same number reads completely differently there.
+    vec3 cloth = vec3(0.250, 0.205, 0.150) * (0.62 + 0.38 * drape) * weave;
 
-    // Light leaks around the edges, where the cloth is not quite the shape of the hole. This is the cue
+    // Light leaks around the CLOTH'S OWN edges, where it is not quite the shape of the hole. This is the cue
     // that survives after the sun has left the floor, and it is why a curtained room is not simply dark.
-    float edge = max(abs(ac.x - 0.5), abs(ac.y - 0.5));
-    cloth += vec3(1.0, 0.94, 0.84) * smoothstep(0.34, 0.50, edge) * 0.85;
+    //
+    // THIS USED TO BE keyed to the WINDOW'S border (max of |ac.x - 0.5| and |ac.y - 0.5|), which was right
+    // while the cloth filled the opening: the only edge the cloth had was the window's. With a fraction the
+    // cloth hangs part-way, and that expression lit the whole drawn area near the head -- measured at 45 %
+    // drawn, the cloth came out near-white over its top third, which reads as a lit roller blind rather than
+    // as a hemmed cloth. The leak now measures distance to the cloth's own boundary: the jambs, the rail at
+    // the head, and the hem where it hangs.
+    // The band is measured in the CLOTH'S OWN SIZE, not the window's. At 45 % drawn the window-relative band
+    // was a third of the cloth's face and the cloth measured 147 luma against a 108 wall -- a lit blind. In
+    // cloth-relative units the glow is the same width on a short cloth as on a long one, which is also what
+    // a real cloth does: the leak at its edge does not get wider because the cloth is shorter.
+    float dSide = (min(ac.x, 1.0 - ac.x)) / hem;
+    float dRail = (1.0 - ac.y) / hem;
+    float dHem = (ac.y - (1.0 - hem)) / hem;
+    float dEdge = min(dSide, min(dRail, dHem));
+    cloth += vec3(1.0, 0.94, 0.84) * (1.0 - smoothstep(0.0, 0.13, dEdge)) * 0.30;
 
-    // A hem shadow where the cloth meets the sill.
-    cloth *= 0.70 + 0.30 * smoothstep(0.0, 0.20, ac.y);
+    // The hem's own shadow, and the rail's.
+    cloth *= 0.70 + 0.30 * hemLine;
+    cloth *= 0.78 + 0.22 * rail;
+    // ... and the glazing bars are in FRONT of the cloth's rail, so their shadow falls ON the cloth. Without
+    // this the cloth is a clean rectangle pasted over an opening that has a grid in it, which is the tell
+    // that the cloth was drawn at a different depth from the window -- and it is at a different depth, so
+    // the shadow belongs there.
+    float bar = barTest(vec3(wp.x, wp.y, uWinC.y * 0.0 + uRoomLo.z));
+    cloth *= 0.90 + 0.10 * smoothstep(0.004, 0.020, bar);
 
     emit(cloth);
     return;
@@ -1926,6 +2014,11 @@ void main() {
     // The bars are 18 mm (a real glazing bar) and the shadow they cast is 6 % of the light, which is what
     // makes the patch read as *structured* light rather than as a bright quad.
     if (barTest(backToGlass) < 0.018) beam *= 0.06;
+    // A bar shadow only exists where the sun got through at all. apertureVis has already put the beam out
+    // wherever the cloth covers the glazing at the point this ray crossed it, so this is belt and braces --
+    // kept because the two are computed from the same clothCovers and a future edit to one of them should
+    // not silently leave a patch on the floor with no sun behind it.
+    beam *= clothCovers(backToGlass) ? 0.0 : 1.0;
   }
   float ndl = max(dot(n, uSunDir), 0.0);
 
@@ -2709,6 +2802,11 @@ async function loadKernel() {
                     // to prevent. The list is the contract; it has to name the whole of it.
                     'room_solar_w', 'room_light_fraction', 'room_cooling_w', 'room_draw_w',
                     'room_settled_k', 'room_temperature_from_k',
+                    // ... and the same five at a FRACTION of the cloth's travel (R3). A boolean cannot say
+                    // "half drawn", so the page asks the kernel where the cloth is instead of lerping the
+                    // two boolean answers in JavaScript -- which would be the page computing an SHGC.
+                    'room_solar_w_at', 'room_light_fraction_at', 'room_cooling_w_at', 'room_draw_w_at',
+                    'room_settled_k_at', 'room_temperature_from_k_at',
                     // The pad. P1's gate is a reproducible failure from the input log: the clipboard
                     // drives the chilldown, the kernel returns whether the pump cavitates, and the same
                     // checklist fails the same way every run. These are the exports the clipboard reads.
@@ -2935,6 +3033,11 @@ const SCENE_KM = 0.00055;
 /// Filled by `refreshRoom()`, which is called once per change rather than per frame: the network is a
 /// pure function of one boolean, so recomputing it 60 times a second would be a cost with no content.
 const roomState = {
+  // WHERE THE CLOTH IS, 0 open to 1 closed. The boolean `curtain` above is gone as the INPUT -- it is
+  // derived (`curtainDrawn() >= 0.5`) everywhere a two-state question is still the honest one, such as the
+  // panel's row. Keeping both as inputs is how the picture and the meter would end up reading different
+  // curtains.
+  curtainFraction: 0,
   curtain: false,
   solarW: NaN,
   lightFraction: NaN,
@@ -2964,6 +3067,23 @@ const roomState = {
   fromK: NaN,            // the temperature the current trajectory started from; NaN = no trajectory yet
 };
 
+/// Ask the kernel for one of the room's steady-state numbers at a cloth position, through one door.
+///
+/// The door exists so that a gate can WATCH the page ask. Comparing the page's numbers against the kernel's
+/// cannot prove the page used the kernel -- the light fraction is exactly linear in the cloth's position, so
+/// an interpolation of the two boolean answers reproduces it to fourteen decimal places (measured: a
+/// deliberately lerped page passed a value comparison at all eleven positions). A counter at this one call
+/// site is a fact, not an inference.
+///
+/// A wasm export is a non-configurable property of the exports object, so a gate cannot shadow it directly;
+/// it can count here, which is the page's own boundary and therefore the place the question is about.
+const roomAsk = { solar: 0, light: 0, cooling: 0, draw: 0, settled: 0, trajectory: 0 };
+function roomAt(k, name, f) {
+  const key = name.replace('room_', '').replace('_at', '').replace(/_w|_k|_fraction/g, '');
+  roomAsk[key] = (roomAsk[key] || 0) + 1;
+  return k[name](f);
+}
+
 function refreshRoom() {
   const k = kernelState.module;
   if (!k) {
@@ -2971,13 +3091,15 @@ function refreshRoom() {
     roomState.solarW = roomState.coolingW = roomState.drawW = roomState.lightFraction = NaN;
     return;
   }
-  const c = roomState.curtain ? 1 : 0;
-  roomState.solarW = k.room_solar_w(c);
-  roomState.lightFraction = k.room_light_fraction(c);
-  roomState.coolingW = k.room_cooling_w(c);
-  roomState.drawW = k.room_draw_w(c);
-  roomState.settledK = k.room_settled_k(c);
-  roomState.settledOpenK = k.room_settled_k(0);
+  // ONE INPUT: where the cloth is. Every number below is the kernel's answer at that position, so a cloth
+  // a fifth of the way down gives a fifth of the SHGC travel with no page-side arithmetic in between.
+  const f = curtainDrawn();
+  roomState.solarW = roomAt(k, 'room_solar_w_at', f);
+  roomState.lightFraction = roomAt(k, 'room_light_fraction_at', f);
+  roomState.coolingW = roomAt(k, 'room_cooling_w_at', f);
+  roomState.drawW = roomAt(k, 'room_draw_w_at', f);
+  roomState.settledK = roomAt(k, 'room_settled_k_at', f);
+  roomState.settledOpenK = roomAt(k, 'room_settled_k_at', 0);
   // THE BASELINE, ONCE THE KERNEL EXISTS. Until a trajectory has run there is no "temperature the room is
   // leaving", and `setCurtain()` deliberately refuses to invent one from a clock that has not started --
   // but `roomMoving()` also refuses to schedule a frame without it, so the page sat still forever: closing
@@ -3750,6 +3872,14 @@ function roomElapsedS(nowMsArg) {
 /// frame, where the zone's own time constant is 44 min.
 /// The room's temperature at a given elapsed time, PURE: it reads the kernel and writes nothing.
 ///
+/// `curtain` is a CLOTH POSITION (or a boolean, which `curtainDrawn()` resolves). It used to be documented
+/// as a boolean and every caller passed `roomState.curtain`, which was fine while the cloth had two
+/// positions and is a defect the moment it has a fraction: `roomMoving()` below passed the boolean, so a
+/// cloth 40 % drawn was simulated as FULLY DRAWN and compared against the settled temperature of the real
+/// 40 % -- a permanent disagreement, so the page scheduled frames forever. The room never went idle, which
+/// is claim 3, and the symptom on CI was `screenshot the frame` exiting 3 with "drew N frame(s) while idle"
+/// on a picture that looked perfectly correct.
+///
 /// Split out of `roomTemperature()` because `roomMoving()` needs the same number but must NOT touch
 /// `roomState.elapsedS`. `roomMoving()` is a query, and it is called from `updateHud()` on a 100 ms
 /// timer as well as from the render loop. When it called `roomTemperature()` directly, every HUD tick
@@ -3763,8 +3893,9 @@ function roomTempK(curtain, fromK, elapsedS) {
   // ONE LAW FOR BOTH DIRECTIONS. The room warming up after the curtain reopens is the same first-order
   // response as the room cooling after it closes -- same zone, same heat capacity, same conductance --
   // and the kernel now takes the starting temperature so both are literally the same call.
-  return k.room_temperature_from_k(
-    curtain ? 1 : 0,
+  roomAsk.trajectory++;
+  return k.room_temperature_from_k_at(
+    curtainDrawn(curtain),
     Number.isFinite(fromK) ? fromK : 0.0,
     elapsedS,
   );
@@ -3777,7 +3908,7 @@ function roomTempK(curtain, fromK, elapsedS) {
 function roomTemperature(nowMsArg) {
   const t = roomElapsedS(nowMsArg);
   roomState.elapsedS = t;
-  return roomTempK(roomState.curtain, roomState.fromK, t);
+  return roomTempK(roomState.curtainFraction, roomState.fromK, t);
 }
 
 /// The plant's part load, 0..1: cooling demand over cooling capacity, minus whatever a hand has switched
@@ -3825,6 +3956,20 @@ function setBreakers(n) {
     : `${roomState.breakersThrown} breaker${roomState.breakersThrown > 1 ? 's' : ''} thrown, ${lit} of 6 bars left lit`);
 }
 
+/// HOW FAR THE CLOTH IS DRAWN, 0 open to 1 closed. THE ONE PLACE THAT NUMBER IS RESOLVED.
+///
+/// The argument form exists because the trajectory asks about a curtain position that is not necessarily
+/// the one in `roomState` yet -- and because two readers of "how far is the cloth drawn" that can disagree
+/// is exactly how the picture and the panel end up showing different rooms. Clamped here rather than at
+/// every call site: a hand can pull a curtain to its ends and no further.
+function curtainDrawn(fraction) {
+  const f = fraction === undefined ? roomState.curtainFraction : fraction;
+  // The boolean form is still accepted, and it is NOT a second source of truth: `true` means fully drawn
+  // and nothing else, so an old caller cannot mean "closed" while the fraction says "a third".
+  if (typeof f === 'boolean') return f ? 1 : 0;
+  return Number.isFinite(f) ? Math.max(0, Math.min(1, f)) : 0;
+}
+
 /// Apply a curtain state, start its trajectory, and invalidate the cache.
 ///
 /// The invalidation is not defensive tidiness -- without it this silently does nothing, which is the
@@ -3835,22 +3980,52 @@ function setBreakers(n) {
 /// `1440 W 100.0%` beside a pane rendered at 0 % -- a picture contradicting its own instrument, which
 /// is the defect this project has deleted three times.
 function setCurtain(curtain) {
-  // The room it is leaving, read BEFORE the state changes or the trajectory restarts.
+  // A BOOLEAN AND A FRACTION ARE THE SAME VERB. `setCurtain(true)` is the old toggle reaching the end of
+  // its travel, `setCurtain(0.35)` is a hand holding the cloth a third of the way down. Both come through
+  // here so there is one path that moves the cloth -- one place that restarts the clock, invalidates the
+  // image and repaints the control.
   //
-  // ONLY IF A TRAJECTORY HAS ACTUALLY RUN. This function is also called once at boot, from
-  // `loadKernel().then(...)`, to apply the initial state -- and at that moment there is no trajectory and
-  // `curtainChangedAt` is still 0, so `roomTemperature()` reports the temperature at `performance.now()`
-  // seconds into nothing: the clamped 319.41 K. Capturing that as the starting point started the room at
-  // 46.3 C. Measured before this guard: the page opened reading 319.41 K where the settled open room is
-  // 346.82 K -- a 27.4 K error, on the first frame, from a function trying to be careful.
-  roomState.fromK = Number.isFinite(roomState.fromK) ? roomTemperature() : NaN;
-  roomState.curtain = curtain;
-  // The clock restarts on every change: the instant the curtain moves is t = 0 by definition.
+  // The trajectory is NOT restarted by a small pull. A drag sends dozens of these a second, and restarting
+  // the room's clock on each would mean the room never advances while a hand is on the cloth: the whole
+  // five seconds of a slow pull would be five seconds of t = 0, and then the temperature would jump as the
+  // hand left. So a move that changes the fraction only CONTINUES, from the temperature the room is at now.
+  // A move that changes which state the room is heading for -- open to shut -- starts a new trajectory,
+  // because that is what `fromK` is for: the room it is leaving.
+  const target = curtainDrawn(curtain);
+  // THE ROOM CONTINUES FROM WHERE IT ACTUALLY IS, AND THE CLOCK RESTARTS. One rule for both verbs.
+  //
+  // A toggle and a pull are the same event as far as the zone is concerned: the aperture changed, and the
+  // room carries on from the temperature it is at. So `fromK` is sampled here, before the state changes,
+  // and `curtainChangedAt` is reset -- which is also what gives the trajectory its 4800 s window.
+  //
+  // An R3 edit tried to be cleverer than this: it restarted the clock only when the boolean state flipped,
+  // so that a drag would not "freeze" the room. Two things went wrong with that. The clock then ran past its
+  // own window (`check-room-clock` measured 4925 simulated s in a 4800 s run, and the idle check saw 288
+  // frames), and the room's memory became a function of which verb moved the cloth rather than of where the
+  // cloth is. Sampling continuously is BETTER for a drag than what the clever version did: every drag frame
+  // captures the temperature the room has reached, so a slow pull shows a room cooling behind the hand
+  // instead of a room pinned at the start of its travel.
+  //
+  // The boot guard stays: `setCurtain()` is also called once from `loadKernel().then(...)` to apply the
+  // initial state, and at that moment there is no trajectory and `curtainChangedAt` is still 0, so
+  // `roomTemperature()` would report the temperature at `performance.now()` seconds into nothing. This is
+  // what started the room at 46.3 C. Measured before the guard: the page opened reading 319.41 K where the
+  // settled open room is 346.82 K -- a 27.4 K error, on the first frame, from a function trying to be careful.
+  const nowK = Number.isFinite(roomState.fromK) ? roomTemperature() : NaN;
+  roomState.fromK = Number.isFinite(nowK) ? nowK : roomState.fromK;
+  roomState.curtainFraction = target;
+  roomState.curtain = target >= 0.5;
   roomState.curtainChangedAt = performance.now();
   roomState.elapsedS = 0;
   refreshRoom();
   cache.valid = false;      // the room is part of the shaded image
   paintCurtainButton();     // every path that moves the cloth repaints the control that names it
+  // ... AND THE PANEL ROW, which is a second reading of the same fact. `check-room`'s curtain assertion
+  // reads this row, and while the cloth was a boolean every path that changed it also went through a click
+  // handler that called `updateHud()`. With a pull there is no click, so the row kept saying "open" over a
+  // closed cloth until the next 100 ms timer tick -- measured, and it made the gate read the row a frame
+  // before it was true. The instrument must follow the object in the same frame as the object moves.
+  updateHud();
   requestFrame();
 }
 
@@ -8805,7 +8980,7 @@ function drawFrame(nowMs) {
     // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor and
     // nothing else did. The two SHGC values are the kernel's; this page never names them (check-room.mjs).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
-    gl.uniform1f(U.curtain, roomState.curtain ? 1.0 : 0.0);
+    gl.uniform1f(U.curtain, curtainDrawn());
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     // THE BODY. Walking is changing a uniform: a ray-marched renderer has no geometry to move.
@@ -9084,8 +9259,15 @@ function roomMoving(nowMsArg) {
   // would write `roomState.elapsedS` from this clock, and this function is called from `updateHud()`
   // on a timer as well as from the render loop -- see `roomTempK`.
   const t = roomElapsedS(nowMsArg);
+  // THE WINDOW IS THE CLAIM. `ROOM_SETTLE_S` is 4800 s at 240x, which is the twenty wall-clock seconds the
+  // panel's own rate row states, and at the end of it the room is 2.86 K from rest rather than 21.45 K --
+  // so "the run is over" is a fact about the window, not a threshold to be re-litigated against the
+  // remaining gap. An R3 edit briefly replaced this with "is the room still far from its target", and the
+  // room is ALWAYS about 2.86 K from it at 4800 s, so the page drew for ever: measured 288 frames in a
+  // 2.5 s idle window, `check-room-clock` red on a page that was rendering correctly.
   if (t >= ROOM_SETTLE_S) return false;  // the window is over
-  const now = roomTempK(roomState.curtain, roomState.fromK, t);
+  // THE REAL POSITION, not the boolean. See `roomTempK`.
+  const now = roomTempK(roomState.curtainFraction, roomState.fromK, t);
   const target = roomState.settledK;
   return Number.isFinite(now) && Number.isFinite(target) && Math.abs(now - target) > ROOM_SHADE_K;
 }
@@ -9427,7 +9609,7 @@ async function measureFrame(samples = 12) {
     // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor.
     // The SHGC values themselves are the kernel's and are never named here (check-room.mjs scans the text).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
-    gl.uniform1f(U.curtain, roomState.curtain ? 1.0 : 0.0);
+    gl.uniform1f(U.curtain, curtainDrawn());
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     gl.uniform1i(U.taps, state.shadowTaps);
@@ -9703,9 +9885,16 @@ function updateHud() {
     : (noKernel ? '— kernel not built' : '— waiting for kernel');
   // `undefined` is the honest third state: the room is not a slider, so it has no value before the
   // network has answered. The row says so rather than showing "open" because that is the default.
+  // THE ROW IS A POSITION, NOT A STATE. With the cloth able to hang anywhere, "open"/"closed" would be
+  // the panel rounding a number it is being asked to report -- and check-room's own curtain assertion keys
+  // on these two words, so they are still exactly what the two ends say. Everything between them says how
+  // far down the cloth is, to the per cent, because that is the quantity a hand is moving.
+  const drawn = curtainDrawn();
   $('m-curtain').textContent = noKernel
     ? 'unknown (kernel not built)'
-    : (roomState.curtain ? 'closed' : 'open');
+    : drawn <= 0.001 ? 'open'
+    : drawn >= 0.999 ? 'closed'
+    : `${Math.round(drawn * 100)}% drawn`;
 
   // THE CLOCK, STATED. A stopped room and a slow room look the same in a still frame, and an accelerated
   // one is invisible unless the rate is on the panel -- so the row carries both the simulated time and
@@ -9923,6 +10112,26 @@ function describeTemperature() {
   return `${deg.toFixed(0)} C${moving}`;
 }
 
+/// DOES THE CLOTH HANG IN FRONT OF THIS POINT OF THE OPENING? The page's copy of the shader's clothCovers.
+///
+/// A mirror, not a second definition: the cloth's plane is CLOTH_PLANE_Z, the hem is measured from the head
+/// of the opening, and the fraction is `curtainDrawn()` -- the same three inputs the GLSL reads from
+/// `uWinC`, `uWinHalf` and `uCurtain`. The picker needs it because with a fraction on the uniform a boolean
+/// test named the cloth in one place and not in another: measured, with the cloth 25 % drawn the picker
+/// still answered "the window is a hole" for every ray it covered, so a hand could not take hold of the
+/// cloth it could see.
+function clothCoversPoint(q) {
+  const f = curtainDrawn();
+  if (f <= 0.001) return false;
+  const fromHead = (WINDOW_CENTRE[1] + WINDOW_HALF[1]) - q[1];
+  return fromHead <= 2 * WINDOW_HALF[1] * f;
+}
+
+/// Where the cloth hangs: 60 mm in front of the glazing, on its own rail. The shader's tCloth uses the same
+/// offset, and so does the picker -- a cloth picked at the glass line and drawn 60 mm in front of it is an
+/// object you can aim at and miss.
+const CLOTH_PLANE_Z = ROOM_LO[2] + 0.06;
+
 /// The world point a SCREEN position names, in room metres, using the same ray the picker marched.
 ///
 /// The first version of this reconstructed the point from the CROSSHAIR rather than from the pixel asked
@@ -9945,7 +10154,11 @@ function worldPointAt(px, py) {
 function inSunPatch(p) {
   const d = sunDirection(solarDeclination(Date.now()));
   if (d[2] >= -1e-4) return false;                       // the sun is not beyond the -z wall
-  if (!(Number.isFinite(roomState.lightFraction) && roomState.lightFraction > 0.5)) return false;   // cloth down
+  // THE CLOTH, PER POINT. This used to be `lightFraction > 0.5`, a boolean proxy that was right while the
+  // cloth had two positions: with a fraction, a window a third drawn passes a third of the light and casts a
+  // patch -- one that is dimmer and whose TOP is missing, because the cloth covers the head of the opening.
+  // Asking where the sunward ray crosses the cloth is the same test the shader makes, so the sentence and
+  // the picture agree at every position rather than only at the two ends.
   const k = (ROOM_LO[2] - p[2]) / d[2];                  // out to the glazing plane, against the sun
   if (k <= 0) return false;
   const qx = p[0] + d[0] * k, qy = p[1] + d[1] * k;
@@ -9954,6 +10167,7 @@ function inSunPatch(p) {
   const dx = Math.abs(qx - WINDOW_CENTRE[0]) - WINDOW_HALF[0];
   const dy = Math.abs(qy - WINDOW_CENTRE[1]) - WINDOW_HALF[1];
   if (dx >= pen || dy >= pen) return false;              // outside the hole entirely
+  if (clothCoversPoint([qx, qy, CLOTH_PLANE_Z])) return false;      // ... or the cloth is hung over it
   // ... and the bars: the same three verticals and one transom `barTest` draws.
   const bx = Math.min(Math.abs(qx - WINDOW_CENTRE[0]),
     Math.abs(qx - WINDOW_CENTRE[0] - WINDOW_HALF[0] * 0.68),
@@ -10023,11 +10237,22 @@ function describeSurface(id, p) {
 // the permission, a platform that requires a gesture the page did not get -- and the drag is the behaviour
 // that works everywhere. So the drag stays, and the page tracks which one it is actually in.
 const LOOK_SENS = 0.0026;      // radians per pixel of mouse motion, in both modes
+// How far down the window a FULL pull of the cloth is: 520 px of pointer travel takes it from open to shut.
+// Chosen so that the window's own height on screen is the gesture's height -- the cloth follows the hand
+// about as far as the hand moves across the pane -- rather than a made-up sensitivity. Measured on the
+// shipped view at the reference seat: the opening is about 500 px tall, so a pull across it is a pull of
+// the cloth through its whole travel.
+const CLOTH_TRAVEL_PX = 520;
 const PITCH_MAX = 0.62;        // about 35 degrees; past that the frame is mostly one plane
 
 const look = {
   locked: false,
   drag: false,        // fallback only: pressed and moving with the cursor visible
+  // THE HAND ON THE CLOTH, when there is one. `grab` is the cloth's travel at the moment of the press and
+  // `grabY` the pointer's own y there; the pull is the difference, converted to cloth travel by
+  // CLOTH_TRAVEL_PX. Null means "the press did not land on the cloth", which is every press almost always.
+  grab: null,
+  grabY: 0,
   lastX: 0, lastY: 0,
   pressX: 0, pressY: 0,
   pressT: 0,
@@ -10146,11 +10371,52 @@ document.addEventListener('pointerlockerror', () => {
   if (note) { note.textContent = 'this browser refused the pointer capture \u2014 drag to look instead'; note.dataset.refusal = 'pointer'; }
 });
 
+/// WHAT THE PRESS LANDED ON. `cloth` when it is the cloth, otherwise null.
+///
+/// The cloth is the one object in this room whose verb is a CONTINUOUS gesture rather than a press, so it
+/// is the one place a press has to be classified before it can mean anything. Read through the same
+/// `pick()` the crosshair uses -- in locked mode from the crosshair, with the cursor visible from the
+/// pointer -- so the thing you grab is the thing you can see.
+function clothUnderPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  let px, py;
+  if (look.locked) {
+    px = canvas.width / 2;
+    py = canvas.height / 2;
+  } else if (e) {
+    px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    py = (e.clientY - rect.top) * (canvas.height / rect.height);
+  } else {
+    return false;
+  }
+  const hit = pick(px, py, canvas.width, canvas.height);
+  return !!hit && hit.id === 'curtain';
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   look.pressX = e.clientX;
   look.pressY = e.clientY;
   look.pressT = performance.now();
   state.lastInput = performance.now();
+  // A HAND ON THE CLOTH TAKES THE DRAG. This is checked before the head-turn path because the two are the
+  // same gesture -- press and move -- and the object wins where the object is: a press on the cloth pulls
+  // it, a press anywhere else turns the head. In locked mode the crosshair is the pointer, so the cloth is
+  // grabbed by looking at it and dragging.
+  //
+  // `clothUnderPointer()` reads the crosshair when the pointer is locked, so one call covers both modes.
+  //
+  // THE CLOTH WINS ONLY FROM THE CURSOR-VISIBLE MODE. Under the lock the press is also the gesture that
+  // means "act on the crosshair", and a player who captures the pointer, looks at the curtain and clicks
+  // would find the cloth grabbed and then pulled by their next look -- a click would move the curtain by
+  // however far they turned their head. So a locked press still toggles (the existing verb), and the pull is
+  // the visible-cursor gesture, which is where a drag already means something.
+  if (!look.locked && clothUnderPointer(e)) {
+    look.grab = curtainDrawn();
+    look.grabY = e.clientY;
+    look.drag = false;             // the head does not turn while a hand is on the cloth
+    return;
+  }
+  look.grab = null;
   if (look.locked) return;
   // ARM THE DRAG FIRST, AND LET THE LOCK DISARM IT. This used to ask `capturePointer()` and arm the drag
   // only when it returned false -- that is, only when the API was MISSING. A browser that has the API and
@@ -10168,6 +10434,13 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  // LETTING GO OF THE CLOTH IS NOT A CLICK ON IT. The press that grabbed the cloth returns here with
+  // `look.grab` set, and without this it would fall through to `activate()` and toggle the cloth to its end
+  // -- so a careful 20 px pull would be followed by the cloth jumping the rest of the way, which reads as
+  // the gesture being broken rather than as two verbs disagreeing.
+  const wasGrabbing = look.grab !== null;
+  look.grab = null;
+  if (wasGrabbing) { state.lastInput = performance.now(); return; }
   if (look.drag) {
     look.drag = false;
     canvas.releasePointerCapture?.(e.pointerId);
@@ -10181,7 +10454,36 @@ canvas.addEventListener('pointerup', (e) => {
   state.lastInput = performance.now();
 });
 
+/// A PULL, in cloth. The hand's travel is the pointer's own downward travel, converted to the cloth's
+/// 0..1 and clamped at both ends, from the position the cloth was at when it was taken hold of.
+///
+/// Downwards pulls the cloth DOWN, which opens the window -- a cloth hung from the head of the opening is
+/// pulled up to be opened. So the fraction FALLS as the hand moves down. That sign is the whole gesture and
+/// it is written out here rather than inside an expression, because getting it backwards is invisible in a
+/// still frame and would leave every player pushing a curtain the wrong way.
+function pullClothTo(pointerY, grab, grabY) {
+  // The arguments default to the hand that is actually on the cloth, and are passable because a gate has to
+  // be able to ask the gesture a question without a live pointer -- and because a function that can only be
+  // tested through the mouse is a function whose sign is never tested at all.
+  const from = grab === undefined ? (look.grab ?? 0) : grab;
+  const y0 = grabY === undefined ? look.grabY : grabY;
+  const travel = (pointerY - y0) / CLOTH_TRAVEL_PX;
+  // down = open: the cloth rises
+  return Math.max(0, Math.min(1, from - travel));
+}
+
 canvas.addEventListener('pointermove', (e) => {
+  if (look.grab !== null) {
+    // A hand on the cloth pulls it, in either mode: with the cursor captured the pointer's y still moves,
+    // and it moves in the same direction as the hand.
+    const want = pullClothTo(e.clientY);
+    if (Math.abs(want - roomState.curtainFraction) > 1e-4) {
+      setCurtain(want);
+      requestFrame();
+    }
+    state.lastInput = performance.now();
+    return;
+  }
   if (look.locked) return;        // captured motion arrives as mousemove, below
   if (!look.drag) return;
   if (performance.now() < look.settleUntil) { look.lastX = e.clientX; look.lastY = e.clientY; return; }
@@ -10195,6 +10497,19 @@ canvas.addEventListener('pointermove', (e) => {
 // when the cursor is at the edge of the window -- which is the whole reason for the lock.
 window.addEventListener('mousemove', (e) => {
   if (!look.locked) return;
+  // WITH A HAND ON THE CLOTH, CAPTURED MOTION IS THE PULL. The lock's deltas are the only motion a locked
+  // pointer reports, so if this branch ran the hand would turn the head while pulling -- the cloth and the
+  // room both moving, which is the sort of coupling a player would blame on the cloth.
+  if (look.grab !== null) {
+    // Under the lock there is no position to measure against -- `clientY` is frozen -- so the pull is
+    // accumulated DELTA by DELTA, which is exactly what the captured motion gives. Down still opens, so the
+    // cloth rises by the hand's downward travel.
+    const drawn = Math.max(0, Math.min(1,
+      roomState.curtainFraction - (e.movementY || 0) / CLOTH_TRAVEL_PX));
+    if (Math.abs(drawn - roomState.curtainFraction) > 1e-4) { setCurtain(drawn); requestFrame(); }
+    state.lastInput = performance.now();
+    return;
+  }
   if (performance.now() < look.settleUntil) return;
   const dx = e.movementX || 0;
   const dy = e.movementY || 0;
@@ -10344,7 +10659,18 @@ function pick(px, py, w, h) {
     if (Math.abs(hx - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
         Math.abs(hy - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) throughHole = true;
   }
-  if (throughHole && roomState.curtain) take(tGlass, 'curtain');
+  // The cloth, where it actually hangs. `throughHole` is still "this ray crosses the aperture rectangle",
+  // which is the window-wall exception below; whether the CLOTH is in the way is a second, geometric
+  // question that a boolean could answer only while the cloth had two positions.
+  if (throughHole) {
+    const tCloth = Math.abs(d[2]) < 1e-6 ? null : (CLOTH_PLANE_Z - o[2]) / d[2];
+    if (tCloth != null && tCloth > 0) {
+      const q = [o[0] + d[0] * tCloth, o[1] + d[1] * tCloth, o[2] + d[2] * tCloth];
+      if (clothCoversPoint(q) &&
+          Math.abs(q[0] - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
+          Math.abs(q[1] - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) take(tCloth, 'curtain');
+    }
+  }
 
   // The props, by the manifest's own names.
   PROP_CENTRES.forEach((c, i) => {
@@ -10377,8 +10703,11 @@ function pick(px, py, w, h) {
     if (q[0] < lo[0] - 1e-6 || q[0] > hi[0] + 1e-6) return;
     if (q[1] < lo[1] - 1e-6 || q[1] > hi[1] + 1e-6) return;
     if (q[2] < lo[2] - 1e-6 || q[2] > hi[2] + 1e-6) return;
-    // The window wall has a hole in it, and the shader has always said so. The picker must not fill it in.
-    if (Math.abs(q[2] - lo[2]) < 1e-6 && throughHole) return;
+    // The window wall has a hole in it, and the shader has always said so. The picker must not fill it in --
+    // but a hole with a cloth over part of it is not a hole either, so the wall is filled back in wherever
+    // the cloth hangs. Measured before this: with the cloth 25 % drawn the picker called the covered part of
+    // the opening empty and the wall behind it absent, so a hand aimed at visible cloth got nothing.
+    if (Math.abs(q[2] - lo[2]) < 1e-6 && throughHole && !clothCoversPoint([q[0], q[1], CLOTH_PLANE_Z])) return;
     take(t, 'wall');
   };
   const tX = (x) => (Math.abs(d[0]) < 1e-9 ? null : (x - o[0]) / d[0]);
@@ -10630,12 +10959,20 @@ function applyMeasurement(r) {
 function paintCurtainButton() {
   const b = $('curtain');
   if (!b) return;
-  b.textContent = roomState.curtain ? 'open the curtain' : 'close the curtain';
-  b.classList.toggle('on', roomState.curtain);
+  // In between, the control names where the cloth is. A button that says "close the curtain" while the
+  // cloth is two thirds down is a control contradicting the object it controls, and the object is the one
+  // the player can see.
+  const drawn = curtainDrawn();
+  b.textContent = drawn >= 0.999 ? 'open the curtain'
+    : drawn <= 0.001 ? 'close the curtain'
+    : `pull it the rest of the way (${Math.round(drawn * 100)}%)`;
+  b.classList.toggle('on', drawn >= 0.5);
 }
 
 $('curtain').addEventListener('click', () => {
-  setCurtain(!roomState.curtain);
+  // The button is the cloth's END STOP: from anywhere it goes to the far end. That keeps the one control
+  // that already existed honest while the gesture below is the thing a hand actually uses.
+  setCurtain(curtainDrawn() >= 0.999 ? 0 : 1);
   updateHud();
 });
 paintCurtainButton();        // and once at boot, so the label starts as a reading rather than a default
@@ -11014,9 +11351,21 @@ requestFrame();
 const BURST_MS = 400;
 const burstStart = performance.now();
 function burst() {
+  // THE WINDOW IS CHECKED BEFORE THE DRAW IS REQUESTED, and that order is the whole fix.
+  //
+  // `requestFrame()` does not draw: it sets `needsFrame` and arms a renderLoop. So a link of this chain
+  // that is armed inside the window but RUNS outside it still sets `needsFrame` and a frame is drawn -- one
+  // frame, after the page has already been measured as settled. On a fast machine the window and the frames
+  // coincide; on a software rasteriser at 1600x1000 (CI), one frame took about a second, so the link armed
+  // at t = 399 ms drew at t = 1.4 s. Measured on CI: `screenshot the frame` settled at frame 9 and then saw
+  // frame 10 arrive inside its idle window, and exited 3 (drew 1 frame while idle) over a picture
+  // that was completely static. The check was right and this chain was the defect it caught; the first
+  // version of the burst was one rAF chain of known length by WALL CLOCK, which is not the same thing as
+  // a chain that cannot outlive its window.
   state.lastInput = performance.now();
+  if (performance.now() - burstStart >= BURST_MS) return;
   requestFrame();
-  if (performance.now() - burstStart < BURST_MS) requestAnimationFrame(burst);
+  requestAnimationFrame(burst);
 }
 requestAnimationFrame(burst);
 
@@ -11100,7 +11449,21 @@ loadKernel().then(() => {
       note.textContent = 'orbit source ' + kernelState.status;
     }
   }
-  requestFrame();
+  // ONE FRAME FOR THE WHOLE ARRIVAL, AND IT IS ALREADY SCHEDULED.
+  //
+  // This block used to end with an unconditional `requestFrame()`. On a fast machine that lands inside the
+  // load burst and is indistinguishable from it; on a slow one -- CI at 1600x1000, where a single shade is
+  // about a second -- this block runs AFTER `setCurtain()` has already requested a frame, so the page draws
+  // once more and then a second time for this line, and the second one can land after the instrument has
+  // been measured as settled. Measured on `main`, before R3 existed:
+  //
+  //   "settled": { "frames": 9 },  "drewWhileIdle": 1,  "framesDrawn": 10
+  //
+  // -- one stray frame, an intermittent red `screenshot the frame`, and a picture that was completely
+  // correct. `setCurtain()` above is the one that has to draw, because the room is wrong until it has
+  // (the panel and the picture both read the kernel's answer). This line had no such claim: everything it
+  // could show has already invalidated the cache and asked for a frame. So it asks only if nothing has.
+  if (!state.needsFrame) requestFrame();
 });
 
 // A capture hook for tools/check-shell.mjs. `preserveDrawingBuffer` is false (it costs bandwidth and
@@ -11326,6 +11689,15 @@ window.__helicity = {
   // `describeSurface` is the sentence itself. A read-out that nothing can check is a read-out nobody has
   // tested, which is the lesson this file has now learned three times.
   hitPoint, worldPointAt, inSunPatch, describeSurface,
+  // R3: the cloth is a position now, so the gate has to be able to move it and read where it is.
+  curtainDrawn, pullClothTo, setCurtainFraction: setCurtain, CLOTH_TRAVEL_PX, roomAsk,
+  // The module itself, for gates that need to ask the kernel a question the page has not asked -- the
+  // end-agreement test compares the kernel's two forms directly, which is the only way to know the page is
+  // reporting the network rather than a lerp between two booleans it happened to be given.
+  // ... as a plain property rather than an accessor: a getter on an object literal binds `this` to the
+  // literal, so `get kernel() { return kernelState.module }` quietly returned the state object itself and
+  // every question asked of it came back `undefined`. Measured, which is how it was found.
+  kernel: kernelState,
   // THE LOOK FUNCTION ITSELF, exposed for the same reason the body is. A test that re-implements the sign
   // convention it is testing proves nothing -- the first version of the look check did exactly that, hard-
   // coding `yaw -= dx * k` in the harness, and it went on agreeing with the bug after the bug was fixed.
