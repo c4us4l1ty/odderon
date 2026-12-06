@@ -3992,40 +3992,31 @@ function setCurtain(curtain) {
   // A move that changes which state the room is heading for -- open to shut -- starts a new trajectory,
   // because that is what `fromK` is for: the room it is leaving.
   const target = curtainDrawn(curtain);
-  // A HAND ON THE CLOTH CONTINUES THE ROOM'S CLOCK. The clock restarts when the room changes which way it
-  // is heading (a toggle) and CONTINUES when the cloth is only partly moved (a pull). The old third clause
-  // -- `|| curtainChangedAt === 0` -- meant that on a page whose clock had not started yet, every pull
-  // reset it to t = 0, so a hand moving the cloth kept the room's state permanently at the start of its
-  // trajectory and the page never went idle. Measured: `screenshot the frame` exited 3 ("drew while idle")
-  // on a frame that looked entirely correct.
-  const wasMoving = roomState.curtain;
-  const booting = roomState.curtainChangedAt === 0;
-  // The room it is leaving, read BEFORE the state changes or the trajectory restarts.
+  // THE ROOM CONTINUES FROM WHERE IT ACTUALLY IS, AND THE CLOCK RESTARTS. One rule for both verbs.
   //
-  // ONLY IF A TRAJECTORY HAS ACTUALLY RUN. This function is also called once at boot, from
-  // `loadKernel().then(...)`, to apply the initial state -- and at that moment there is no trajectory and
-  // `curtainChangedAt` is still 0, so `roomTemperature()` reports the temperature at `performance.now()`
-  // seconds into nothing: the clamped 319.41 K. Capturing that as the starting point started the room at
-  // 46.3 C. Measured before this guard: the page opened reading 319.41 K where the settled open room is
-  // 346.82 K -- a 27.4 K error, on the first frame, from a function trying to be careful.
-  // `fromK` is where the CURRENT trajectory began. A pull does not begin a new one -- it continues the one
-  // in flight at a slightly different gain -- so it must not overwrite the origin with the room's present
-  // temperature. That would be a slow-motion version of the teleport `fromK` exists to prevent: every drag
-  // frame would declare "the room has been at this temperature all along", and the cooling the player just
-  // watched would be erased a few pixels at a time. It is captured only when the clock restarts.
-  const nowK = booting ? NaN : (Number.isFinite(roomState.fromK) ? roomTemperature() : NaN);
-  if (booting || wasMoving !== roomState.curtain) {
-    roomState.fromK = Number.isFinite(nowK) ? nowK : roomState.fromK;
-  }
+  // A toggle and a pull are the same event as far as the zone is concerned: the aperture changed, and the
+  // room carries on from the temperature it is at. So `fromK` is sampled here, before the state changes,
+  // and `curtainChangedAt` is reset -- which is also what gives the trajectory its 4800 s window.
+  //
+  // An R3 edit tried to be cleverer than this: it restarted the clock only when the boolean state flipped,
+  // so that a drag would not "freeze" the room. Two things went wrong with that. The clock then ran past its
+  // own window (`check-room-clock` measured 4925 simulated s in a 4800 s run, and the idle check saw 288
+  // frames), and the room's memory became a function of which verb moved the cloth rather than of where the
+  // cloth is. Sampling continuously is BETTER for a drag than what the clever version did: every drag frame
+  // captures the temperature the room has reached, so a slow pull shows a room cooling behind the hand
+  // instead of a room pinned at the start of its travel.
+  //
+  // The boot guard stays: `setCurtain()` is also called once from `loadKernel().then(...)` to apply the
+  // initial state, and at that moment there is no trajectory and `curtainChangedAt` is still 0, so
+  // `roomTemperature()` would report the temperature at `performance.now()` seconds into nothing. This is
+  // what started the room at 46.3 C. Measured before the guard: the page opened reading 319.41 K where the
+  // settled open room is 346.82 K -- a 27.4 K error, on the first frame, from a function trying to be careful.
+  const nowK = Number.isFinite(roomState.fromK) ? roomTemperature() : NaN;
+  roomState.fromK = Number.isFinite(nowK) ? nowK : roomState.fromK;
   roomState.curtainFraction = target;
   roomState.curtain = target >= 0.5;
-  // The clock restarts when the room changes which way it is heading, and CONTINUES when the cloth is only
-  // partly moved. See the note above: restarting on every drag frame froze the room for the length of the
-  // drag.
-  if (booting || wasMoving !== roomState.curtain) {
-    roomState.curtainChangedAt = performance.now();
-    roomState.elapsedS = 0;
-  }
+  roomState.curtainChangedAt = performance.now();
+  roomState.elapsedS = 0;
   refreshRoom();
   cache.valid = false;      // the room is part of the shaded image
   paintCurtainButton();     // every path that moves the cloth repaints the control that names it
@@ -9268,18 +9259,13 @@ function roomMoving(nowMsArg) {
   // would write `roomState.elapsedS` from this clock, and this function is called from `updateHud()`
   // on a timer as well as from the render loop -- see `roomTempK`.
   const t = roomElapsedS(nowMsArg);
-  // THE WINDOW STARTS FROM WHERE THE ROOM ACTUALLY IS, not from t = 0. `ROOM_SETTLE_S` is measured from the
-  // moment a trajectory BEGAN, and while a pull continues a trajectory the clock keeps running -- so after a
-  // cloth is moved a few minutes in, `t` can exceed the window while the room is still far from its target,
-  // and this returned false with the room visibly moving. The window is now "time to cover the remaining
-  // distance at the zone's own rate", which is the same 4800 s for a fresh toggle (the distance is the whole
-  // gap) and shorter for a room that is nearly there.
-  if (t >= ROOM_SETTLE_S) {
-    const nowShort = roomTempK(roomState.curtainFraction, roomState.fromK, ROOM_SETTLE_S);
-    const targetShort = roomState.settledK;
-    return Number.isFinite(nowShort) && Number.isFinite(targetShort) &&
-      Math.abs(nowShort - targetShort) > ROOM_SHADE_K;
-  }
+  // THE WINDOW IS THE CLAIM. `ROOM_SETTLE_S` is 4800 s at 240x, which is the twenty wall-clock seconds the
+  // panel's own rate row states, and at the end of it the room is 2.86 K from rest rather than 21.45 K --
+  // so "the run is over" is a fact about the window, not a threshold to be re-litigated against the
+  // remaining gap. An R3 edit briefly replaced this with "is the room still far from its target", and the
+  // room is ALWAYS about 2.86 K from it at 4800 s, so the page drew for ever: measured 288 frames in a
+  // 2.5 s idle window, `check-room-clock` red on a page that was rendering correctly.
+  if (t >= ROOM_SETTLE_S) return false;  // the window is over
   // THE REAL POSITION, not the boolean. See `roomTempK`.
   const now = roomTempK(roomState.curtainFraction, roomState.fromK, t);
   const target = roomState.settledK;
