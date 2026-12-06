@@ -81,6 +81,25 @@ if (!(await counters())) {
 const results = [];
 const check = (name, ok, detail = "") => results.push({ name, ok, detail });
 
+// THE CONTROL HAS TO BE ON THE GLASS TO BE CLICKED. R6 made the instrument summonable, so a page freshly
+// loaded has no expose buttons drawn at all and `page.click` on one waits for a hidden element until it times
+// out -- which reads as a broken cache and was a broken assumption. Opening it is what a person does before
+// turning a dial; the panel's presence is not what this file is measuring (that is `check-instrument`), so
+// open it once and measure the cache underneath.
+await page.evaluate(() => window.__helicity.setInstrument(true));
+
+/**
+ * Turn a dial by dispatching on the element rather than pointing at a pixel.
+ *
+ * `page.click()` scrolls an element into view and then sends a real mouse event at its centre, and this panel
+ * is ~10 000 px tall: on CI's default 1280 x 720 window the exposure row is below the fold, and puppeteer
+ * refused the click with "Node is either not clickable or not an Element" -- measured in the shell job, on a
+ * cache that was working. Scrolling the page to a row is not a gesture a person makes in a room that never
+ * scrolls, and it would have moved the camera's canvas out from under every later measurement in this file.
+ * Dispatching on the element runs the same listener with the same `this`, which is what the dial DOES.
+ */
+const turn = (sel) => page.$eval(sel, (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
 /** run `fn`, wait for it to settle, and report which paths the cache took */
 async function paths(fn, waitMs = 550) {
   const a = await counters();
@@ -98,7 +117,7 @@ r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
 check("unchanged again  -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
 // 2. every real change must be expensive
-r = await paths(() => page.click('#exposures button[data-ev="1.6"]'));
+r = await paths(() => turn('#exposures button[data-ev="1.6"]'));
 check("exposure change  -> full shade", r.shades === 1, JSON.stringify(r));
 
 r = await paths(() => page.setViewport({ width: 820, height: 520 }), 1200);
@@ -114,7 +133,7 @@ check(
   JSON.stringify(dims),
 );
 
-r = await paths(() => page.click('#scales button[data-scale="0.5"]'));
+r = await paths(() => turn('#scales button[data-scale="0.5"]'));
 check("render scale     -> full shade", r.shades >= 1, JSON.stringify(r));
 
 r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
@@ -122,7 +141,7 @@ check("static again     -> blit only", r.shades === 0 && r.blits === 1, JSON.str
 
 // 3. the decisive one: the cache must CONTAIN the change, not merely have re-shaded
 const before = await page.evaluate(() => window.__helicity.capturePixels());
-await page.click('#exposures button[data-ev="0.62"]');
+await turn('#exposures button[data-ev="0.62"]');
 await new Promise((r) => setTimeout(r, 600));
 const after = await page.evaluate(() => window.__helicity.capturePixels());
 check(

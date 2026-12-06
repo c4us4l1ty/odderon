@@ -172,6 +172,13 @@ for (const vp of VIEWPORTS) {
   await page.goto(target, { waitUntil: "networkidle0", timeout: 90000 });
   // Let the first frame land and the panel settle to its final height.
   await new Promise((r) => setTimeout(r, 1500));
+  // ...AND OPEN IT. R6 made the instrument summonable, so a freshly loaded page has no `#scales` block on the
+  // glass at all: its rectangle is 0 x 0 and this file reported "could not locate a render-scale button
+  // block", which is a true statement about a shut panel and a false one about the capture. This check is
+  // about what a SAVED picture contains, and the panel in a saved picture is always open -- `capturePicture`
+  // composites it deliberately. Opening it is the state under test, not a workaround.
+  await page.evaluate(() => window.__helicity.setInstrument(true));
+  await new Promise((r) => setTimeout(r, 400));
 
   const rect = await page.evaluate(() => {
     const el = document.querySelector("#scales");
@@ -427,6 +434,13 @@ if (server_) server.close();
 for (const [tag, msg] of checks) console.log(`  ${tag} ${msg}`);
 console.log("");
 if (checks.some(([t]) => t === "FAIL")) {
+  // ALSO AS A WORKFLOW ANNOTATION. A failure in CI is otherwise only a step name and an exit code: the run's
+  // logs could not be fetched at all while this defect was being chased, and the check-run annotations were
+  // the one channel that answered. `::error::` costs nothing locally and is the difference between "a step
+  // failed" and "this clause failed, at this value".
+  if (process.env.GITHUB_ACTIONS) {
+    for (const [tag, msg] of checks) if (tag === "FAIL") console.log(`::error::${msg}`);
+  }
   console.log("HUD capture check FAILED");
   process.exit(1);
 }

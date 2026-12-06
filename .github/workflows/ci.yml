@@ -398,6 +398,14 @@ jobs:
         run: node tools/check-street.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # R6. Claim 5 of IMPORTANT-2.md is that the frame freezes as a painting; this is the only job with a
+      # browser and a module, so it is the only place the claim can be measured ON THE GLASS rather than on a
+      # CSS class. It also needs the module: two of its assertions compare panel rows against the kernel's own
+      # exports, and a shut instrument that had quietly lost a block would otherwise pass.
+      - name: the frame carries no buttons at rest
+        run: node tools/check-instrument.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       # THE ABSENCE HAS TO BE VISIBLE, and this job is the only place it can be tested: it has the built
       # module AND a browser, so it can take the module away and look at what the page does. On a clean
       # clone the page said `— no kernel` over a hole onto a flat horizon, and a reader reasonably

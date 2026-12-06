@@ -24,11 +24,11 @@ Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`arti
 | | reference | the room today |
 | --- | --- | --- |
 | **where the light is** | the whole frame is in sunlight or in graded shade; the sky is a blue wall behind the buildings | **one sunbeam on the floor.** The walls are near-uniform brown; the ceiling is a dark slab |
-| **the window** | an opening onto a street full of objects | a bright rectangle onto an empty grey plane with a hard horizon |
+| **the window** | an opening onto a street full of objects | ~~a bright rectangle onto an empty grey plane with a hard horizon~~ — **R5**: a street, 20.2 m deep, with a catenary over it |
 | **the sky** | towering cumulus with lit rims, deep cyan at the zenith | a flat band with one soft white smear |
 | **the AC** | a box with a fan grille and louvres **on the outside wall, in view** | a small block on the yard, only visible if you walk to the far side of the room |
 | **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | a desk, a lamp, a fuse box |
-| **the frame itself** | no HUD at all | a 340 px panel down the left side, and a 51-button instrument list below it |
+| **the frame itself** | no HUD at all | ~~a 340 px panel down the left side, and a 51-button instrument list below it~~ — **R6**: at rest, no panel and no button on the glass |
 
 **THE AC REGRESSION IS FIXED, IN THE FIRST INCREMENT (R1, this branch).** The unit now hangs on the outside
 face of the window wall, right of the opening, 2.15–2.75 m × 0.90–1.45 m — and that rectangle is *measured*,
@@ -187,13 +187,45 @@ rather than the opening, and now asks the picker; `check-cloth` counted "blue" p
 terrace's own glazing, and now asks the picker for the view the cloth covers; `check-walk` called a ray that
 named the terrace "a pick behind the eye", which was true when the window looked onto grass.
 
-### R6 — the frame carries no buttons
+### R6 — the frame carries no buttons — **DONE**
+
 51 `<button>` elements, ~30 of them the instrument console, laid out down the left side. `IMPORTANT-2.md`'s
 whole thesis is the frame *freezing as a painting* when you stand still. The instrument must become
 **summonable, not resident**: hidden unless asked for, with the room's own objects carrying their readings.
 **Gate:** at rest with no input, the rendered page contains **no panel and no buttons** — measured on the
 screenshot, not on a CSS class. `check-cache`/`check-shell` only assert about render-on-demand today; this is
 a new clause about what is *on* the glass.
+
+**As built.** At rest the glass carries the room and nothing else. The panel is shut; the controls are a block
+inside it rather than a strip on the canvas; the "capture the mouse" sign is gone (the gesture it named is the
+one every player tries, and it is now the first thing the panel says when it is opened with a free pointer); and
+the tab that opens the instrument **is not painted either**. It fades in on any pointer move or key press and
+fades out 2.2 s after the last one, so a person standing still is looking at a picture with no button on it.
+That fade is a CSS transition driven by `body.aware`, not a frame: an affordance that had to schedule a shade to
+appear would break the idleness claim it exists to serve, and the same reasoning is why the reveal is a class
+flip rather than a `requestFrame()`.
+
+`I` or `Tab` opens it, `Escape` closes it, the tab does both. Everything that was resident is still inside —
+182 rows, 46 verbs — and still reading: the solar row is 1440 W against the kernel's 1440 W. This is a move, not
+a deletion. `setInstrument()` is the only writer, and the panel's class, the tab's label and `aria-expanded` are
+all painted from `roomState.instrument`, because the first version of this button had two independent writers
+and a label that could lie.
+
+**Gate.** `tools/check-instrument.mjs`, in four parts, all on the glass: at rest **0 of the page's 48 buttons are
+drawn**, the panel's own rectangle is 98 % room (265 169 of 266 560 pixels in it differ once it is summoned), and
+the tab is `opacity: 0` with `pointer-events: none` until a hand moves; the sight survives, and only while the
+pointer is captured, because "no buttons" must not be satisfied by a page with no aim; the instrument answers
+`I`, `Escape` and its tab, and keeps every row and verb; opening it does not re-shade the room (3 shades shut, 3
+open), because a panel is chrome over a picture and if the two disagreed one of them is lying.
+
+**What the rung cost elsewhere, and it is the same lesson three times.** Three gates had quietly assumed a
+resident panel, and each failed in a way that looked like a product defect: `check-cache` clicked an exposure
+button on a shut panel and timed out; `check-hud-capture` measured a `#scales` block of 0 × 0 (a saved picture
+composites an *open* panel, so the check opens it); and `check-room` excluded the panel's whole rectangle
+unconditionally — which, with the panel shut, is the room's own left third. Measured: the floor mean fell from 82
+to 66 and the check called a correctly lit room "a hole". It now asks the picker which pixels are boards, which
+is the same fix R5's window probe needed: **measure the surface, not the rectangle.** Floor mean 70.2, spread
+46.2 luma.
 
 ## 3. What this plan deliberately does not do
 
