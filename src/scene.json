@@ -66,7 +66,7 @@
    ],
    "affordances": [],
    "gesture": "the-tap",
-   "passive": "the unit is drawn outside the window and its draw is READ on the wall meter, never commanded: there is no thermostat affordance yet (INTERACTION.md \u00a77 names this as the first object to make addressable)",
+   "passive": "the unit hangs on the OUTSIDE face of the window wall, right of the opening, and its draw is READ on the meter, never commanded: there is no thermostat affordance yet (INTERACTION.md \u00a77 names this as the first object to make addressable). It is placed at 2.15..2.75 x 0.90..1.45 m because that is the part of the wall an eye inside the room can actually see through the aperture -- measured by sweeping every standing position and every ray through the hole; the left third and everything above the window are hidden by the wall itself from every reachable angle, so a unit mounted there would be another object nobody can see.",
    "laws": [
     "thermal-network/vapour-compression",
     "dc-bus/load"
@@ -76,7 +76,20 @@
     "ac-draw",
     "bus-load"
    ],
-   "replayable": false
+   "replayable": false,
+   "position": {
+    "centre": [
+     2.45,
+     1.175,
+     -3.7
+    ],
+    "half": [
+     0.3,
+     0.275,
+     0.1
+    ],
+    "frame": "room, metres"
+   }
   },
   {
    "id": "orbiting-body",

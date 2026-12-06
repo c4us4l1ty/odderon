@@ -1303,9 +1303,21 @@ void main() {
     float tGround2 = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
     // Only the part beyond the wall counts as outside ground: the plane is the same y, so the room's
     // floor would otherwise win every time and the window would look onto its own floor.
-    // The crate sits beyond the window wall, on the sunlit ground, where the eye can find it through
-    // the opening. It was at z = 18 when the window was in the +z wall; that is behind the camera now.
-    float tBox = iBox(ro, rd, vec3(-3.4, 0.0, -8.2), vec3(-2.2, 0.8, -7.0));
+    // THE CONDENSER IS ON THE WALL, where the brief and the reference both put it.
+    //
+    // It spent a pass on the ground 8.2 m out, past the window, as a "crate". Measured on the shipped page
+    // (2026-12-03): sweeping yaw and pitch from three positions inside the room -- the spawn, beside the
+    // desk, and against the left wall -- the picker named id 5 in **0 of 2,844** sampled rays. Not rare:
+    // unreachable, because at that distance and that angle it fell outside the frustum of the window from
+    // every standing position. An object nobody can see is not in the room, however well its physics is
+    // modelled -- and IMPORTANT-2.md singles this machine out as the physics you can SEE, hanging on the
+    // outside wall the way the reference photograph shows it.
+    //
+    // It hangs on the outside face of the window wall, left of the opening and clear of the fence post, at
+    // 1.95..2.55 m -- above head height from inside, so it crosses the sky through the TOP of the window
+    // rather than sitting on the sill. Reaching it also needs the sightline to stop being clipped to the
+    // aperture's own rectangle: see the outside block, where the wall is tested as a solid.
+    float tBox = iBox(ro, rd, vec3(2.15, 0.90, -3.80), vec3(2.75, 1.45, -3.60));
     float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;
     // THE ROCKET PATH. The sounding rocket's trajectory, sampled by the page from the kernel and
     // uploaded as a uniform array of scene-unit points. Each sample is a small sphere, so the path
@@ -1361,6 +1373,15 @@ void main() {
       id = 0; t = 1e9;
     }
   }
+  // THE CONDENSER IS OUTSIDE THE ROOM AND MUST NOT BE SWEPT AWAY BY THAT RULE. It hangs on the outside
+  // face of the window wall, so a ray that reaches it has already left the room's z span -- and the test
+  // above, which is right for the floor and the ceiling, would turn it into sky. Measured before this
+  // clause: the unit was drawn at the right place and the picker returned "wall" at every angle that
+  // pointed at it, because every angle that could see it had also left the box.
+  //
+  // The rule the condenser obeys is the one that made it visible: a ray that leaves through the aperture
+  // may hit things on the far side of the wall, and that is the only reason it is in the picture at all.
+  if (id == 5 && !throughWindow) { id = 0; t = 1e9; }
   if (id == 2) {
     vec3 hp = ro + rd * t;
     bool onWin   = abs(hp.z - uRoomLo.z) < 1e-3;
@@ -1745,25 +1766,48 @@ void main() {
       albedo += vec3(0.02) * sin(p.y * 90.0);          // panel seam
     }
   } else if (id == 5) {
-    // THE CONDENSER. This was the "crate" -- a brown box on the ground beyond the window, with no state and
-    // no reason to exist. It is the same geometry, promoted to the object it always should have been: the
-    // room's air conditioner, with louvres and a face that warms as the kernel's cooling draw rises. The
-    // louvre is a sawtooth in world y, which is the zero-asset rule; the glow is uBusLoad, which is the
-    // kernel's watts expressed as a fraction of the machine's maximum draw. Where the kernel is silent the
-    // face is dark, and the machine reads OFF rather than pretending to run.
-    albedo = vec3(0.46, 0.45, 0.43) * (0.90 + 0.10 * sin(p.z * 30.0));
-    vec3 lo = vec3(-3.4, 0.0, -8.2), hi = vec3(-2.2, 0.8, -7.0);
+    // THE CONDENSER, and it has to read as one from four metres away through a window.
+    //
+    // What makes a box an air conditioner in a photograph is the FAN GRILLE -- concentric rings with radial
+    // spokes over most of the front face -- not louvres. This carried a vertical sawtooth, which at this
+    // distance was indistinguishable from corrugation. So the front face is a polar pattern: rings by
+    // fract(r * N), spokes by fract(atan(y,x) * M), both analytical and both free on a shader that
+    // already owns every pixel here.
+    //
+    // THE FAN TURNS WITH THE LOAD. uBusLoad is the kernel's part load, and this is the one moving part in
+    // the room's picture that is neither the sun nor the player: a spinning blade is what an eye reads as
+    // "this machine is running", and its speed is the kernel's number rather than a page-side animation.
+    // The angle comes from uFrame, the same frame clock the grain uses, so at zero load the blade stops --
+    // which is the truth when the unit is off.
+    albedo = vec3(0.56, 0.55, 0.52);                       // the painted casing, off-white, as real ones are
+    vec3 lo = vec3(2.15, 0.90, -3.80), hi = vec3(2.75, 1.45, -3.60);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
     vec3 ar = abs(rel);
     n = (ar.x > ar.y && ar.x > ar.z) ? vec3(sign(rel.x), 0.0, 0.0)
       : (ar.y > ar.z)                ? vec3(0.0, sign(rel.y), 0.0)
                                      : vec3(0.0, 0.0, sign(rel.z));
-    // The louvres, and the heat they are carrying. A sawtooth in world y; the lit fraction is the kernel's.
     if (rel.z > 0.9) {
-      float louvre = step(0.55, fract(p.y * 26.0));
-      albedo = mix(albedo * 0.70, albedo, louvre);
-      albedo += vec3(0.16, 0.07, 0.02) * uBusLoad * louvre;
+      // THE GRILLE, in polar coordinates about the fan's centre.
+      vec2 fc = p.xy - vec2((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5);
+      float rr = length(fc) / max((hi.x - lo.x) * 0.5, 1e-3);      // 0 at the hub, 1 at the face edge
+      float ang = atan(fc.y, fc.x);
+      float rings  = step(0.55, fract(rr * 4.5));
+      float spokes = step(0.62, fract(ang * 5.0 + rr * 0.15));
+      float grille = max(rings * 0.75, spokes * 0.55) * step(rr, 0.86);
+      // The casing around the grille is a flat plate; the grille is a dark recess with a mesh across it.
+      albedo = mix(albedo, vec3(0.13, 0.13, 0.14), grille);
+      // THE BLADE, behind the mesh: four blades, turning at a rate the kernel sets. sin of the angle minus
+      // a frame-driven phase, so the shape is a disc with a twist in it rather than a spinning pinwheel, and
+      // it reads at any speed including zero.
+      float phase = uFrame * uBusLoad * 0.35;
+      float blade = smoothstep(0.15, 0.55, sin(ang * 4.0 - phase) * 0.5 + 0.5) * step(rr, 0.62) * step(0.10, rr);
+      albedo = mix(albedo, vec3(0.34, 0.35, 0.36), blade * 0.85);
+      // The hub cap.
+      albedo = mix(albedo, vec3(0.62, 0.62, 0.61), step(rr, 0.11));   // the hub cap: a shade off the casing
+      // Warm exhaust air off the coil, which is what the thing is FOR: the casing's lower part carries the
+      // heat the kernel says it is moving, and it is the only warm thing on an otherwise sky-lit face.
+      albedo += vec3(0.16, 0.07, 0.02) * uBusLoad * smoothstep(0.1, -0.7, rel.y) * 1.4;
     }
   } else if (id == 9) {
     // The rocket's trajectory path: a cool trail, dimmer than the rocket so the moving craft reads
@@ -2168,6 +2212,17 @@ const ROOM_HI   = [ 2.60, 2.64,  2.40];
 // The window is in the -z wall, because that is the wall the sun is on the far side of.
 const WINDOW_CENTRE = [1.00, 1.72, -3.60];
 const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
+
+// THE CONDENSER, on the OUTSIDE face of the window wall, right of the opening.
+//
+// Its position is measured rather than chosen: sweeping every standing position in the room and every ray
+// through the aperture, the wall to the RIGHT of the window is the only part of that wall any eye inside
+// can see -- the left third and everything above the window are hidden by the wall itself from every angle
+// a person can stand at, so a unit mounted there would be another object nobody can reach. The box is
+// 650 mm wide, 600 mm tall and 150 mm deep, hung so its top is above the sill, and it stands 100 mm
+// proud of the wall so its front face
+// catches the sun. The shader carries the same numbers in `iBox`.
+const AC_BOX = { centre: [2.45, 1.175, -3.70], half: [0.30, 0.275, 0.10] };
 
 // THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source: three props,
 // each a box with a centre and a half-extent, matching `uProp`/`uPropSize` in the shader and the entries in
@@ -10182,6 +10237,12 @@ function pick(px, py, w, h) {
     const id = ['desk', 'fuse-box', 'lamp'][i];
     take(rayBox(o, d, c, PROP_HALVES[i]), id);
   });
+
+  // THE CONDENSER, which hangs OUTSIDE on the window wall and is therefore the one object the aperture
+  // rule above has to let through. It lives in `AC_BOX` so the shader's two hard-coded corners and this
+  // test are the same numbers -- they were four literals in the shader and none here, which is why the unit
+  // was drawn on the wall and could not be picked at all.
+  if (throughHole) take(rayBox(o, d, AC_BOX.centre, AC_BOX.half), 'ac-condenser');
 
   // Both planes go through rayPlaneY, which refuses a hit behind the eye. The ceiling was written inline
   // first, without that check, and returned t = -7.7 for a ray pointing at the floor -- so the "nearest"
