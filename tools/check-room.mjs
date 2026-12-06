@@ -578,6 +578,134 @@ try {
   else ok(`each lit breaker is the kernel's part load: ${expectOpen}/${expectClosed} ` +
       `(${(bands.cooling[0] / bands.cap * 100).toFixed(0)}% and ${(bands.cooling[1] / bands.cap * 100).toFixed(0)}%)`);
 
+  // --- 9. NOTHING REFUSES IN SILENCE -----------------------------------------------------------
+  //
+  // Law 9's third clause, and the largest surfaces in the room were breaking it: measured 2026-12-03, a
+  // click on the desk named `desk` and said nothing, and so did the wall (about 60 % of the frame), the
+  // ceiling and the floor. `activate()` ended in a bare `default: return hit.id`.
+  //
+  // A silent object and a missing object look identical to a player, so "it returns its name" is not a
+  // standard this can pass. Every surface a hand can reach must produce a SENTENCE.
+  const voices = await page.evaluate(async () => {
+    const o = window.__helicity, cv = document.getElementById("gl");
+    const note = document.getElementById("note");
+    const out = {};
+    for (const id of ["desk", "ceiling", "floor", "wall"]) {
+      let aim = null;
+      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.5; pitch <= 0.5; pitch += 0.05) {
+        o.walker.yaw = yaw; o.walker.pitch = pitch;
+        const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
+        if (h && h.id === id) { aim = { yaw, pitch }; break outer; }
+      }
+      if (!aim) { out[id] = null; continue; }
+      o.walker.yaw = aim.yaw; o.walker.pitch = aim.pitch;
+      note.textContent = "";
+      o.activate(null, true);
+      out[id] = note.textContent.trim();
+    }
+    return out;
+  });
+  const silent = Object.entries(voices).filter(([, said]) => !said).map(([id]) => id);
+  if (silent.length === 0) {
+    ok(`every surface answers a hand: ${Object.values(voices).map((t) => `"${t.slice(0, 34)}..."`).join(", ")}`);
+  } else {
+    fail(`touching ${silent.join(", ")} produced no sentence -- an object that answers nothing is ` +
+      `indistinguishable from one that is not there`);
+  }
+
+  // ... AND THE SENTENCE MUST NOT CONTRADICT THE PICTURE. The floor's reading claims whether a square metre
+  // is in the sun's patch; the claim is only worth making if it is TRUE of the image. Measured from three
+  // poses: the samples it calls "in the patch" are brighter than the ones it calls "in the shade" in every
+  // one, and the gate requires that direction rather than a threshold nobody could justify.
+  const patch = await page.evaluate(async () => {
+    const o = window.__helicity, gl = o.gl, c = o.cache;
+    // THE CLOTH HAS TO BE UP FOR THIS TO BE A TEST AT ALL, and it is not up by the time this runs: the
+    // section above closes the curtain to measure the darkening and never opens it again. Measured
+    // 2026-12-03 -- with the curtain down, `inSunPatch` answered false for every sample, every pose had
+    // `patchN: 0`, the `patchN > 0` filter dropped all three rows, and this printed a PASS of
+    // "spawn 0 vs 32, near 0 vs 35, left 0 vs 42": three poses in which it never once exercised the
+    // branch it exists to check. A gate that passes on zero samples is worse than no gate.
+    o.setCurtain(false);
+    o.invalidate(); o.requestFrame();
+    // The poses are chosen to CONTAIN the patch, not just to look at the floor. `spawn` sees a glancing
+    // sliver; `beam` stands in the shaft, where the sun's footprint is a third of the floor samples.
+    const poses = [["spawn", 0.3, 1.9, 2.487, -0.42], ["near", 0.6, 0.2, 2.487, -0.55],
+                   ["left", -1.4, -0.4, 2.2, -0.5], ["beam", -1.4, 0.8, 2.487, -0.6]];
+    const rows = [];
+    for (const [nm, x, z, yaw, pitch] of poses) {
+      o.walker.x = x; o.walker.z = z; o.walker.yaw = yaw; o.walker.pitch = pitch;
+      o.invalidate(); o.requestFrame(); o.requestFrame();
+      await new Promise((r) => setTimeout(r, 700));
+      const buf = new Uint8Array(c.w * c.h * 4);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
+      gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      let pl = 0, pn = 0, sl = 0, sn = 0;
+      for (let gy = 30; gy < c.h - 30; gy += 30) for (let gx = 30; gx < c.w - 30; gx += 30) {
+        const h = o.pick(gx, gy, c.w, c.h);
+        if (!h || h.id !== "floor") continue;
+        const pt = o.worldPointAt(gx, gy);
+        if (!pt) continue;
+        // a hit past the wall is the yard seen through the window, not this room's floor
+        if (pt[0] < -2.59 || pt[0] > 2.59 || pt[2] < -3.59 || pt[2] > 2.39) continue;
+        const i = ((c.h - 1 - gy) * c.w + gx) * 4;
+        const luma = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+        if (o.inSunPatch(pt)) { pl += luma; pn++; } else { sl += luma; sn++; }
+      }
+      rows.push({ nm, patchN: pn, patchMean: pn ? pl / pn : 0, shadeN: sn, shadeMean: sn ? sl / sn : 0 });
+    }
+    return rows;
+  });
+  // A SAMPLE COUNT IS PART OF THE CLAIM. Without this, the whole block is satisfied by never finding a
+  // sunlit square metre -- which is exactly what it did for one revision (see the note above the poses).
+  const sampled = patch.filter((r) => r.patchN >= 8 && r.shadeN >= 8);
+  const contradictory = sampled.filter((r) => r.patchMean <= r.shadeMean);
+  if (sampled.length === 0) {
+    fail(`the floor's sun-patch reading was never tested: no pose found 8 sunlit and 8 shaded squares ` +
+      `(${patch.map((r) => `${r.nm}: ${r.patchN} sunlit / ${r.shadeN} shaded`).join(", ")}) -- ` +
+      `the sentence is unchecked, or it thinks the room has no sun in it`);
+  } else if (contradictory.length === 0) {
+    ok(`the floor's "in the sun" reading matches the picture: ` +
+       sampled.map((r) => `${r.nm} ${r.patchMean.toFixed(0)} vs ${r.shadeMean.toFixed(0)} ` +
+         `(n=${r.patchN}/${r.shadeN})`).join(", "));
+  } else {
+    fail(`the floor calls squares sunlit that are not brighter than the ones it calls shaded ` +
+      `(${contradictory.map((r) => `${r.nm}: patch ${r.patchMean.toFixed(0)} <= shade ${r.shadeMean.toFixed(0)}`).join("; ")})`);
+  }
+
+  // ... AND THE WORDS MUST SAY SO. The block above proves the READING is true of the picture; it does not
+  // prove the sentence CHANGES when the reading does. A `describeSurface` that dropped its sun branch and
+  // always said "in the shade" would still be a true reading of every shaded square, and would still pass.
+  // So: two squares, one verified sunlit and one verified shaded, must produce two different sentences,
+  // each saying the thing its own reading says.
+  const words = await page.evaluate(() => {
+    const o = window.__helicity, cv = document.getElementById("gl");
+    o.setCurtain(false);
+    o.walker.x = -1.4; o.walker.z = 0.8; o.walker.yaw = 2.487; o.walker.pitch = -0.6;
+    const a = { lit: null, shade: null };
+    for (let gy = 40; gy < cv.height - 40 && !(a.lit && a.shade); gy += 20)
+      for (let gx = 40; gx < cv.width - 40 && !(a.lit && a.shade); gx += 20) {
+        const h = o.pick(gx, gy, cv.width, cv.height);
+        if (!h || h.id !== "floor") continue;
+        const pt = o.worldPointAt(gx, gy);
+        if (!pt) continue;
+        if (pt[0] < -2.59 || pt[0] > 2.59 || pt[2] < -3.59 || pt[2] > 2.39) continue;
+        const said = o.describeSurface(h.id, pt);
+        if (o.inSunPatch(pt) && !a.lit) a.lit = said;
+        if (!o.inSunPatch(pt) && !a.shade) a.shade = said;
+      }
+    return a;
+  });
+  if (!words.lit || !words.shade) {
+    fail(`could not find both a sunlit and a shaded floor square to read ` +
+      `(sunlit: ${words.lit || "none"}, shaded: ${words.shade || "none"})`);
+  } else if (!/in the sun/.test(words.lit) || !/in the shade/.test(words.shade)) {
+    fail(`the floor says the same thing lit and unlit -- "${words.lit}" in the sun, "${words.shade}" in the ` +
+      `shade; the sentence is not reading the patch it claims to read`);
+  } else {
+    ok(`the floor's words follow the patch: "${words.lit}" / "${words.shade}"`);
+  }
+
   // --- THE PANEL MUST CARRY THE BREAKER READ-OUT ----------------------------------------------
   //
   // The fuse box's verb reports "1 breaker thrown, 2 of 6 bars left lit" in words, for a face the HUD panel
