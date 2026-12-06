@@ -145,6 +145,27 @@ completely convincing in a still frame. The denominator is now `ac_capacity_w()`
 part load, 63 % and 26 %. `check-room.mjs` now toggles the curtain and diffs the frame to prove the
 read-out moves, and is shown failing on the old denominator (6 of 6 in both states).
 
+**A bug hunt afterwards found the other half of the same defect.** The lamp's switch worked and the screen
+did not: `uLampOn` was uploaded to the shader but was not in `cacheInvalidated`, so the shade after a click
+re-used the cached picture. Measured through the lamp's own verb with the pose held still, the click flipped
+`lampOn` true -> false, forced **zero** re-shades and changed **zero** pixels; forcing a shade afterwards
+produced 1728 changed pixels. The verb was right and the player saw a frame that never changed.
+
+`check-room` passed throughout, because it cleared `cache.valid` by hand before every measurement -- the
+harness performed the invalidation the product did not. That is the general shape worth remembering: **a test
+that does the setup the code is supposed to do will certify the code's absence of it.** The same hunt found
+`uBusLoad` and `uRoomLight` missing from the same list, `cache.lastSun` aliasing the caller's array instead
+of copying it (so the "did the sun move" test could compare an object to itself), the curtain's button
+still naming its old state after the cloth was clicked open, and no panel row for the breakers at all.
+
+**And one more, found because the hunt broke an artifact nobody expected it to.** The new breaker row was
+added to the panel with a comment mentioning *"left lit" -- a number*. The page's HTML parser accepts a `--`
+inside a comment; XML does not, and `capturePicture()` serialises the panel as XML on its way into the saved
+PNG. The raster threw, the `catch` that exists so a missing overlay never costs you the frame dropped the
+overlay, and **every saved picture lost its instrument panel** while the live page was perfect. `check-hud-capture`
+caught it at once. `check-script-syntax` now rejects a double hyphen in any HTML comment, because the failure is
+silent by design and the check costs nothing.
+
 The lesson is not "a bug in a prop". It is that **a read-out that nothing can disturb is a read-out nobody
 has tested**: the bars were wrong for as long as they existed, and no gate noticed, because no verb ever
 asked the panel a question. Giving a hand access to an instrument is the cheapest test of the instrument.''
