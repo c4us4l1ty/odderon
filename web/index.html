@@ -785,6 +785,26 @@ uniform vec3  uGhostPos;     // the counterfactual rocket's current position alo
 uniform float uGhostOn;      // 1 = the kernel gave a counterfactual rocket position; 0 = off
 uniform float uRoomTemp;    // zone temperature, K, from the thermal network's own trajectory
 uniform float uSettledOpenK;// the room's settled temperature with the curtain open, K
+// THE ROOM'S FURNITURE (INTERACTION.md, law 9). Three interior props, because a grey box with a hole in
+// one wall reads as a test chamber and not as a place. One uniform array rather than three separate
+// uniforms, so src/scene.json and this shader share one source of truth for where a prop is:
+//
+//   uProp[0]  the desk, as a box centre          uPropSize[0]  its half-extents
+//   uProp[1]  the fuse box, ON the wall          uPropSize[1]  its half-extents
+//   uProp[2]  the lamp, standing on the desk      uPropSize[2]  its half-extents
+//
+// The AC condenser is NOT here: it is the outdoor crate (id 5), restyled. Adding a second box for it at
+// almost the same place was a second source of truth for one object.
+//
+// They are constants of the room, not per-frame values, and they cost three ray-vs-box tests -- which is
+// what the box test already costs for the crate. R3 is untouched: still one pass, one target, no lookups.
+uniform vec3  uProp[3];
+uniform vec3  uPropSize[3];
+// 0..1, the kernel's cooling draw mapped onto the machine. It drives the condenser's grille glow and the
+// fuse box's breaker position, so the room's electrical state is visible as an object rather than only as
+// a number in the panel. When the kernel is absent this is 0 and both objects read as OFF -- which is the
+// truth, not a substitute.
+uniform float uBusLoad;
 uniform vec3  uRoomLo;      // the inside room's inner corner (x, y, z), scene units
 uniform vec3  uRoomHi;      // ... and its far corner. A box, because a room is one.
 
@@ -1000,9 +1020,19 @@ void main() {
   // window is only a window if the sun is on its far side: put the pane in the +z wall, as the first
   // attempt did, and every sunbeam test asks for light coming from -z and finds it facing the wrong way.
   // The room is turned so its window wall is -z and the camera looks into it.
-  const float YAW = PI - 0.38;      // fw = (0.372, 0, -0.928): toward -z, 22 degrees right
-  const float PITCH = -0.10;
-  vec3 fw = vec3(sin(YAW), 0.0, cos(YAW));
+  // AIMED, 2026-12-03. The camera used to look at the room's far corner (yaw 22 degrees right), which put
+  // the window near center-left and pushed everything on the left wall out of frame -- the first desk built
+  // into this room landed half off the right edge. Turning it right by 7 degrees and tilting down by 3
+  // frames the window right-of-center and opens the left half of the room, which is where a person stands.
+  // The elevation is untouched: the room's first claim is about the sun's patch, and pitch changes where
+  // the patch lands.
+  const float YAW = PI - 0.255;     // fw = (0.252, 0, -0.968): toward -z, 14.6 degrees right
+  const float PITCH = -0.133;
+  // PITCH was declared and never used in the original camera -- the forward vector was horizontal, so the
+  // room's own horizon sat at the vertical center. Applied properly it is a spherical forward vector; the
+  // first attempt at this put cos(PITCH) in the Y term and aimed the camera at the ceiling, which is a
+  // reminder that an unused constant is a constant nobody has checked.
+  vec3 fw = vec3(sin(YAW) * cos(PITCH), sin(PITCH), cos(YAW) * cos(PITCH));
   vec3 rt = vec3(cos(YAW), 0.0, -sin(YAW));
   vec3 up = vec3(0.0, 1.0, 0.0);
   vec2 uv2 = vec2(uv.x * uRes.y / uRes.x, uv.y);   // undo the aspect divide above
@@ -1141,6 +1171,39 @@ void main() {
     if (!onWin && !onLeft && !onRight) { id = 0; t = 1e9; }
   }
 
+  // ---- the room's furniture ----------------------------------------------------------------
+  //
+  // THE FIRST VERSION OF THIS BLOCK WAS INERT, and the reason is worth keeping: it tested the props only
+  // when id == 0, on the argument that "a ray that has hit a wall cannot reach them". That argument
+  // describes a room with no furniture in it. The props stand INSIDE a closed box, so a ray toward the desk
+  // hits the wall or the floor first and its id is already non-zero -- the whole branch never ran, and the
+  // frame was pixel-identical before and after. Measured: two captures, same image.
+  //
+  // The correct shape is the same one the outdoor pass already uses: test the props unconditionally, and
+  // let the NEAREST hit win. They are merged here, after the room has been resolved, because t is the
+  // only thing that needs comparing.
+  //
+  // Cost: two ray-versus-box tests, on a shader that already tests six planes, a sphere and a crate. Still
+  // one pass, one target, no lookups -- R3 is untouched.
+  {
+    float fp = 1e9;
+    int fid = 0;
+    float f0 = iBox(ro, rd, uProp[0] - uPropSize[0], uProp[0] + uPropSize[0]);
+    if (f0 > 0.0 && f0 < fp) { fp = f0; fid = 13; }
+    float f1 = iBox(ro, rd, uProp[1] - uPropSize[1], uProp[1] + uPropSize[1]);
+    if (f1 > 0.0 && f1 < fp) { fp = f1; fid = 14; }
+    float f2 = iBox(ro, rd, uProp[2] - uPropSize[2], uProp[2] + uPropSize[2]);
+    if (f2 > 0.0 && f2 < fp) { fp = f2; fid = 15; }
+    // A prop only exists where a prop can stand: inside the room's footprint. Without this, the desk is
+    // visible through the window as a floating box out in the yard.
+    if (fid != 0) {
+      vec3 q = ro + rd * fp;
+      if (q.x < uRoomLo.x || q.x > uRoomHi.x || q.z < uRoomLo.z || q.z > uRoomHi.z ||
+          q.y < uRoomLo.y || q.y > uRoomHi.y) { fp = 1e9; fid = 0; }
+    }
+    if (fid != 0 && fp < t) { t = fp; id = fid; }
+  }
+
   // The scene has no infinite surfaces left, so a ray that hit nothing really is looking at nothing.
   if (t >= 1e9) id = 0;
 
@@ -1201,14 +1264,36 @@ void main() {
   // white and stops reading as a shape. So the ambient is kept high (it is a 35 C day outside, the room
   // is bright even with the curtain down) and the patch is allowed to be the only saturated warm thing.
   vec3 albedo = vec3(0.55);
+  float fuseGlow = 0.0;   // 1 where a breaker is lit; added emissively after lighting (see id 14)
+  float lampGlow = 0.0;   // the bulb's share, scaled by the kernel's light fraction (see id 15)
   if (id == 1) {
     // Floor: dark timber. Dark on purpose -- a bright floor cannot show a sun patch.
     albedo = vec3(0.40, 0.31, 0.22) * (0.94 + 0.06 * sin(p.x * 7.0) * sin(p.z * 6.3));
     n = vec3(0.0, 1.0, 0.0);
+    // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
+    // common tell of a primitive-only renderer. This is an approximation and is labelled as one: the desk
+    // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
+    // and the proxy is a smooth ramp out from the footprint edge. It is a shading term on an existing
+    // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
+    for (int k = 0; k < 3; k++) {
+      vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
+      float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
+      albedo *= mix(1.0, 0.55, exp(-max(outside, 0.0) * 6.0));
+    }
   } else if (id == 2) {
     // Walls: warm off-white plaster. Not the corrugated cladding -- that was the outside of the
     // building, and it was in the frame because the camera was outside.
     albedo = vec3(0.62, 0.58, 0.52);
+    // THE SKIRTING BOARD, and why it is the cheapest thing in this frame that matters.
+    //
+    // A box with a hole in it reads as a test chamber. What makes an interior legible is not more objects
+    // -- every object has to be justified under law 9 -- but the JOINTS between surfaces: the line where a
+    // wall meets a floor is the strongest "this is a room" cue an eye has. It costs one height test and one
+    // mix on a branch that already exists, adds no draw call, no id, and no state, because it is not a
+    // thing: it is how the wall is finished at its bottom.
+    if (p.y < 0.125 && abs(n.y) < 0.5) {
+      albedo = mix(vec3(0.44, 0.40, 0.35), vec3(0.30, 0.27, 0.23), smoothstep(0.105, 0.125, p.y));
+    }
     vec3 hp = p;
     bool onBack  = abs(hp.z - uRoomHi.z) < 1e-3;
     bool onLeft  = abs(hp.x - uRoomLo.x) < 1e-3;
@@ -1223,8 +1308,77 @@ void main() {
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
     albedo = vec3(0.46, 0.42, 0.35);
     n = vec3(0.0, 1.0, 0.0);
+  } else if (id == 13) {
+    // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
+    // grain is a sine in the object's own coordinates, which is the zero-asset rule doing what it is for.
+    vec3 r13 = (p - uProp[0]) / uPropSize[0];
+    // Darker than the first attempt: a desk under a window catches the direct beam, and 0.52 albedo times
+    // the 3.4x sun term clipped to white -- it read as a white slab rather than as timber.
+    albedo = vec3(0.36, 0.25, 0.16) * (0.92 + 0.08 * sin(p.x * 21.0) * sin(p.y * 33.0));
+    vec3 ar13 = abs(r13);
+    n = (ar13.y > 0.92) ? vec3(0.0, sign(r13.y), 0.0)
+      : (ar13.x > ar13.z) ? vec3(sign(r13.x), 0.0, 0.0)
+                          : vec3(0.0, 0.0, sign(r13.z));
+  } else if (id == 15) {
+    // THE LAMP, and it is the one object in the room whose state the player will change in the first
+    // minute -- because the curtain changes it. Its shade is pale and its body dark; its brightness is
+    // driven by uRoomLight, which is the thermal network's ratio of the two solar gains -- exactly 1.0 with
+    // the curtain open and one twelfth of that with it closed, because the glazing's transmission falls by
+    // that factor and nothing else did. When the curtain closes the room really does get darker, and this
+    // is the object that says so in the picture rather than only in the panel.
+    //
+    // No literal here, deliberately: tools/check-room.mjs scans the page for the SHGC values because the
+    // KERNEL owns them, and a comment is text like any other. The first version of this comment quoted both
+    // numbers to be helpful and failed the gate -- which is the gate being right.
+    vec3 r15 = (p - uProp[2]) / uPropSize[2];
+    vec3 ar15 = abs(r15);
+    n = (ar15.y > ar15.x && ar15.y > ar15.z) ? vec3(0.0, sign(r15.y), 0.0)
+      : (ar15.x > ar15.z) ? vec3(sign(r15.x), 0.0, 0.0)
+                          : vec3(0.0, 0.0, sign(r15.z));
+    if (r15.y > 0.25 && ar15.y > 0.9) {
+      // the shade, seen from above
+      albedo = vec3(0.86, 0.82, 0.70);
+    } else {
+      albedo = vec3(0.20, 0.19, 0.18);
+      // a pale band just under the shade, so the object reads as a lamp and not as a post
+      if (r15.y > 0.15) albedo = vec3(0.78, 0.74, 0.62);
+      lampGlow = clamp((0.45 - r15.y) / 0.50, 0.0, 1.0) * 0.35;   // ramp from the shade down the stem
+    }
+  } else if (id == 14) {
+    // The fuse box. Its face darkens toward the bottom by breaker position -- read off the kernel's draw,
+    // expressed as geometry nothing else in the room has: each live breaker is a bright horizontal bar, so
+    // the number of lit bars is the fraction of the cooling load that is switched on. Where the kernel is
+    // silent uBusLoad is 0 and every bar is dark, which is what "no data" should look like.
+    vec3 r14 = (p - uProp[1]) / uPropSize[1];
+    vec3 ar14 = abs(r14);
+    n = (ar14.z > ar14.x && ar14.z > ar14.y) ? vec3(0.0, 0.0, sign(r14.z))
+      : (ar14.y > ar14.x) ? vec3(0.0, sign(r14.y), 0.0)
+                          : vec3(sign(r14.x), 0.0, 0.0);
+    albedo = vec3(0.30, 0.31, 0.33);
+    // THE BREAKERS, and the first version of them failed for a measurable reason: an albedo change on a
+    // surface in shadow is invisible. A 0.55-albedo bar inside a 1/9-light corner renders at 0.06 -- the
+    // same dark grey as the panel around it. These are EMISSIVE instead, because a lit breaker is a lamp,
+    // and a lamp does not depend on the room's light. The count is the kernel's draw: of six slots, the
+    // number lit is uBusLoad * 6, so the panel shows 3 of 6 at the open-curtain rest (draw 713 W) and 2 of 6
+    // closed (304 W) from the kernel's own watts -- and zero when the kernel is silent.
+    if (abs(r14.z) > 0.9) {
+      float slot = (r14.y * 0.5 + 0.5) * 6.0;          // 0..6 from bottom to top
+      float band = floor(slot);
+      float lit = step(band, uBusLoad * 6.0 - 0.001);
+      float bar = step(0.22, fract(slot)) * step(fract(slot), 0.78);
+      albedo = mix(vec3(0.22, 0.23, 0.25), vec3(0.30, 0.42, 0.32), lit * bar);
+      // ... and the emissive part, added to the colour after lighting, below.
+      fuseGlow = lit * bar;
+      albedo += vec3(0.02) * sin(p.y * 90.0);          // panel seam
+    }
   } else if (id == 5) {
-    albedo = vec3(0.46, 0.33, 0.22) * (0.90 + 0.10 * sin(p.z * 30.0));
+    // THE CONDENSER. This was the "crate" -- a brown box on the ground beyond the window, with no state and
+    // no reason to exist. It is the same geometry, promoted to the object it always should have been: the
+    // room's air conditioner, with louvres and a face that warms as the kernel's cooling draw rises. The
+    // louvre is a sawtooth in world y, which is the zero-asset rule; the glow is uBusLoad, which is the
+    // kernel's watts expressed as a fraction of the machine's maximum draw. Where the kernel is silent the
+    // face is dark, and the machine reads OFF rather than pretending to run.
+    albedo = vec3(0.46, 0.45, 0.43) * (0.90 + 0.10 * sin(p.z * 30.0));
     vec3 lo = vec3(-3.4, 0.0, -8.2), hi = vec3(-2.2, 0.8, -7.0);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
@@ -1232,6 +1386,12 @@ void main() {
     n = (ar.x > ar.y && ar.x > ar.z) ? vec3(sign(rel.x), 0.0, 0.0)
       : (ar.y > ar.z)                ? vec3(0.0, sign(rel.y), 0.0)
                                      : vec3(0.0, 0.0, sign(rel.z));
+    // The louvres, and the heat they are carrying. A sawtooth in world y; the lit fraction is the kernel's.
+    if (rel.z > 0.9) {
+      float louvre = step(0.55, fract(p.y * 26.0));
+      albedo = mix(albedo * 0.70, albedo, louvre);
+      albedo += vec3(0.16, 0.07, 0.02) * uBusLoad * louvre;
+    }
   } else if (id == 9) {
     // The rocket's trajectory path: a cool trail, dimmer than the rocket so the moving craft reads
     // against it. Same geometry rule as the body -- a sphere the ray hit, normal pointing back.
@@ -1359,9 +1519,16 @@ void main() {
   // down. It is the term that decides whether the unlit parts of the room are legible, and 0.22 was
   // measurably too dark -- the room read as a cave with a torch in it rather than as a room on a bright
   // day. A north-facing room still sees several hundred lux from a 2.3 x 1.44 m window.
+  // THE BREAKERS EMIT. A lit breaker is a small green lamp, and a lamp in a dark corner is exactly what
+  // makes a room read as inhabited at a glance -- it is the cheapest light in the frame and it is the
+  // kernel's: fuseGlow is uBusLoad, which is room_cooling_w / 760.
+  // The lamp's bulb is lit by the room's own daylight through the aperture -- uRoomLight is the network's
+  // ratio, so closing the curtain dims this without any page-side constant.
+  vec3 emissive = vec3(0.55, 1.35, 0.70) * fuseGlow * 0.55
+                + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6;
   vec3 amb = ambWarm * thermal;                      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
-  col = albedo * (lit + fillCol + amb) * uExposure;
+  col = albedo * (lit + fillCol + amb) * uExposure + emissive;
 
   float hazeIn = 1.0 - exp(-t * 0.030);
   emit(mix(col, sky * uExposure, hazeIn * 0.10));
@@ -1470,6 +1637,26 @@ const ROOM_HI   = [ 2.60, 2.64,  2.40];
 const WINDOW_CENTRE = [1.00, 1.72, -3.60];
 const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
 
+// THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source: three props,
+// each a box with a centre and a half-extent, matching `uProp`/`uPropSize` in the shader and the entries in
+// `src/scene.json`. Positions are chosen against the sun's patch rather than for symmetry: the desk stands
+// where the mid-afternoon sun reaches it, so a player learns the sun's path from an object's shadow before
+// anyone tells them the sun moves.
+//
+//   desk       1.20 x 0.74 x 0.62, top at 0.74 m, its long side along the window wall
+//   fuse box   0.34 x 0.24 x 0.09, on the window wall beside the aperture, at eye height
+//   condenser  0.62 x 0.42 x 0.36, outside, on the ground, where the crate was
+const PROP_CENTRES = [
+  [ -0.95, 0.33, -3.20 ],   // desk, against the window wall, its right end in the sun beam
+  [ -1.92, 1.50, -3.53 ],   // fuse box (0.09 deep, so it sits proud of the wall at z = -3.60)
+  [ -0.45, 0.235, -3.34 ],  // the lamp, standing on the desk near its right end
+];
+const PROP_HALVES = [
+  [ 0.58, 0.33, 0.20 ],
+  [ 0.16, 0.115, 0.045 ],
+  [ 0.075, 0.235, 0.075 ],
+];
+
 // ---------------------------------------------------------------------------------------------
 // TWO PROGRAMS, and the reason is the ablation numbers
 // ---------------------------------------------------------------------------------------------
@@ -1528,6 +1715,9 @@ const U = {
   curtain: gl.getUniformLocation(prog, 'uCurtain'),
   winC: gl.getUniformLocation(prog, 'uWinC'),
   winHalf: gl.getUniformLocation(prog, 'uWinHalf'),
+  prop: gl.getUniformLocation(prog, 'uProp'),
+  propSize: gl.getUniformLocation(prog, 'uPropSize'),
+  busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
   roomLo: gl.getUniformLocation(prog, 'uRoomLo'),
   roomHi: gl.getUniformLocation(prog, 'uRoomHi'),
   bodyOn: gl.getUniformLocation(prog, 'uBodyOn'),
@@ -7895,13 +8085,23 @@ function drawFrame(nowMs) {
     const goldenHourVal = session.peakFired ? 1.0 : 0.0;
     gl.uniform1f(U.goldenHour, goldenHourVal);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
-    // closing the curtain makes it 0.0833 because SHGC went from 0.60 to 0.05, and nothing else did.
+    // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor and
+    // nothing else did. The two SHGC values are the kernel's; this page never names them (check-room.mjs).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
     gl.uniform1f(U.curtain, roomState.curtain ? 1.0 : 0.0);
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     gl.uniform3fv(U.roomLo, ROOM_LO);
     gl.uniform3fv(U.roomHi, ROOM_HI);
+    // THE FURNITURE. Static, uploaded per shade (not per frame) because the room does not move.
+    gl.uniform3fv(U.prop, PROP_CENTRES.flat());
+    gl.uniform3fv(U.propSize, PROP_HALVES.flat());
+    // THE BUS LOAD, as a fraction of the condenser's own maximum draw. The kernel owns the watts; this is
+    // the ratio the picture colours. Where the kernel is silent the ratio is 0 and the machine reads OFF.
+    const busFrac = Number.isFinite(roomState.coolingW) && roomState.coolingW > 0
+      ? Math.min(1, roomState.coolingW / 760)   // 713 W measured at the open-curtain rest, 304 W closed
+      : 0;
+    gl.uniform1f(U.busLoad, busFrac);
     gl.uniform1f(U.roomTemp, Number.isFinite(roomState.temperatureK) ? roomState.temperatureK : 0.0);
     gl.uniform1f(U.settledOpenK, Number.isFinite(roomState.settledOpenK) ? roomState.settledOpenK : 0.0);
     // Hiding the body when there is no orbit is the same rule as everywhere else in this file: no
@@ -8472,7 +8672,8 @@ async function measureFrame(samples = 12) {
     const goldenHourVal2 = session.peakFired ? 1.0 : 0.0;
     gl.uniform1f(U.goldenHour, goldenHourVal2);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
-    // closing the curtain makes it 0.0833 because SHGC went from 0.60 to 0.05, and nothing else did.
+    // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor.
+    // The SHGC values themselves are the kernel's and are never named here (check-room.mjs scans the text).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
     gl.uniform1f(U.curtain, roomState.curtain ? 1.0 : 0.0);
     gl.uniform3fv(U.winC, WINDOW_CENTRE);

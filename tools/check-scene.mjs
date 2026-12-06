@@ -76,7 +76,11 @@ const page = readFileSync(resolve(root, "web/index.html"), "utf8");
 function drawnIds(src) {
   const ids = new Set();
   // Every `id = <n>` / `bid = <n>` assignment in the shade function.
-  for (const m of src.matchAll(/\b(?:id|bid)\s*=\s*(\d+)\s*;/g)) ids.add(Number(m[1]));
+  // The id variable has been spelled `id`, `bid` and now `fid`. Rather than chase each rename, accept any
+  // identifier ending in "id" — the point of the parse is to find every numeric id the shader can emit,
+  // not to enforce a naming convention. A rename that hid an id from this check would be exactly the kind
+  // of silent drift the check exists to prevent.
+  for (const m of src.matchAll(/\b(\w*id)\s*=\s*(\d+)\s*;/g)) ids.add(Number(m[2]));
   return ids;
 }
 

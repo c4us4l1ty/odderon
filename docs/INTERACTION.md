@@ -100,10 +100,17 @@ So the honest count for the opening scene:
 
 | Quantity | Count | Evidence |
 | --- | --- | --- |
-| drawn entities in the room shader | **12 ids** (7 planes, a box, a curtain, and 4 objects beyond the window) | `web/index.html`, the shader's `id` ladder 1–12 |
-| of those, player-addressable | **1** — the curtain | the `#curtain` button |
+| drawn entities in the room shader | **15 ids** | `web/index.html`, the shader's `id` ladder 1–15 |
+| of those, player-addressable | **2** — the curtain, the rocket | `#curtain`, `#rocket-launch` |
 | affordances reachable by hand | **0** | three pointer handlers exist; no picking path |
 | gestures from bible §5.2 implemented in the room | **0** of 6 | the visor is a button too (`#visor-flip`) |
+
+**Update, same day.** The room was furnished from 12 ids to 15 after this table was first written: a desk,
+a fuse box and a lamp were added (`INTERACTION.md` §7's named work), together with a skirting board and a
+contact-occlusion term that are *surfaces on existing objects* rather than new ones. The addressable count
+did not move — still 2, still through buttons — and `tools/check-scene.mjs` still reports `picking: NONE`.
+The furniture makes the room a place; it does not make it touchable, and this document must not pretend the
+two are the same thing.
 
 Two conclusions, both already implied by documents that predate this one:
 

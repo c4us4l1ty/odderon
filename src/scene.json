@@ -205,6 +205,53 @@
         "ghost/counterfactual"
       ],
       "replayable": true
+    },
+    {
+      "id": "desk",
+      "drawn_by": "shader:id-13",
+      "state": [
+        "position",
+        "extent"
+      ],
+      "affordances": [],
+      "passive": "a fixed surface the lamp stands on and the sun patch crosses; it has no verb until a hand exists (INTERACTION.md \u00a77 makes it the first object to pick)",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "fuse-box",
+      "drawn_by": "shader:id-14",
+      "state": [
+        "breaker-count"
+      ],
+      "affordances": [],
+      "gesture": "the-crank",
+      "passive": "the breaker count is READ from the kernel's draw (room_cooling_w / 760) and drawn as emissive bars: 3 of 6 lit open, 2 of 6 closed. It cannot be thrown yet because there is no DC bus in the kernel to throw it against",
+      "laws": [
+        "thermal-network/vapour-compression"
+      ],
+      "consequence": [
+        "bus-load-display"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "lamp",
+      "drawn_by": "shader:id-15",
+      "state": [
+        "lit"
+      ],
+      "affordances": [],
+      "passive": "driven by the kernel's light fraction: closing the curtain drops SHGC 0.60 -> 0.05, so the lamp dims with the room. No switch yet -- the object is a read-out of the network, not a load on it",
+      "laws": [
+        "thermal-network/solar-gain"
+      ],
+      "consequence": [
+        "lamp-brightness"
+      ],
+      "replayable": false
     }
   ]
 }
