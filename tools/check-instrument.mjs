@@ -317,6 +317,62 @@ try {
     opened.afterI.instrument === true && opened.afterI.hidden === false,
     `hidden=${opened.afterI.hidden}`,
   );
+  // THE TAB IS THE WAY IN, NOT THE WAY OUT -- AND THE EXIT MUST BE INSIDE THE PANEL.
+  //
+  // The tab used to stay while the panel was open and relabel itself "close". At 390 x 844 that put a 30 px
+  // tab over the first render-scale button, and because the saved picture composites the PANEL and not the
+  // tab, the page and the artifact disagreed about what was on the glass at exactly the width claim 5 is
+  // judged from. Measured before the fix: the word CLOSE covered half of "1.0x". The rule now is that an open
+  // panel carries its own exit, where a capture draws it -- so this asserts both halves, on the real 390 px
+  // phone viewport rather than the check's desktop one.
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+  await page.evaluate(() => window.__helicity.requestFrame());
+  await new Promise((r) => setTimeout(r, 400));
+  const exit = await page.evaluate(async () => {
+    const o = window.__helicity;
+    o.setInstrument(true);
+    // 600 ms: the tab fades OUT on a .22 s transition, and reading it at 350 ms scored `opacity 0.578`,
+    // which is a true statement about a half-faded strip and a false one about what a person sees.
+    await new Promise((r) => setTimeout(r, 600));
+    const tab = document.getElementById("toggle");
+    const close = document.getElementById("hud-close");
+    const panel = document.getElementById("hud").getBoundingClientRect();
+    const t = tab.getBoundingClientRect();
+    const c = close.getBoundingClientRect();
+    const cs = getComputedStyle(tab);
+    // Does the tab paint over any button of the panel? A rectangle test, because "the tab is beside it" is
+    // a claim about pixels and this is the check that exists because a rectangle test was not done.
+    const overButton = [...document.querySelectorAll("#hud button")].some((b) => {
+      const r = b.getBoundingClientRect();
+      return t.width > 0 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    });
+    const inPanel = c.left >= panel.left - 1 && c.right <= panel.right + 1 &&
+      c.top >= panel.top - 1 && c.bottom <= panel.bottom + 1;
+    const before = o.roomState.instrument;
+    close.click();
+    await new Promise((r) => setTimeout(r, 200));
+    const afterClose = o.roomState.instrument;
+    return {
+      tabOpacity: cs.opacity, tabPointer: cs.pointerEvents, tabBox: [Math.round(t.width), Math.round(t.height)],
+      overButton, closeBox: [Math.round(c.width), Math.round(c.height)], inPanel, before, afterClose,
+    };
+  });
+  check(
+    "with the panel open the tab is gone, and nothing paints over a panel button",
+    exit.tabBox[0] === 0 && exit.tabBox[1] === 0 && !exit.overButton,
+    `tab box ${exit.tabBox[0]}x${exit.tabBox[1]} px (opacity ${exit.tabOpacity} / ${exit.tabPointer}), ` +
+      `over a panel button: ${exit.overButton}`,
+  );
+  check(
+    "the panel carries its own way out, inside the panel, and it works",
+    exit.inPanel && exit.closeBox[0] > 8 && exit.before === true && exit.afterClose === false,
+    `close button ${exit.closeBox[0]}x${exit.closeBox[1]} px, inside the panel: ${exit.inPanel}, ` +
+      `open -> ${exit.afterClose}`,
+  );
+  await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 1 });
+  await page.evaluate(() => window.__helicity.setInstrument(true));
+  await new Promise((r) => setTimeout(r, 400));
+
   check(
     "the instrument kept its rows",
     opened.afterI.rows.length >= 40,

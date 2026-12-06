@@ -93,8 +93,27 @@
   }
   body.aware #toggle, #toggle:focus-visible { opacity: .6; pointer-events: auto; }
   body.aware #toggle:hover { opacity: 1; }
-  /* While the instrument is open the tab is the way OUT, so it stays -- and says so. */
-  #hud:not(.hidden) ~ #toggle { opacity: 1; pointer-events: auto; }
+  /* THE TAB IS THE WAY IN, NOT THE WAY OUT.
+     It used to stay while the panel was open and relabel itself "close". At 340 px on a desktop that is a
+     harmless strip on the panel's edge; at phone width the panel is `min(380px, 100vw - 12px)`, so a 30 px
+     tab at `left: 0` sits ON the panel and covered the first render-scale button -- measured on a 390 x 844
+     window, where "1.0x" was half hidden behind the word CLOSE. A person reads that as a missing control,
+     and the saved picture, which composites the panel and not the tab, disagreed with the page about it.
+     With the panel open there is no tab at all: the panel carries its own close button, inside the panel,
+     where an open console can afford one and where a capture already draws it. No tab means the picture and
+     the page agree at every width, and it is the more honest rule -- an affordance that opens something
+     should not also be a second copy of the something's own exit. */
+  /* `display: none`, not `opacity: 0`: at phone width the media query below sets `#toggle` to a 44 px touch
+     target and re-asserts `pointer-events`, and the opaque-but-present version lost that cascade -- measured
+     at 0.578 opacity over the render-scale buttons, which is exactly the collision this rule exists to
+     prevent. An element that must not exist should not be an element with its opacity turned down. */
+  #hud:not(.hidden) ~ #toggle { display: none; }
+  #hud-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  #hud-close {
+    flex: none; width: 26px; height: 22px; line-height: 1; padding: 0; cursor: pointer;
+    background: transparent; border: 1px solid #232a33; border-radius: 4px; color: #7d8b9c; font: inherit;
+  }
+  #hud-close:hover { color: #d7e0ea; border-color: #3a4552; }
   #hud h1 { margin: 0 0 8px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #7d8b9c; font-weight: 600; }
   /* A row is label left, value right. The value had no width of its own and no wrap rule, so a long
      one -- "unavailable: Failed to fetch" -- overran straight into its own label and printed as
@@ -264,12 +283,21 @@
   exactly what this is.</span>
 </div>
 <div id="hud" class="hidden">
-  <h1>Helicity · Block 1 instrument</h1>
+  <!-- THE WAY OUT LIVES INSIDE. R6 made the instrument summonable, and the tab that summons it used to double
+       as its close control, which put a 30 px tab on top of the render-scale buttons at phone width. A panel
+       that can be open has to be able to say how it shuts, and the answer belongs in the panel: one control,
+       in the header, drawn by any capture of it. I, Tab and Escape work as well; this is the one you click.
+       (No double hyphen in this comment, and no named HTML entity in the markup: the panel is serialised as
+       XML to make the saved PNG, and either one drops the whole panel out of every capture, silently.) -->
+  <div id="hud-head">
+    <h1>Helicity · Block 1 instrument</h1>
+    <button id="hud-close" type="button" aria-label="Close instrument">&#215;</button>
+  </div>
   <!-- THE CONTROLS LIVE IN THE PANEL NOW. They were a permanent strip at the bottom-right, which is a second
        thing on the glass at rest and the one `IMPORTANT-2.md` is most explicit about: the room should need no
        caption. They are here, verbatim, as the panel's first block: a signpost you can summon, not a sign
        taped to the window. The block is styled as part of the panel. -->
-  <div id="controls"><span class="k">click the picture</span> to take the pointer &middot; <span class="k">ESC</span> gives it back<br>WASD / arrows to walk &middot; <span class="k">Shift+R</span> to respawn at the window<br><span class="k">I</span> or <span class="k">Tab</span> to close this instrument &middot; move the mouse to find its tab</div>
+  <div id="controls"><span class="k">click the picture</span> to take the pointer &middot; <span class="k">ESC</span> gives it back<br>WASD / arrows to walk &middot; <span class="k">Shift+R</span> to respawn at the window<br><span class="k">I</span>, <span class="k">Tab</span> or the &#215; to close this instrument</div>
   <hr>
 
   <div class="row"><span>frame time</span><span class="big" id="m-frame">—</span></div>
@@ -11945,9 +11973,15 @@ function setInstrument(open) {
   // `aware` keeps the tab reachable for a person who is USING it: closing the panel would otherwise hide the
   // only way back in at the exact moment they were looking at it.
   if (roomState.instrument) noteAware();
-  tab.textContent = roomState.instrument ? 'close' : 'instrument';
+  // THE TAB ONLY EVER SAYS "instrument", because with the panel open there is no tab: it is the way in.
+  tab.textContent = 'instrument';
   tab.setAttribute('aria-expanded', roomState.instrument ? 'true' : 'false');
-  tab.setAttribute('aria-label', roomState.instrument ? 'Close instrument' : 'Open instrument');
+  // Opening moves the focus into the panel, so `Tab` and `Escape` work from where the eye already is; a
+  // keyboard user who opened it should not have to hunt for it.
+  if (roomState.instrument) {
+    const close = $('hud-close');
+    if (close) close.focus({ preventScroll: true });
+  }
   // The panel's own picture is composited into a capture (see `capturePicture`), so opening it changes
   // nothing about what a capture LOOKS like -- but it does change what is on screen, and the renderer has
   // to be told. Under render-on-demand an unpainted change is a change nobody sees.
@@ -11984,6 +12018,8 @@ window.addEventListener('touchstart', noteAware, { passive: true });
 window.addEventListener('keydown', noteAware);
 
 $('toggle').addEventListener('click', () => setInstrument(!roomState.instrument));
+// The panel's own close control -- the way out that is inside the thing it closes.
+$('hud-close').addEventListener('click', () => setInstrument(false));
 
 // `I` and `Tab` open it, `Escape` closes it. `Tab` is prevented only while the panel is SHUT, so keyboard
 // navigation inside an open panel still works normally -- swallowing Tab unconditionally would make the
