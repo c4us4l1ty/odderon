@@ -35,7 +35,7 @@
 //! and `ART-DIRECTION.md` owns them. It describes **where things are and how big**, which is the part a
 //! picture cannot check by looking at itself.
 
-use helicity_dmath::{cosh, is_finite};
+use helicity_dmath::{cosh, fabs, is_finite};
 
 // =============================================================================================
 // The pinned constants
@@ -212,7 +212,7 @@ impl Street {
         }
         let half = span * 0.5;
         // Outside the span there is no wire between these poles.
-        if x.abs() > half {
+        if fabs(x) > half {
             return f64::NAN;
         }
         let f = |a: f64| a * (cosh(half / a) - 1.0) - sag;
@@ -277,7 +277,7 @@ pub fn roof_pitch_slope() -> f64 {
     let theta = ROOF_PITCH_DEG * core::f64::consts::PI / 180.0;
     let c = helicity_dmath::cos(theta);
     let s = helicity_dmath::sin(theta);
-    if c.abs() < 1e-12 {
+    if fabs(c) < 1e-12 {
         f64::NAN
     } else {
         s / c
