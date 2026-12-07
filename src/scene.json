@@ -396,6 +396,25 @@
    "addressed_by_hand": true
   },
   {
+   "id": "visor",
+   "drawn_by": "shader:id-27",
+   "state": [
+    "position"
+   ],
+   "affordances": [
+    "flip"
+   ],
+   "laws": [
+    "visor/two-visors"
+   ],
+   "consequence": [
+    "visor-mode (kernel's visor_mode: annotated down, raw up)"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
    "id": "shelf",
    "drawn_by": "shader:id-21",
    "state": [

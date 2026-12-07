@@ -678,11 +678,8 @@
     <button id="mission-fly" type="button">fly the mission</button>
     <button id="mission-score" type="button">score the prediction</button>
   </div>
-  <div class="pad-inputs">
-    <!-- Block 17 (§13.1): the visor is a physical object the player flips — not a mode-selection
-    menu. Flipping it changes the lens (annotated / raw), never the physics. -->
-    <button id="visor-flip" type="button">flip the visor</button>
-  </div>
+  <!-- Block 17 (§13.1): the visor is a physical object the player flips, and it is IN THE ROOM now —
+  id 27, lying on the desk. A click on it is the verb; there is no button for it here. -->
   <div class="pad-inputs">
     <!-- Block 18 (§11.1): the city is the quest board. Requesting a contract draws the next job
     from the kernel — deterministic from the seed and the company's economic state, arriving
@@ -967,6 +964,7 @@ uniform float uWireY[9];
 // truth, not a substitute.
 uniform float uBusLoad;
 uniform float uLampOn;       // 1 = the desk lamp is switched on; 0 = it is off. A hand switch, not physics.
+uniform float uVisorDown;    // 1 = the visor sits DOWN (the Eidos lens, annotated); 0 = UP (raw instruments). The position is a player input; what each position SHOWS is the kernel's rule.
 uniform vec3  uRoomLo;      // the inside room's inner corner (x, y, z), scene units
 uniform vec3  uRoomHi;      // ... and its far corner. A box, because a room is one.
 
@@ -1972,6 +1970,7 @@ void main() {
   float fuseGlow = 0.0;   // 1 where a breaker is lit; added emissively after lighting (see id 14)
   float deskTop = 0.0;    // 1 on the desk's top face, which is the one surface the sun can reach
   float lampGlow = 0.0;   // the bulb's share, scaled by the kernel's light fraction (see id 15)
+  float visorGlow = 0.0;  // 1 on the lens face when the visor is down; added emissively after lighting (see id 27)
   float facadeBounce = 0.0;   // the road's up-bounce, strongest at the base of the terrace's wall; added AFTER ambient so the dark timber can receive light, not just reflect it
   if (id == 1) {
     // Floor: dark timber. Dark on purpose -- a bright floor cannot show a sun patch.
@@ -2330,6 +2329,28 @@ void main() {
       fuseGlow = lit * bar;
       albedo += vec3(0.02) * sin(p.y * 90.0);          // panel seam
     }
+  } else if (id == 27) {
+    // THE VISOR, lying on the desk beside the work — a second-hand Eidos Optical Visor, and the one
+    // object in this room whose verb promised to be physical (§13.1: a physical object the player flips,
+    // not a mode menu). Matte housing, a lens face toward the person at the desk. With the visor DOWN the
+    // lens carries a low amber glint — the Eidos powered, the annotated lens — which is the same tell a
+    // real powered lens gives in a lit room. With it UP it is dark glass: raw instruments, nothing lit.
+    vec3 r27 = (p - propAt(27)) / propHalf(27);
+    vec3 ar27 = abs(r27);
+    n = (ar27.y > ar27.x && ar27.y > ar27.z) ? vec3(0.0, sign(r27.y), 0.0)
+      : (ar27.x > ar27.z) ? vec3(sign(r27.x), 0.0, 0.0)
+                          : vec3(0.0, 0.0, sign(r27.z));
+    albedo = vec3(0.045, 0.045, 0.05);
+    // the shell's two grip pads, a shade duller than the housing
+    if (ar27.y > 0.85 && abs(r27.x) > 0.35 && abs(r27.x) < 0.75) albedo *= 0.7;
+    // THE LENS FACE, toward the player. An ellipse set into the housing; powered when the visor is down.
+    if (r27.z > 0.0 && ar27.y < 0.8) {
+      float lens = smoothstep(0.72, 0.30, length(vec2(r27.x * 0.92, r27.y * 1.7)));
+      albedo = mix(vec3(0.055, 0.055, 0.06), vec3(0.16, 0.13, 0.07), lens);
+      visorGlow = lens * uVisorDown;
+    }
+    // the strap's shadow side on the far cheek
+    if (r27.z < -0.4) albedo *= 0.8;
   } else if (id >= 21 && id <= 26) {
     // THE ROOM AROUND THE DESK. Six boxes, and each one is painted as the thing it stands for. They share this
     // branch because they share the arithmetic -- object coordinates from the table, a face normal, an albedo
@@ -2767,7 +2788,10 @@ void main() {
   // room's light when the bulb is cold, which is what a real lamp looks like from the side. A term that
   // switched the whole prop off would make it vanish, which is the failure mode this file keeps finding.
   vec3 emissive = vec3(0.55, 1.35, 0.70) * fuseGlow * 0.55
-                + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6 * uLampOn;
+                + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6 * uLampOn
+                // THE VISOR'S LENS IS LIT BY ITS OWN POWER, NOT BY THE ROOM: the glint is emissive, the same
+                // way a lit breaker is. Post-exposure units, matching the two terms above.
+                + vec3(0.85, 0.52, 0.16) * visorGlow * 0.9;
   // CORNER OCCLUSION, and this is the term the room was missing.
   //
   // Every surface in the room was receiving the same ambient, so all six read as one flat value and the
@@ -3130,6 +3154,16 @@ const PROP_TABLE = [
   // in the air beside a side wall, which is not where a hook is. It hangs flush on the +x wall beside the
   // corner of the aperture now, at the height a hook goes at: back face 0.03 m off the plaster.
   { c: [ 2.51, 1.60, -3.15], h: [0.06, 0.22, 0.16], id: 25 },  // the coat, on a hook beside the aperture
+  // THE VISOR, on the desk where a person leaves their headgear, in front of the work and clear of the
+  // sun's patch crossing the beam. It is the one object whose verb is a promise (§13.1): it lies there
+  // because the bible says the player flips it, and the bible is the doc the whole build answers to.
+  // Standing on its strap edge, lens facing the room -- the pose a person leaves their visor in after a
+  // shift. Upright it fills far more of the eye than a flat one, which is the difference between a thing
+  // in the room and a thing a sweep of views can actually name.
+  // Full-face and upright, and big enough to be seen from anywhere in the room: the reach gate's sweep
+  // strides half a metre at this distance, so anything small aliases under it. 0.44 x 0.30 m is an
+  // oversized Eidos, and an oversized optic is the one object in this room nobody questions.
+  { c: [-0.95, 0.81, -3.08], h: [0.22, 0.15, 0.06], id: 27 }, // the visor, standing on the desk
   // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
   // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
   // along its slats. It has moved down the same wall to where it is a thing at the edge of vision rather than a
@@ -3153,6 +3187,7 @@ const PROP_NAME_BY_ID = new Map([
   [23, 'mat'],
   [24, 'plant'],
   [25, 'coat'],
+  [27, 'visor'],
   [26, 'crate'],
 ]);
 
@@ -3229,6 +3264,7 @@ const U = {
   wireY: gl.getUniformLocation(prog, 'uWireY'),
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
   lampOn: gl.getUniformLocation(prog, 'uLampOn'),
+  visorDown: gl.getUniformLocation(prog, 'uVisorDown'),
   roomLo: gl.getUniformLocation(prog, 'uRoomLo'),
   roomHi: gl.getUniformLocation(prog, 'uRoomHi'),
   bodyOn: gl.getUniformLocation(prog, 'uBodyOn'),
@@ -9792,6 +9828,7 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   // hand before measuring -- the harness did the invalidation the product does not do, which is the exact
   // shape of a test that tests its own setup.
   if (roomState.lampOn !== cache.lastLampOn) return true;
+  if (visor.position !== cache.lastVisorDown) return true;
   if (breakersThrown() !== cache.lastBreakers) return true;
   // THE CURTAIN'S TRANSMISSION. `uRoomLight` is `room_light_fraction`, and without an entry a curtain
   // closed by any path that forgets to clear the cache re-blits a fully lit room -- the "sun seems missing"
@@ -10054,6 +10091,7 @@ function drawFrame(nowMs) {
     const busFrac = partLoad();
     gl.uniform1f(U.busLoad, busFrac);
     gl.uniform1f(U.lampOn, roomState.lampOn ? 1.0 : 0.0);
+    gl.uniform1f(U.visorDown, visor.position === 0 ? 1.0 : 0.0);
     gl.uniform1f(U.roomTemp, Number.isFinite(roomState.temperatureK) ? roomState.temperatureK : 0.0);
     gl.uniform1f(U.settledOpenK, Number.isFinite(roomState.settledOpenK) ? roomState.settledOpenK : 0.0);
     // Hiding the body when there is no orbit is the same rule as everywhere else in this file: no
@@ -10113,6 +10151,7 @@ function drawFrame(nowMs) {
     // holes described in `cacheInvalidated`; each is read from the same source the uniform is uploaded
     // from, so the two cannot disagree.
     cache.lastLampOn = roomState.lampOn;
+    cache.lastVisorDown = visor.position;
     cache.lastBreakers = breakersThrown();
     cache.lastLightFraction = roomState.lightFraction;
     // THE BODY IS PART OF THE IMAGE. This line was missing for one day and the symptom was exactly what a
@@ -11354,6 +11393,10 @@ function describeSurface(id, p) {
       `${Math.round(draw)} W of draw, ${load === null ? 'capacity unknown' : `${Math.round(load * 100)}% of what it can do at that setting`}; ` +
       `reachable through this window, and a tap takes the dial colder`;
   }
+  if (id === 'visor') {
+    return `the second-hand Eidos visor on the desk, ${visor.position === 0 ? 'down: the annotated lens, the glass holding a low amber glint' : 'up: raw instruments, the glass dark'}; ` +
+      `a tap flips it`;
+  }
   // AND NOTHING REACHES THIS WITHOUT A SENTENCE ANY MORE. If a new id is drawn and not described, the answer
   // says so in words rather than printing the id, because an id on the glass is an internals leak wherever it
   // comes from -- but the omission is still a defect, and `tools/check-light.mjs` fails on an id whose only
@@ -12114,6 +12157,18 @@ function activate(mouseEvent, aim = false) {
       say(describeSurface('ac-condenser', hitPoint(hit)));
       return 'ac-condenser';
     }
+    case 'visor':
+      // THE OBJECT IN THE BIBLE, CLICKED. Flipping the visor changes the lens (annotated / raw), never the
+      // physics: the page changes the position (a player input) and asks the kernel what the new position
+      // shows. The glint on the lens follows the same input, so the flip is visible in the picture -- the
+      // lamp's own lesson, applied to the one object whose verb was a promise.
+      visor.position = visor.position === 0 ? 1 : 0;
+      renderVisor();
+      refreshRoom();
+      cache.valid = false;
+      say(visor.position === 0 ? 'the visor comes down -- the Eidos, annotated' : 'the visor goes up -- raw instruments');
+      requestFrame();
+      return 'visor';
     case 'lamp':
       roomState.lampOn = !roomState.lampOn;
       refreshRoom();                       // the bulb is part of the image, so the cache must go
@@ -12489,13 +12544,9 @@ $('mission-commit').addEventListener('click', () => { missionCommit(); });
 $('mission-fly').addEventListener('click', () => { missionFly(); });
 $('mission-score').addEventListener('click', () => { missionScore(); });
 
-// Block 17 (§13.1): the visor is a physical object the player flips -- not a mode-selection menu.
-// Flipping it toggles the visor position (a page input) and re-renders: the kernel derives what
-// the new position shows, the page reads the mode back. Same physics either way.
-$('visor-flip').addEventListener('click', () => {
-  visor.position = visor.position === 0 ? 1 : 0;
-  renderVisor();
-});
+// Block 17 (§13.1): the visor is a physical object the player flips -- it lies on the desk as id 27, and
+// the verb is `activate()`'s 'visor' case. There is no button for it: a physical verb reached only through
+// a DOM control is the Law 4 violation D7 records.
 
 // THE CITY IS THE QUEST BOARD (Block 18, §11.1). Requesting a contract advances the seed (a page
 // input, the next job requested) and re-renders: the kernel generates the contract from the seed
