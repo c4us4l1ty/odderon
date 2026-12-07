@@ -388,15 +388,23 @@ try {
   //     hard-coded `yaw -= dx * k` and went on passing after the sign had been fixed.
   const lookCheck = await page.evaluate(async () => {
     const o = window.__helicity, w = o.walker, c = o.cache, gl = o.gl;
-    const buf = new Uint8Array(c.w * c.h * 4);
+    // THE MARKER IS THE STREET, found by the picker, not by a colour test. The first marker anchored on
+    // the sky sliver between the window and the roofline, and it passed for the wrong reason: the blue
+    // pixels it counted were the SLATE ROOF, which rendered blue-grey -- the marker was the defect the
+    // street gate exists to refuse. When the machiya rebuild rendered the roof honestly dark the marker
+    // had nothing left to name (measured 2026-12-07: 3,393 blue pixels at the spawn pose before, 0 after,
+    // the roof's b-r going from +82 to -13), and the look check failed for want of a colour, not because
+    // the camera was wrong. The picker does not care what the palette did: it names the terrace, the
+    // ground and the far plane in every build this check runs on. Every second pixel is enough for a
+    // centroid this coarse.
+    const isStreet = (id) => id === "terrace" || id === "terrace-roof" || id === "street-ground" ||
+      id === "street-poles" || id === "street-wire" || id === "outside-ground";
     const centroid = () => {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
-      gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       let n = 0, sx = 0, sy = 0;
-      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
-        const i = (y * c.w + x) * 4;
-        if (buf[i + 2] > buf[i] + 25 && buf[i + 2] > 120) { n++; sx += x; sy += c.h - y; }
+      for (let y = 0; y < c.h; y += 2) for (let x = 0; x < c.w; x += 2) {
+        const hit = o.pick(x, y, c.w, c.h);
+        const id = hit ? (hit.id === undefined ? hit : hit.id) : null;
+        if (isStreet(id)) { n++; sx += x; sy += c.h - y; }
       }
       return n ? { x: sx / n, y: sy / n, n } : null;
     };
