@@ -1337,7 +1337,7 @@ void emit(vec3 c) {
   // Split tone: cool violet in the shade, warm amber at the top. This is the
   // "cyan sky fill / amber sun" split the reference is built on, applied at the last step
   // so it grades the whole frame uniformly instead of per-light.
-  vec3 shadowTint = vec3(0.925, 0.945, 1.100);
+  vec3 shadowTint = vec3(0.940, 0.955, 1.045);
   vec3 lightTint  = vec3(1.085, 1.005, 0.885);
   c = mix(c * shadowTint, c * lightTint, smoothstep(0.06, 0.94, luma));
   // Lifted black point: film never renders #000, and neither should this.
@@ -1972,6 +1972,7 @@ void main() {
   float fuseGlow = 0.0;   // 1 where a breaker is lit; added emissively after lighting (see id 14)
   float deskTop = 0.0;    // 1 on the desk's top face, which is the one surface the sun can reach
   float lampGlow = 0.0;   // the bulb's share, scaled by the kernel's light fraction (see id 15)
+  float facadeBounce = 0.0;   // the road's up-bounce, strongest at the base of the terrace's wall; added AFTER ambient so the dark timber can receive light, not just reflect it
   if (id == 1) {
     // Floor: dark timber. Dark on purpose -- a bright floor cannot show a sun patch.
     // BOARDS. Each plank is 190 mm wide with a 4 mm shadow gap, and the boards run the length of the room so
@@ -2165,77 +2166,86 @@ void main() {
     // THE TERRACE. Brick, punched windows, a parapet course, tile above the eaves -- and every dimension is a
     // METRE in the world rather than a fraction of the frame.
     //
-    // THIS BRANCH DREW A SLAB OF GREY GLASS THREE TIMES, for three different reasons, and each is worth keeping:
-    //
-    //   1. the tones were inverted, so light render covered the whole visible wall while the brick sat below the
-    //      sill -- and from inside this room everything above the opening's bottom edge is above 1.5 m, so a
-    //      paint change there is invisible;
-    //   2. the windows were a grid in UNIT coordinates -- 1.8 m pitch with a 46 % lit band, a curtain wall;
-    //   3. the window term was anti-aliased with (1 - footprint), which is right for detail that cannot be
-    //      resolved and wrong for an OPENING: at 24 m a pixel is a hand's width, so it deleted half of every
-    //      window and the facade averaged RGB 95,97,104.
-    //
-    // Measured after the third fix, camera at the glass looking up: the wall's own pixels read 83,71,77 -- warm
-    // and dark, a brick face in the street's shadow. What that measurement also showed is that skin colour is
-    // not enough (see below, where the sky's own reflected light is added).
+    // THE HOUSES OPPOSITE ARE MACHIYA NOW -- dark-tiled gables, wattle-and-daub upper storeys, oiled
+    // timber boards below, plaster parapets gone to bargeboards. The layout (metres: 5.4 m houses, eaves at
+    // 5.2, a first floor of shopfront bays) is unchanged from the terrace it replaces; what changes is the
+    // stock the houses are built of, which is what the reference shows and the window delivers all it can of:
+    // 24 m is too far for a lath line, but not for timber posts, plaster, stone plinth and the two kinds of
+    // opening a machiya has (kōshi lattice below, shuttered boards above).
     float fw2 = uStreetDim2.x;
     float house = floor((p.x + fw2 * 6.0) / fw2);
+    float hf = fract((p.x + fw2 * 6.0) / fw2);          // 0..1 across one house front
     float hs = fract(sin(house * 12.9898) * 43758.5453);       // this house's own small variation
     float eaveLine = uStreetDim2.y - uStreetDim2.z * fw2 * 0.5;
-    vec3 brick = mix(vec3(0.46, 0.26, 0.19), vec3(0.58, 0.35, 0.26), hs);
-    // THE ROAD'S BOUNCE IS A LIGHT, NOT A TINT, AND IT IS THE ONLY WARM LIGHT THIS WALL GETS.
-    //
-    // The sun is at (0.590, 0.379, -0.713), which is BEHIND the houses: the frontage's normal is +z and its
-    // n.l is -0.713, so the whole facade is in shadow and the ambient it receives is half sky (blue). That is
-    // correct, and it is why the first version of this wall read RGB 95,93,101 -- all three channels level,
-    // a grey slab -- no matter how many times the brick was repainted redder. The missing term was the one
-    // physical fact of a sunlit street: the ROAD IN FRONT IS IN SUN (n.l = 0.379, so it is the brightest
-    // thing down there), and it throws that light back up onto the wall. A bounce that scales the albedo is
-    // a tint on shadow; a bounce that adds warm light is what the wall is actually lit by, and it is
-    // strongest at the pavement and fades to the eaves.
+    // THE ROAD'S BOUNCE IS A LIGHT, NOT A TINT, AND IT IS THE ONLY WARM LIGHT THIS WALL GETS. (unchanged)
     float bounce = clamp(1.0 - p.y / max(fw2, 1.0), 0.0, 1.0);
-    brick = mix(brick, brick * vec3(1.34, 1.02, 0.78), bounce * bounce * 0.95 + 0.18);
-    // BRICKWORK: 75 mm courses, 215 mm stretchers, faded out where a pixel covers more than a course.
-    vec2 bp = vec2(p.x / 0.215, p.y / 0.075);
-    float course = step(0.5, fract(bp.y)) * 0.10;
-    float head = step(0.5, fract(bp.x + step(0.5, fract(bp.y)) * 0.5)) * 0.08;
-    float brickFade = clamp(fwidth(bp.x) + fwidth(bp.y), 0.0, 1.0);
-    brick *= 1.0 - (course + head) * (1.0 - brickFade);
-    // The parapet's three channels are written out as named constants because the thermal gate scans this
-    // file for literals that mean physics -- SHGC, glazing area, a COP -- and 0.6 is the open SHGC. It
-    // It caught this line and it was right to: a wall's colour and a glass's transmission are the same three
-    // digits, and the way to keep that from looking like a second copy of the physics is to say which is which.
-    const vec3 PARAPET_A = vec3(0.72, 0.68, 0.6);
-    const vec3 PARAPET_B = vec3(0.80, 0.76, 0.67);
-    vec3 parapet = mix(PARAPET_A, PARAPET_B, hs);
-    albedo = (p.y > eaveLine - 0.55) ? parapet : brick;
-    // WINDOWS in metres: 1.9 m along the frontage, 2.6 m between storeys, 0.95 x 1.25 m openings.
+    facadeBounce = bounce * bounce;
+    // UPPER STOREY: wattle-and-daub plaster, warm cream, per-house warmth, trowel noise.
+    vec3 plaster = mix(vec3(0.615, 0.475, 0.325), vec3(0.720, 0.570, 0.420), hs);
+    plaster *= 0.88 + 0.22 * vnoise(vec2(p.x * 1.35 + hs * 9.0, p.y * 1.1));
+    // STORE POSTS at the house boundaries, black umber, full height above the plinth.
+    float dEdge = min(hf, 1.0 - hf) * fw2;
+    float post = 1.0 - smoothstep(0.055, 0.13, dEdge);
+    // GATHERED at the second storey: one mid post per house, softer
+    float dMid = abs(hf - (0.5 + (hs - 0.5) * 0.5)) * fw2;
+    float midPost = (1.0 - smoothstep(0.045, 0.11, dMid)) * step(2.95, p.y);
+    // GROUND FLOOR: vertical oiled boards over a stone plinth.
+    vec3 boards = mix(vec3(0.135, 0.093, 0.055), vec3(0.185, 0.125, 0.075), hs);
+    boards *= 0.85 + 0.28 * vnoise(vec2(p.x * 2.3 + hs * 37.0, p.y * 0.32));
+    boards *= 0.84 + 0.16 * sin(p.x * 24.0 + hs * 19.0);
+    float plinthJ = step(0.5, fract(p.y / 0.28 + 0.25));
+    vec3 stone = vec3(0.105, 0.100, 0.098) * (0.82 + 0.30 * plinthJ);
+    vec3 wall = (p.y < 2.95) ? boards : plaster;
+    wall = mix(wall, wall * vec3(1.34, 1.02, 0.78), bounce * bounce * 0.95 + 0.18);
+    wall = mix(stone, wall, step(0.55, p.y));
+    wall = mix(wall, vec3(0.075, 0.052, 0.032), post * step(0.55, p.y) * 0.90);
+    wall = mix(wall, vec3(0.075, 0.052, 0.032), midPost * 0.70);
+    // BARGEBOARD course above the eaves, near-black umber, per-house tint.
+    vec3 barge = mix(vec3(0.145, 0.100, 0.062), vec3(0.195, 0.138, 0.088), hs);
+    albedo = (p.y > eaveLine - 0.17) ? barge : wall;
+    // OPENINGS in metres: 1.9 m along the frontage, 2.6 m between storeys, 0.95 x 1.25 m bays.
     float wx = (p.x + fw2 * 6.0) / 1.9;
     float wy = (p.y - 1.15) / 2.6;
     float wu = fract(wx), wv = fract(wy);
     float win = step(0.28, wu) * step(wu, 0.78) * step(0.30, wv) * step(wv, 0.78);
     win *= step(p.y, eaveLine - 0.55) * step(0.6, p.y);
     float frame = clamp(step(0.24, wu) * step(wu, 0.82) * step(0.26, wv) * step(wv, 0.82) - win, 0.0, 1.0);
-    // The reveal is a narrow highlight, not a panel: painted 0.62 over the whole frame it put half the wall on
-    // the pale side and the terrace averaged RGB 98,98,105 for the third time.
-    albedo = mix(albedo, vec3(0.72, 0.70, 0.66), frame * 0.28);
-    // GLASS BY DAY IS NOT SKY-COLOURED, IT IS DARK. A window in a shaded facade shows a room: what comes back
-    // out of it is a small fraction of the sky it reflects plus whatever the interior is doing, and the
-    // interior of a house across a street is much darker than the wall. The first version used the sky's own
-    // (0.20, 0.26, 0.33), which is 6:1 blue over red, and at this scale the openings are half the bay -- so
-    // they were dragging the whole terrace's average toward blue: measured, a wall whose brick pixels are
-    // warm (100,81,79) averaged 95,93,101 with its windows included, and the gate's centre column landed on
-    // one of them at 68,80,98. The openings still read as openings; what they no longer do is vote.
-    albedo = mix(albedo, vec3(0.085, 0.095, 0.115), win);
-    albedo = mix(albedo, vec3(0.30, 0.17, 0.13), step(eaveLine, p.y));
+    // THE FRAME DOES NOT OUTLIVE THE OPENING. win is masked to p.y > 0.6 and p.y < eaveLine - 0.55, and the
+    // mask was never applied to the reveal ring -- so wherever the mask zeroed the window, the ring drew as a
+    // SOLID panel: a dark slab hanging over every upper-floor bay and a dashed course along the plinth, both
+    // at the openings' own 1.9 m pitch. Measured on a pixel probe: fy 0.45 -> world y 5.01 (no window exists
+    // there) still painted reveal; fy 0.615 -> p.y 0.1 painted a plinth dash. Same two masks, same line.
+    frame *= step(0.6, p.y) * step(p.y, eaveLine - 0.55);
+    // A timber reveal, darker than the plaster, not painted pale.
+    albedo = mix(albedo, vec3(0.135, 0.095, 0.055), frame * 0.85);
+    // TWO KINDS OF OPENING a machiya has. Below: kōshi lattice -- near-black bay, thin warm verticals and
+    // horizontals. Above: shuttered boards -- oiled timber with a mid rail and a centre stile. Both stay dark:
+    // what comes back through a shaded opening is a sliver of sky plus a dark interior, and the openings must
+    // not drag the wall's hue toward blue (measured, repeatedly, on the brick terrace).
+    float row0 = step(p.y, 3.0);
+    vec3 koshi = vec3(0.060, 0.035, 0.020);
+    float latFade = clamp(fwidth(p.x * 23.0) + fwidth(p.y * 33.0), 0.0, 1.0);
+    float latV = smoothstep(0.90, 0.995, abs(sin(p.x * 23.0 + hs * 11.0)));
+    float latH = smoothstep(0.90, 0.995, abs(sin(p.y * 33.0 + 1.7)));
+    koshi = mix(koshi, vec3(0.125, 0.092, 0.055), max(latV, latH) * (1.0 - latFade) * 0.9);
+    // NOREN on some houses: a pale cloth across the top of the bay with a single dark stroke suggesting
+    // the character -- no text is drawn, the gesture is the sign.
+    float noren = step(0.6, hs) * row0 * step(0.565, wv);
+    vec3 norenC = mix(vec3(0.325, 0.295, 0.225), vec3(0.070, 0.058, 0.042), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    koshi = mix(koshi, norenC, noren * 0.92);
+    vec3 shutter = vec3(0.150, 0.104, 0.060);
+    float rail = smoothstep(0.80, 0.97, abs(sin(p.y * 30.0 + 0.4)));
+    shutter = mix(shutter, vec3(0.072, 0.050, 0.030), rail * 0.85);
+    shutter = mix(shutter, vec3(0.072, 0.050, 0.030), smoothstep(0.045, 0.012, abs(wu - 0.53)) * 0.85);
+    albedo = mix(albedo, mix(shutter, koshi, row0), win);
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 20) {
     // THE ROOF: tiles in courses whose spacing is computed from the pitch the kernel derived the ridge from,
     // so the tile rhythm follows the geometry instead of being a stripe frequency chosen to look busy.
     float course = uStreetDim2.z > 1e-4 ? 0.26 / uStreetDim2.z : 0.30;
     float tiles = fract(p.y / max(course, 0.05) + fract(p.x * 0.7) * 0.5);
-    albedo = mix(vec3(0.26, 0.15, 0.12), vec3(0.34, 0.20, 0.16), smoothstep(0.0, 0.6, tiles));
-    albedo *= 0.82 + 0.18 * vnoise(p.xz * vec2(1.4, 3.0));
+    albedo = mix(vec3(0.175, 0.155, 0.158), vec3(0.240, 0.215, 0.212), smoothstep(0.0, 0.6, tiles));
+    albedo *= 0.80 + 0.20 * vnoise(p.xz * vec2(1.4, 3.0));
     n = vec3(0.0, 0.35, 0.94);
   } else if (id == 18) {
     // A POLE: weathered timber, with the cross-arm's band painted just under the attachment height -- no arm
@@ -2548,6 +2558,12 @@ void main() {
     float upness = n.y * 0.5 + 0.5;
     vec3 ambient = mix(uGroundFill, uSkyFill, upness);
     col = albedo * (sunCol * ndl * 2.1 + ambient * 0.85) * uExposure;
+    // THE ROAD'S BOUNCE IS THE ONLY WARM LIGHT THIS WALL GETS, and a shadowed facade has to RECEIVE it:
+    // sunlit tarmac and stone throw a great deal of light upward, which is why the base of a sunlit street's
+    // shadowed wall is never sky-grey. Baked multiplicatively into the albedo above it only deepens what is
+    // already warm; added here it does what light does. Kept small enough that the machiya stays a dark
+    // timber frontage -- the bounce is a whisper at the base rising to nothing at the eaves.
+    if (facadeBounce > 0.0) col += vec3(1.0, 0.66, 0.36) * facadeBounce * 0.055 * uExposure;
     // Haze over distance: the outside is the far side of the depth cue.
     // THE HAZE SCALE IS A DISTANCE, AND THE STREET IS TWENTY-FOUR METRES OUT. At 0.020 per metre a surface at
     // 24 m is veiled at 38 % of a blue-grey horizon colour, which is enough to take a warm brick wall and paint
@@ -2565,9 +2581,15 @@ void main() {
     // boundary, which is the tell of two geometries rather than one atmosphere. Real horizontal haze
     // takes about a degree to do it, so the last three degrees of ground are pulled toward the horizon
     // colour and the join stops being visible as a join.
-    float toHorizon = clamp(1.0 - abs(rd.y) * 34.0, 0.0, 1.0);
-    vec3 hz = mix(vec3(0.060, 0.400, 0.700), vec3(0.020, 0.260, 0.660), 0.4) * uExposure;
-    col = mix(col, hz, pow(toHorizon, 2.2) * 0.75);
+    float toHorizon = clamp(1.0 - abs(rd.y) * 48.0, 0.0, 1.0);
+    // Desaturated, not the sky's hue: a horizon veil that carries the sky's own blue prints as a stripe across
+    // whatever it crosses (the yard, the building's base, the road). The air at eye level is white-blue, not
+    // azure -- this is the veil with the saturation taken out of it. AND IT ONLY VEILS WHAT IS ACTUALLY FAR:
+    // a veil banded by |rd.y| alone paints 35 % of blue-grey onto everything low in the frame -- the facade's
+    // whole base and the boards went to chalk. Distance is what makes a veil, and the terrace at 24 m gets the
+    // same few per cent as everywhere else; the yard's own horizon still gets its band.
+    vec3 hz = mix(vec3(0.16, 0.22, 0.28), vec3(0.11, 0.16, 0.24), 0.4) * uExposure;
+    col = mix(col, hz, pow(toHorizon, 3.0) * 0.35 * smoothstep(20.0, 90.0, t));
     emit(mix(col, hazeCol, haze * 0.38));
     return;
   }
