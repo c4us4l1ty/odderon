@@ -103,7 +103,7 @@ So the honest count for the opening scene:
 | drawn entities in the room shader | **15 ids** | `web/index.html`, the shader's `id` ladder 1–15 |
 | of those, player-addressable | **2** — the curtain, the rocket | `#curtain`, `#rocket-launch` |
 | affordances reachable by hand | **3** — the curtain, the fuse box, the lamp | `pick()` + `activate()`, measured by `tools/check-walk.mjs` and `tools/check-room.mjs` |
-| gestures from bible §5.2 implemented in the room | **0** of 6 | the visor is a button too (`#visor-flip`) |
+| gestures from bible §5.2 implemented in the room | **1** of 6 | the visor lies on the desk as `shader:id-27`; a tap on it flips the position (`pick()` + `activate()`) |
 
 **Update, same day.** The room was furnished from 12 ids to 15 after this table was first written: a desk,
 a fuse box and a lamp were added (`INTERACTION.md` §7's named work), together with a skirting board and a
