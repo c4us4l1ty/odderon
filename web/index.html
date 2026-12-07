@@ -11821,6 +11821,15 @@ function pick(px, py, w, h) {
   // `check-reach` exists to catch: 0 of 10 000 sampled rays in the aperture returned any street id.
   if (throughHole) {
     const st = streetUniforms();
+    if (st.source === 'unavailable') {
+      // NO MODULE, NO STREET -- and the picker must not name one either. With the kernel absent the shader
+      // falls back to the yard plane (id 4) alone; this block used to run anyway, with the absent sentinel
+      // boxes (kerbNear/frontage at -1e9), so a hand aimed at the fallback frame was told it was looking at
+      // "the road beyond the glass: the verge, the carriageway and the far pavement" -- a sentence about a
+      // place the frame does not contain. The manifest's own name for what IS drawn (id 4) is this one.
+      const tYard = rayPlaneY(o, d, ROOM_LO[1]);
+      if (tYard != null && tYard > 0) take(tYard, 'outside-ground');
+    } else {
     // the terrace and its roof, as the shader draws them: boxes
     const halfW = st.frontageW * st.houses * 0.5;
     take(rayBox(o, d, [0, (ROOM_LO[1] + st.eaves) * 0.5, st.frontage - 3.5],
@@ -11848,6 +11857,7 @@ function pick(px, py, w, h) {
     if (tgr != null && tgr > 0) {
       const q = [o[0] + d[0] * tgr, o[1] + d[1] * tgr, o[2] + d[2] * tgr];
       if (q[2] < st.kerbNear && q[2] > st.frontage - 0.5) take(tgr, 'street-ground');
+    }
     }
   }
 
