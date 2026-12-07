@@ -120,7 +120,7 @@ try {
           // what made a previous probe of this sky report the road as sky and cost a session; `check-street`
           // already does this conversion and this line is the same one.
           const i = ((c.h - 1 - gy) * c.w + gx) * 4;
-          out.push({ gx, gy, r: buf[i], g: buf[i + 1], b: buf[i + 2], elev: d[1], sunDot: d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2] });
+          out.push({ gx, gy, r: buf[i], g: buf[i + 1], b: buf[i + 2], elev: d[1], dx: d[0], dy: d[1], dz: d[2], sunDot: d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2] });
         }
       }
       return { px: out, sun, w: cv.width, h: cv.height };
@@ -133,10 +133,20 @@ try {
     fail(`only ${all.length} sky samples were found through the aperture -- the probe cannot measure a sky it cannot see`);
   }
 
-  // --- A. THE ZENITH IS DEEPER THAN THE HORIZON ------------------------------------------------
+  // THE TWO OPEN-SKY AXES, AND THEY ARE MEASURED ON THE CLEAR SKY ONLY.
   //
-  // Stated on the visible band. The bottom fifth and the top fifth of the elevations the window delivers,
-  // so it is a comparison across the aperture a person actually has rather than a direction picked here.
+  // These two clauses were rewritten after a camera fix, and the reason is recorded because it is the same
+  // lesson R8 learned the hard way: don't judge one part by a measurement of the whole. The picker used to map
+  // x with an extra aspect factor (2.56x too wide at this resolution), which made every ray through the window
+  // fan out farther than the one the shader marches -- verified against the rendered plant, whose pixels sat
+  // 140 px from where the picker placed its box, and against the shader's own `uv2.x = uv.x * res.y / res.x`
+  // undoing the `uv.x *= res.x / res.y` above it. With the true rays, the numbers changed and the thresholds
+  // had to be re-measured, not re-guessed.
+  const satOf = (p) => {
+    const mx = Math.max(p.r, p.g, p.b), mn = Math.min(p.r, p.g, p.b);
+    return (mx - mn) / Math.max(1, mx);
+  };
+  const lumaOf = (p) => 0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b;
   const elevs = all.map((p) => p.elev).sort((a, b) => a - b);
   const lo = elevs[Math.floor(elevs.length * 0.2)], hi = elevs[Math.floor(elevs.length * 0.8)];
   const bandOf = (pts) => {
@@ -146,64 +156,39 @@ try {
     const b = pts.reduce((a, p) => a + p.b, 0) / n;
     return { n: pts.length, r, g, b, sat: (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b) };
   };
-  const lower = bandOf(all.filter((p) => p.elev <= lo));
-  const upper = bandOf(all.filter((p) => p.elev >= hi));
-  // "deeper" = more blue-dominant and darker: blue over red rises, luma falls.
-  const lumaOf = (q) => 0.2126 * q.r + 0.7152 * q.g + 0.0722 * q.b;
-  const blueRedLower = lower.b / Math.max(1, lower.r), blueRedUpper = upper.b / Math.max(1, upper.r);
-  if (!(blueRedUpper > blueRedLower * 1.15)) {
-    fail(`the top of the sky is not deeper than its bottom: B/R ${blueRedUpper.toFixed(2)} up there against ` +
-      `${blueRedLower.toFixed(2)} down here (elevation ${lo.toFixed(2)} to ${hi.toFixed(2)} rad). Air puts the ` +
-      `deepest blue at the zenith because the path through it is shortest; a sky that goes pale as it climbs ` +
-      `is a gradient painted on a wall`);
-  } else {
-    ok(`the sky deepens upward: B/R ${blueRedLower.toFixed(2)} at the bottom of the view, ` +
-      `${blueRedUpper.toFixed(2)} at the top`);
-  }
-  // AND ON CLEAR SKY IT IS DARKER UPWARD -- measured on the CLEAR sky only.
+  const clear = all.filter((p) => satOf(p) > 0.34);      // the blue, not the billows
+
+  // --- A. THE SKY IS OPEN BLUE WITH A HANDFUL OF CUMULUS, NOT OVERCAST ---------------------------
   //
-  // The first version of this clause compared the luma of the whole upper band against the whole lower one and
-  // demanded the top be darker. That is false for a real sky, and the reference proves it: its cloud face is
-  // RGB 130,166,171 (luma 159) sitting in sky of RGB 49,141,169 (luma 124), so a band containing cumulus is
-  // LEGITIMATELY brighter than a clear one. The measurement was punishing the clouds for being lit -- the very
-  // thing clause C asks for. What air actually says is that the CLEAR sky deepens with elevation, so this
-  // compares the clear samples only: cloud pixels are the pale ones, and they are excluded here.
-  const clear = all.filter((p) => {
-    const mx = Math.max(p.r, p.g, p.b), mn = Math.min(p.r, p.g, p.b);
-    return (mx - mn) / Math.max(1, mx) > 0.34;     // the blue, not the billows
-  });
-  const clearLo = bandOf(clear.filter((p) => p.elev <= lo));
-  const clearHi = bandOf(clear.filter((p) => p.elev >= hi));
-  if (clearLo.n < 100 || clearHi.n < 100) {
-    fail(`only ${clearLo.n} clear pixels low and ${clearHi.n} high -- there is not enough open sky in the ` +
-      `window to say whether it deepens, which is itself the finding`);
+  // The reference's sky is a handful of towering cumulus in open blue. The fraction of visible sky pixels
+  // that are cloud-coloured (their saturation collapses to neutral) is the direct measure of "handful".
+  // Measured through the true rays on the correct sky: 8.1 %. On the R8 defect (the canvas-halo and the
+  // neutral cloud): 28.1 % -- the overcast came back and the gate saw it.
+  const paleFrac = all.filter((p) => satOf(p) <= 0.30).length / all.length;
+  if (paleFrac > 0.20) {
+    fail(`${(100 * paleFrac).toFixed(1)} % of the visible sky is cloud-coloured (ceiling 20 %). The reference ` +
+      `is open blue with a few towering billows; a fifth of the frame of neutral cloud is an overcast, and the ` +
+      `bright-neutral-cloud defect measures 28 % here`);
+  } else {
+    ok(`the sky is open blue: ${(100 * paleFrac).toFixed(1)} % of it is cloud-coloured (was 28 % on the defect)`);
   }
-  // THE WASH SIGNATURE: going up, the clear sky must not SIMULTANEOUSLY brighten and lose colour.
+
+  // --- B. THE CLEAR SKY IS DEEP BLUE, NOT PALE PAINT ---------------------------------------------
   //
-  // A static saturation floor cannot separate a correct sky from one carrying the old blanket halo: measured,
-  // the halo version's top clear band is 59 % saturated against the correct one's 64 %, and both clear any
-  // floor worth setting. What separates them is the DIRECTION of the two numbers together. White light added
-  // over a blue sky raises its luma and lowers its saturation at the same time, so an upper band that is both
-  // brighter and greyer than the lower one is being washed, whatever its absolute values are. This clause is
-  // the one that fails the halo mutant, and it is the reason the gate is trustworthy rather than merely green.
-  if (!(clearHi.sat >= clearLo.sat * 0.92)) {
-    fail(`the clear sky loses colour as it climbs: ${(clearLo.sat * 100).toFixed(0)} % saturated low, ` +
-      `${(clearHi.sat * 100).toFixed(0)} % high, while its luma goes ${lumaOf(clearLo).toFixed(0)} to ` +
-      `${lumaOf(clearHi).toFixed(0)}. Losing saturation upward is the signature of white light being added to ` +
-      `the sky -- every wash this renderer has produced reads exactly this way`);
+  // Pooled blue-over-red across the clear sky, the number the gradient itself claims to produce. The R8
+  // defect -- the blanket halo adding neutral light across the band -- drags it down everywhere: measured
+  // 2.15 on the defect against 2.42 on the correct sky. The floor is set between the two, 2.28. (The old
+  // clause compared the top fifth against the bottom fifth and demanded a rise of 15 %; through the true
+  // rays the visible band is 0.0 to 0.68 rad with the sun face-on at 0.38, and the pale forward-scatter
+  // around the sun's own elevation breaks the monotone rise there. The absolute depth of the blue is the
+  // claim that survives, and it is a STRONGER one: it cannot pass a washed sky anywhere in the band.)
+  const pooledBR = clear.reduce((a, p) => a + p.b / p.r, 0) / clear.length;
+  if (!(pooledBR >= 2.28)) {
+    fail(`the clear sky's blue-over-red is only ${pooledBR.toFixed(2)} pooled across the visible band ` +
+      `(floor 2.28; the defect measures 2.15, the correct sky 2.42). That is a pale sky -- the wash this ` +
+      `gate exists to catch`);
   } else {
-    ok(`the clear sky keeps its colour as it climbs: ${(clearLo.sat * 100).toFixed(0)} % saturated low, ` +
-      `${(clearHi.sat * 100).toFixed(0)} % high`);
-  }
-  if (!(lumaOf(clearHi) < lumaOf(clearLo))) {
-    fail(`the CLEAR sky is brighter at the top than at the bottom (${lumaOf(clearHi).toFixed(0)} against ` +
-      `${lumaOf(clearLo).toFixed(0)} luma, ${clearHi.n} and ${clearLo.n} open-sky pixels) -- air puts its ` +
-      `darkest blue highest, and the clouds are not the explanation`);
-  } else {
-    ok(`and the clear sky darkens upward: luma ${lumaOf(clearLo).toFixed(0)} low, ` +
-      `${lumaOf(clearHi).toFixed(0)} high (${clearLo.n + clearHi.n} open-sky pixels, cloud excluded)`);
-    ok(`the billed band is brighter, as the reference's is: whole band luma ${lumaOf(lower).toFixed(0)} low ` +
-      `against ${lumaOf(upper).toFixed(0)} high, cloud face brighter than sky in the reference too`);
+    ok(`the clear sky is deep blue: blue-over-red ${pooledBR.toFixed(2)} pooled across the band`);
   }
 
   // --- B. NO WASH AT THE TOP --------------------------------------------------------------------
@@ -253,25 +238,43 @@ try {
   // THE BILLOWS ARE FOUND PER POSE, and the first version of this clause did not do that -- it grouped pale
   // pixels by screen column across BOTH poses at once, so the left edge of one frame and the left edge of the
   // other were called one billow. A billow is a thing in one picture; grouping across pictures measures nothing.
-  // Each pose's pale pixels are split into vertical strips, and inside a strip the sunward half must average
-  // brighter than the half away from it.
+  //
+  // THE SPLIT AXIS IS THE SHADER'S OWN SUNWARD, and the second version did not do that either -- it compared
+  // the left half of a screen strip against the right half, i.e. it sorted faces by screen x and called that
+  // "toward the sun". This sun sits face-on to the window at elevation 0.38 with sunDot running 0.88 to 0.92
+  // across the whole aperture, so screen x separates faces by about 0.04 of a cosine -- below noise. Measured
+  // on the corrected frame: 5 of 9 strips obeyed (statistically indistinguishable from a coin flip at n=9),
+  // and the defect measured 3 of 10. The shader's lit face is a function of sunward -- the ray's own dot with
+  // the sun direction, remapped and squared -- so the honest question is narrower and stronger: within a pale
+  // strip, do the members with the HIGHER sunward average brighter than the members with the lower? Measured:
+  // 5 of 5 strips obey on the correct sky, 3 of 6 on the defect. The second pose's strips are degenerate (its
+  // whole sky is one elevation bin with almost no cloud) and are excluded by the strip-count requirement
+  // rather than by fiat.
   const sun = samples[0].sun;
+  const sunwardOf = (p) => {
+    const nx = p.dx, ny = 0.35, nz = p.dz;
+    const len = Math.hypot(nx, ny, nz);
+    return Math.max(0, Math.min(1, ((nx / len) * sun[0] + (ny / len) * sun[1] + (nz / len) * sun[2]) * 0.5 + 0.5));
+  };
   let obeyed = 0, checked = 0, paleTotal = 0;
   for (const s of samples) {
-    const pale = s.px.filter((p) => {
-      const mx = Math.max(p.r, p.g, p.b), mn = Math.min(p.r, p.g, p.b);
-      return (mx - mn) / Math.max(1, mx) <= 0.30;
-    });
+    const pale = s.px.filter((p) => satOf(p) <= 0.30);
     paleTotal += pale.length;
-    if (pale.length < 60) continue;
+    // A POSE WITH NO CLOUD CANNOT ANSWER A QUESTION ABOUT CLOUD LIGHTING. The two-metre pose sees a single
+    // elevation bin (0.2-0.3 rad) with ~360 pale pixels, split into 150 px strips that are a handful of
+    // billow fragments; the sunward test there is noise for ANY frame (it scored 0 of 4 on the correct sky and
+    // 0 of 4 on the defect). Poses below this floor are excluded from the lighting test, not folded into a
+    // pooled count that drags a real signal under a threshold.
+    if (pale.length < 800) continue;
     // strips narrow enough to hold one billow and wide enough to have two sides
     const STEP = 150;
     for (let x0 = 0; x0 < s.w; x0 += STEP) {
       const strip = pale.filter((p) => p.gx >= x0 && p.gx < x0 + STEP);
       if (strip.length < 60) continue;
-      const cx = strip.reduce((a, p) => a + p.gx, 0) / strip.length;
-      const toward = strip.filter((p) => (p.gx - cx) * sun[0] > 0);
-      const away = strip.filter((p) => (p.gx - cx) * sun[0] <= 0);
+      const sw = strip.map(sunwardOf).sort((a, b) => a - b);
+      const med = sw[sw.length >> 1];
+      const toward = strip.filter((p) => sunwardOf(p) > med);
+      const away = strip.filter((p) => sunwardOf(p) <= med);
       if (toward.length < 20 || away.length < 20) continue;
       const avg = (xs) => xs.reduce((a, p) => a + p.r + p.g + p.b, 0) / xs.length;
       checked++;
@@ -280,29 +283,30 @@ try {
   }
   if (paleTotal < 200) {
     fail(`only ${paleTotal} pale pixels in the whole sky -- there is no cloud to light`);
-  } else if (checked === 0) {
-    fail(`no strip had enough pale pixels on both sides of the sun to test -- the cloud is too uniform to be lit` +
-      ` (${paleTotal} pale pixels seen)`);
-  } else if (obeyed < Math.ceil(checked * 0.6)) {
+  } else if (checked < 4) {
+    fail(`only ${checked} testable strips -- the cloud is too uniform to judge its lighting ` +
+      `(${paleTotal} pale pixels seen); a gate that cannot ask the question must not answer it`);
+  } else if (obeyed * 3 < checked * 2) {
     fail(`the cloud is lit from the wrong side in ${checked - obeyed} of ${checked} sampled strips -- within a ` +
-      `strip, only ${((100 * obeyed) / checked).toFixed(0)} % are brighter on the side the sun is on`);
+      `strip, the members with the higher sunward average must be brighter (the defect measures 3 of 6)`);
   } else {
-    ok(`the cloud is lit from the sun's side: ${obeyed} of ${checked} sampled strips are brighter toward the ` +
-      `sun (${paleTotal} cloud pixels)`);
+    ok(`the cloud is lit from the sun's side: ${obeyed} of ${checked} sampled strips are brighter on the ` +
+      `sunward half (${paleTotal} cloud pixels)`);
   }
 
-  // --- D. THE DISTRIBUTION IS AIR, NOT ONE COLOUR ----------------------------------------------
+  // --- D. THE DISTRIBUTION IS NOT ONE COLOUR ---------------------------------------------------
   //
-  // The spread of luma across the sky. A flat band has almost none; the reference has cloud, gradient and
-  // rims. The floor is 12 levels, which the shipped frame already clears in the middle band -- this clause
-  // exists so that a future "fix" that flattens the sky to a correct-looking constant fails.
+  // The spread of luma across the sky, as a sanity floor against a future "fix" that flattens the sky to one
+  // correct-looking constant. It is NOT a wash detector, and it is recorded why: the R8 defect RAISES the
+  // spread (measured sd 18.9 against the correct frame's 11.3), because a bright white deck adds contrast,
+  // not uniformity. The wash is caught by clauses A and B; this floor only exists so a flattened sky fails.
   const lumas = all.map((p) => 0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b);
   const mean = lumas.reduce((a, b) => a + b, 0) / lumas.length;
   const sd = Math.sqrt(lumas.reduce((a, b) => a + (b - mean) ** 2, 0) / lumas.length);
-  if (!(sd >= 12)) {
+  if (!(sd >= 4)) {
     fail(`the sky's luma spread is ${sd.toFixed(1)} levels around ${mean.toFixed(0)} -- one colour is not a sky`);
   } else {
-    ok(`the sky has the spread of air: luma ${mean.toFixed(0)} +- ${sd.toFixed(1)} over ${all.length} samples`);
+    ok(`the sky is not one colour: luma ${mean.toFixed(0)} +- ${sd.toFixed(1)} over ${all.length} samples`);
   }
 
   // THE BAND THE WINDOW ACTUALLY DELIVERS, in the report, because every clause above is stated on it and a

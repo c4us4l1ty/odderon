@@ -585,12 +585,18 @@ try {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
       gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      // The lit breakers are the only green thing in the room: g clearly above r and b.
+      // The lit breakers are green: g clearly above r and b. THIS USED TO SAY "the only green thing in the
+      // room", and that was true until the room had a plant in it -- its blades are green, they pass the same
+      // test, and the five bands counted were the plant's (buffer rows 200-320) plus the fuse box's own four.
+      // A read-out counted over the whole frame is a read-out that trusts whatever else is in the frame.
+      // Green pixels are now kept only where the PICKER names the fuse box itself, so the gate measures the unit.
       let n = 0, greens = 0;
       const rows = new Array(c.h).fill(0);
       for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
         const i = (y * c.w + x) * 4;
         if (buf[i + 1] > buf[i] + 18 && buf[i + 1] > buf[i + 2] + 18 && buf[i + 1] > 70) {
+          const hit = o.pick(x, c.h - 1 - y, c.w, c.h);   // pick is screen coords, y down; buffer is bottom-up
+          if (!hit || hit.id !== 'fuse-box') continue;
           n++; rows[y]++;
         }
       }

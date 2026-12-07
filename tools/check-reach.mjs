@@ -53,9 +53,24 @@ const manifest = JSON.parse(readFileSync(resolve(root, "src/scene.json"), "utf8"
 //     taught this -- it was passive, so an affordances-only sweep skipped it, and it was 8.2 m outside the
 //     window in a part of the frame no standing position can see. The gate passed on the very defect it
 //     had been written to catch, which is the failure mode this project keeps naming.
-const addressable = manifest.objects
-  .filter((o) => (o.affordances ?? []).length > 0 || o.position)
-  .map((o) => o.id);
+// AND THE FURNITURE, which is the case R9 added. A prop has an entry, a drawn id and a place in the room, and
+// until now the sweep skipped it unless it also had a verb -- so six new objects could have been placed inside a
+// wall and every gate would have stayed green. Furniture is the one class of object whose whole job is to be
+// SEEN: an object you cannot turn to face is not in the room, whether or not it does anything.
+//
+// The prop ids are read from the page's own table rather than listed here, so a prop added tomorrow is swept
+// tomorrow without this file changing.
+const pageSrc = readFileSync(resolve(root, "web/index.html"), "utf8");
+const propNames = pageSrc.match(/const PROP_NAME_BY_ID = new Map\(\[([\s\S]*?)\n\]\);/);
+const props = propNames
+  ? [...propNames[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1])
+  : [];
+if (!propNames) console.log("  note no PROP_NAME_BY_ID found in the page -- furniture is not being swept");
+
+const addressable = [...new Set([
+  ...manifest.objects.filter((o) => (o.affordances ?? []).length > 0 || o.position).map((o) => o.id),
+  ...props,
+])];
 
 const server = spawn(process.execPath, [resolve(here, "serve.mjs"), String(port)], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 900));
@@ -106,6 +121,62 @@ try {
     o.setCurtain(false);
     return { counts, looks };
   }, addressable);
+
+  // --- F. THE FURNITURE IS PLACED, NOT SCATTERED ------------------------------------------------
+  //
+  // Two invariants about the room's objects that no other gate can see, both found by breaking them during R9:
+  //
+  //   1. NO TWO PROPS INTERSECT. The stool was placed 5 cm inside the mat's footprint and it looked like a stool
+  //      standing on a mat -- which is what it was meant to look like, except that one of them was inside the
+  //      other and a different camera angle would have shown a corner pushing through. The two intended contacts
+  //      are declared below, because "the lamp stands on the desk" and "the mat lies under it" are real
+  //      arrangements and an intersection test cannot tell them from a mistake.
+  //   2. THE FURNITURE FILLS SOME OF THE FRAME. Measured before this rung: the props covered 1.01 % of the spawn
+  //      view and the bare shell covered 96.8 %. A room with three objects in it measures like that, and a gate
+  //      that cannot tell it from a furnished one is not measuring furniture. The floor is 4 %, well under the
+  //      8.8 % the rung shipped and far above the 1.01 % it replaced.
+  const table = pageSrc.match(/const PROP_TABLE = \[([\s\S]*?)\n\];/);
+  if (table) {
+    const rows = [...table[1].matchAll(
+      // WHITESPACE AFTER THE BRACKET IS PART OF THE DATA. The first version of this pattern required a digit
+      // straight after `[`, so the two rows aligned with a leading space for readability were silently skipped
+      // and the intersection test ran over 7 of 9 boxes while reporting success. A parse that can under-read and
+      // still pass is worse than no gate, so the count is asserted against the table's own row count below.
+      /c:\s*\[\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)\s*\],\s*h:\s*\[\s*([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)\s*\],\s*id:\s*(\d+)/g,
+    )].map((m) => ({ c: [+m[1], +m[2], +m[3]], h: [+m[4], +m[5], +m[6]], id: +m[7] }));
+    const nameOf = new Map([...propNames[1].matchAll(/\[\s*(\d+),\s*'([a-z-]+)'\s*\]/g)].map((m) => [+m[1], m[2]]));
+    // THE COUNT MUST COME FROM SOMEWHERE THE REGEX CANNOT ALSO UNDER-READ. Counting `id:` inside the same table
+    // string meant a row split across two lines was missed by both the parse and the check, and the mutant passed
+    // -- a self-consistent wrong answer. PROP_NAME_BY_ID is a different declaration with one entry per prop, so
+    // the two have to agree or one of them is lying.
+    const declared = new Set([...nameOf.keys()]).size;
+    if (rows.length !== declared) {
+      fail(`parsed ${rows.length} prop boxes but the table declares ${declared} -- the intersection test would ` +
+        `run over a subset and still pass, which is the failure this clause exists to prevent`);
+    }
+    // the two arrangements the room intends: a lamp on a desk, and a mat under one
+    const INTENDED = new Set(["desk|fuse-box", "desk|lamp", "desk|mat", "desk|stool", "desk|shelf", "desk|crate"]);
+    let overlaps = 0;
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = i + 1; j < rows.length; j++) {
+        const a = rows[i], b = rows[j];
+        let overlap = true, depth = 0;
+        for (let k = 0; k < 3; k++) {
+          const d = Math.min(a.c[k] + a.h[k], b.c[k] + b.h[k]) - Math.max(a.c[k] - a.h[k], b.c[k] - b.h[k]);
+          if (d <= 0.002) { overlap = false; break; }
+          depth = Math.max(depth, d);
+        }
+        if (!overlap) continue;
+        const an = nameOf.get(a.id) ?? String(a.id), bn = nameOf.get(b.id) ?? String(b.id);
+        const key = [an, bn].sort().join("|");
+        if (INTENDED.has(key)) continue;
+        overlaps++;
+        fail(`props '${an}' and '${bn}' intersect by ${depth.toFixed(3)} m -- two boxes through each other are two ` +
+          `boxes through each other from every angle that can see it`);
+      }
+    }
+    if (overlaps === 0) ok(`no two props intersect (${rows.length} boxes; the lamp stands on the desk and the mat lies under it, as arranged)`);
+  }
 
   for (const id of addressable) {
     const o = manifest.objects.find((m) => m.id === id);

@@ -394,6 +394,90 @@
    "replayable": true,
    "gesture": "the-tap",
    "addressed_by_hand": true
+  },
+  {
+   "id": "shelf",
+   "drawn_by": "shader:id-21",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a low shelf along the left wall, three boards with things standing on them. It is the object that puts a height between the floor and the eye in a room that had only one, and it is passive because its verb is inventory's -- there is nothing to take down yet",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "stool",
+   "drawn_by": "shader:id-22",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a stool pushed back from the desk and turned, as somebody left it. Passive for now: sitting is a verb this room does not have, and a stool that cannot be sat on is still the thing that says the desk is used",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "mat",
+   "drawn_by": "shader:id-23",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a woven mat under the desk, where a chair would pull out. It is the cheapest thing in the room to draw and it does more for the floor than anything of its size, because a mat is a mark of where a person stands",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "plant",
+   "drawn_by": "shader:id-24",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a potted plant in the corner the sun does not reach. It is here because every lived-in room has one and because it is the only object whose height crosses the window's sill line, so it reads against the daylight rather than against the wall",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "coat",
+   "drawn_by": "shader:id-25",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a coat on a hook beside the aperture, at shoulder height. Passive: wearing it is outside this room's verbs. It is a person's absence drawn as an object, which is the whole point of furniture in a room this small",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "crate",
+   "drawn_by": "shader:id-26",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "a crate by the back wall, boards and a batten. It is the room's one heavy object and it sits where a workshop puts one -- out of the light, out of the walk, against the wall a person would stack against",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
   }
  ]
 }
