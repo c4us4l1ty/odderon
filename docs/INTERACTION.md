@@ -103,7 +103,7 @@ So the honest count for the opening scene:
 | drawn entities in the room shader | **15 ids** | `web/index.html`, the shader's `id` ladder 1–15 |
 | of those, player-addressable | **2** — the curtain, the rocket | `#curtain`, `#rocket-launch` |
 | affordances reachable by hand | **3** — the curtain, the fuse box, the lamp | `pick()` + `activate()`, measured by `tools/check-walk.mjs` and `tools/check-room.mjs` |
-| gestures from bible §5.2 implemented in the room | **1** of 6 | the visor lies on the desk as `shader:id-27`; a tap on it flips the position (`pick()` + `activate()`) |
+| gestures from bible §5.2 implemented in the room | **2** of 6 | the visor stands on the desk as `shader:id-27` and the clipboard lies on it as `shader:id-28`; a tap flips the position and a tap reads the checklist (`pick()` + `activate()`). The checklist reading is the page's `sessionClipboard()` path -- the same call the console button makes -- plus the validator's line struck in grease on the paper the player is holding (`uClipStrike`) |
 
 **Update, same day.** The room was furnished from 12 ids to 15 after this table was first written: a desk,
 a fuse box and a lamp were added (`INTERACTION.md` §7's named work), together with a skirting board and a
@@ -190,6 +190,26 @@ knows whether the lock was granted.
 The lesson is not "a bug in a prop". It is that **a read-out that nothing can disturb is a read-out nobody
 has tested**: the bars were wrong for as long as they existed, and no gate noticed, because no verb ever
 asked the panel a question. Giving a hand access to an instrument is the cheapest test of the instrument.''
+
+**Update, the firing-pad pass.** The two rows in the first table of this section that were true when they were
+written are no longer true, and the table above is kept as the record of what the finding *was*. The firing
+pad is now a set of physical objects in the room — two gauges with grease pencils, a chill dial and a purge
+dial on ratchet detents, two cranks, a fill valve, a fire key, a checklist key, the Akashi pull, and the test
+article — reached by the same `pick()` + `activate()` path as the lamp and the fuse box. The page boots with
+nobody's hand in evidence: the pad does **not** fire at load, the checklist panel shows the under-specified
+plan, and the wreck is the player's to cause. The grease-mark refusal fires when the marks are missing, the
+chill dial wraps the nine detents 5…360 s, the fill line reports its own verdict, the fire key lights FIRE LIT
+only after real marks, and the Akashi pull files the entry with a fresh epoch. The instruments are swept by
+`tools/check-reach.mjs` like everything else: the sweep set their sizes (nothing under ~0.19 m survives a
+0.10 rad yaw step from the far wall) and their heights (chest height — the −0.45 rad pitch floor of the sweep
+is also where a control people actually use belongs). Every object in the manifest with an affordance or a
+position is named by the picker somewhere in the swept views; `check-pad` 20/20 and `check-scene` pass.
+
+| Quantity | Count | Evidence |
+| --- | --- | --- |
+| verbs reachable by hand | **every addressable entry** (curtain, fuse-box, lamp, visor, clipboard, vapour-gauge, pressure-gauge, chill-dial, purge-dial, vapour-crank, pressure-crank, fill-valve, fire-key, checklist-key, akashi-pull, test-article) | `pick()` + `activate()`; `check-scene` reports zero affordances addressed by a DOM control (the rocket remains a declared DOM debt, not an in-room verb) |
+| gestures from bible §5.2 present in the room | **3** of 6 — the fill (curtain, per the manifest), the tap (eleven objects), the crank (rocket, fuse-box, chill-dial, purge-dial, vapour-crank, pressure-crank) | `src/scene.json` `gesture` field, enforced by `check-scene` |
+| gestures from bible §5.2 not present | the bleed (pull, wait, push), the bolt (hold + rotate, six detents), the visor gesture (swipe at the brow — the visor object flips by tap, which is the tap, not the brow swipe) | same manifest |
 
 Two conclusions, both already implied by documents that predate this one:
 
