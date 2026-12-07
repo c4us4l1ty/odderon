@@ -235,7 +235,7 @@
     "surface"
    ],
    "affordances": [],
-   "passive": "the sky through the opening: a gradient from a pale horizon to a deep zenith, with the cloud deck painted above it and, when it is up, the orbiting body crossing. It is the largest thing the room can see and the only one a hand can never reach.",
+   "passive": "the wall at your back, lath and plaster, flat and never in the sun; it exists as its own surface so the shader's span sweep can tell it from the window wall -- the picker names it 'walls', and a hand on it reads the room-copy of the same sentence",
    "laws": [
     "graphics/analytical-surface"
    ],

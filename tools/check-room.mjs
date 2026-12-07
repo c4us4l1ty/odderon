@@ -641,32 +641,72 @@ try {
   // ceiling and the floor. `activate()` ended in a bare `default: return hit.id`.
   //
   // A silent object and a missing object look identical to a player, so "it returns its name" is not a
-  // standard this can pass. Every surface a hand can reach must produce a SENTENCE.
+  // standard this can pass. Every surface a hand can reach must produce a SENTENCE -- and the sweep is the
+  // frame's own inventory, not a hand-picked list of four: whatever id the picker returns anywhere on screen
+  // gets a crosshair click, and it must answer with a sentence or a state change. The four named ids pass
+  // today; so do the eleven others the room can name, which the old sweep never asked.
+  const priorState = await page.evaluate(() => {
+    const o = window.__helicity;
+    return { curtain: o.roomState.curtain, lamp: o.roomState.lampOn, breakers: o.breakersThrown(),
+             setK: o.thermostat.setK };
+  });
   const voices = await page.evaluate(async () => {
     const o = window.__helicity, cv = document.getElementById("gl");
     const note = document.getElementById("note");
+    const snap = () => ({ curtain: o.roomState.curtain, lamp: o.roomState.lampOn,
+                          breakers: o.breakersThrown(), setK: o.thermostat.setK });
+    const ids = new Set();
+    for (let y = 0; y < cv.height; y += 8) for (let x = 0; x < cv.width; x += 8) {
+      const h = o.pick(x, y, cv.width, cv.height);
+      if (h) ids.add(h.id);
+    }
     const out = {};
-    for (const id of ["desk", "ceiling", "floor", "walls"]) {
+    for (const id of [...ids].sort()) {
       let aim = null;
-      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.5; pitch <= 0.5; pitch += 0.05) {
+      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.6; pitch <= 0.6; pitch += 0.05) {
         o.walker.yaw = yaw; o.walker.pitch = pitch;
         const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
         if (h && h.id === id) { aim = { yaw, pitch }; break outer; }
       }
-      if (!aim) { out[id] = null; continue; }
+      if (!aim) { out[id] = { said: null, stateChange: false, aimable: false }; continue; }
       o.walker.yaw = aim.yaw; o.walker.pitch = aim.pitch;
       note.textContent = "";
-      o.activate(null, true);
-      out[id] = note.textContent.trim();
+      const s0 = snap();
+      o.activate(null, true);                       // the crosshair click, exactly as a player's is
+      const s1 = snap();
+      const stateChange = JSON.stringify(s0) !== JSON.stringify(s1);
+      // THE FALL-THROUGH IS NOT A SENTENCE. A note that reads "a surface this room has not found words for"
+      // is the exact defect this sweep exists for, printed by the code path built to contain it; a gate that
+      // counted it as an answer would pass on the hole it was written to catch. check-light holds the same
+      // line for the same reason.
+      const raw = note.textContent.trim();
+      const said = raw.startsWith("a surface this room has not found words for") ? null : (raw || null);
+      out[id] = { said, stateChange, aimable: true };
     }
     return out;
   });
-  const silent = Object.entries(voices).filter(([, said]) => !said).map(([id]) => id);
-  if (silent.length === 0) {
-    ok(`every surface answers a hand: ${Object.values(voices).map((t) => `"${t.slice(0, 34)}..."`).join(", ")}`);
+  // PUT THE ROOM BACK: the verbs moved it, and the sections after this one measure the room as they find
+  // it. The curtain and the dial resume their exact prior values; the lamp and the breakers too.
+  await page.evaluate((b) => {
+    const o = window.__helicity;
+    o.setCurtain(b.curtain);
+    o.roomState.lampOn = b.lamp;
+    o.setBreakers(b.breakers);
+    o.setThermostat(b.setK);
+    o.invalidate(); o.requestFrame();
+  }, priorState);
+  const aimable = Object.entries(voices).filter(([, v]) => v.aimable);
+  const unaimable = Object.entries(voices).filter(([, v]) => !v.aimable).map(([id]) => id);
+  const mute = aimable.filter(([, v]) => !v.said && !v.stateChange).map(([id]) => id);
+  if (mute.length === 0 && unaimable.length === 0) {
+    const tally = aimable.map(([id, v]) => `${id}: ${v.said ? "sentence" : "verb"}`).join(", ");
+    ok(`every surface a hand can reach answers: ${tally}`);
+  } else if (mute.length) {
+    fail(`clicking ${mute.join(", ")} produced no sentence and no state change -- an object that ` +
+      `answers nothing is indistinguishable from one that is not there`);
   } else {
-    fail(`touching ${silent.join(", ")} produced no sentence -- an object that answers nothing is ` +
-      `indistinguishable from one that is not there`);
+    fail(`the frame names ${unaimable.join(", ")} but no standing pose can aim at it -- ` +
+      `an affordance that cannot be touched is not one`);
   }
 
   // ... AND THE SENTENCE MUST NOT CONTRADICT THE PICTURE. The floor's reading claims whether a square metre

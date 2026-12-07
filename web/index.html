@@ -11188,6 +11188,10 @@ function describeSurface(id, p) {
   }
   if (id === 'ceiling') return `lath and plaster over head, never in the sun; ${temp}`;
   if (id === 'walls') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
+  // The back wall is its own surface in the shader (id 7) but the picker names every room wall 'walls', so
+  // no hand can land here today; the sentence exists so the id is not a hole in the fall-through the day a
+  // pick table starts producing it.
+  if (id === 'back-wall') return `the wall at your back, plaster over lath, flat and never in the sun; ${temp}`;
   if (id === 'desk') return `a work bench on its own legs${inSunPatch(p) ? ', its top in the beam' : ', its top in the shade'}; ${temp}`;
   // WHAT A HAND IS TOLD WHEN IT TOUCHES A THING, for every surface the picker can name.
   //
