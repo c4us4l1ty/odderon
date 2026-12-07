@@ -11859,11 +11859,20 @@ function pick(px, py, w, h) {
       const q = [o[0] + d[0] * tw, o[1] + d[1] * tw, o[2] + d[2] * tw];
       if (wireAt(st, q[0], q[1])) take(tw, 'street-wire');
     }
-    // the verge, the road and the pavement: one plane, anywhere beyond the wall and in front of the houses
+    // the verge, the road and the pavement: one plane. THE SHADER PAINTS IT sid 16 EVERYWHERE PAST THE
+    // KERB -- its acceptance (`q.z <= uStreet.z || (q.z < uStreet.x && q.z > uStreet.z - 30.0)`) is every
+    // z < kerbNear -- and paints the strip between the wall and the kerb (which sid 16 refuses) as id 4.
+    // The first version of this take stopped at `frontage - 0.5`, so the far ground beyond the houses --
+    // which IS visible through the aperture from the far side of the room: rays exiting the right edge from
+    // the left wall reach |x| > halfW at the terrace's depth, clear the houses, and land on the ground past
+    // them (measured: a 3-pixel sliver at this direction, the ray hitting y = 0 at z = -46..-184) -- was
+    // drawn by the shader as street-ground and named SKY by the picker, 36 samples of it. The lower bound
+    // never occluded anything; it just refused to name pavement the frame contains.
     const tgr = rayPlaneY(o, d, ROOM_LO[1]);
     if (tgr != null && tgr > 0) {
       const q = [o[0] + d[0] * tgr, o[1] + d[1] * tgr, o[2] + d[2] * tgr];
-      if (q[2] < st.kerbNear && q[2] > st.frontage - 0.5) take(tgr, 'street-ground');
+      if (q[2] < st.kerbNear) take(tgr, 'street-ground');    // sid 16, everywhere past the kerb
+      else take(tgr, 'outside-ground');                       // id 4: the near verge, which sid 16 refuses
     }
     }
   }
