@@ -106,7 +106,11 @@ try {
       const r = el.getBoundingClientRect();
       return {
         display: cs.display,
-        visible: cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0.02 &&
+        // AT REST, THE ZERO IS THE CLAIM. The fade ends at exactly 0 (2.6 s of settle is an order of magnitude
+        // past the 0.22 s transition), so a button at ANY non-zero opacity is on the glass -- 0.015 is a
+        // whisper to a person and a composited layer to the machine, and the previous 0.02 cut called it
+        // absent. Shown: with opacity 0.015 pinned inline on #toggle, the old gate printed "0 drawn".
+        visible: cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0 &&
           r.width > 0 && r.height > 0,
         rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       };
