@@ -84,11 +84,33 @@ let failed = 0;
 const ok = (m) => console.log(`  ok   ${m}`);
 const fail = (m) => { console.log(`  FAIL ${m}`); failed++; };
 
+// THE CONDENSER'S BOX IS DECLARED TWICE, ONCE PER SIDE OF THE GLASS. The shader carries its own literal
+// corners (GLSL cannot read a JS constant) and the page carries `AC_BOX`; a divergent pair is a unit drawn
+// on the wall and picked somewhere else, which is the exact defect R1 and the picker fix both turned up.
+// Two declarations of one physical box are one box too many, so the gate's first clause is that they agree.
+const glsl = pageSrc.match(/iBox\(ro, rd, vec3\(([\d.]+),\s*([\d.]+),\s*(-?[\d.]+)\), vec3\(([\d.]+),\s*([\d.]+),\s*(-?[\d.]+)\)\)/);
+const ac = pageSrc.match(/const AC_BOX = \{ centre: \[([\d.,\s-]+)\], half: \[([\d.,\s-]+)\] \};/);
+if (!glsl || !ac) {
+  fail("the condenser's box could not be found in both the shader and the picker's AC_BOX -- the parse broke, or one of them moved");
+} else {
+  const gl = glsl.slice(1).map(Number);
+  const centre = ac[1].split(",").map(Number);
+  const half = ac[2].split(",").map(Number);
+  const want = [centre[0] - half[0], centre[1] - half[1], centre[2] - half[2],
+                centre[0] + half[0], centre[1] + half[1], centre[2] + half[2]];
+  const got = [gl[0], gl[1], gl[2], gl[3], gl[4], gl[5]];
+  if (got.some((v, i) => Math.abs(v - want[i]) > 1e-6)) {
+    fail(`the condenser is drawn at corners [${[gl[0],gl[1],gl[2]]}]..[${[gl[3],gl[4],gl[5]]}] but picked at [${want.slice(0,3)}]..[${want.slice(3)}] -- the drawn box and the picked box have drifted apart`);
+  } else {
+    ok(`the drawn and picked boxes of the condenser agree to the bit (corners [${want.slice(0,3)}]..[${want.slice(3)}])`);
+  }
+}
+
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 900, height: 620 });
   await page.setCacheEnabled(false);
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 1800));
 
   const seen = await page.evaluate(async (ids) => {

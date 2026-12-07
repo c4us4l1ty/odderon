@@ -197,7 +197,7 @@ try {
     headless: true,
   });
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeout: 90000 });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0", timeout: 90000 });
   await new Promise((r) => setTimeout(r, 2500));
 
   const open = await page.evaluate(() => ({
@@ -641,32 +641,72 @@ try {
   // ceiling and the floor. `activate()` ended in a bare `default: return hit.id`.
   //
   // A silent object and a missing object look identical to a player, so "it returns its name" is not a
-  // standard this can pass. Every surface a hand can reach must produce a SENTENCE.
+  // standard this can pass. Every surface a hand can reach must produce a SENTENCE -- and the sweep is the
+  // frame's own inventory, not a hand-picked list of four: whatever id the picker returns anywhere on screen
+  // gets a crosshair click, and it must answer with a sentence or a state change. The four named ids pass
+  // today; so do the eleven others the room can name, which the old sweep never asked.
+  const priorState = await page.evaluate(() => {
+    const o = window.__helicity;
+    return { curtain: o.roomState.curtain, lamp: o.roomState.lampOn, breakers: o.breakersThrown(),
+             setK: o.thermostat.setK };
+  });
   const voices = await page.evaluate(async () => {
     const o = window.__helicity, cv = document.getElementById("gl");
     const note = document.getElementById("note");
+    const snap = () => ({ curtain: o.roomState.curtain, lamp: o.roomState.lampOn,
+                          breakers: o.breakersThrown(), setK: o.thermostat.setK });
+    const ids = new Set();
+    for (let y = 0; y < cv.height; y += 8) for (let x = 0; x < cv.width; x += 8) {
+      const h = o.pick(x, y, cv.width, cv.height);
+      if (h) ids.add(h.id);
+    }
     const out = {};
-    for (const id of ["desk", "ceiling", "floor", "walls"]) {
+    for (const id of [...ids].sort()) {
       let aim = null;
-      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.5; pitch <= 0.5; pitch += 0.05) {
+      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.6; pitch <= 0.6; pitch += 0.05) {
         o.walker.yaw = yaw; o.walker.pitch = pitch;
         const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
         if (h && h.id === id) { aim = { yaw, pitch }; break outer; }
       }
-      if (!aim) { out[id] = null; continue; }
+      if (!aim) { out[id] = { said: null, stateChange: false, aimable: false }; continue; }
       o.walker.yaw = aim.yaw; o.walker.pitch = aim.pitch;
       note.textContent = "";
-      o.activate(null, true);
-      out[id] = note.textContent.trim();
+      const s0 = snap();
+      o.activate(null, true);                       // the crosshair click, exactly as a player's is
+      const s1 = snap();
+      const stateChange = JSON.stringify(s0) !== JSON.stringify(s1);
+      // THE FALL-THROUGH IS NOT A SENTENCE. A note that reads "a surface this room has not found words for"
+      // is the exact defect this sweep exists for, printed by the code path built to contain it; a gate that
+      // counted it as an answer would pass on the hole it was written to catch. check-light holds the same
+      // line for the same reason.
+      const raw = note.textContent.trim();
+      const said = raw.startsWith("a surface this room has not found words for") ? null : (raw || null);
+      out[id] = { said, stateChange, aimable: true };
     }
     return out;
   });
-  const silent = Object.entries(voices).filter(([, said]) => !said).map(([id]) => id);
-  if (silent.length === 0) {
-    ok(`every surface answers a hand: ${Object.values(voices).map((t) => `"${t.slice(0, 34)}..."`).join(", ")}`);
+  // PUT THE ROOM BACK: the verbs moved it, and the sections after this one measure the room as they find
+  // it. The curtain and the dial resume their exact prior values; the lamp and the breakers too.
+  await page.evaluate((b) => {
+    const o = window.__helicity;
+    o.setCurtain(b.curtain);
+    o.roomState.lampOn = b.lamp;
+    o.setBreakers(b.breakers);
+    o.setThermostat(b.setK);
+    o.invalidate(); o.requestFrame();
+  }, priorState);
+  const aimable = Object.entries(voices).filter(([, v]) => v.aimable);
+  const unaimable = Object.entries(voices).filter(([, v]) => !v.aimable).map(([id]) => id);
+  const mute = aimable.filter(([, v]) => !v.said && !v.stateChange).map(([id]) => id);
+  if (mute.length === 0 && unaimable.length === 0) {
+    const tally = aimable.map(([id, v]) => `${id}: ${v.said ? "sentence" : "verb"}`).join(", ");
+    ok(`every surface a hand can reach answers: ${tally}`);
+  } else if (mute.length) {
+    fail(`clicking ${mute.join(", ")} produced no sentence and no state change -- an object that ` +
+      `answers nothing is indistinguishable from one that is not there`);
   } else {
-    fail(`touching ${silent.join(", ")} produced no sentence -- an object that answers nothing is ` +
-      `indistinguishable from one that is not there`);
+    fail(`the frame names ${unaimable.join(", ")} but no standing pose can aim at it -- ` +
+      `an affordance that cannot be touched is not one`);
   }
 
   // ... AND THE SENTENCE MUST NOT CONTRADICT THE PICTURE. The floor's reading claims whether a square metre
@@ -914,10 +954,11 @@ try {
     o.setBreakers(0);
     const pl0 = o.partLoad();
     const aimed = aim("fuse-box");
+    const note = document.getElementById("note");
     o.activate(null, true);
-    const pl1 = o.partLoad();
+    const pl1 = o.partLoad(); const say1 = note.textContent;
     o.activate(null, true);
-    const pl2 = o.partLoad();
+    const pl2 = o.partLoad(); const say2 = note.textContent;
     const thrown = o.roomState.breakersThrown;
     o.setBreakers(0);
     return { dbg: { lastLampOnAtEnd: o.cache.lastLampOn, lampOnAtEnd: o.roomState.lampOn,
@@ -925,7 +966,7 @@ try {
              recorded, lampOnAfterDirect: o.roomState.lampOn,
              lampDiff, aimed, aimedLamp, lampRet, shadesForTheClick: shadesFromTheVerb,
              shadesFromThePredicate, lampDiffDirect,
-             pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w() };
+             pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w(), say1, say2 };
   });
 
   if (verbs.lampDiff > 400) {
@@ -969,6 +1010,19 @@ try {
   } else if (verbs.thrown === 2 && verbs.pl1 < verbs.pl0 && verbs.pl2 < verbs.pl1) {
     ok(`each click throws a breaker: part load ${verbs.pl0.toFixed(2)} -> ${verbs.pl1.toFixed(2)} -> ` +
        `${verbs.pl2.toFixed(2)} (${verbs.thrown} thrown, cast against ${Math.round(verbs.cap)} W)`);
+    // THE SENTENCE NAMES THE NUMBER ON THE GLASS. The verb used to subtract the thrown breakers a second
+    // time (partLoad() having already removed their sixth each), so at two thrown it said "0 of 6 bars"
+    // over a face drawing 2. The words, the bars and the panel row are one quantity now.
+    const strip = (t) => { const m = t.match(/(\d+)\s+of\s+6/); return m ? +m[1] : null; };
+    const sayLit1 = strip(verbs.say1), sayLit2 = strip(verbs.say2);
+    const bars = (v) => { const w = v * 6 - 0.001; return w < 0 ? 0 : Math.min(6, Math.floor(w) + 1); };   // the glass's own rule
+    if (sayLit1 === bars(verbs.pl1) && sayLit2 === bars(verbs.pl2)) {
+      ok(`the sentence names the number on the glass: "${verbs.say1.trim()}" / "${verbs.say2.trim()}"`);
+    } else {
+      fail(`the sentence does not name the number on the glass: said "${verbs.say1}" and "${verbs.say2}", ` +
+        `face lit ${bars(verbs.pl1)} and ${bars(verbs.pl2)} -- the words double-subtract ` +
+        `the thrown breakers`);
+    }
   } else {
     fail(`clicking the fuse box ${verbs.thrown} breaker(s), part load ${verbs.pl0.toFixed(2)} -> ` +
       `${verbs.pl2.toFixed(2)} -- the verb is not moving the load`);

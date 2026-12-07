@@ -583,6 +583,12 @@ jobs:
       # it (the count stays even); asking Node to parse the script does.
       - name: the page's module script parses
         run: node tools/check-script-syntax.mjs
+      # EVERY SURFACE THE SHADER CAN ASSIGN HAS A SHADER BRANCH. The albedo ladder fell open once
+      # already: id 7, the back wall, was assigned by the wall tests and painted by the ladder's final
+      # `else` -- the orbiting body -- while the picker reported walls. Static on purpose, next to the
+      # syntax gate: the two ids live in one file and the check is a text comparison.
+      - name: the shader paints every surface it assigns
+        run: node tools/check-shader-ids.mjs
       # THE ORBIT STUB GATE. `web/index.html` drew its satellite with a local Kepler solver for the whole
       # life of the file, labelled as a stand-in in three separate comments, and no check noticed -- every
       # check asked whether the page rendered, and the stand-in rendered perfectly. A comment describing
@@ -961,6 +967,16 @@ jobs:
       # that the shader compiles, that the page renders, and that it stops drawing when idle.
       - name: shell instrument (render-on-demand + claim 1 + claim 3)
         run: bash ci/annotate.sh "shell instrument" bash -c "node tools/unpack-chromium.mjs && node tools/check-shell.mjs"
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+      # THE CALENDAR IS NOT A TEST INPUT. The gates' thresholds were tuned against the December the room
+      # was built in, and `web/index.html` evaluates its ephemeris at Date.now() -- so a June solstice moved
+      # the beam, dropped the 6:1 range clause to 3.5:1 on an unmodified build, and would have reddened CI on
+      # a healthy tree. The gates now pin `?sun=` to 2026-12-03T12:00:00Z and this check is the guard on the
+      # guard: the pin is the pin, the solstices differ, bitwise-equal across loads, garbage is ignored, the
+      # no-parameter path is the live clock, and setSunOverride works without a reload. No wasm needed.
+      - name: the sun is the date it is pinned to (and players still get the live clock)
+        run: bash ci/annotate.sh "test sun" bash -c "node tools/unpack-chromium.mjs && node tools/check-sun.mjs"
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
       # `tools/check-cache.mjs` is the standing test for the temporal cache, and it was not in CI. It

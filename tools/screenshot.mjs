@@ -77,7 +77,7 @@ async function startServer(serverPort) {
 const ownServer = !has("url");
 const serverPort = Number(flag("port", 8080));
 const server = ownServer ? await startServer(serverPort) : null;
-const target = ownServer ? `http://127.0.0.1:${serverPort}/` : url;
+const target = ownServer ? `http://127.0.0.1:${serverPort}/?sun=2026-12-03T12:00:00Z` : url;
 
 const { default: puppeteer } = await import("puppeteer-core");
 const { default: chromium } = await import("@sparticuz/chromium");

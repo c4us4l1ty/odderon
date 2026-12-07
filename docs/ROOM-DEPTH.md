@@ -178,8 +178,9 @@ compared to it (8 dimensions, exact); the street hangs off the wall and is 20.2 
 pitch over half the frontage; the wire holds 5.5 m at mid-span, *sags below its own chord* at the quarter-span,
 and is symmetric to the bit; the aperture names every part of the street through the page's own picker
 (terrace 21 021, street-ground 63 355, street-poles 9 038, street-wire 981); the ground is under the houses,
-measured in metres from the picker's hits; the terrace reads as brick — **median** RGB 104,85,83 over 9 485
-pixels, 60 % of them warmer in red than blue — rather than a slab of glass; and with the module hidden the
+measured in metres from the picker's hits; the terrace reads as brick — **median** RGB 103,85,83 over 14 220
+pixels, 60 % of them warmer in red than blue — rather than a slab of glass (measured at the gate's pinned
+sun, 2026-12-03T12:00Z; the count moves with the frame, the hue does not); and with the module hidden the
 street is absent (frontage −1e9, wire NaN) and the window is a yard again, which is what no-substitute means.
 
 The median is the point: two earlier versions of that probe read a single pixel the picker called `terrace`,
@@ -295,7 +296,9 @@ not by a square-on cosine that goes to zero exactly where the wall is parallel t
 1. *Adding light everywhere made the room flatter.* A flat gain on the form factor took the near wall 85 → 87.5
    and the far wall 63.8 → 70.2: the room got brighter and the **ratio fell**, 1.33 → 1.25. Light added
    everywhere is the ambient with more arithmetic. What had to grow was the *difference*, which meant the
-   ambient coming down (1.34 → 0.86) so the window's light could be the difference.
+   ambient coming down (1.34 → 0.86 on the way; the shipped constants are lower still — **0.70 with the
+   kernel live, 1.85 as the no-kernel floor** — see `ambFull` in the shader) so the window's light could be
+   the difference.
 2. *The far wall was pinned at 64 no matter what the window did* — it moved by tenths while the term meant to
    light it changed by a factor of four. That is what an ambient-dominated surface looks like, and it is why
    the fix is a balance rather than a brightness.

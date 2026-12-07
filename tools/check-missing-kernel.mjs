@@ -114,7 +114,7 @@ try {
     headless: true,
   });
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeout: 90000 });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0", timeout: 90000 });
   await new Promise((r) => setTimeout(r, 2200));
 
   const seen = await page.evaluate(() => {
@@ -211,6 +211,27 @@ try {
   check("the banner names a remedy", /fetch:wasm/.test(seen.text), "");
   check("the room row says the kernel was not built", /kernel not built/.test(seen.solar), seen.solar);
   check("the curtain row does not claim a state", /unknown/.test(seen.curtain), seen.curtain);
+
+  // THE FALLBACK FRAME SHOWS THE YARD, AND THE PICKER MUST NOT NAME A STREET IN IT. With the kernel absent
+  // the shader draws the yard plane alone (id 4), so a ray through the aperture is a ray into grass -- and
+  // the picker used to run the street block anyway, with the absent sentinel boxes at t = 1e9, answering
+  // "terrace" and "street-ground" over a frame that contained neither: a hand aimed at the fallback frame
+  // was told it was looking at the road. The manifest's name for the yard exists for exactly this case.
+  const fallbackPick = await page.evaluate(() => {
+    const o = window.__helicity, cv = document.getElementById("gl");
+    const ids = [];
+    for (const f of [0.30, 0.36, 0.42, 0.48, 0.54]) {
+      const h = o.pick(Math.round(cv.width * 0.52), Math.round(cv.height * f), cv.width, cv.height);
+      ids.push(h ? h.id : "(none)");
+    }
+    return ids;
+  });
+  check(
+    "the fallback frame's picks name the yard, not a street the frame does not contain",
+    !fallbackPick.some((id) => id && id.startsWith("street") || id === "terrace" || id === "terrace-roof")
+      && fallbackPick.includes("outside-ground"),
+    `picks: ${fallbackPick.join(", ")}`,
+  );
 
   await page.close();
 } catch (e) {

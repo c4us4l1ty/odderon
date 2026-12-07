@@ -50,7 +50,7 @@ let baseUrl = urlArg > -1 ? process.argv[urlArg + 1] : null;
 
 if (!baseUrl) {
   const port = 8099;
-  baseUrl = `http://127.0.0.1:${port}/`;
+  baseUrl = `http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`;
   server = spawn(process.execPath, [resolve(here, "serve.mjs"), String(port)], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 900));
 }

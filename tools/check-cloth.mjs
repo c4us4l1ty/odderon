@@ -72,7 +72,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 700 });
   await page.setCacheEnabled(false);
-  await page.goto(`http://127.0.0.1:${port}/?bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 2200));
 
   // --- A. THE ENDS ARE THE TOGGLE'S ENDS ------------------------------------------------------
@@ -266,6 +266,26 @@ try {
       `${asked.kLight} / ${asked.kDraw.toFixed(1)} W -- the page is not reporting what it asked`);
   } else {
     ok(`... and reports it back: ${asked.light.toFixed(4)} light, ${asked.draw.toFixed(1)} W at 37% drawn`);
+  }
+
+  // --- B.1 THE SENTENCE SAYS THE TRUE FRACTION ------------------------------------------------
+  //
+  // `describeSurface('curtain')` read `roomState.curtain` -- the derived BOOLEAN (drawn >= half) --
+  // and used it as if it were the fraction, so a cloth 60% down said "100% down" whenever the
+  // boolean was true. The words must name the same number the shader paints with, from the one resolver.
+  const sent = await page.evaluate(() => {
+    const o = window.__helicity;
+    const read = () => o.describeSurface("curtain", { x: 0, y: 1.2, z: -3.5 });
+    o.setCurtainFraction(0); const open = read();
+    o.setCurtainFraction(0.6); const part = read();
+    o.setCurtainFraction(1); const shut = read();
+    o.setCurtainFraction(0);
+    return { open, part, shut };
+  });
+  if (/drawn back to the top/.test(sent.open) && /60% down/.test(sent.part) && /all the way down/.test(sent.shut)) {
+    ok(`the curtain sentence names the true fraction: "${sent.open.trim()}" / "${sent.part.trim()}" / "${sent.shut.trim()}"`);
+  } else {
+    fail(`the curtain sentence does not name the true fraction: "${sent.open}" / "${sent.part}" / "${sent.shut}"`);
   }
 
   // --- C. THE PICTURE IS THE CLOTH, NOT A TINT ------------------------------------------------

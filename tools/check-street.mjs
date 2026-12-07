@@ -86,7 +86,7 @@ async function open() {
   await page.setViewport({ width: 1200, height: 800 });
   await page.setCacheEnabled(false);
   page.on("pageerror", (e) => fail(`the page threw: ${String(e).slice(0, 200)}`));
-  await page.goto(`http://127.0.0.1:${port}/?bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 2400));
   return page;
 }
@@ -339,8 +339,8 @@ try {
       // Two earlier versions of this probe were wrong in two different ways: the first read 44 % of the frame's
       // height, which is sky; the second read the first pixel the picker called 'terrace', which is a coin flip
       // between brick and GLAZING -- and at 24 m the openings are half a bay, so it kept landing on a window and
-      // reporting a grey-blue wall. Measured on the shipped frame: the terrace's own pixels have a median of
-      // RGB 105,87,88 (warm) and a mean of 97,89,95, while a quarter of them are glass at 68,80,98.
+      // reporting a grey-blue wall. Measured on the shipped frame at the gate's pinned sun (2026-12-03T12:00Z):
+      // the terrace's own pixels have a median of RGB 103,85,83 over 14,220 samples, 60 % of them warm.
       //
       // What is checked is the MEDIAN, because it is the value a wall has and the glass does not: a facade whose
       // brick is warm passes whatever fraction of it is windows, and a facade painted grey fails however few
@@ -393,6 +393,50 @@ try {
   } else {
     fail(`${place.deadRay} of ${place.rows} rays across the aperture came back with no id at all — ` +
       `the picker is declining to measure part of the view, and a pixel that answers nothing is not a place`);
+  }
+
+  // --- R5d. THE GROUND PAST THE HOUSES IS NAMED, NOT "SKY" ------------------------------------------
+  //
+  // Rays exiting the aperture's far corner from the far side of the room reach |x| beyond the terrace's
+  // half-width at the houses' depth (the pane's far edge is 1.15 m off centre but the eye can stand 2.3 m
+  // to the other side of it: lateral slope 0.81 m per metre, 20 m+ at the houses' 24 m), so they clear the
+  // houses entirely and land on the ground past them. The shader paints that ground as sid 16 -- its
+  // acceptance is q.z <= frontage || band, both met by every z < kerbNear -- while the picker used to stop
+  // the street-ground take at frontage - 0.5 and answer "sky": over a pixel of haze-washed pavement, 102 of
+  // 23 909 beyond-kerb ground rays read sky from this exact pose (measured 2026-12-03, RGB 99-166 with the
+  // sky above reading 76,148,174 and the condenser below reading 102,104,112). The lower bound occluded
+  // nothing; it just refused to name pavement the frame contains.
+  const far = await page.evaluate(async () => {
+    const o = window.__helicity, gl = o.gl, c = o.cache;
+    o.setCurtainFraction(0);
+    Object.assign(o.walker, { x: -2.3, z: 1.9, yaw: Math.PI - 0.255 - 0.35, pitch: -0.10 });
+    o.invalidate(); o.requestFrame(); o.requestFrame();
+    await new Promise((r) => setTimeout(r, 700));
+    const st = o.streetUniforms();
+    let groundRays = 0, skyOnGround = 0, worst = null;
+    for (let gy = 0; gy < c.h; gy += 2) for (let gx = 0; gx < c.w; gx += 2) {
+      const { o: ro, d } = o.pickRay(gx, gy, c.w, c.h);
+      const t0 = (0 - ro[1]) / d[1];
+      if (!(t0 > 0)) continue;
+      if (ro[2] + d[2] * t0 >= st.kerbNear) continue;   // the ground hit must be past the kerb
+      const h = o.pick(gx, gy, c.w, c.h);
+      groundRays++;
+      if (!h || h.id === "sky") {
+        skyOnGround++;
+        if (!worst) worst = { gx, gy, z: +(ro[2] + d[2] * t0).toFixed(1) };
+      }
+    }
+    return { groundRays, skyOnGround, worst };
+  });
+  if (far.groundRays < 20) {
+    fail(`the far-ground probe found only ${far.groundRays} beyond-kerb ground rays in the frame -- ` +
+      `the pose no longer sees past the houses, and the pin is vacuous rather than green`);
+  } else if (far.skyOnGround) {
+    fail(`${far.skyOnGround} of ${far.groundRays} beyond-kerb ground rays read sky (first at ` +
+      `${far.worst.gx},${far.worst.gy}, ground z = ${far.worst.z} m) -- the picker names open sky over ` +
+      `pavement the shader paints as street-ground`);
+  } else {
+    ok(`the ground past the houses is named, not sky: ${far.groundRays} beyond-kerb ground rays, 0 over open sky`);
   }
   // --- R5c. THE GROUND IS UNDER THE HOUSES, measured in metres -------------------------------------
   //

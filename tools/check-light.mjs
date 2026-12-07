@@ -167,7 +167,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 
-  await page.goto(`http://127.0.0.1:${port}/?bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await page.waitForFunction(() => (window.__helicity?.bench?.framesDrawn ?? 0) > 0, { timeout: 60000 });
   // The settle rule every gate in this repository has had to learn: "the counter stopped" is not "nothing is
   // armed". One frame still queued lands between the two readbacks and reads as a lighting change.
@@ -209,6 +209,30 @@ try {
     `every surface the frame can name answers in a sentence, not an id (${reads.surfaces} distinct)`,
     reads.surfaces > 5 && reads.leaks.length === 0,
     reads.leaks.length ? `leaked: ${reads.leaks.join("; ")}` : "no id reaches the glass",
+  );
+
+  // --- THE SENTENCE IS ABOUT THE PLACE THE HAND LANDED -----------------------------------------
+  //
+  // `hitPoint()` used to march the CENTRE ray with the clicked hit's `t`, so every off-centre click got a
+  // sentence about the crosshair's spot: the plant at screen-left was read for the middle of the room. The
+  // picker returns where its ray landed; the words must follow the click, not the centre line. Pinned by
+  // picking a known off-centre pixel and requiring the returned point to be the hit's own point.
+  const hp = await page.evaluate(() => {
+    const o = window.__helicity, cv = document.getElementById("gl");
+    const samples = [];
+    for (const [gx, gy] of [[Math.round(cv.width * 0.88), Math.round(cv.height * 0.86)],
+                            [Math.round(cv.width * 0.12), Math.round(cv.height * 0.18)]]) {
+      const h = o.pick(gx, gy, cv.width, cv.height);
+      if (!h) continue;
+      samples.push({ id: h.id, hit: h.point, named: o.hitPoint(h) });
+    }
+    return samples;
+  });
+  const bad = hp.filter(({ hit, named }) => !named || named.some((v, i) => Math.abs(v - hit[i]) > 1e-6));
+  check(
+    "hitPoint names the place the click landed, not the crosshair",
+    hp.length >= 2 && bad.length === 0,
+    bad.length ? `off-centre points drifted: ${bad.map(b => b.id).join(", ")}` : `${hp.length} off-centre picks name their own points`,
   );
 
   const open = await page.evaluate(measure);

@@ -183,6 +183,25 @@ for (const o of manifest.objects) {
     fail("R2", `'${id}' both has an affordance and claims to be passive; pick one`);
   }
 
+}
+
+// THE SAME SENTENCE TWICE IS A SENTENCE ABOUT THE WRONG OBJECT. `sky` and `back-wall` carried the identical
+// passive text, word for word, for as long as the diagonal survived review -- the back wall was photographed
+// as the sky it sat behind and no table noticed. Textual duplication is cheap to check and impossible to
+// excuse twice; normalize trailing punctuation and whitespace and compare.
+const seenPassive = new Map();
+for (const o of manifest.objects) {
+  const p = (o.passive ?? "").trim().replace(/[.\s]+$/g, "");
+  if (!p) continue;
+  if (seenPassive.has(p)) {
+    fail("R2", `'${o.id}' repeats the passive text of '${seenPassive.get(p)}' word for word -- a copy-pasted sentence describes the wrong object`);
+  } else {
+    seenPassive.set(p, o.id);
+  }
+}
+for (const o of manifest.objects) {
+  const aff = Array.isArray(o.affordances) ? o.affordances : [];
+
   for (const a of aff) {
     if (o.gesture && !GESTURES.includes(o.gesture)) {
       fail("R3", `'${id}' uses gesture '${o.gesture}', which is not one of the six`);
