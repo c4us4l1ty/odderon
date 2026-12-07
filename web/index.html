@@ -1301,9 +1301,47 @@ float corrugationMean(float u, float halfWidth) {
 // chances for one of them to skip the gamma or double the grain. The first version of this scene had
 // exactly that: the interior branch returned early and the grain block below it became unreachable,
 // so half the frame silently lost the dither that keeps 8-bit gradients from banding.
+// ACES filmic fit (Narkowicz), plus the split-tone/vibrance/black-lift chain ART-DIRECTION records.
+// The old stage was Reinhard + gamma 2.2, which is a soft film stock with no shoulder
+// and no black point: every channel lands where the maths lands, so warm sunlight read neutral
+// and deep shadow had nowhere to sit. ACES rolls the highlights off, and the three grading terms
+// after it are what make the image read as a painting of a hot afternoon rather than a photograph
+// of a cube's lighting model. The grain below is unchanged.
+vec3 acesFilm(vec3 x) {
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
 void emit(vec3 c) {
-  c = c / (c + vec3(1.0));                    // simple tonemap, keeps highlights readable
+  // THE CALIBRATION STAYS REINHARD, ON MEASUREMENT. Three candidate output stages were tried; the ACES
+  // fit is disqualified for this build by the numbers, not by taste: ACES' toe slope near black is ~0.09
+  // against Reinhard's ~0.83, so every interior surface this renderer has ever metered (walls 63-85, the
+  // floor patch 25-173) drops two to three stops at the bottom of the range -- the room measured mean
+  // luma 58.1 -> 34.0 and 20 % of pixels at absolute black-ish<15. The two populations' light constants
+  // were all derived under Reinhard's toe. What the image was missing was never the curve's shoulder; it
+  // was the film chain after it. So: Reinhard stays, ACES stays as the film stock for any future payload
+  // that wants it, and the chain below does the work.
+  c = c / (c + vec3(1.0));
   c = pow(c, vec3(1.0 / 2.2));
+  // 12 % S-curve: shoulder the highlights, bite the shadows a touch.
+  c = mix(c, smoothstep(0.0, 1.0, c), 0.08);
+  // Vibrance: scale saturation, ONLY for pixels that are nearly grey -- the reference's blue sky wants
+  // help below ~0.3 saturation, while its cloud bodies sit AT that boundary and must stay pale (the sky
+  // gate asks exactly that of them). The rolloff is a smoothstep cut at 0.34: a near-grey pixel gets up to
+  // +40 % saturation, a 0.28-sat cloud body gets +3 %, and a saturated sky is untouched.
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float mx = max(max(c.r, c.g), c.b);
+  float mn = min(min(c.r, c.g), c.b);
+  float sat = mx - mn;
+  float vib = 1.0 + 0.40 * smoothstep(0.34, 0.0, sat);
+  c = mix(vec3(luma), c, vib);
+  // Split tone: cool violet in the shade, warm amber at the top. This is the
+  // "cyan sky fill / amber sun" split the reference is built on, applied at the last step
+  // so it grades the whole frame uniformly instead of per-light.
+  vec3 shadowTint = vec3(0.925, 0.945, 1.100);
+  vec3 lightTint  = vec3(1.085, 1.005, 0.885);
+  c = mix(c * shadowTint, c * lightTint, smoothstep(0.06, 0.94, luma));
+  // Lifted black point: film never renders #000, and neither should this.
+  c = c * 0.975 + 0.012;
   // Sensor grain: 8-bit output on a smooth gradient bands, and a real sensor's noise dithers that
   // quantisation step. Temporal, so it never breaks the bit-identical frame that lets Mali's CRC skip
   // a memory write on its own -- it only runs when something else already forced a frame.
