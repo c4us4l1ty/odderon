@@ -178,8 +178,9 @@ compared to it (8 dimensions, exact); the street hangs off the wall and is 20.2 
 pitch over half the frontage; the wire holds 5.5 m at mid-span, *sags below its own chord* at the quarter-span,
 and is symmetric to the bit; the aperture names every part of the street through the page's own picker
 (terrace 21 021, street-ground 63 355, street-poles 9 038, street-wire 981); the ground is under the houses,
-measured in metres from the picker's hits; the terrace reads as brick — **median** RGB 104,85,83 over 9 485
-pixels, 60 % of them warmer in red than blue — rather than a slab of glass; and with the module hidden the
+measured in metres from the picker's hits; the terrace reads as brick — **median** RGB 103,85,83 over 14 220
+pixels, 60 % of them warmer in red than blue — rather than a slab of glass (measured at the gate's pinned
+sun, 2026-12-03T12:00Z; the count moves with the frame, the hue does not); and with the module hidden the
 street is absent (frontage −1e9, wire NaN) and the window is a yard again, which is what no-substitute means.
 
 The median is the point: two earlier versions of that probe read a single pixel the picker called `terrace`,

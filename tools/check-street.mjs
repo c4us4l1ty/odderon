@@ -339,8 +339,8 @@ try {
       // Two earlier versions of this probe were wrong in two different ways: the first read 44 % of the frame's
       // height, which is sky; the second read the first pixel the picker called 'terrace', which is a coin flip
       // between brick and GLAZING -- and at 24 m the openings are half a bay, so it kept landing on a window and
-      // reporting a grey-blue wall. Measured on the shipped frame: the terrace's own pixels have a median of
-      // RGB 105,87,88 (warm) and a mean of 97,89,95, while a quarter of them are glass at 68,80,98.
+      // reporting a grey-blue wall. Measured on the shipped frame at the gate's pinned sun (2026-12-03T12:00Z):
+      // the terrace's own pixels have a median of RGB 103,85,83 over 14,220 samples, 60 % of them warm.
       //
       // What is checked is the MEDIAN, because it is the value a wall has and the glass does not: a facade whose
       // brick is warm passes whatever fraction of it is windows, and a facade painted grey fails however few
