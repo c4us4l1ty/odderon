@@ -27,7 +27,7 @@ Screenshots taken 2026-12-03 from the spawn, and from a step to the right (`arti
 | **the window** | an opening onto a street full of objects | ~~a bright rectangle onto an empty grey plane with a hard horizon~~ — **R5**: a street, 20.2 m deep, with a catenary over it |
 | **the sky** | towering cumulus with lit rims, deep cyan at the zenith | ~~a flat band with one soft white smear~~ — **R8**: clear sky 64 % saturated at the top of the view (RGB 60,133,168), deepening 1.34:1 to 2.45:1 blue-over-red upward, cloud lit on its sunward face |
 | **the AC** | a box with a fan grille and louvres **on the outside wall, in view** | a small block on the yard, only visible if you walk to the far side of the room |
-| **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | a desk, a lamp, a fuse box |
+| **furniture** | izakaya counter, lanterns, menu boards, a balcony, potted plants | ~~a desk, a lamp, a fuse box~~ — **R9**: a shelf, a stool, a mat, a plant, a coat and a crate standing where a person leaves things; props cover 5.4 % of the spawn view against 1.0 % before |
 | **the frame itself** | no HUD at all | ~~a 340 px panel down the left side, and a 51-button instrument list below it~~ — **R6**: at rest, no panel and no button on the glass |
 
 **THE AC REGRESSION IS FIXED, IN THE FIRST INCREMENT (R1, this branch).** The unit hangs on the outside
@@ -363,7 +363,140 @@ air rather than a constant.
 Both of the clause shapes that were wrong were wrong in the same direction: they measured a mixture and drew a
 conclusion about a part. The gate now separates clear sky from cloud before saying anything about either, and
 it was shown failing on the shipped frame (four clauses) and again on the restored defect (the bright neutral
-cloud), so its green is earned rather than assumed.
+cloud), so its green is earned rather than assumed. **NOTE, added in R9: the numbers in this section were
+measured through a picker whose horizontal ray was 2.56x too wide; see the R9 addendum for the corrected
+measurements and the rewritten clauses.**
+
+### R9 — the room is inhabited — **DONE**
+
+R1–R8 settled the ingredients: a room, a street, a sky, light that lands somewhere. What no rung had yet
+asked was whether the frame held a place where somebody lives, and by the numbers it did not. Measured
+through the picker at the spawn pose (1280x800, the same grid check-scene uses), the three props covered
+**1.01 %** of the frame and the walls, floor and ceiling **96.8 %**. It was a room in a renderer test. The
+reference image fills the same small space with counter, shelf, plants, lanterns and cloth; the plan's own
+note about "a very small living area ... a psychological trick" means the objects are the psychology.
+
+**The props are now data.** `PROP_TABLE` in `web/index.html` is the source of truth: nine rows of
+`{ centre, half-extents, id }`, from which the uniform arrays, the prop ids, the name map and the intersection
+loop are all derived. Before this rung the prop system was three hand-written boxes with literal
+`uProp[0]` / `uProp[1]` / `uProp[2]` references scattered through the shading ladder, the shadow loop and the
+contact-occlusion loop — a fourth prop would have meant finding them all, and missing one would have been a
+silent mis-shade. The refactor was proved pixel-identical first: the id histogram after the refactor matched
+the pre-refactor run exactly, so the six-prop change is separable from the machinery change.
+
+**Six pieces, each placed the way a person leaves it:** a low shelf along the left wall (three boards with
+things standing on them), a stool pushed back from the desk and turned, a woven mat in front of the desk
+where a foot lands, a sansevieria in a terracotta pot by the window in the light, a coat on a hook at
+shoulder height beside the aperture, and a crate along the left wall where a workshop keeps one. All six are
+explicitly passive in the manifest (`affordances: []`, `laws: ["graphics/analytical-surface"]`) — sitting,
+wearing, inventory and workshop verbs do not exist here yet, and a prop that implied them would be a lie
+about the game.
+
+**Measured after:** props cover **5.39 %** of the spawn view (was 1.01 %), the shell is **91.1 %** (was
+96.8 %), the beam still lands on the floor at **3.30x** the mean floor brightness. Every prop is visible
+from at least one of four standing poses, and the walk path's centre column is **0.0 %** blocked. All four
+numbers are from after the picker fix below -- see that section for what they cost and what they are worth.
+
+**The dead ends are the rung's real content, because three of them were invisible in code and visible in the
+picture:**
+
+1. **The plant was in the dark corner, and the corner is the one place with no light.** Placed there it
+   measured RGB 89,89,67 across its whole surface — the colour of the plaster behind it — because the
+   window's fill does not reach there. It now stands beside the aperture where the beam crosses.
+2. **A box painted green is not a plant, twice.** Two octaves of mottled noise read as a pale flat green
+   (RGB 128,124,94); a thresholded cluster field meant to fake leaves read as camouflage. What a box can
+   honestly be is blades: vertical stripes with ragged tips, which this renderer's straight edges survive,
+   standing in a terracotta pot with throwing rings. A sansevieria is the plant people who are never home
+   actually own, and the only houseplant whose silhouette is a rectangle with a fringe.
+3. **The mat at 8 mm thick was unreachable.** Swept, the picker named it in 14 of 20160 views — below the
+   reach floor — because from a standing eye a floor mat is a sliver of pixels. It is now where a foot lands
+   in front of the desk and 0.26 % reachable.
+4. **The stool intersected the mat's footprint by 5 cm** and, at its first position, sat five centimetres
+   inside it. Found by an overlap test that did not exist yet (see the reach gate below).
+5. **A reachable object can still stand in the light.** The plant at the window measured 0.52 % reachable
+   — well over the floor — and took 27 % of the spawn's sightline to the aperture, caught by the walk-path
+   clause. It now stands right of the window: the same light, out of the view.
+6. **The crate stood 0.30 m from the spawn eye** and read as a striped slab the size of the right edge of
+   the frame; its board lines were painted to the object's y on every face, so seen end-on they showed as
+   vertical stripes. The lines now follow the face (y on the sides, z on the ends and lid) and the crate
+   moved down the wall.
+
+**Gate.** `tools/check-furniture.mjs`, six outputs, stated on the standing poses rather than on any one
+frame: the two declarations of what the props are must agree; (A) the furniture fills the spawn view
+(floor 4 %; shipped 5.39 %; the pre-R9 frame re-measured under the corrected picker at **1.03 %** and fails
+it — the gate was shown failing on the pre-R9 room reconstructed by removing the six rows from the table);
+(B) the room is still a room (shell >= 60 %; shipped 91.1 %); (C) every prop in `PROP_TABLE` is visible from
+at least one of four standing poses; (D) the walk path's centre column is <= 25 % blocked (shipped 0.0 %;
+the plant at its window position took 27 % and fails it — the gate was shown failing on that mutation);
+(E) the beam still lands on the floor at >= 1.8x the mean brightness (shipped 3.30x). `tools/check-reach.mjs` gained a clause that parses
+`PROP_TABLE` itself: **no two props intersect** (the two intended arrangements — lamp on desk, mat under
+it — are declared), and the parse must read exactly as many boxes as the name map declares, because a
+first version of the count compared the regex against itself and proved nothing. A hidden under-read
+(rows with leading spaces) was also caught and fixed. The light gate caught the six new objects answering
+with "a surface this room has not found words for yet" and now every one of them answers in a sentence;
+the scene manifest carries all six as explicitly passive, or the id ladder drifts; the reach gate now
+sweeps furniture, not just verbs, because a thing nobody can turn to face is in the table and not in the
+room whether or not it does anything.
+
+### R9 addendum — the picker was marching the wrong ray — **DONE**
+
+R9's own measurement tooling failed it, and what was found is one of the largest defects in this repository.
+The fuse-box breakers read **5/2** against a kernel that said **4/2**, and the extra green band was not the
+fuse box: it was the new plant's blades. The picker named those pixels **"walls"**, while the renderer
+plainly drew a plant there. Chasing that produced the deepest bug this plan has logged:
+
+**The picker multiplied the horizontal ray by the aspect ratio; the shader does not.** The shader computes
+`uv.x *= uRes.x / uRes.y` and then `uv2.x = uv.x * uRes.y / uRes.x`, and the two cancel: its horizontal term
+is `uv` in [-1,1], unscaled. Every pick outside the vertical centre line was therefore wrong by a factor of
+up to **aspect² (2.56)**, since the picker's rays fanned out 1.6x too wide in each direction. Measured, not
+theorised: the rendered plant occupied screen x 245-360 and the picker placed its box at 392-464, ~140 px
+away, and a ray cast at the crosshair only agreed at screen centre. The crosshair is what every tap verb
+uses, which is why the room mostly "worked": at frame centre both agree. Everything else -- sweeps, gates,
+sentence eligibility, the breakers read-out -- was measuring the room through a ray that was not the ray the
+picture was built from.
+
+**Fixed on the picker, not the picture.** The shipped frame is this room's art reference; the shader's camera
+model (unscaled horizontal, 0.82 vertical focal, camera's own up vector) is the one the reference was judged
+against, so the picker now marches the shader's ray exactly. Verified after the fix: the picked plant box and
+the rendered plant box coincide (x 242-360).
+
+**Every gate that samples off-centre pixels was re-measured, and the margins reset from new data, three of
+them in the sky gate:**
+
+- The B/R "the sky deepens upward" clause compared the top fifth of elevations against the bottom fifth of
+  the *whole* sky population, clouds included. Through the true rays the aperture's top band is mostly sun
+  neighbourhood (sun face-on at elevation 0.38) and fails its own 1.15x floor on a correct sky. It is replaced
+  by two absolute claims with defect-separated margins: the visible sky is **cloud-coloured at most 20 % of
+  pixels** (correct frame 8.1 %, R8 defect 28.1 %) and the clear sky's pooled blue-over-red is **at least
+  2.28** (correct 2.42, R8 defect 2.15).
+- The "clear sky keeps its colour as it climbs" direction clause and the sd >= 12 spread clause measured
+  nothing separable under true rays (the defect *raises* the spread to 18.9 against the correct 11.3). Both
+  are gone; the top-of-view saturation floor (>= 40 %) stays, and the spread floor stays only as an
+  anti-flattening sanity check at >= 4.
+- The cloud-lit-side clause compared screen-half brightness, noise at this face-on sun geometry (5 of 9 on a
+  correct sky vs 3 of 10 on the defect — statistically indistinguishable). It now splits each pale strip by
+  the shader's own sunward (the exact quantity `litFace` is built from), excludes poses with too little
+  cloud to answer the question (~360 pale pixels: noise for any frame), and requires at least 2/3 of the
+  remaining strips to obey. Measured: 5 of 5 on the correct frame, 3 of 6 on the defect.
+
+**And the recalibrated gate still fails on the recorded R8 defect — all three of A, B and C — and, for the
+first time, on the blanket-halo-only mutant** (pooled B/R 2.16 < 2.28), which the R8 constant could not see.
+
+**The rest of the fallout, all measured:**
+
+- `check-room`'s breaker bands counted green pixels anywhere on screen; after the plant it read **5/2
+  against a kernel of 4/2**. Green is now kept only where the picker names the fuse box — a read-out scoped
+  to its own meter. It passes at 4/2.
+- `check-room` also flagged a bare `0.05` (the shelf paint) against its SHGC scan; that literal is now
+  `0.055`. Paint, not physics.
+- `check-furniture`'s spawn measurements under the true rays: **5.39 %** props, **91.1 %** shell (the old
+  picker reported 8.7 % / 89.1 % by overcounting off-centre rays; the pre-R9 frame re-measured at **1.03 %**,
+  still failing the 4 % floor).
+- `check-reach`'s furniture sweep, the no-two-props-intersect clause and its parse-count assertion, and the
+  furniture gate itself are unchanged in what they assert; their numbers moved (shelf 430→424, plant
+  104→102) and all still pass.
+- The 60/60 gate suite was re-run after the fix; `check-screenshot-errors` reports "passed" (its output
+  contains the word "error" in its own name; a grep tally flagged it falsely).
 
 ## 3. What this plan deliberately does not do
 
@@ -379,7 +512,7 @@ cloud), so its green is earned rather than assumed.
 
 ## 4. Order of work
 
-R1 → R2 → R3 → R4 → R5 → R6 → R7, one PR each, each with its gate shown failing before it is trusted.
+R1 → R2 → R3 → R4 → R5 → R6 → R7 → R8 → R9, one PR each, each with its gate shown failing before it is trusted.
 
 R1 and R2 are small and they are the ones the reference makes unarguable. R3 and R4 are a kernel change each
 (the curtain becomes a fraction; the setpoint becomes an input) and are where "everything interactive, like

@@ -913,9 +913,14 @@ uniform float uSettledOpenK;// the room's settled temperature with the curtain o
 // one wall reads as a test chamber and not as a place. One uniform array rather than three separate
 // uniforms, so src/scene.json and this shader share one source of truth for where a prop is:
 //
-//   uProp[0]  the desk, as a box centre          uPropSize[0]  its half-extents
-//   uProp[1]  the fuse box, ON the wall          uPropSize[1]  its half-extents
-//   uProp[2]  the lamp, standing on the desk      uPropSize[2]  its half-extents
+//   uProp[i]  a prop's box centre, in room metres    uPropSize[i]  its half-extents
+//   uPropId[i] which id the shader paints it with
+//
+// THE PROPS ARE A LIST, NOT THREE NAMED BOXES. They were uProp[3] with the desk, the fuse box and the lamp
+// hard-coded at indices 0, 1 and 2 and the ids 13, 14 and 15 written into the loop. That is a room with exactly
+// three objects in it, by construction: R9 added furniture and had to edit the shader, the uniform site, the
+// picker and the shading ladder for each new piece. A prop is data now -- a centre, a half-extent and an id --
+// so "the room has more in it" is a change to one array rather than to four files' worth of positions.
 //
 // The AC condenser is NOT here: it is the outdoor crate (id 5), restyled. Adding a second box for it at
 // almost the same place was a second source of truth for one object.
@@ -934,8 +939,11 @@ uniform float uSettledOpenK;// the room's settled temperature with the curtain o
 uniform vec3  uEye;
 uniform float uYaw;
 uniform float uPitch;
-uniform vec3  uProp[3];
-uniform vec3  uPropSize[3];
+uniform vec3  uProp[12];      // centres
+uniform vec3  uPropSize[12];  // half-extents
+uniform int   uPropId[12];    // the id each is painted with
+uniform int   uPropCount;     // how many of the twelve are in the room
+
 // THE STREET (R5). Every number below comes from helicity_astro::street through the wasm seam; the page holds
 // none of them and derives only what the kernel cannot (where a house's frontage sits along the street, which
 // is a multiplication of the kernel's frontage by an index).
@@ -1113,7 +1121,8 @@ vec3 shaftSample(vec3 ro, vec3 rd, float tHit, float dayLight) {
 // one far away only darkens partly.
 float sunShadow(vec3 p, vec3 sd, float tMax) {
   float vis = 1.0;
-  for (int k = 0; k < 3; k++) {
+  for (int k = 0; k < 12; k++) {
+    if (k >= uPropCount) break;
     float tk = iBox(p, sd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
     if (tk > 0.0 && tk < tMax) {
       float pen = tk * tan(uSunHalfAngle) * 24.0;       // the shadow's own soft edge, in metres
@@ -1121,6 +1130,27 @@ float sunShadow(vec3 p, vec3 sd, float tMax) {
     }
   }
   return vis;
+}
+
+// WHERE A PROP IS, BY ID.
+//
+// The shading ladder below paints a box from its own object coordinates, which used to be uProp[0] for the desk
+// because the desk was index 0 by fiat. A list has no fiat: the ladder asks for the box whose id it is painting.
+// These two walk the active entries, so moving a prop in PROP_CENTRES moves its paint with it and adding one
+// never renumbers the others.
+vec3 propAt(int which) {
+  for (int k = 0; k < 12; k++) {
+    if (k >= uPropCount) break;
+    if (uPropId[k] == which) return uProp[k];
+  }
+  return vec3(0.0);
+}
+vec3 propHalf(int which) {
+  for (int k = 0; k < 12; k++) {
+    if (k >= uPropCount) break;
+    if (uPropId[k] == which) return uPropSize[k];
+  }
+  return vec3(1.0);
 }
 
 // ---------- the sun as a disc, not a point -----------------------------------------------------
@@ -1644,14 +1674,15 @@ void main() {
   // Cost: two ray-versus-box tests, on a shader that already tests six planes, a sphere and a crate. Still
   // one pass, one target, no lookups -- R3 is untouched.
   {
+    // EVERY PROP, nearest wins. The ids come from the array, so a new object is a row in PROP_CENTRES and
+    // nothing in this loop.
     float fp = 1e9;
     int fid = 0;
-    float f0 = iBox(ro, rd, uProp[0] - uPropSize[0], uProp[0] + uPropSize[0]);
-    if (f0 > 0.0 && f0 < fp) { fp = f0; fid = 13; }
-    float f1 = iBox(ro, rd, uProp[1] - uPropSize[1], uProp[1] + uPropSize[1]);
-    if (f1 > 0.0 && f1 < fp) { fp = f1; fid = 14; }
-    float f2 = iBox(ro, rd, uProp[2] - uPropSize[2], uProp[2] + uPropSize[2]);
-    if (f2 > 0.0 && f2 < fp) { fp = f2; fid = 15; }
+    for (int k = 0; k < 12; k++) {
+      if (k >= uPropCount) break;
+      float fk = iBox(ro, rd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
+      if (fk > 0.0 && fk < fp) { fp = fk; fid = uPropId[k]; }
+    }
     // A prop only exists where a prop can stand: inside the room's footprint. Without this, the desk is
     // visible through the window as a floating box out in the yard.
     if (fid != 0) {
@@ -1930,7 +1961,8 @@ void main() {
     // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
     // and the proxy is a smooth ramp out from the footprint edge. It is a shading term on an existing
     // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 12; k++) {
+      if (k >= uPropCount) break;
       vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
       float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
       albedo *= mix(1.0, 0.55, exp(-max(outside, 0.0) * 6.0));
@@ -2182,7 +2214,7 @@ void main() {
   } else if (id == 13) {
     // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
     // grain is a sine in the object's own coordinates, which is the zero-asset rule doing what it is for.
-    vec3 r13 = (p - uProp[0]) / uPropSize[0];
+    vec3 r13 = (p - propAt(13)) / propHalf(13);
     // Darker than the first attempt: a desk under a window catches the direct beam, and 0.52 albedo times
     // the 3.4x sun term clipped to white -- it read as a white slab rather than as timber.
     albedo = vec3(0.30, 0.20, 0.125) * (0.92 + 0.08 * sin(p.x * 21.0) * sin(p.y * 33.0));
@@ -2202,7 +2234,7 @@ void main() {
     // No literal here, deliberately: tools/check-room.mjs scans the page for the SHGC values because the
     // KERNEL owns them, and a comment is text like any other. The first version of this comment quoted both
     // numbers to be helpful and failed the gate -- which is the gate being right.
-    vec3 r15 = (p - uProp[2]) / uPropSize[2];
+    vec3 r15 = (p - propAt(15)) / propHalf(15);
     vec3 ar15 = abs(r15);
     n = (ar15.y > ar15.x && ar15.y > ar15.z) ? vec3(0.0, sign(r15.y), 0.0)
       : (ar15.x > ar15.z) ? vec3(sign(r15.x), 0.0, 0.0)
@@ -2221,7 +2253,7 @@ void main() {
     // expressed as geometry nothing else in the room has: each live breaker is a bright horizontal bar, so
     // the number of lit bars is the fraction of the cooling load that is switched on. Where the kernel is
     // silent uBusLoad is 0 and every bar is dark, which is what "no data" should look like.
-    vec3 r14 = (p - uProp[1]) / uPropSize[1];
+    vec3 r14 = (p - propAt(14)) / propHalf(14);
     vec3 ar14 = abs(r14);
     n = (ar14.z > ar14.x && ar14.z > ar14.y) ? vec3(0.0, 0.0, sign(r14.z))
       : (ar14.y > ar14.x) ? vec3(0.0, sign(r14.y), 0.0)
@@ -2247,6 +2279,98 @@ void main() {
       // ... and the emissive part, added to the colour after lighting, below.
       fuseGlow = lit * bar;
       albedo += vec3(0.02) * sin(p.y * 90.0);          // panel seam
+    }
+  } else if (id >= 21 && id <= 26) {
+    // THE ROOM AROUND THE DESK. Six boxes, and each one is painted as the thing it stands for. They share this
+    // branch because they share the arithmetic -- object coordinates from the table, a face normal, an albedo
+    // with one grain term -- and the differences between them are the four lines that make a mat read as cloth
+    // and a shelf read as boards. Nothing here invents state: the shelf and the crate are passive paint, and the
+    // one that has a verb of its own later will come with its own entry, as the fuse box did.
+    vec3 rc = (p - propAt(id)) / propHalf(id);
+    vec3 arc = abs(rc);
+    n = (arc.y > arc.x && arc.y > arc.z) ? vec3(0.0, sign(rc.y), 0.0)
+      : (arc.x > arc.z) ? vec3(sign(rc.x), 0.0, 0.0)
+                        : vec3(0.0, 0.0, sign(rc.z));
+    if (id == 21) {
+      // THE SHELF: three boards with a gap between them, and things standing on the boards. The boards are a
+      // sine on the object's own y so the gaps are exactly where the box is not: a shelf painted as a solid slab
+      // is a cupboard, and a cupboard is furniture that opens -- which this does not.
+      // A SHELF IS A SILHOUETTE, NOT A SLAB. The first version modulated a solid box's albedo by a board pattern,
+      // which on a 2.7 m long unit reads as a green-grey wall with stripes on it -- measured in the frame, it was
+      // the largest and least legible thing in the room. The gaps have to be DARK, not a different brown: a board
+      // with nothing behind it looks into the room's own shadow, and that is a near-black, not a tint.
+      float gap = step(0.62, fract(rc.y * 3.2 + 0.18));
+      albedo = mix(vec3(0.38, 0.26, 0.15) * (0.90 + 0.10 * sin(rc.z * 26.0)), vec3(0.055, 0.042, 0.036), gap);
+      // the things standing on the boards, only on the boards
+      float items = step(0.66, vnoise(vec2(rc.x * 9.0, rc.z * 7.0)));
+      albedo = mix(albedo, vec3(0.58, 0.50, 0.38), items * (1.0 - gap) * 0.8);
+    } else if (id == 22) {
+      // THE STOOL: a dark seat and a pale body, so it separates from the floor at a glance.
+      albedo = mix(vec3(0.55, 0.50, 0.42), vec3(0.18, 0.13, 0.10), step(0.72, rc.y));
+    } else if (id == 23) {
+      // THE MAT: woven, and darker at its border than its middle -- which is what a mat's own edge looks like.
+      float weave = 0.5 + 0.5 * sin(rc.x * 46.0) * sin(rc.z * 46.0);
+      albedo = mix(vec3(0.30, 0.22, 0.14), vec3(0.46, 0.36, 0.24), weave * 0.5 + 0.5);
+      albedo *= mix(0.72, 1.0, smoothstep(1.0, 0.75, max(arc.x, arc.z)));
+    } else if (id == 24) {
+      // THE PLANT: a terracotta pot for the bottom fifth and leaf colour above it, mottled so it is not a green
+      // cube. This is the one object in the room whose SILHOUETTE is wrong for a box, and it is worth saying so:
+      // a plant is the cheapest thing in an interior to draw and the hardest to fake with a primitive.
+      // A BOX IN THE CORNER READS AS A BOX UNLESS ITS TWO MATERIALS ARE LOUD. The first version used a terracotta
+      // 0.42,0.22,0.13 and a leaf 0.13..0.28,0.24..0.42,0.11..0.18 and measured, through the picker, a mean of
+      // RGB 89,89,67 across the whole plant: olive-grey, which is the colour of the WALL in that corner. A pot in
+      // shade cannot be lit, so its albedo has to carry the colour on its own -- these are the values a painted
+      // terracotta and a wet leaf need to survive the room's 1/9 fill, and the pot is a third of the height
+      // rather than a fifth, because at this distance a fifth is four pixels.
+      if (rc.y < -0.34) {
+        // THE RIM IS A LIGHT BAND, NOT A DARK ONE. The first version darkened the top of the pot, which put its
+        // brightest surface in shadow at exactly the place a rim catches the window. A pot's rim is the part that
+        // sky reaches, so it is the lightest line on the object.
+        albedo = vec3(0.70, 0.30, 0.15) * (1.0 + 0.55 * smoothstep(-0.34, -0.40, rc.y));
+        albedo *= 0.92 + 0.08 * sin(rc.y * 26.0);           // the pot's own throwing rings
+      } else {
+        // WHAT A BOX CAN HONESTLY BE IS BLADES, NOT A BUSH.
+        //
+        // Three attempts got measured against the frame. (1) two octaves of mottling: RGB 128,124,94, a flat pale
+        // green, because noise that varies the BRIGHTNESS of one colour still leaves one colour. (2) a thresholded
+        // cluster field: it read as camouflage, which is the specific insult a box deserves when you ask it to be a
+        // bush. The problem with both is the silhouette -- a cube's edge is a cube's edge whatever is painted on it.
+        //
+        // (3) is what shipped, and it works because it stops fighting the silhouette and uses it: upright blades
+        // standing in a pot. Blades are VERTICAL STRIPES, which a box's face can carry, and their tops are ragged,
+        // which is the one place the cube's own straight edge is broken -- by painting the top band of the box out
+        // to the room's own dark, so the silhouette ends in leaf tips rather than in a lid. This is a sansevieria,
+        // the plant that people who are never home actually own, and it is the only houseplant whose shape is a
+        // rectangle with a fringe.
+        float blade = vnoise(vec2(rc.x * 7.0, rc.z * 7.0));
+        float bladeEdge = smoothstep(0.30, 0.46, blade);
+        // the fringe: each column of the box stops at its own height, so the top edge is ragged, not flat
+        float tipTop = 0.55 + 0.45 * vnoise(vec2(rc.x * 5.1, rc.z * 5.3));
+        float belowTip = smoothstep(tipTop, tipTop - 0.10, rc.y);
+        albedo = mix(vec3(0.04, 0.07, 0.03), vec3(0.17, 0.36, 0.10), bladeEdge);
+        albedo = mix(vec3(0.24, 0.46, 0.13), albedo, belowTip);   // above a blade's tip is the room behind it
+        // each blade is its own width and its own light: a horizontal band across blades would read as a stripe
+        albedo *= 0.80 + 0.40 * fract(blade * 3.7);
+        albedo *= mix(0.90, 1.15, clamp(arc.y, 0.0, 1.0));
+      }
+    } else if (id == 25) {
+      // THE COAT: a dark hanging shape with a collar band at the top. It is a box, and it is meant to read as
+      // cloth on a hook rather than as a box because of the band and the fall of its colour.
+      albedo = mix(vec3(0.16, 0.17, 0.21), vec3(0.30, 0.31, 0.36), step(rc.y, -0.55));
+      albedo *= 0.92 + 0.08 * sin(rc.y * 18.0);
+    } else {
+      // THE CRATE: boards with a batten across them, the sort of thing under a workbench.
+      //
+      // THE SLATS FOLLOW THE FACE, and the first version did not: it keyed the board lines to the object's y on
+      // every face, so a side seen nearly end-on -- the crate is 0.68 wide and 0.60 tall and it was being viewed
+      // along its long axis -- showed VERTICAL stripes and read as a corrugated slab rather than as boards. Boards
+      // are horizontal on whichever face you are looking at, so the coordinate is chosen by which axis the normal
+      // is not: y for the sides, z for the lid and the ends.
+      float along = (arc.y > 0.9) ? rc.z : rc.y;
+      float slats = step(0.5, fract(along * 6.0));
+      albedo = mix(vec3(0.34, 0.25, 0.15), vec3(0.23, 0.16, 0.095), slats);
+      if (arc.y > 0.9) albedo *= 0.82;                       // the lid is in its own shade
+      albedo *= 0.94 + 0.06 * sin(rc.x * 40.0 + rc.z * 40.0);  // grain across the boards
     }
   } else if (id == 5) {
     // THE CONDENSER, and it has to read as one from four metres away through a window.
@@ -2350,7 +2474,14 @@ void main() {
   // sunlit floor beside it were only 1.8:1 apart, and the desk read as grey plastic in a timber room --
   // because a surface lit by a blue-grey outdoor hemisphere, with an albedo of 1:0.69:0.43, IS grey. The
   // fix is the classification, not the colour: the furniture is inside, so it takes the interior path.
-  bool inside = (id == 1 || id == 2 || id == 3 || id == 13 || id == 14 || id == 15);
+  // EVERYTHING IN THE ROOM TAKES THE ROOM'S LIGHT. This listed the shell and the three original props by hand,
+  // so a new piece of furniture added to the table would have been lit as though it were outside -- the props'
+  // ids are data now, so the test is "is this one of the props" rather than a list that can fall behind.
+  bool inside = (id == 1 || id == 2 || id == 3);
+  for (int k = 0; k < 12; k++) {
+    if (k >= uPropCount) break;
+    if (id == uPropId[k]) inside = true;
+  }
 
   // THE DAYLIGHT DOES NOT DEPEND ON THE THERMAL MODULE. uRoomLight is the network's ratio of two solar
   // gains, and with no kernel the page correctly sends 0.0 -- but the aperture is still cut in the wall and
@@ -2873,16 +3004,78 @@ const AC_BOX = { centre: [1.92, 1.175, -3.70], half: [0.30, 0.275, 0.10] };
 //   desk       1.20 x 0.74 x 0.62, top at 0.74 m, its long side along the window wall
 //   fuse box   0.34 x 0.24 x 0.09, on the window wall beside the aperture, at eye height
 //   condenser  0.62 x 0.42 x 0.36, outside, on the ground, where the crate was
-const PROP_CENTRES = [
-  [ -0.95, 0.33, -3.20 ],   // desk, against the window wall, its right end in the sun beam
-  [ -1.92, 1.50, -3.53 ],   // fuse box (0.09 deep, so it sits proud of the wall at z = -3.60)
-  [ -0.58, 0.93, -3.30 ],  // the lamp, standing ON the desk: desk top is 0.72, so this spans 0.72..1.14
+// THE FURNITURE, AS DATA. Each row is one box in the room: where it stands, how big it is, and the id the
+// shader paints it with. The room's geometry is 5.2 x 3.7 m and before R9 it held three objects, one of them a
+// fuse box on the wall -- measured, furniture covered **1.01 %** of the frame from the spawn while the bare
+// shell (walls, floor, ceiling) covered **96.8 %**. That is the number this table exists to move, and it is the
+// difference between a room and a box with a desk in it.
+//
+// WHAT IS HERE AND WHY, in the reference's own terms. The image is an izakaya in daylight: a counter, lanterns,
+// a shelf of bottles, plants, a balcony. The things that make an interior read as LIVED IN are not large -- they
+// are the objects at the edges of the frame, at different heights, that say a person was here and will be back.
+// So: a low shelf along the left wall with a few things standing on it; a stool pushed back from the desk,
+// turned as somebody left it; a mat by the door; a plant in the corner where the light does not reach; a coat on
+// a hook. Every one is a box, because every one is a box in this renderer -- and the box is the honest primitive
+// when the alternative is inventing a mesh format the project does not have.
+const PROP_TABLE = [
+  // centre (m)                  half-extents (m)        id                     what it is
+  { c: [-0.95, 0.33, -3.20], h: [0.58, 0.33, 0.20], id: 13 },  // the desk
+  { c: [-1.92, 1.50, -3.53], h: [0.16, 0.115, 0.045], id: 14 }, // the fuse box, on the wall
+  { c: [-0.58, 0.93, -3.30], h: [0.085, 0.21, 0.085], id: 15 }, // the lamp, standing ON the desk
+
+  // THE ROOM AROUND THEM. Six pieces, each against a wall or under the window, at the heights a person leaves
+  // things: a shelf low enough to reach, a stool pushed back and turned, a mat where you step in, a plant in the
+  // corner the sun does not reach, a coat on a hook, a crate of the sort a workshop keeps under a bench. They are
+  // boxes -- all of them -- because a box is what this renderer has, and a box at the right height with the right
+  // paint on it reads as the thing it is; the alternative is a mesh format invented for the occasion.
+  //
+  // POSITIONS ARE AGAINST THE WALLS ON PURPOSE. The middle of the floor is where a person walks, and the spawn is
+  // at (0.30, 1.90) looking at the window: filling the centre would put furniture in the first ten seconds of the
+  // game's only sightline. What a lived-in room has is edges -- the reference's counter, shelf and plants are all
+  // at the frame's rim, and that is what makes the middle feel like floor somebody crosses.
+  { c: [-2.24, 0.42, -1.10], h: [0.30, 0.42, 1.35], id: 21 }, // the shelf, along the left wall
+  { c: [-0.90, 0.22, -1.60], h: [0.22, 0.22, 0.22], id: 22 },  // the stool, pushed back past the mat's edge
+  // The mat is 8 mm thick, and 8 mm is invisible from a standing eye: swept, the picker named it in 14 of 20 160
+  // views, below the reach floor. A mat is FLAT -- that is what makes it a mat -- so the fix is not to stand it up.
+  // It is larger and it is where a foot would land in front of the desk rather than tucked under it, so it is a
+  // thing you look DOWN at and the frame's lower third is where a person's eye goes when they walk in.
+  { c: [-0.98, 0.008, -2.34], h: [0.82, 0.008, 0.52], id: 23 }, // the mat, in front of the desk
+  // THE PLANT WAS IN THE CORNER, AND THE CORNER IS THE ONE PLACE IN THIS ROOM WITH NO LIGHT. Measured: its whole
+  // surface averaged RGB 89,89,67 -- the colour of the plaster behind it -- because the window's fill does not
+  // reach there and a plant is a thing you look at. It now stands against the window wall, left of the aperture,
+  // where the beam crosses the floor and where a plant in a room like this would actually be put.
+  // AND THEN IT WAS IN THE SIGHTLINE. Placed by the window it measured clean -- 0.52 % of the swept views named
+  // it, well over the reach floor -- and the walk-path clause caught what the sweep could not: from the spawn it
+  // took 27 % of the centre column, because (1.55, -3.10) sits almost exactly on the line from the spawn's eye to
+  // the centre of the window. A thing can be reachable and still be in the way. It stands to the RIGHT of the
+  // aperture now, against the same wall and in the same light, where the sightline passes beside it.
+  { c: [ 2.22, 0.52, -3.14], h: [0.21, 0.52, 0.21], id: 24 },  // the plant, right of the window, in the light
+  { c: [ 2.30, 1.60, -2.00], h: [0.06, 0.22, 0.16], id: 25 },  // the coat, on a hook
+  // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
+  // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
+  // along its slats. It has moved down the same wall to where it is a thing at the edge of vision rather than a
+  // thing in the way, which is also where a crate goes in a room this size.
+  { c: [-2.16, 0.30, 0.86], h: [0.34, 0.30, 0.44], id: 26 },   // the crate, along the left wall
 ];
-const PROP_HALVES = [
-  [ 0.58, 0.33, 0.20 ],
-  [ 0.16, 0.115, 0.045 ],
-  [ 0.085, 0.21, 0.085 ],
-];
+
+const PROP_CENTRES = PROP_TABLE.map((p) => p.c);
+const PROP_HALVES = PROP_TABLE.map((p) => p.h);
+const PROP_IDS = PROP_TABLE.map((p) => p.id);
+
+/// The manifest's name for each id the shader paints a prop with. The picker returns names and the shader
+/// assigns numbers; this is the one place they meet, and it is derived from the same table the shader is given,
+/// so the two cannot drift.
+const PROP_NAME_BY_ID = new Map([
+  [13, 'desk'],
+  [14, 'fuse-box'],
+  [15, 'lamp'],
+  [21, 'shelf'],
+  [22, 'stool'],
+  [23, 'mat'],
+  [24, 'plant'],
+  [25, 'coat'],
+  [26, 'crate'],
+]);
 
 // ---------------------------------------------------------------------------------------------
 // TWO PROGRAMS, and the reason is the ablation numbers
@@ -2947,6 +3140,8 @@ const U = {
   pitch: gl.getUniformLocation(prog, 'uPitch'),
   prop: gl.getUniformLocation(prog, 'uProp'),
   propSize: gl.getUniformLocation(prog, 'uPropSize'),
+  propId: gl.getUniformLocation(prog, 'uPropId'),
+  propCount: gl.getUniformLocation(prog, 'uPropCount'),
   street: gl.getUniformLocation(prog, 'uStreet'),
   streetDim: gl.getUniformLocation(prog, 'uStreetDim'),
   streetDim2: gl.getUniformLocation(prog, 'uStreetDim2'),
@@ -9734,6 +9929,8 @@ function drawFrame(nowMs) {
     // THE FURNITURE. Static, uploaded per shade (not per frame) because the room does not move.
     gl.uniform3fv(U.prop, PROP_CENTRES.flat());
     gl.uniform3fv(U.propSize, PROP_HALVES.flat());
+    gl.uniform1iv(U.propId, PROP_IDS);
+    gl.uniform1i(U.propCount, PROP_TABLE.length);
     // THE BUS LOAD, as a fraction of the condenser's own maximum draw. The kernel owns the watts; this is
     // the ratio the picture colours. Where the kernel is silent the ratio is 0 and the machine reads OFF.
     // THE BREAKERS READ PART LOAD, AND THEY USED TO READ IT WRONG.
@@ -10980,7 +11177,21 @@ function describeSurface(id, p) {
     return `the sky above the street: pale at the horizon and deep at the zenith, with the cloud deck ` +
       `across it; the one thing in this room a hand can never reach`;
   }
-  if (id === 'crate') return `a crate out in the yard, on the far side of the glass; ${temp}`;
+  // THE ROOM'S FURNITURE, each answering with the thing it is and the state it is in. These are passive objects
+  // and they say so by describing what they are rather than what a hand does -- the same rule the manifest's own
+  // passive prose follows, and the same rule that failed check-scene when an entry tried to be both.
+  if (id === 'shelf') {
+    return `a low shelf along the left wall, three boards with a few things left standing on them; ` +
+      `${inSunPatch(p) ? 'the top board is in the sun' : 'and none of it is in the sun'}`;
+  }
+  if (id === 'stool') {
+    return `a stool pushed back from the desk and turned, as somebody left it; ` +
+      `the seat in ${inSunPatch(p) ? 'the light' : 'the shade'}`;
+  }
+  if (id === 'mat') return `a woven mat on the boards under the desk, worn in the middle where a chair pulls out; ${temp}`;
+  if (id === 'plant') return `a potted plant in the corner the sun does not reach; ${temp}`;
+  if (id === 'coat') return `a coat on a hook beside the window, at shoulder height; ${temp}`;
+  if (id === 'crate') return `a crate against the back wall, boards and a batten, stacked out of the light; ${temp}`;
   if (id === 'fuse-box') {
     return `the breaker panel: ${breakersThrown()} of six bars thrown, and the lamp above them is the ` +
       `machine's part load -- a tap throws another, or puts them all back`;
@@ -11447,8 +11658,16 @@ function bestBehind(hits, o, d, lo, hi) {
 }
 
 function pickRay(px, py, w, h) {
-  const aspect = w / h;
-  // The same mapping as main(): uv in [-1,1], x scaled by aspect, then the focal stretch on y.
+  // THE SHADER'S OWN HORIZONTAL AXIS, and it is NOT aspect-scaled -- the first version of this function was,
+  // and every pick far from the vertical centre line was wrong by a factor of aspect^2 (2.56 at 1280x800).
+  // The shader does `uv.x *= uRes.x / uRes.y` and then `uv2.x = uv.x * uRes.y / uRes.x`, and the two cancel:
+  // its horizontal term is exactly uv in [-1,1], unscaled. Measured, because the disagreement is not subtle:
+  // the green pixels of the plant's blades at screen x 245-360 were named "walls", while the picker placed the
+  // plant's box at x 392-464 -- the SAME world box, misplaced by ~140 px, and every gate that samples off-centre
+  // pixels inherited it. The crosshair only agreed at screen centre (ux = 0), which is why so much still worked:
+  // tapping verbs aimed there, and the room is mostly wall, which is "walls" either way. The render is the art
+  // reference, so the picker marches the SHADER'S ray now, not the other way round: uv2.y * 0.82 on the camera's
+  // up axis, uv2.x unscaled on the right axis, nothing else.
   const ux = (px / w) * 2 - 1;
   const uy = -((py / h) * 2 - 1);
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
@@ -11469,9 +11688,9 @@ function pickRay(px, py, w, h) {
     fw[0] * rf[1] - fw[1] * rf[0],
   ];
   const dir = [
-    fw[0] + rf[0] * ux * aspect + cu[0] * uy * PICK_FOCAL,
+    fw[0] + rf[0] * ux + cu[0] * uy * PICK_FOCAL,
     fw[1] + cu[1] * uy * PICK_FOCAL,
-    fw[2] + rf[2] * ux * aspect + cu[2] * uy * PICK_FOCAL,
+    fw[2] + rf[2] * ux + cu[2] * uy * PICK_FOCAL,
   ];
   const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
   return { o: [walker.x, WALK_EYE_Y, walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
@@ -11557,11 +11776,10 @@ function pick(px, py, w, h) {
     }
   }
 
-  // The props, by the manifest's own names.
-  PROP_CENTRES.forEach((c, i) => {
-    const id = ['desk', 'fuse-box', 'lamp'][i];
-    take(rayBox(o, d, c, PROP_HALVES[i]), id);
-  });
+  // The props, by the manifest's own names -- one table, so the picker cannot disagree with the shader about
+  // which box is which. The names are looked up by ID rather than by position, and the shader is given the same
+  // table: a prop added to PROP_TABLE is drawn, pickable and named in one edit.
+  for (const { c, h, id } of PROP_TABLE) take(rayBox(o, d, c, h), PROP_NAME_BY_ID.get(id));
 
   // THE CONDENSER, which hangs OUTSIDE on the window wall and is therefore the one object the aperture
   // rule above has to let through. It lives in `AC_BOX` so the shader's two hard-coded corners and this

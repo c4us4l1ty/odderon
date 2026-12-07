@@ -94,6 +94,16 @@ function drawnIds(src) {
   // not to enforce a naming convention. A rename that hid an id from this check would be exactly the kind
   // of silent drift the check exists to prevent.
   for (const m of matchAllIn(src, /\b(\w*id)\s*=\s*(\d+)\s*;/g)) ids.add(Number(m[2]));
+  // PROPS ASSIGN THEIR IDS FROM THE TABLE NOW (`fid = uPropId[k]`), which a numeric scan cannot see -- and that
+  // is the right shape for the shader and the wrong shape for this check. R9 turned the furniture into data: one
+  // PROP_TABLE in the page carries each prop's centre, half-extents and id, and the shader is handed that array.
+  // So the table IS the source of truth for those ids, and this reads it rather than requiring a literal
+  // assignment for every box in the room. The alternative -- a decorated id per prop -- is how the room came to
+  // have exactly three objects in it.
+  const table = src.match(/const PROP_TABLE = \[([\s\S]*?)\n\];/);
+  if (table) {
+    for (const m of matchAllIn(table[1], /\bid:\s*(\d+)/g)) ids.add(Number(m[1]));
+  }
   return ids;
 }
 
