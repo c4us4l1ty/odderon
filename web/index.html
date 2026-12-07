@@ -2734,8 +2734,10 @@ void main() {
   // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
   // leaves a legible interior, small enough that a live kernel still owns the picture. This is not a
   // substituted measurement -- the ambient is a shading term, not a reading from the thermal network.
-  // AND WHEN THERE IS NO MODULE THE GEOMETRY IS ALL THERE IS. ambWarm carries a 1.34 under the picture
-  // always; with the kernel silent there is no thermal trajectory to modulate it either, so the room is lit
+  // AND WHEN THERE IS NO MODULE THE GEOMETRY IS ALL THERE IS. ambWarm is a bare vector; the gain that
+  // actually sits under the picture is applied once, in ambFull below (0.70 with the kernel live, 1.85 when
+  // there is no module). The 1.34 this used to carry directly is gone from the code. With the kernel silent
+  // there is no thermal trajectory to modulate it either, so the room is lit
   // by its own plaster at full strength rather than by a ratio nobody measured. Measured: 73.8 without this,
   // against a contract that requires the room be clearly drawn; the floor of the band is 80.
   // THE PATCH ON THE FLOOR IS A LIGHT SOURCE, AND THIS IS R7.

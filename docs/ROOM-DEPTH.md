@@ -295,7 +295,9 @@ not by a square-on cosine that goes to zero exactly where the wall is parallel t
 1. *Adding light everywhere made the room flatter.* A flat gain on the form factor took the near wall 85 → 87.5
    and the far wall 63.8 → 70.2: the room got brighter and the **ratio fell**, 1.33 → 1.25. Light added
    everywhere is the ambient with more arithmetic. What had to grow was the *difference*, which meant the
-   ambient coming down (1.34 → 0.86) so the window's light could be the difference.
+   ambient coming down (1.34 → 0.86 on the way; the shipped constants are lower still — **0.70 with the
+   kernel live, 1.85 as the no-kernel floor** — see `ambFull` in the shader) so the window's light could be
+   the difference.
 2. *The far wall was pinned at 64 no matter what the window did* — it moved by tenths while the term meant to
    light it changed by a factor of four. That is what an ambient-dominated surface looks like, and it is why
    the fix is a balance rather than a brightness.
