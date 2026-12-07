@@ -11746,11 +11746,13 @@ function rayBox(o, d, centre, half) {
 }
 
 /// Returns `{ id, t, point }` for the nearest thing along the ray, or null for the sky.
-/// The world point the crosshair hit, in room metres. One function, because the eye and the ray are the
-/// picker's business and a caller that reconstructed them would be a second copy of the camera.
+/// The world point the hit landed on, in room metres. IT IS THE PICKER'S OWN POINT, and the first version
+/// of this was not: it marched the CROSSHAIR ray with the clicked hit's `t`, which is the same ray only
+/// when the hand aimed dead centre. Off-centre clicks got a sentence about whatever was under the crosshair
+/// -- the plant clicked at screen-left was read for the middle of the room, and a wall named “the left
+/// wall” for a click on the right one. The picker already returns where its ray landed.
 function hitPoint(hit) {
-  const { o, d } = pickRay(canvas.width / 2, canvas.height / 2, canvas.width, canvas.height);
-  return [o[0] + d[0] * hit.t, o[1] + d[1] * hit.t, o[2] + d[2] * hit.t];
+  return hit.point;
 }
 
 function pick(px, py, w, h) {
