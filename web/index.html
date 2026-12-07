@@ -1651,12 +1651,13 @@ void main() {
   // The rule the condenser obeys is the one that made it visible: a ray that leaves through the aperture
   // may hit things on the far side of the wall, and that is the only reason it is in the picture at all.
   if (id == 5 && !throughWindow) { id = 0; t = 1e9; }
-  if (id == 2) {
+  if (id == 2 || id == 7) {
     vec3 hp = ro + rd * t;
     bool onWin   = abs(hp.z - uRoomLo.z) < 1e-3;
     bool onLeft  = abs(hp.x - uRoomLo.x) < 1e-3;
     bool onRight = abs(hp.x - uRoomHi.x) < 1e-3;
-    if (!onWin && !onLeft && !onRight) { id = 0; t = 1e9; }
+    bool onBack  = abs(hp.z - uRoomHi.z) < 1e-3;
+    if (!onWin && !onLeft && !onRight && !onBack) { id = 0; t = 1e9; }
   }
 
   // ---- the room's furniture ----------------------------------------------------------------
@@ -1967,9 +1968,10 @@ void main() {
       float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
       albedo *= mix(1.0, 0.55, exp(-max(outside, 0.0) * 6.0));
     }
-  } else if (id == 2) {
-    // Walls: warm off-white plaster. Not the corrugated cladding -- that was the outside of the
-    // building, and it was in the frame because the camera was outside.
+  } else if (id == 2 || id == 7) {
+    // Walls: warm off-white plaster. id 7 is the back wall -- it exists so the span sweep above can
+    // tell it from the window wall, and it shades as the plaster the other three walls are. Not the
+    // corrugated cladding -- that was the outside of the building, and it was in the frame because the camera was outside.
     // WARM PLASTER. The room's surfaces read blue-grey (RGB 74,77,83) because the ambient I cooled to
     // deepen the shadows was doing all the lighting in here: there is no direct sun on these walls at this
     // hour, only bounce. Deepening a shadow by making the bounce blue is the wrong lever. The walls are
@@ -2358,7 +2360,7 @@ void main() {
       // cloth on a hook rather than as a box because of the band and the fall of its colour.
       albedo = mix(vec3(0.16, 0.17, 0.21), vec3(0.30, 0.31, 0.36), step(rc.y, -0.55));
       albedo *= 0.92 + 0.08 * sin(rc.y * 18.0);
-    } else {
+    } else if (id == 26) {
       // THE CRATE: boards with a batten across them, the sort of thing under a workbench.
       //
       // THE SLATS FOLLOW THE FACE, and the first version did not: it keyed the board lines to the object's y on
@@ -2439,7 +2441,7 @@ void main() {
     // trajectory at the same clock time as the real rocket -- the side-by-side playback §6.3 is.
     albedo = vec3(1.0, 0.85, 0.25);
     n = normalize(p - uGhostPos);
-  } else {
+  } else if (id == 6) {
     // The orbiting body. When the kernel predicts it is over the authored ground station right now
     // (uBodyPass), it warms and brightens -- the satellite "lights up" during its predicted pass.
     // When a sent message has reached it (uBodyReceive), it flashes brighter: the arrival is the
@@ -2448,6 +2450,11 @@ void main() {
     albedo = mix(vec3(0.72, 0.74, 0.78), vec3(1.0, 0.82, 0.50), uBodyPass);
     albedo = mix(albedo, vec3(1.0, 0.95, 0.70), uBodyReceive);
     n = normalize(p - uOrbitPos);
+  } else {
+    // An id nothing in this shader assigns. Unreachable while every assigned id is gated (tools/check-shader-ids.mjs),
+    // a visible mid-grey face rather than a silent one if that gate is ever bypassed.
+    albedo = vec3(0.50);
+    n = vec3(0.0, 1.0, 0.0);
   }
 
   // ---- lighting ----
@@ -2477,7 +2484,7 @@ void main() {
   // EVERYTHING IN THE ROOM TAKES THE ROOM'S LIGHT. This listed the shell and the three original props by hand,
   // so a new piece of furniture added to the table would have been lit as though it were outside -- the props'
   // ids are data now, so the test is "is this one of the props" rather than a list that can fall behind.
-  bool inside = (id == 1 || id == 2 || id == 3);
+  bool inside = (id == 1 || id == 2 || id == 3 || id == 7);
   for (int k = 0; k < 12; k++) {
     if (k >= uPropCount) break;
     if (id == uPropId[k]) inside = true;

@@ -583,6 +583,12 @@ jobs:
       # it (the count stays even); asking Node to parse the script does.
       - name: the page's module script parses
         run: node tools/check-script-syntax.mjs
+      # EVERY SURFACE THE SHADER CAN ASSIGN HAS A SHADER BRANCH. The albedo ladder fell open once
+      # already: id 7, the back wall, was assigned by the wall tests and painted by the ladder's final
+      # `else` -- the orbiting body -- while the picker reported walls. Static on purpose, next to the
+      # syntax gate: the two ids live in one file and the check is a text comparison.
+      - name: the shader paints every surface it assigns
+        run: node tools/check-shader-ids.mjs
       # THE ORBIT STUB GATE. `web/index.html` drew its satellite with a local Kepler solver for the whole
       # life of the file, labelled as a stand-in in three separate comments, and no check noticed -- every
       # check asked whether the page rendered, and the stand-in rendered perfectly. A comment describing
