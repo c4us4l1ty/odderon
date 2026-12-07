@@ -11279,6 +11279,12 @@ function describeSurface(id, p) {
     const cooling = roomState.coolingW, draw = roomState.drawW;
     const cap = Number.isFinite(thermostat.setK) && kernelState.module
       ? kernelState.module.ac_capacity_w_commanded(thermostat.setK) : NaN;
+    // DEAD IN THIS ROOM, AND KEPT ON PURPOSE. The lumped model settles at 73.7 C open and 44.3 C with the
+    // cloth down (tests/thermal.rs, room_settled_k_at) -- both far above the 30 C top of the dial -- so a
+    // window unit working this room can never satisfy it and this branch never runs. It is not deleted
+    // because it is not wrong: it is the description of a state the machine can really be in, and
+    // check-thermostat measures its own unreachability as a tripwire (it goes red the day the room's loads
+    // are fixed, which is the day this sentence becomes true). Dead in this room, live in the window unit.
     if (!(cooling > 0)) {
       return `the condenser, set to ${setC.toFixed(0)} C: the room is already below that, so it is stopped; ` +
         `reachable through this window, and one tap takes the dial colder`;
