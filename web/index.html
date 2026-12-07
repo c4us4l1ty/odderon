@@ -3021,11 +3021,13 @@ const PROP_TABLE = [
   // centre (m)                  half-extents (m)        id                     what it is
   { c: [-0.95, 0.33, -3.20], h: [0.58, 0.33, 0.20], id: 13 },  // the desk
   { c: [-1.92, 1.50, -3.53], h: [0.16, 0.115, 0.045], id: 14 }, // the fuse box, on the wall
-  { c: [-0.58, 0.93, -3.30], h: [0.085, 0.21, 0.085], id: 15 }, // the lamp, standing ON the desk
+  // ...and it STOOD 6 cm off the desktop (bottom 0.72 against a desktop at 0.66). The object-space
+  // paint cannot show contact, only the table can: centre is desk-top plus half-height now.
+  { c: [-0.58, 0.87, -3.30], h: [0.085, 0.21, 0.085], id: 15 }, // the lamp, standing ON the desk
 
   // THE ROOM AROUND THEM. Six pieces, each against a wall or under the window, at the heights a person leaves
-  // things: a shelf low enough to reach, a stool pushed back and turned, a mat where you step in, a plant in the
-  // corner the sun does not reach, a coat on a hook, a crate of the sort a workshop keeps under a bench. They are
+  // things: a shelf low enough to reach, a stool pushed back and turned, a mat where you step in, a plant beside
+  // the aperture in the light, a coat on a hook, a crate of the sort a workshop keeps under a bench. They are
   // boxes -- all of them -- because a box is what this renderer has, and a box at the right height with the right
   // paint on it reads as the thing it is; the alternative is a mesh format invented for the occasion.
   //
@@ -3050,7 +3052,10 @@ const PROP_TABLE = [
   // the centre of the window. A thing can be reachable and still be in the way. It stands to the RIGHT of the
   // aperture now, against the same wall and in the same light, where the sightline passes beside it.
   { c: [ 2.22, 0.52, -3.14], h: [0.21, 0.52, 0.21], id: 24 },  // the plant, right of the window, in the light
-  { c: [ 2.30, 1.60, -2.00], h: [0.06, 0.22, 0.16], id: 25 },  // the coat, on a hook
+  // THE COAT HUNG 0.24 m OFF THE WALL, 1.6 m back from the corner it was meant to hang beside -- floating
+  // in the air beside a side wall, which is not where a hook is. It hangs flush on the +x wall beside the
+  // corner of the aperture now, at the height a hook goes at: back face 0.03 m off the plaster.
+  { c: [ 2.51, 1.60, -3.15], h: [0.06, 0.22, 0.16], id: 25 },  // the coat, on a hook beside the aperture
   // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
   // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
   // along its slats. It has moved down the same wall to where it is a thing at the edge of vision rather than a
@@ -4740,7 +4745,16 @@ function setBreakers(n) {
   cache.valid = false;
   requestFrame();
   updateHud();
-  const lit = Math.max(0, Math.round(partLoad() * 6) - roomState.breakersThrown);
+  // THE SENTENCE MUST NAME THE NUMBER ON THE GLASS, and the first version of it did not: it subtracted the
+  // thrown breakers a second time, partLoad() having already removed their sixth each (gone = thrown / 6). At
+  // one breaker thrown the face shows 3 bars and the sentence said 2; at two, the face shows 2 and the
+  // sentence said 0. The bars, the panel row and the kernel all read partLoad(); the words now do too.
+  // ... and it counts them with the rule the glass uses: band b is lit when uBusLoad*6 - 0.001 >= b,
+  // which is what the GLSL `step(band, uBusLoad * 6.0 - 0.001)` in the fuse-box shading draws. `round`
+  // agrees at every load the breaker detents can produce, but the sentence must not share round-half
+  // edge cases with a number the face never negotiates.
+  const v = partLoad() * 6 - 0.001;
+  const lit = v < 0 ? 0 : Math.min(6, Math.floor(v) + 1);
   say(roomState.breakersThrown === 0
     ? 'the breaker is reset: the panel reads the full load again'
     : `${roomState.breakersThrown} breaker${roomState.breakersThrown > 1 ? 's' : ''} thrown, ${lit} of 6 bars left lit`);
@@ -11188,20 +11202,32 @@ function describeSurface(id, p) {
     return `a stool pushed back from the desk and turned, as somebody left it; ` +
       `the seat in ${inSunPatch(p) ? 'the light' : 'the shade'}`;
   }
-  if (id === 'mat') return `a woven mat on the boards under the desk, worn in the middle where a chair pulls out; ${temp}`;
-  if (id === 'plant') return `a potted plant in the corner the sun does not reach; ${temp}`;
+  // ...IN FRONT of the desk, not under it: the mat's box spans z -2.86..-1.82 and the desk's sits at
+  // -3.40..-3.00, so the mat's back edge is 0.14 m clear of the desk's front face. The sentence says where it is.
+  if (id === 'mat') return `a woven mat on the boards in front of the desk, worn in the middle where a chair pulls out; ${temp}`;
+  // ...in the LIGHT, not the corner: the corner is where it stood first and it read as plaster, so it moved
+  // beside the aperture, then out of the sightline, and the sentence must describe where it stands NOW.
+  if (id === 'plant') return `a potted plant to the right of the window, ${inSunPatch(p) ? 'the beam is on it' : 'the beam is not on it'}; ${temp}`;
   if (id === 'coat') return `a coat on a hook beside the window, at shoulder height; ${temp}`;
-  if (id === 'crate') return `a crate against the back wall, boards and a batten, stacked out of the light; ${temp}`;
+  // ...along the LEFT wall (PROP_TABLE), not the back wall it stood against before it moved down it after
+  // crowding the spawn eye. The sunPatch question is asked rather than assumed, the way the stool and the shelf ask it.
+  if (id === 'crate') return `a crate along the left wall, boards and a batten, ${inSunPatch(p) ? 'in the light' : 'out of the light'}; ${temp}`;
   if (id === 'fuse-box') {
-    return `the breaker panel: ${breakersThrown()} of six bars thrown, and the lamp above them is the ` +
+    // THE BARS ARE THE LAMP -- there is no other light on the face. The first wording ("the lamp above
+    // them") described a light above the breakers that the shader paints nowhere; the emissive bars ARE
+    // the part-load read-out, so the sentence names what the hand can see.
+    return `the breaker panel: ${breakersThrown()} of six bars thrown, and the lit bars are the ` +
       `machine's part load -- a tap throws another, or puts them all back`;
   }
   if (id === 'lamp') {
     return `the desk lamp, ${roomState.lampOn ? 'lit: the only light in here that is not the sun\'s' : 'off, catching the daylight from the side'}; a tap switches it`;
   }
   if (id === 'curtain') {
-    const f = roomState.curtain;
-    return `the cloth at the glazing, ${f < 0.02 ? 'drawn back to the top' : `${Math.round(f * 100)}% down`}; ` +
+    // THE TRUE FRACTION, asked of the one resolver -- `roomState.curtain` beside it is the derived BOOLEAN
+    // (drawn >= half), and reading it as a fraction made every part-drawn cloth claim `100% down` over a
+    // cloth two thirds up. The words follow the object, so they read the same number the shader does.
+    const f = curtainDrawn();
+    return `the cloth at the glazing, ${f < 0.02 ? 'drawn back to the top' : f > 0.98 ? 'drawn all the way down' : `${Math.round(f * 100)}% down`}; ` +
       `a pull takes it further, and the room's solar gain goes with it`;
   }
   if (id === 'ac-condenser') {

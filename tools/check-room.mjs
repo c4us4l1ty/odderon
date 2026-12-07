@@ -914,10 +914,11 @@ try {
     o.setBreakers(0);
     const pl0 = o.partLoad();
     const aimed = aim("fuse-box");
+    const note = document.getElementById("note");
     o.activate(null, true);
-    const pl1 = o.partLoad();
+    const pl1 = o.partLoad(); const say1 = note.textContent;
     o.activate(null, true);
-    const pl2 = o.partLoad();
+    const pl2 = o.partLoad(); const say2 = note.textContent;
     const thrown = o.roomState.breakersThrown;
     o.setBreakers(0);
     return { dbg: { lastLampOnAtEnd: o.cache.lastLampOn, lampOnAtEnd: o.roomState.lampOn,
@@ -925,7 +926,7 @@ try {
              recorded, lampOnAfterDirect: o.roomState.lampOn,
              lampDiff, aimed, aimedLamp, lampRet, shadesForTheClick: shadesFromTheVerb,
              shadesFromThePredicate, lampDiffDirect,
-             pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w() };
+             pl0, pl1, pl2, thrown, cap: o.kernel.module.ac_capacity_w(), say1, say2 };
   });
 
   if (verbs.lampDiff > 400) {
@@ -969,6 +970,19 @@ try {
   } else if (verbs.thrown === 2 && verbs.pl1 < verbs.pl0 && verbs.pl2 < verbs.pl1) {
     ok(`each click throws a breaker: part load ${verbs.pl0.toFixed(2)} -> ${verbs.pl1.toFixed(2)} -> ` +
        `${verbs.pl2.toFixed(2)} (${verbs.thrown} thrown, cast against ${Math.round(verbs.cap)} W)`);
+    // THE SENTENCE NAMES THE NUMBER ON THE GLASS. The verb used to subtract the thrown breakers a second
+    // time (partLoad() having already removed their sixth each), so at two thrown it said "0 of 6 bars"
+    // over a face drawing 2. The words, the bars and the panel row are one quantity now.
+    const strip = (t) => { const m = t.match(/(\d+)\s+of\s+6/); return m ? +m[1] : null; };
+    const sayLit1 = strip(verbs.say1), sayLit2 = strip(verbs.say2);
+    const bars = (v) => { const w = v * 6 - 0.001; return w < 0 ? 0 : Math.min(6, Math.floor(w) + 1); };   // the glass's own rule
+    if (sayLit1 === bars(verbs.pl1) && sayLit2 === bars(verbs.pl2)) {
+      ok(`the sentence names the number on the glass: "${verbs.say1.trim()}" / "${verbs.say2.trim()}"`);
+    } else {
+      fail(`the sentence does not name the number on the glass: said "${verbs.say1}" and "${verbs.say2}", ` +
+        `face lit ${bars(verbs.pl1)} and ${bars(verbs.pl2)} -- the words double-subtract ` +
+        `the thrown breakers`);
+    }
   } else {
     fail(`clicking the fuse box ${verbs.thrown} breaker(s), part load ${verbs.pl0.toFixed(2)} -> ` +
       `${verbs.pl2.toFixed(2)} -- the verb is not moving the load`);

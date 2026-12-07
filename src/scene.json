@@ -71,7 +71,7 @@
     "set"
    ],
    "gesture": "the-tap",
-   "affordance_note": "THE DIAL, THROUGH THE GLASS. The unit hangs on the OUTSIDE face of the window wall, so a hand reaches it through the aperture: the tap steps the setpoint one degree COLDER and wraps to the warm end at the bottom of its travel (16..30 C, the range the kernel's own `commanded_to` accepts). It is a real closed loop, not a label: the setpoint changes the evaporating temperature inside `VapourCompression::commanded_to`, so the load the room sees, the draw on the meter and the machine's own capacity all move together -- 506 W at 30 C up to 1038 W at 16 C, with capacity falling 4493 -> 2743 W as the evaporator gets colder, which is why the part-load bars read higher and higher. Nothing in the page invents any of those four numbers; they are four kernel exports. The unit is placed at 2.15..2.75 x 0.90..1.45 m because that is the part of the wall an eye inside the room can actually see through the aperture -- measured by sweeping every standing position and every ray through the hole; the left third and everything above the window are hidden by the wall itself from every reachable angle, so a unit mounted there would be another object nobody can see.",
+   "affordance_note": "THE DIAL, THROUGH THE GLASS. The unit hangs on the OUTSIDE face of the window wall, so a hand reaches it through the aperture: the tap steps the setpoint one degree COLDER and wraps to the warm end at the bottom of its travel (16..30 C, the range the kernel's own `commanded_to` accepts). It is a real closed loop, not a label: the setpoint changes the evaporating temperature inside `VapourCompression::commanded_to`, so the load the room sees, the draw on the meter and the machine's own capacity all move together -- 506 W at 30 C up to 1038 W at 16 C, with capacity falling 4493 -> 2743 W as the evaporator gets colder, which is why the part-load bars read higher and higher. Nothing in the page invents any of those four numbers; they are four kernel exports. The unit is placed at 1.62..2.22 x 0.90..1.45 m, straddling the right jamb so it is in the frame from anywhere that corner of the glass can be seen -- measured by sweeping every standing position and every ray through the hole, after the first placement (2.15..2.75, entirely outboard of the jamb) was named in 5 of 20160 views and failed the reach floor.",
    "laws": [
     "thermal-network/vapour-compression",
     "dc-bus/load"
@@ -84,7 +84,7 @@
    "replayable": false,
    "position": {
     "centre": [
-     2.45,
+     1.92,
      1.175,
      -3.7
     ],
@@ -431,7 +431,7 @@
     "extent"
    ],
    "affordances": [],
-   "passive": "a woven mat under the desk, where a chair would pull out. It is the cheapest thing in the room to draw and it does more for the floor than anything of its size, because a mat is a mark of where a person stands",
+   "passive": "a woven mat in front of the desk, where a foot lands. It is the cheapest thing in the room to draw and it does more for the floor than anything of its size, because a mat is a mark of where a person stands",
    "laws": [
     "graphics/analytical-surface"
    ],
@@ -445,7 +445,7 @@
     "extent"
    ],
    "affordances": [],
-   "passive": "a potted plant in the corner the sun does not reach. It is here because every lived-in room has one and because it is the only object whose height crosses the window's sill line, so it reads against the daylight rather than against the wall",
+   "passive": "a potted plant to the right of the window, in the light the beam crosses. It is here because every lived-in room has one and because it is the only object whose height crosses the window's sill line, so it reads against the daylight rather than against the wall; it was moved out of the corner, which is where the window's fill does not reach and the plant read as the plaster behind it",
    "laws": [
     "graphics/analytical-surface"
    ],
@@ -473,7 +473,7 @@
     "extent"
    ],
    "affordances": [],
-   "passive": "a crate by the back wall, boards and a batten. It is the room's one heavy object and it sits where a workshop puts one -- out of the light, out of the walk, against the wall a person would stack against",
+   "passive": "a crate along the left wall, boards and a batten. It is the room's one heavy object and it sits where a workshop puts one -- out of the light, out of the walk, against the wall a person would stack against",
    "laws": [
     "graphics/analytical-surface"
    ],
