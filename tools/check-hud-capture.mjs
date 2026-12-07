@@ -140,7 +140,7 @@ if (!urlArg) {
   await new Promise((res) => server.listen(port, "127.0.0.1", res));
   server_ = server;
 }
-const target = urlArg ?? `http://127.0.0.1:${port}/`;
+const target = urlArg ?? `http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`;
 
 const browser = await puppeteer.launch({
   executablePath: await chromium.executablePath(),

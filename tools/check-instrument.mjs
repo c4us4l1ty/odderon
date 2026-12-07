@@ -73,7 +73,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 
-  await page.goto(`http://127.0.0.1:${port}/?bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await page.waitForFunction(() => (window.__helicity?.bench?.framesDrawn ?? 0) > 0, { timeout: 60000 });
 
   // THE SAME SETTLE RULE EVERY OTHER GATE LEARNED: "the counter stopped" is not "nothing is armed". One

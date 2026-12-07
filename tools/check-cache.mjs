@@ -60,7 +60,7 @@ const page = await browser.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.setViewport({ width: 900, height: 560 });
-await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0" });
+await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0" });
 
 // let the boot burst finish before measuring anything
 await new Promise((r) => setTimeout(r, 2500));
@@ -252,7 +252,7 @@ check(
     };
   });
   await pg.setViewport({ width: 900, height: 560 });
-  await pg.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0" });
+  await pg.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 2500));
   const r = await pg.evaluate(async () => {
     const t0 = performance.now();

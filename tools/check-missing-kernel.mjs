@@ -114,7 +114,7 @@ try {
     headless: true,
   });
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeout: 90000 });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0", timeout: 90000 });
   await new Promise((r) => setTimeout(r, 2200));
 
   const seen = await page.evaluate(() => {

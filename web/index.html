@@ -3479,6 +3479,22 @@ function sunDirection(declRad) {
   return [-Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)];
 }
 
+// THE TEST SUN. A gate that measures a sun-dependent frame must not drift with the calendar: the gates'
+// thresholds were tuned against whatever sun was in the sky on the day they were written, and a solstice
+// moves the patch off the sampled floor and fails a healthy build. "?sun=<instant>" pins the moment the
+// ephemeris is evaluated at (e.g. ?sun=2026-12-03T12:00:00Z); anything unparseable is ignored and the page
+// keeps the live clock, exactly as a player's does. This is an instant, not a light: declination, elevation
+// and azimuth all still come from the formulas above.
+let sunOverrideMs = (() => {
+  try {
+    const m = (location.search || '').match(/(?:^|[?&])sun=([^&]+)/);
+    if (!m) return null;
+    const t = Date.parse(decodeURIComponent(m[1]));
+    return Number.isFinite(t) ? t : null;
+  } catch { return null; }
+})();
+function sunNowMs() { return sunOverrideMs === null ? Date.now() : sunOverrideMs; }
+
 // ---------------------------------------------------------------------------------------------
 // THE KERNEL BOUNDARY — this is the real thing now, not a stand-in
 // ---------------------------------------------------------------------------------------------
@@ -9897,9 +9913,9 @@ function drawFrame(nowMs) {
   gl.viewport(0, 0, canvas.width, canvas.height);
   cacheResize(canvas.width, canvas.height);
 
-  // The light comes from the actual sun: declination for today's date, so the shadow direction is a
-  // consequence of Earth's axial tilt and not a number someone liked the look of.
-  const sun = sunDirection(solarDeclination(Date.now()));
+  // The light comes from the actual sun: declination for today's date (or for a pinned one, see sunNowMs),
+  // so the shadow direction is a consequence of Earth's axial tilt and not a number someone liked the look of.
+  const sun = sunDirection(solarDeclination(sunNowMs()));
 
   // --------------------------------------------------------------------------------------------
   // full shade, ONLY when something actually changed
@@ -10553,7 +10569,7 @@ async function measureFrame(samples = 12) {
   //
   // R2 is about the second one. The first one is what the user pays when the world moves.
   cacheResize(canvas.width, canvas.height);
-  const sun = sunDirection(solarDeclination(Date.now()));
+  const sun = sunDirection(solarDeclination(sunNowMs()));
 
   const shadeTimes = [];
   const blitTimes = [];
@@ -11127,7 +11143,7 @@ function worldPointAt(px, py) {
 /// "is the point near the window", which put the patch in the wrong place, and the version after that
 /// omitted the penumbra and understated it from a distance.
 function inSunPatch(p) {
-  const d = sunDirection(solarDeclination(Date.now()));
+  const d = sunDirection(solarDeclination(sunNowMs()));
   if (d[2] >= -1e-4) return false;                       // the sun is not beyond the -z wall
   // THE CLOTH, PER POINT. This used to be `lightFraction > 0.5`, a boolean proxy that was right while the
   // cloth had two positions: with a fraction, a window a third drawn passes a third of the light and casts a
@@ -11154,7 +11170,7 @@ function inSunPatch(p) {
 /// One sentence about the surface under the crosshair. `p` is the point the eye hit, in room metres.
 function describeSurface(id, p) {
   const temp = describeTemperature();
-  const sunElev = Math.asin(Math.max(-1, Math.min(1, sunDirection(solarDeclination(Date.now()))[1]))) * 180 / Math.PI;
+  const sunElev = Math.asin(Math.max(-1, Math.min(1, sunDirection(solarDeclination(sunNowMs()))[1]))) * 180 / Math.PI;
   // A WALL TOLERANCE, not a physical constant -- and it is deliberately not written as the closed-curtain
   // SHGC, because `check-room` scans the whole page for that literal and it is right to: one number doing
   // two jobs is how a re-derived constant survives review.
@@ -13051,6 +13067,20 @@ window.__helicity = {
   partLoad, breakersThrown, setBreakers,
   // freeze the sun's contribution to cache staleness, so a measurement can attribute a shade to one property
   freezeSun: (v = true) => { sunFrozenForTest = !!v; },
+  // The same pin a gate navigates with (?sun=...), settable without a reload: for a gate that wants two
+  // calendars in one sitting, and for a person comparing two shadows by hand. null restores the live clock.
+  setSunOverride: (ms) => {
+    sunOverrideMs = Number.isFinite(ms) ? ms : null;
+    cache.lastSun = null;               // force the staleness predicate to see a change
+    cache.valid = false;
+    requestFrame();
+  },
+  sunInfo: () => ({
+    nowMs: sunNowMs(),
+    overrideMs: sunOverrideMs,
+    declinationRad: solarDeclination(sunNowMs()),
+    dir: sunDirection(solarDeclination(sunNowMs())),
+  }),
   U, prog,                                   // so a check can ask what the GPU was actually told
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.

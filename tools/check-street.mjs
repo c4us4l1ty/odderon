@@ -86,7 +86,7 @@ async function open() {
   await page.setViewport({ width: 1200, height: 800 });
   await page.setCacheEnabled(false);
   page.on("pageerror", (e) => fail(`the page threw: ${String(e).slice(0, 200)}`));
-  await page.goto(`http://127.0.0.1:${port}/?bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 2400));
   return page;
 }

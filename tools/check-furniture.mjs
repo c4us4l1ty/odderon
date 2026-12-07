@@ -100,7 +100,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 800 });
 await page.setCacheEnabled(false);
-await page.goto(`${URL_}?bust=${Date.now()}${Math.random()}`, { waitUntil: "networkidle0" });
+await page.goto(`${URL_}?sun=2026-12-03T12:00:00Z&bust=${Date.now()}${Math.random()}`, { waitUntil: "networkidle0" });
 await new Promise((r) => setTimeout(r, 2400));
 
 const views = [];
