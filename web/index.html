@@ -2813,14 +2813,16 @@ void main() {
   // is lit by the BRIGHT JAMB, by the reveal, and by everything in the opening's near field, none of which is
   // a cosine of the wall's own direction. Measured with the pure cosine: the near end of the side wall came
   // out at 84.4 while the far end sat at 54.5 -- a 1.55:1 -- because the near end was multiplied by a factor
-  // that goes to zero exactly where the wall is parallel to the glass. The floor of 0.30 is the diffuse half:
+  // that goes to zero exactly where the wall is parallel to the glass. The floor of 0.42 is the diffuse half:
   // a wall beside an opening collects light from the opening's edges, which is what makes the wall next to a
   // window the brightest plaster in a room.
   float winSolid = 0.42 + 0.58 * max(dot(winNorm, -winDir), 0.0);
   float winArea = 4.0 * uWinHalf.x * uWinHalf.y;
-  // The soft falloff. 2.2 is the empirical exponent for a wall in a room this size: a 1/(PI d^2 + winArea)
-  // form factor alone still flattens the near wall against the far one at these distances, because a room
-  // five metres deep is not a point-source problem at either end.
+  // The falloff is the form factor's own: the aperture's area over PI d^2 + the aperture's area, which
+  // saturates at the opening instead of running away. There is no exponent here -- an earlier note called this
+  // "2.2" and no such factor ever existed in the code. What separates the near end of the room from the far
+  // end is winNear below (multiplied in a second time by winLit) and the ambient coming down further below,
+  // not a shaping constant on this line.
   float winTerm = winArea * winFace * winSolid / (3.14159 * winDist * winDist + winArea);
 
   // DAYLIGHT, not sun: this is the diffuse sky through the opening, so it is the sky's own colour and it is
@@ -2836,12 +2838,15 @@ void main() {
   // subtends a third of what it does at the near one, and a wall sees it through five metres of air that has
   // already been lit. Both of those are real; neither is a shaping constant.
   float winNear = winArea / (3.14159 * winDist * winDist + winArea);
-  // ONE POWER OF IT, NOT TWO. Squaring this was tried and it is wrong at both ends: it took the wall a
-  // metre from the window down almost to the far wall's value (measured 84.2 at the near end and 64.0 one
-  // metre away, on a wall the window is looking at from the side), which is a light that stops existing at
-  // arm's length. The physical curve is the form factor's own, plus the 1/r^2 in the denominator already --
-  // what makes the far end dark is the ambient coming down to let it be dark, not a second power invented to
-  // force the shape.
+  // WHAT THIS LINE ACTUALLY DOES, said plainly because the note that was here did not. winTerm already
+  // carries A/(PI d^2 + A) once, and winLit multiplies it by winNear -- so the area factor appears TWICE in
+  // the product, and the falloff across the room is the form factor SQUARED. The previous version of this
+  // comment claimed "one power, not two" and described squaring as tried and rejected (84.2 at the near end,
+  // 64.0 one metre away), while the code beside it shipped exactly that square. The two were never
+  // reconciled. As shipped, the square empties the far end of the room, and it is what the ambient coming
+  // down (below) is allowed to leave empty. If this product ever becomes a single power, the walls' gradient
+  // clause in tools/check-light.mjs has to be re-measured before the change lands -- this comment used to say
+  // the opposite of what the code did, and a gate threshold is not allowed to inherit that.
   vec3 winLit = vec3(0.62, 0.72, 0.90) * winTerm * winNear * dayLight * 4.3
               * (1.0 - 0.62 * smoothstep(0.0, 0.85, uCurtain));
   // THE CEILING SEES THE SKY AND THE WALLS DO NOT, which is the whole of why a ceiling is the brightest plane
