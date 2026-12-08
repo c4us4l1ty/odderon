@@ -277,6 +277,62 @@ two lives at different epochs *visibly* different (Barnard's Star: 10.3″/yr) �
 
 ---
 
+### D11 — The game whose world gets more true as science advances (opened 2026-12-08)
+
+The thesis, in the user's words, verbatim: **"the game whose world gets more true as science advances."**
+
+The idea on the table: for an astronomical object humanity hasn't measured, the game shows a labelled
+approximation; when real data arrives later, the player visits again and sees the truer body. Two
+questions ride on it — "can Earth update in real time?", and "what does this mean for a world that also
+has people on it?" — because Earth is the one body that evolves on a human cadence and the one body that
+contains nobody who consented to being in the game.
+
+**Refused, before the good parts:**
+
+- **"In real time" inside a life** — refused, twice over: appearance may be synthesized but state may not
+  (D9), and a mid-campaign moon that rewrites its own craters is the exact lie D9 exists to forbid; and a
+  sky that floats on a data feed destroys the bundle's replay claim — replay, proof-of-flight and the
+  Pareto ledger all need "same save, same world" (`LIFE.md` §4 determinism).
+- **Google-Earth-clone fidelity for Earth** — refused as a design goal: it is unaffordable, legally
+  unshippable at house level, and unnecessary. Earth's scale and the player's life both live at
+  architectural and statistic scale, not photograph scale.
+- **Any photographic pipeline with post-hoc blurring** — refused at the architecture level: Earth's
+  fabric must have *no photograph in its provenance chain at all*, so there is nothing to blur
+  (`SCALE.md` §5a).
+
+**Decision as asked — two trains, one pin, and a tag on everything:**
+
+- **One law:** every Life is born pinned to a data revision (manifest hash). Old Lives keep the universe
+  they were born under; replays are bit-exact.
+- **Deep-space train:** mission cadence (Gaia DRn, new ephemerides, orbiter mosaics). A region pinned at
+  L2 becomes L0 the day a mission measures it; the **interaction radius grows with the data** — a landing
+  forbidden in one revision can be legal in the next, and the visor shows the seam moving.
+- **Earth train:** an as-measured annual-ish *world revision*: glacier fronts, coastlines, landcover,
+  urban growth — the only body that changes on something like a political lifetime, so it gets its own
+  cadence, not deep space's.
+- **Delivery is an authored in-world artefact**, the Science Wire (SCALE.md §5a), not a toast or a cutscene:
+  the release note names what changed *and what is still unmeasured* — patch notes cite papers, and the
+  revision's own footer is the brand.
+- **Earth's architecture is "real bones, fictional skin."** L0 = measured terrain/coast/bathymetry/
+  landcover statistics/public-icon massings; L1 = derived district priors (street and footprint
+  *statistics*, ODbL settled per revision); L2 = synthetic facades with no photographic provenance; the
+  authored start district is a declared fiction, quarantined by the `check-surface` discipline; takedowns
+  are content-pack swaps, never an emergency. Full text in `SCALE.md` §5a.
+
+**Deleted:** "real-time Earth" as an in-campaign service; "1:1 no-secrets Earth" as a goal anyone quotes
+after this entry; any plan that touches a photograph.
+
+**Kept, and now load-bearing:** D9's bands and the visor's seam; `LIFE.md` epoch pinning; the manifest
++ class gate as the *only* release path (`DATA-LICENSING.md` §5); provenance on every communicated fact;
+the awe budget — the revision is a door, not a spoiler.
+
+**Costs, plainly:** a permanent editorial newsroom (science intake), per-pack legal review forever,
+cadence honesty, and for now — zero code: this entry sequences *design* before *surface code*, so the
+pipeline is built for reality instead of retrofitted to it. Nothing here is implemented
+(`SCALE.md` §6 stands).
+
+---
+
 ## 3. Contradictions left open on purpose
 
 Recorded so they are not mistaken for oversights.

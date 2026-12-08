@@ -121,6 +121,10 @@ epoch is a hash of the tile set it was born under.
   remaining the same universe physically. Both statements are true and neither needs a second engine.
 - An epoch is how the game can grow to 8,000 ly or to the galaxy **without invalidating anyone's
   career**: new tiles arrive; old lives never learn about them unless the player chooses a new epoch.
+- **Two drumbeats, one law.** Deep-space epochs change on mission cadence (Gaia DRn, a new ephemeris);
+  **Earth changes on a human cadence** — glaciers, coastlines, urban growth, deforestation — so Earth
+  carries its own as-measured *world-revision* train (`SCALE.md` §5a). A new Life may adopt the newer
+  Earth while old Lives keep the one they were born under. Same pin, two rhythms.
 
 That is also the answer to "will scaling break saves" — it cannot, because a save never stored the sky.
 

@@ -203,6 +203,100 @@ direction; faked lighting would be a regression. **Fake texture; never ephemeris
 
 ---
 
+## 5a. World revisions: the universe that keeps being corrected
+
+**Design, not built. Nothing in this section exists in code, in data, or in a pack format. It is the
+doctrine the surface bands (§5) grow into, and it is written down so the pipeline is designed to serve it
+from the start — not retrofitted to it later.**
+
+The thesis, in the user's words: **"the game whose world gets more true as science advances."**
+
+Humanity keeps measuring things. SRTM, LOLA, MOLA, MESSENGER, HiRISE, New Horizons, Gaia DRn, the
+lunar polar orbiters — every release is a patch the universe ships to us for free, and it is almost
+always truer than the embodiment a game shipped last year. Helicity is designed to be **the game whose
+build pipeline includes reality itself**: an L2 region becomes L0 the day humanity measures it, and the
+act of playing a *newer life* is the way the player sees the difference.
+
+### The rule that makes it deterministic: the pin, not the patch
+
+Epoch pinning (`LIFE.md` §4) is the whole mechanism, and it refuses the two failure modes this idea
+flirts with:
+
+- **No "in real time" inside a life.** Appearance may be synthesized; state may not (§5/D9). A moon that
+  rewrites its craters mid-campaign is the lie the whole surface doctrine exists to refuse. The world a
+  Life remembers is the world as its epoch knew it — forever, bit-exact.
+- **No silent world swap.** A saved bundle pins a manifest hash; opening it in 2031 reproduces the 2028
+  world, not the 2031 one. Determinism is not a nice-to-have; it is the claim the Pareto ledger stands on.
+
+What survives of the idea, and it survives as **the two trains**:
+
+| train | tick | examples |
+| --- | --- | --- |
+| deep space | mission cadence — years, sometimes a decade | Gaia DR4/DR5; a new ephemeris; an orbiter's calibrated mosaic (LROC, HiRISE); a landed probe's targeted DEM |
+| Earth | as-measured — annual-ish | glacier retreat, coastline change, landcover updates, urban growth, deforestation — measured on Landsat/Sentinel revisit, not on fiction |
+
+**New Lives see the new universe; old Lives keep the one they were born under.** The same universe, the
+freshest truth — and the seam of what is still unmeasured (§5) moves outward on every revision. A landing
+forbidden in one revision (outside L0, or outside a declared L1 bound) can become legal in the next:
+science literally unlocks the walk.
+
+### Earth is the special case, and "real bones, fictional skin" is its architecture
+
+Earth is the one body where *every square metre has a person on it who did not consent to being in anyone's
+game*. And it evolves on a political lifetime, not a mission lifetime. The architecture splits by scale:
+
+- **L0 — the bones (measured, public, mostly US government work):** terrain, coastline, bathymetry
+  (GEBCO), landcover *statistics* (Landsat/MODIS classes, not photographs), glacier fronts — the things
+  no privacy law protects because no privacy attaches to them.
+- **L1 — the streets (derived, attributed):** street graph and building-footprint *statistics* from open
+  data (e.g. OSM; its share-alike obligation is settled per revision, never assumed). Heights, roof
+  types, setbacks, window rhythm — distributions, stamped into district priors.
+- **L2 — the skin (synthetic, statistical):** every facade, awning, alley-prop and clutter function
+  generated from those priors. **There is no photographic provenance chain anywhere in the pipeline** —
+  a procedural facade cannot be someone's real house, because it never had a reference photograph in the
+  first place. Google blurs houses because it ingests photographs; we never ingest photographs, so there
+  is nothing to blur. This is the privacy solve at the architecture level, not the policy level.
+- **Icons are opt-in, massing-level, and public:** e.g. the Eiffel's measured structure (public in the
+  engineering-draw sense) as a silhouette, never as a photographic skin; Everest's SRTM shadow. An icon
+  ships only when a public, licensable source exists for its *shape*, and even then it is geometry, not
+  skin.
+- **Interiors are always authored or statistical, never measured real** — the first room (§ the room) is a
+  machiya *typology*, not a real address. The fiction quarantine is explicit: no real house is ever
+  depicted from inside, because interiors are generated or painted by hand from priors.
+- **Takedown protocol, structural:** every curated district is parameterised geometry; a jurisdiction, a
+  community or a person who wants their region removed from the world can have it swapped out of a later
+  revision without touching anyone's pinned save. A takedown is a content-pack decision, never an
+  emergency.
+
+### The Science Wire: revisions are authored, not ambushed
+
+A world revision is delivered in-world as a newsstand/wire artefact — the release note *is the content*.
+Example (illustrative, not real product ids):
+
+> WORLD REVISION v2031.2 — Landsat-9: 4.1 % of the Volta Basin reclassified agriculture (was savanna).
+> OSM delta 2028→2031: 1,204 new buildings, Gangnam block xxxxx. LOIRP: south polar LOLA seam closed.
+> Clipper: Europa sub-resolution cells 214–291 upgraded L2→L0.  **Det Kappa: still unmeasured.**
+
+The footer is the soul of the brand — it names what is *still not known*. Patch notes cite papers; the
+release note's bibliography is the credits roll of the scientific process, and it is the cheapest press
+this project will ever get ("the game that publishes science revisions, not weapon skins").
+
+### What it costs, stated plainly
+
+1. **A standing editorial function**, not a one-off: detect release → license re-read → re-derive L2
+   priors → hash → manifest entry → revision note → ship. An ops newsroom, forever.
+2. **Per-pack legal review forever** (`DATA-LICENSING.md` §5; the class gate re-runs). The indemnity
+   question never migrates off ephemerides.
+3. **Cadence honesty:** Earth will be seen changing more than any other body; neither it nor deep space
+   will change often enough to re-light a room on demand. The marketing line is *lifetimes*, not
+   telemetry.
+4. **The risk is ours:** the moment a revision ships a "look" upgrade for an unmeasured body, the game
+   is faking. Every pack cites a named mission and a named product id, or the gate refuses it (§5's
+   enforcement, plus `R6`–`R8`).
+5. **Nothing here is built.** Land until the Tier-0 backend, the surface bands, the visor, the manifest
+   pipeline and `check-surface.mjs` all exist — this section is the reason those are designed the way
+   they are.
+
 ## 6. What is not built, stated plainly
 
 - **No catalogue ships.** There is no `data/` directory; the shipped binary has **zero stars**
@@ -212,6 +306,8 @@ direction; faked lighting would be a regression. **Fake texture; never ephemeris
 - **No frame graph.** `frames.rs` and `ecliptic.rs` are real; the *graph* that composes them, and the
   rebasing rule R1, are described here and not implemented.
 - **No surface path at all.** §5 is a specification with no code behind it.
+- **No world-revision pipeline.** §5a is a programme description: no pack format, no revision
+  notice, no newsstand; nothing reads from or writes to a revision manifest.
 - **`check-surface.mjs`, `check-scale.mjs`, `check-life.mjs` do not exist.** They are named in this
   document as deliverables, which by house rule 1 is what they are until they are tracked.
 - **`frame-ladder.rs` DOES exist** (added 2026-12-03, `crates/helicity-astro/tests/`). Everything about

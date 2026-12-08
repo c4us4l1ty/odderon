@@ -53,6 +53,12 @@ So the real product is not "a space sim". It is:
 2. an **interface** that teaches by consequence instead of by tooltip,
 3. an **artifact pipeline** (Eidos → Akashi → Esse) that produces things a professional can read.
 
+And a fourth sentence, which turns the third into a *place you come back to*, in the user's words:
+**the game whose world gets more true as science advances.** Deep space is pinned per-life to a data
+epoch, and Earth has its own as-measured revision train (`SCALE.md` §5a, `DECISIONS.md` D11): a Life
+remembers the universe as its epoch knew it, and a new Life is born into the newest science — the same
+universe, the freshest truth, and the seam of what is still unmeasured moves outward with every mission.
+
 ### The emotional engine (not decoration)
 
 The art direction is not a coat of paint on a simulator; it is the simulator's pacing device. How the look is actually achieved under the zero-asset budget is
