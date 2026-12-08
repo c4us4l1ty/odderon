@@ -128,6 +128,19 @@
   hr { border: 0; border-top: 1px solid #232a33; margin: 8px 0; }
   #note { margin-top: 8px; color: #59646f; font-size: 11px; line-height: 1.4; }
 
+  /* THE VISOR'S ID TAG. Recognition is the first affordance: a room full of anonymous shapes is a photograph,
+     not a place a person can act in -- measured 2026-12-08 in playtest, where the player could not name a
+     single thing in the room. The visor does what a §13 visor does in fiction: it names what the hand is on.
+     It is a CLASS FLIP AND A CSS TRANSITION, NOT A FRAME -- no shade is scheduled, the idle claim holds; and
+     it follows the cursor when the cursor is the pointer, or the crosshair when the eye is, because a tag
+     that names something other than what you are pointing at is a lie with a font. */
+  #focus {
+    position: fixed; z-index: 12; pointer-events: none; white-space: nowrap;
+    font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .07em;
+    color: #d8e6f2; background: rgba(10, 13, 17, .78); border: 1px solid rgba(110, 134, 160, .4);
+    border-radius: 4px; padding: 3px 9px; opacity: 0; transition: opacity .22s ease;
+  }
+  #focus.on { opacity: .94; }
   /* THE CROSSHAIR IS ONLY HONEST WHEN THE POINTER IS CAPTURED. With the cursor visible the player is aiming
      where the cursor is, and a dot in the middle of the screen would be a second, false centre. */
   body.locked { cursor: none; }
@@ -775,6 +788,7 @@
      attribute is a claim that goes stale the first time the panel is opened. -->
 <button id="toggle" type="button" aria-controls="hud" aria-expanded="false" aria-label="Open instrument">instrument</button>
 <div id="crosshair" aria-hidden="true"></div>
+<div id="focus" aria-hidden="true"></div>
 <!-- A LABELLED AFFORDANCE, not a hidden gesture. The first press on the canvas captures the pointer anyway,
      but a player who has not pressed yet has no way to know that. "click to start" is a sentence, not a
      hint you have to find. (No double hyphen in an HTML comment: the panel above is serialised as XML.) -->
@@ -12275,6 +12289,81 @@ window.addEventListener('blur', () => { walker.keys.clear(); walker.walking = fa
 // focal stretch -- and returns the nearest surface, as an id the manifest in `src/scene.json` already
 // names. No second geometry model: if the shader and the picker disagreed about where the curtain is, the
 // manifest check would still pass and the player would be lied to.
+
+/// THE VISOR'S ID TAG -- the name of the thing under the pointer or the crosshair, or silence.
+///
+/// WHY THIS EXISTS. Measured 2026-12-08 in playtest: the player could not name a single object in the room,
+/// and named the five interactive ones least of all -- a world whose parts are anonymous is a picture, not
+/// a place. The Eidos visor is the in-fiction mechanism for exactly this (INTERACTION/INTERACTION.md §13):
+/// it identifies what the wearer looks at. It names; it does not advise, and it does not claim what cannot
+/// be read (an id this table does not know gets NO tag -- silence rather than a guess, the same rule
+/// describeSurface() holds to).
+///
+/// TWO HONEST MODES, because recognition has to mean it: with the pointer locked the aim is the screen's
+/// centre, so the tag sits under the crosshair; with the cursor visible the aim is the cursor, so the tag
+/// follows it. One timer serves both: the tag fades 2.4 s after the last motion of its own kind, so the
+/// frame at rest is the 2026-12-03 painting again, not a labelled diagram. Nothing here schedules a frame:
+/// the tag is DOM and CSS class flips only.
+const FOCUS_NAMES = {
+  floor: 'floorboards', ceiling: 'lath and plaster', walls: 'plaster', 'back-wall': 'the back wall',
+  desk: 'a work bench', stool: 'a stool', mat: 'a floor mat', shelf: 'a low shelf',
+  plant: 'a potted plant', coat: 'a coat', visor: 'the visor — yours', clipboard: 'a clipboard',
+  bench: 'the firing bench', 'vapour-gauge': 'the vapour gauge', 'pressure-gauge': 'the pressure gauge',
+  'chill-dial': 'the chill dial', 'purge-dial': 'the purge dial',
+  'vapour-crank': 'the vapour crank', 'pressure-crank': 'the pressure crank',
+  'fill-valve': 'the fill valve', 'fire-key': 'FIRE', 'checklist-key': 'the checklist key',
+  'akashi-pull': 'the Akashi drawer', 'test-article': 'the test article',
+  curtain: 'the cloth at the glazing', 'fuse-box': 'the breaker panel', lamp: 'the desk lamp',
+  'ac-condenser': 'the condenser — outside', crate: 'a crate',
+  'street-ground': 'the road', terrace: 'the terrace', 'terrace-roof': 'the terrace roof',
+  'street-poles': 'a distribution pole', 'street-wire': 'the wire', 'outside-ground': 'the ground beyond',
+  sky: 'the sky',
+};
+{
+  const focusEl = document.getElementById('focus');
+  let focusTimer = 0;
+  const showTag = (name, x, y, underCrosshair) => {
+    focusEl.textContent = name;
+    if (underCrosshair) {
+      focusEl.style.left = '50%';
+      focusEl.style.top = 'calc(50% + 24px)';
+      focusEl.style.transform = 'translateX(-50%)';
+    } else {
+      focusEl.style.left = (x + 16) + 'px';
+      focusEl.style.top = (y + 18) + 'px';
+      focusEl.style.transform = 'none';
+    }
+    focusEl.classList.add('on');
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => focusEl.classList.remove('on'), 2400);
+  };
+  const hideTag = () => { focusEl.classList.remove('on'); clearTimeout(focusTimer); };
+  const tagAt = (cx, cy, underCrosshair) => {
+    const hit = pick(cx, cy, canvas.width, canvas.height);
+    const name = hit && FOCUS_NAMES[hit.id];
+    if (name) showTag(name, cx * (innerWidth / canvas.width), cy * (innerHeight / canvas.height), underCrosshair);
+    else hideTag();
+  };
+  // With the eye: the aim is the centre of the frame, so the crosshair is what is read.
+  const centreTick = () => tagAt(canvas.width / 2, canvas.height / 2, true);
+  // With the cursor: the aim is the arrow. Throttled to ~12 Hz -- the pick is one ray, but the tag does not
+  // need 60 Hz of DOM writes; the CSS transition carries the smoothness.
+  let lastHover = 0;
+  window.addEventListener('pointermove', (e) => {
+    if (look.locked) return;                          // the crosshair path owns the tag while locked
+    const t = e.timeStamp;
+    if (t - lastHover < 80) return;
+    lastHover = t;
+    const rect = canvas.getBoundingClientRect();
+    tagAt((e.clientX - rect.left) * (canvas.width / rect.width),
+          (e.clientY - rect.top) * (canvas.height / rect.height), false);
+  }, { passive: true });
+  // With the eye, after every look: re-read the centre, so the tag names what the head now faces.
+  window.addEventListener('pointermove', () => { if (look.locked) centreTick(); }, { passive: true });
+  canvas.addEventListener('wheel', () => { if (look.locked) centreTick(); }, { passive: true });
+  // A press always re-reads -- the hand's target is what it points at.
+  canvas.addEventListener('pointerdown', () => { if (look.locked) centreTick(); }, { passive: true });
+}
 
 const PICK_FOCAL = 0.82;      // must match the shader's 0.82, or the crosshair lies
 
