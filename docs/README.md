@@ -23,6 +23,7 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | 14 | [`LIFE.md`](LIFE.md) | One universe, many lives: what a save is, epoch pinning, the shareability rule, and per-life Esse. | **The shape of a saved game.** |
 | 15 | [`BUILD-PLAN.md`](BUILD-PLAN.md) | How the work is actually done: the three layers, the toolchain, the build→instrument→measure→correct loop, what "Block 1 done" means as five measurable claims, and the risks specific to the way we build. | **Process.** |
 | 16 | [`DETERMINISM.md`](DETERMINISM.md) | The six determinism rules and how CI enforces each; the golden hash; and the **CI-as-compiler** loop that exists because the dev sandbox has a different toolchain. | **Correctness of replay + how Rust gets built.** |
+| 17 | [`REFERENCE-B.md`](REFERENCE-B.md) | The runbook for the reference phone (Kirin 710 / Mali-G51): device preparation, the instrument order, the exact run, and how numbers get recorded — including what it cannot produce (a per-frame measurement without a GPU timer). | **How Reference B evidence is made.** |
 
 ## Which document wins
 
