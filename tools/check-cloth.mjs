@@ -72,7 +72,14 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 700 });
   await page.setCacheEnabled(false);
-  await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
+  // 2026-12-08, machiya redesign: the pin moved to the March equinox (el = 0.55, the art sun's clamp).
+  // At the old December pin (el = 0.39) the patch's high-lane end lands in two screen squares of the
+  // far-left corner, so at half-drawn the lit set measured 9 open, 9 half -- the cloth's half of the
+  // opening could take nothing visible off the patch, and the clause was vacuous rather than satisfied.
+  // At the equinox the patch is the one the room was designed against, and the shrink is unambiguous
+  // from any pose that frames the far corner (measured 176 -> 91, subset, from (0, 1.6, yaw +0.6, pitch -0.28)).
+  // The calendar still cannot drift this gate; only the pin's offset from the clamp changed.
+  await page.goto(`http://127.0.0.1:${port}/?sun=2026-03-20T12:00:00Z&bust=${Date.now()}`, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 2200));
 
   // --- A. THE ENDS ARE THE TOGGLE'S ENDS ------------------------------------------------------
@@ -442,7 +449,10 @@ try {
   // the opening away. A gate that only counted would pass on a patch that moved sideways.
   const patch = await page.evaluate(() => {
     const o = window.__helicity, cv = document.getElementById("gl");
-    o.walker.x = 1.0; o.walker.z = 1.2; o.walker.yaw = Math.PI; o.walker.pitch = -0.5;
+    // 2026-12-08: the probe pose re-seated into the far corner (the December pin framed only the near patch,
+    // where the half-drawn cloth cannot take anything; both poses see the same room, this one sees the patch's
+    // far end, which is the end the cloth owns).
+    o.walker.x = 0.0; o.walker.z = 1.6; o.walker.yaw = Math.PI + 0.6; o.walker.pitch = -0.28;
     const lit = (f) => {
       o.setCurtainFraction(f);
       const s = new Set();

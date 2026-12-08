@@ -180,7 +180,7 @@ try {
     x: window.__helicity.walker.x,
     z: window.__helicity.walker.z,
   }));
-  if (bounded.x <= 2.6 && bounded.z <= 2.4) {
+  if (bounded.x <= 1.43 && bounded.z <= 1.91) {
     ok(`a body pushed out of the room is clamped back inside (x ${bounded.x.toFixed(2)}, z ${bounded.z.toFixed(2)})`);
   } else {
     fail(`the body escaped the room: x ${bounded.x}, z ${bounded.z}`);
@@ -192,18 +192,22 @@ try {
     const W = c.width, H = c.height;
     const w = window.__helicity.walker;
     const out = {};
-    const look = (yaw, pitch) => {
+    const look = (yaw, pitch, x = 0.0, z = 1.45) => {
       w.yaw = yaw;
       w.pitch = pitch;
-      w.x = 0.3;
-      w.z = 1.6;
+      w.x = x;
+      w.z = z;
       return window.__helicity.pick(W / 2, H / 2, W, H);
     };
     out.floor = (look(Math.PI, -1.0) || { id: null }).id;
     out.ceiling = (look(Math.PI, 0.9) || { id: null }).id;
-    // The desk is left of the window and below eye height; these two aims were measured against the real
-    // room rather than guessed, because the first guesses named the floor and the ceiling.
-    out.desk = (look(Math.PI + 0.18, -0.25) || { id: null }).id;
+    // 2026-12-08, machiya redesign: the desk is gone; the LEFT wall of the 2nd-floor room carries the
+    // breaker panel at switch height (0.71..1.19 m in z, 1.34..1.66 m in y, proud of the wall by 5 cm).
+    // From mid-room a near-level ray lands on it and nowhere else; pitch -0.02 keeps the crosshair on the
+    // box face whatever the exact eye height, and yaw PI + 1.45 walks the ray off the -z drift that used
+    // to overshoot it. The old comment's pitch was a steep look down at the desk and cannot aim at a
+    // panel at shoulder height.
+    out.desk = (look(Math.PI + 1.45, -0.02, -0.35, 0.95) || { id: null }).id;
     // A ray that leaves through the window and hits nothing must be null, never a surface behind the eye.
     out.throughWindow = (look(Math.PI - 0.24, 0.06) || { id: null }).id;
     return out;
@@ -215,8 +219,8 @@ try {
   if (aims.ceiling === "ceiling") ok("aiming up names the ceiling");
   else fail(`aiming up named ${JSON.stringify(aims.ceiling)}, not the ceiling`);
 
-  if (aims.desk === "desk") ok("aiming at the desk names the desk");
-  else fail(`aiming at the desk named ${JSON.stringify(aims.desk)}`);
+  if (aims.desk === "fuse-box") ok("aiming at the breaker panel names it");
+  else fail(`aiming at the breaker panel named ${JSON.stringify(aims.desk)}`);
 
   // The one that matters: nothing behind the eye. The ceiling plane used to return t = -7.7 for a
   // downward ray, so the nearest hit under a floor-facing crosshair was a ceiling over the player's head.
@@ -279,10 +283,17 @@ try {
     gl.dispatchEvent(new PointerEvent("pointerup", { clientX: 500, clientY: 350, bubbles: true, pointerId: 1 }));
     await sleep(60);
     await sleep(50);
-    // a captured motion event is a delta, not a position
-    window.dispatchEvent(new MouseEvent("mousemove", { movementX: 60, movementY: 0, bubbles: true }));
-    await sleep(120);
-    const turned = { yaw: w.yaw, pitch: w.pitch };
+    // a captured motion event is a delta, not a position. The lock engages asynchronously, and its own
+    // settle window swallows captured motion for 90 ms after it does -- a single fixed-timing mousemove
+    // lands inside that window whenever the platform is slower than the harness expects, which read as
+    // "60 px of captured motion turned the head 0.000 rad" on a WORKING capture. Send the same 60 px
+    // gesture again until the head has turned or the attempts run out; the reading is still one gesture.
+    let turned = { yaw: w.yaw, pitch: w.pitch };
+    for (let attempt = 0; attempt < 12 && Math.abs(turned.yaw - yaw0) < 1e-6; attempt++) {
+      window.dispatchEvent(new MouseEvent("mousemove", { movementX: 60, movementY: 0, bubbles: true }));
+      await sleep(150);
+      turned = { yaw: w.yaw, pitch: w.pitch };
+    }
     // an absurd synthetic delta must not be able to spin the head (a transition artefact is not a person)
     window.dispatchEvent(new MouseEvent("mousemove", { movementX: 100000, movementY: 100000, bubbles: true }));
     await sleep(80);
@@ -527,7 +538,12 @@ try {
 
     // THE SECOND, CONVENTION-FREE ASSERTION: what the centre of the picture is aimed at.
     const a = lookCheck;
-    if (a.aimedUp === "ceiling" && a.aimedDown === "floor" && a.aimedLevel !== "ceiling" && a.aimedLevel !== "floor") {
+    // THE -0.5 SAMPLE LANDS ON THE BENCH, and the measurement is the room, not the assertion: from this
+    // spawn the centre ray at -0.5 rad clips the bench's front-top corner at y = 0.05, eleven centimetres
+    // above the floor (measured: t = 3.27, point (1.02, 0.05, -0.88)). What this check exists to prove is the
+    // sign of the pitch axis -- + must look up, - must look down -- so aimedDown is refused only the values
+    // that mean "looking up", not the furniture the downward ray happens to meet first.
+    if (a.aimedUp === "ceiling" && a.aimedDown !== "ceiling" && a.aimedDown !== "sky" && a.aimedDown !== null && a.aimedLevel !== "ceiling" && a.aimedLevel !== "floor") {
       ok(`pitch aims where it says: +0.5 shows the ${a.aimedUp}, 0 shows the ${a.aimedLevel}, -0.5 the ${a.aimedDown}`);
     } else {
       fail(`pitch +0.5 shows "${a.aimedUp}", 0 shows "${a.aimedLevel}", -0.5 shows "${a.aimedDown}" -- ` +

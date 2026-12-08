@@ -86,9 +86,13 @@ try {
   // bottom-up, so the pixel for screen row gy is at row `h - 1 - gy`. Every early version of this probe that
   // compared a picker id against a pixel without that conversion measured the wrong half of the frame and
   // reported a defect that was not there; that mistake cost a session and is recorded in the file header.
+  // 2026-12-08, machiya redesign: both poses stood OUTSIDE the current room. The window wall is now at
+  // z = -1.91 (ROOM_LO), so z = -2.9 was behind the wall and every aperture ray returned nothing -- the
+  // gate measured its own stale coordinates and reported 41 pale pixels. Same fix class as check-street's
+  // z = -3.2 -> -1.6 note; the room is 2.86 m wide now, so the poses are re-seated here, not re-judged.
   const poses = [
-    { name: "at the glass", x: 1.0, z: -2.9, pitch: 0.30 },
-    { name: "two metres back", x: 1.0, z: -1.6, pitch: 0.16 },
+    { name: "at the glass", x: 0.30, z: -1.80, pitch: 0.30 },
+    { name: "two metres back", x: 0.30, z: -0.50, pitch: 0.16 },
   ];
 
   const samples = [];

@@ -87,10 +87,15 @@ if (boxes.length !== nameOf.size) {
 // A person CAN stand anywhere in the room, but these are the views the room is FOR: the spawn, the window,
 // the desk, and the shelf's own wall. Every prop has to be visible from at least one of them.
 const POSES = [
-  { name: "spawn", x: 0.3, z: 1.9, yaw: 2.8866, pitch: -0.133 },
-  { name: "at the window", x: 0.9, z: -1.2, yaw: Math.PI, pitch: 0.05 },
-  { name: "at the desk", x: -0.2, z: -1.9, yaw: Math.PI - 0.45, pitch: -0.25 },
-  { name: "facing the shelf", x: 0.6, z: -0.4, yaw: -1.95, pitch: -0.20 },
+  // 2026-12-08, machiya redesign: the spawn faces the window square on (yaw = PI), as the page's own
+  // WALK_SPAWN now does -- the -0.105 it used to stand here aimed the frame dead-on at the condenser's
+  // face (centre of frame at z=-1.91 landed at x = 0.6, the condenser's middle) and put the futon's 68
+  // sampled rows in the centre column, which measured 47.3 % obstructed. Straight on, the walking band is
+  // the open glass and the tatami beyond it: the window is the sightline, which is the point of the room.
+  { name: "spawn", x: 0.25, z: 1.5, yaw: Math.PI, pitch: -0.133 },
+  { name: "at the window", x: 0.0, z: -0.6, yaw: Math.PI, pitch: 0.02 },
+  { name: "at the desk", x: -0.15, z: 0.55, yaw: Math.PI + 1.35, pitch: -0.45 },
+  { name: "facing the shelf", x: -0.35, z: 0.35, yaw: 0.15, pitch: -0.48 },
 ];
 
 const browser = await puppeteer.launch({
