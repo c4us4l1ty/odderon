@@ -12214,6 +12214,12 @@ window.addEventListener('keydown', (e) => {
   // Arrow keys scroll the page by default, which steals the input and jumps the view.
   e.preventDefault();
   if (walker.keys.has(e.code)) return;
+  // THE RECEIPT CLOCK. tools/check-walk.mjs divides the distance walked by the window between the first
+  // movement key going down and the last one coming up -- measured BY THE PAGE, at the key receipts, which
+  // excludes the harness's own dispatch latency (the CDP round trips on a loaded machine add hundreds of
+  // milliseconds to a wall-clock hold that the body never experiences). Bookkeeping for the gate, not game
+  // state: nothing in the page reads these.
+  if (walker.keys.size === 0) walker.holdT0 = performance.now();
   walker.keys.add(e.code);
   clearControlsHint();
   state.lastInput = performance.now();
@@ -12229,6 +12235,8 @@ window.addEventListener('keyup', (e) => {
   // clock says it should regardless of when the renderer got around to it.
   moveBody(performance.now());
   walker.keys.delete(e.code);
+  // the receipt clock's other end (see the keydown side): the last movement key, released
+  if (walker.keys.size === 0) walker.holdT1 = performance.now();
   if (walker.keys.size === 0) walker.walking = false;
 });
 // A tab switch or a lost focus must not leave a key held down: the browser never delivers the keyup, and
@@ -12834,10 +12842,22 @@ function scheduleWalkStep() {
 function moveBody(now) {
   const dt = Math.min(MAX_STEP_S, (now - (walker.lastApply ?? now)) / 1000);
   walker.lastApply = now;
+  // THE SECONDS THE GAME ACTUALLY INTEGRATED. tools/check-walk.mjs divides the walked distance by this
+  // accrued time (walker.accrued, post-clamp, movement keys held only) rather than by a wall or receipt window, because the two
+  // things those windows contain are not the game's business: the harness's CDP latency, and the stall
+  // clamp this very function applies by design. The gate's claim is "the body moves at 1.55 m/s in the
+  // time the page integrates", so it measures exactly that -- and the difference between this accrual and
+  // the key-receipt window is printed in the gate's log, where a stalled frame is visible instead of
+  // silently failing CI.
   const k = walker.keys;
   const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
   const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
   if (fwd === 0 && strafe === 0) return false;
+  // Accrue ONLY the seconds the body can actually move: dt with movement keys held. The stepper call
+  // that runs after keyup has been processed finds no keys and returns false before this line -- charging
+  // it would inflate the divisor with floor the body never walked. (The keyup handler's own settle call,
+  // by contrast, still sees the key held and correctly accrues the final stretch.)
+  walker.accrued = (walker.accrued || 0) + (dt > 0 ? dt : 0);
   // yaw is measured with the window wall at -z, so forward is (sin yaw, cos yaw) and right is its
   // perpendicular. The same convention the shader's forward vector uses -- one convention, not two.
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);

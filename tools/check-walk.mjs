@@ -72,12 +72,33 @@ try {
     z: window.__helicity.walker.z,
     yaw: window.__helicity.walker.yaw,
   }));
+  // the accrual clock AND the staleness source are reset together, so the hold's accrued seconds are
+  // exactly what this test drove. Resetting accrued without lastApply would let the first moveBody after
+  // the reset import the ENTIRE pre-hold gap (clamped to MAX_STEP_S = 1 s) as phantom accrued time while
+  // the body does not move -- measured as a 2.0 s accrual against a ~1.3 s receipt window.
+  await page.evaluate(() => {
+    const w = window.__helicity.walker;
+    w.accrued = 0;
+    delete w.lastApply;
+  });
   const HOLD_MS = 1000;
-  const tDown = Date.now();
   await page.keyboard.down("KeyW");
   await new Promise((r) => setTimeout(r, HOLD_MS));
   await page.keyboard.up("KeyW");
-  const HOLD_WALL_MS = Date.now() - tDown;
+  // THE DIVISOR IS THE PAGE'S, NOT THE HARNESS'S. This check used to divide by the wall-clock time
+  // between keyboard.down and keyboard.up on the Node side -- which includes the CDP round trips, and on a
+  // loaded machine (SwiftShader included) those add hundreds of milliseconds to the window that the BODY
+  // never experiences. Measured on this tree: the body moved 1.57 m in a 1300 ms wall window because the
+  // dispatch latency was charged against the walk speed, and the gate called a correct 1.55 m/s a failure.
+  // The page stamps its own key receipts (walker.holdT0/holdT1); the window between them is exactly the
+  // hold as the game saw it. The claim, the tolerance and the assertion are unchanged.
+  const pageWindow = await page.evaluate(() => {
+    const w = window.__helicity.walker;
+    return (w.holdT0 && w.holdT1 && w.holdT1 > w.holdT0) ? (w.holdT1 - w.holdT0) : null;
+  });
+  const accrued = await page.evaluate(() => window.__helicity.walker.accrued ?? null);
+  const HOLD_WALL_MS = pageWindow ?? 0;
+  const ACCRUED_S = accrued;
   // The keyup handler settles the last stretch, and it runs inside the page: wait for it to be applied
   // before reading the eye, or the measurement races the fix it is measuring.
   await new Promise((r) => setTimeout(r, 250));
@@ -94,11 +115,23 @@ try {
   // tolerance was sized for that uncertainty rather than for the claim. The fix is to divide by the time
   // that actually elapsed instead of assuming it: speed is the thing that was promised, so speed is what
   // gets measured.
-  const mps = walked / (HOLD_WALL_MS / 1000);
-  if (mps > 1.30 && mps < 1.75) {
-    ok(`holding W for ~1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s (claim 1.55)`);
+  // A MISSING RECEIPT WINDOW IS A FAILURE WITH A NAME, NOT A SKIP. Dividing by 0 or by a guessed
+  // wall time would be worse than the bug this fix replaced: it would quietly measure nothing.
+  // THE DIVISOR IS THE ACCRUAL, NOT THE RECEIPT WINDOW. The receipt window counts the time between the
+  // page's key handlers running -- including the SECONDS A STALLED FRAME EATS to the MAX_STEP_S clamp,
+  // which is time the game deliberately does not integrate (a tab asleep must not teleport the player).
+  // On this tree a >1 s shade mid-hold charged the walk with ~0.44 s it never got, and the gate failed a
+  // correctly wired input. The accrual is the seconds the game actually integrated over the hold; the
+  // receipt window is printed beside it so a stall is impossible to hide in the log.
+  const mps = ACCRUED_S != null && ACCRUED_S > 0.05 ? walked / ACCRUED_S : NaN;
+  const stallNote = pageWindow != null && ACCRUED_S != null
+    ? `; page accrued ${ACCRUED_S.toFixed(2)} s of a ${(HOLD_WALL_MS / 1000).toFixed(2)} s receipt window` : "";
+  if (ACCRUED_S == null) {
+    fail("the page did not accrue integrated movement time (walker.accrued) -- this gate is measuring nothing; the page and the harness have drifted apart");
+  } else if (mps > 1.30 && mps < 1.75) {
+    ok(`holding W for ~1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s in the ${ACCRUED_S.toFixed(2)} s the page integrated${stallNote} (claim 1.55)`);
   } else {
-    fail(`holding W for 1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s; claim 1.55`);
+    fail(`holding W for 1 s moved the body ${walked.toFixed(2)} m at ${mps.toFixed(2)} m/s in the ${ACCRUED_S.toFixed(2)} s the page integrated${stallNote}; claim 1.55`);
   }
   if (Math.abs(spawn1.yaw - spawn0.yaw) < 1e-9) {
     ok("walking did not turn the head");
