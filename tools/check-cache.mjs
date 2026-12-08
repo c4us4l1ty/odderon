@@ -100,27 +100,49 @@ await page.evaluate(() => window.__helicity.setInstrument(true));
  */
 const turn = (sel) => page.$eval(sel, (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
-/** run `fn`, wait for it to settle, and report which paths the cache took */
-async function paths(fn, waitMs = 550) {
+/**
+ * Run `fn`, wait for the page's own "a frame completed" signal, and report which paths the cache took.
+ *
+ * THE SETTLE IS A SIGNAL, NOT A SLEEP. This used to wait a fixed 550 ms and then read the counters --
+ * which reads a frame that is still mid-shade and misses the one that lands at +700 ms. Measured on this
+ * tree (SwiftShader, headless): the exposure dial worked -- `state.exposure` became 1.6 and a shade
+ * landed moments later -- and the gate read `{"shades":0,"blits":0}` and called the dial dead. A timeout
+ * here is reported as a named failure so a wedged renderer cannot masquerade as a cache regression.
+ */
+async function paths(fn, budgetMs = 8000, label = "step") {
   const a = await counters();
+  const before = await page.evaluate(() => window.__helicity?.bench?.framesDrawn ?? null);
   await fn();
-  await new Promise((r) => setTimeout(r, waitMs));
+  let drew = before === null;
+  if (before !== null) {
+    try {
+      await page.waitForFunction(
+        (n) => (window.__helicity?.bench?.framesDrawn ?? 0) > n,
+        { timeout: budgetMs, polling: 60 },
+        before,
+      );
+      drew = true;
+    } catch { /* reported below */ }
+  }
+  // a beat after the frame, so any counter the frame bumps is visible to the readback
+  await new Promise((r) => setTimeout(r, 120));
+  if (!drew) check(`the page drew a frame (${label})`, false, `no frame completed within ${budgetMs} ms`);
   const b = await counters();
   return { shades: b.shades - a.shades, blits: b.blits - a.blits, w: b.w, h: b.h };
 }
 
 // 1. an unchanged frame must be cheap
-let r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
+let r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()), 8000, "unchanged frame");
 check("unchanged frame -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
-r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
+r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()), 8000, "unchanged again");
 check("unchanged again  -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
 // 2. every real change must be expensive
-r = await paths(() => turn('#exposures button[data-ev="1.6"]'));
+r = await paths(() => turn('#exposures button[data-ev="1.6"]'), 8000, "exposure change");
 check("exposure change  -> full shade", r.shades === 1, JSON.stringify(r));
 
-r = await paths(() => page.setViewport({ width: 820, height: 520 }), 1200);
+r = await paths(() => page.setViewport({ width: 820, height: 520 }), 8000, "resize");
 check("resize           -> full shade", r.shades >= 1, JSON.stringify(r));
 
 const dims = await page.evaluate(() => ({
@@ -133,10 +155,10 @@ check(
   JSON.stringify(dims),
 );
 
-r = await paths(() => turn('#scales button[data-scale="0.5"]'));
+r = await paths(() => turn('#scales button[data-scale="0.5"]'), 8000, "render scale");
 check("render scale     -> full shade", r.shades >= 1, JSON.stringify(r));
 
-r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()));
+r = await paths(() => page.evaluate(() => window.__helicity.requestFrame()), 8000, "static again");
 check("static again     -> blit only", r.shades === 0 && r.blits === 1, JSON.stringify(r));
 
 // 3. the decisive one: the cache must CONTAIN the change, not merely have re-shaded

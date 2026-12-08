@@ -3493,7 +3493,7 @@ const PROP_TABLE = [
   { c: [ 2.53, 1.28, -1.52], h: [0.060, 0.105, 0.125], id: 36 },  // the fill valve
   { c: [ 2.53, 0.98, -1.52], h: [0.060, 0.150, 0.200], id: 37 },  // the fire key
   { c: [ 2.545, 0.98, -1.01], h: [0.050, 0.150, 0.160], id: 38 }, // the checklist key
-  { c: [ 1.925, 0.60, -1.55], h: [0.045, 0.130, 0.420], id: 39 }, // the Akashi pull, a drawer-wide brass bar on the bench's flank
+  { c: [ 1.925, 0.6, -1.55], h: [0.045, 0.130, 0.420], id: 39 }, // the Akashi pull, a drawer-wide brass bar on the bench's flank
   { c: [ 2.26, 0.890, -1.70], h: [0.115, 0.130, 0.095], id: 40 }, // the test article, on the bench
   // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
   // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
@@ -10102,6 +10102,11 @@ function cacheResize(w, h) {
 /// anyway. It is a test hook, deliberately named as one, and it changes nothing about what is shaded.
 let sunFrozenForTest = false;
 
+/// NaN-aware equality for kernel readings: two NaNs are the same non-reading; a NaN and a number, or two
+/// different numbers, are different. `!==` answers `true` for NaN vs NaN, which is how the cold boot --
+/// where this project signs off on the pad NOT running -- came to invalidate the cache on every frame.
+const sameReading = (a, b) => (Number.isFinite(a) || Number.isFinite(b)) ? a === b : true;
+
 function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, bodyReceive) {
   if (!cache.valid) return true;
   // THE CAMERA MOVES THE PICTURE. Checked first because it is the cheapest test and the most certain one:
@@ -10214,9 +10219,17 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   if (padState.vapHand !== cache.lastVapHand || padState.preHand !== cache.lastPreHand ||
       padState.vapMarkPlaced !== cache.lastVapMarkOn || padState.preMarkPlaced !== cache.lastPreMarkOn) return true;
   if (padState.chillS !== cache.lastChillS || padState.bleeds !== cache.lastBleeds) return true;
-  if (padState.lastActualV !== cache.lastActualV || padState.lastActualP !== cache.lastActualP ||
-      (Number.isFinite(padState.lastActualV) !== cache.lastNeedleOn) ||
-      padState.fireVerdict !== cache.lastFireVerdict || padState.wrecks.length !== cache.lastWrecks) return true;
+  // THE NEEDLE AND THE VERDICT ARE NaN UNTIL A RUN HAPPENS, AND `NaN !== NaN` IS TRUE. The pad does
+  // NOT run at boot, so lastActualV/lastActualP/fireVerdict were NaN on every frame, this clause never
+  // quiesced, and every requestFrame re-shaded at full price -- the cache that can never be valid
+  // defeats the one component this renderer exists to defend. Two NaNs mean "no reading yet", which
+  // is not a change; the room-temperature clause above records the same lesson, and this block
+  // re-introduced it when the pad landed.
+  if (!sameReading(padState.lastActualV, cache.lastActualV)) return true;
+  if (!sameReading(padState.lastActualP, cache.lastActualP)) return true;
+  if (Number.isFinite(padState.lastActualV) !== cache.lastNeedleOn) return true;
+  if (!sameReading(padState.fireVerdict, cache.lastFireVerdict)) return true;
+  if (padState.wrecks.length !== cache.lastWrecks) return true;
   if (breakersThrown() !== cache.lastBreakers) return true;
   // THE CURTAIN'S TRANSMISSION. `uRoomLight` is `room_light_fraction`, and without an entry a curtain
   // closed by any path that forgets to clear the cache re-blits a fully lit room -- the "sun seems missing"
