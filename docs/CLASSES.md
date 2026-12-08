@@ -103,6 +103,23 @@ position, no orbital element table for the planets, and no ephemeris is compiled
 placeholder in the list; it is the state of `crates/helicity-astro/src/catalogue.rs`, and R3 makes the
 distinction between "we have not built it" and "we decided not to" visible in the diff.
 
+### R5–R8 — what the generated table cannot see, and what the verdicts owe
+
+R1–R4 hold the seam, the promise, and the inventory. Four more hold the sentences around them:
+
+- **R5** — the table in §4 is generated, and the checker fails on any difference. A document that can
+  drift from the list it describes is a document that will.
+- **R6** — an `OPEN` record that is **present** must be redistributable. A `present` record whose
+  `commercial_ok` is `needs-authorisation` (EXOPLANETS, for example, until its terms page is quoted
+  verbatim) fails the build: those bytes would ship inside the binary with the question unanswered.
+  `yes-with-indemnity` is allowed — it ships with a stated obligation, which is exactly what R8 forces
+  into the open.
+- **R7** — attribution is mandatory. The licence's obligations are not discharged by a terms page nobody
+  quotes; every record names what we must print, beside `licence_id` and `licence_url`.
+- **R8** — `yes-with-indemnity` is not a bare `yes`. The indemnity (NAIF: the recipient indemnifies
+  Caltech and NASA) is a legal obligation with a date attached; the record's notes must name it, or the
+  qualifier is decoration.
+
 ---
 
 ## 3. What the checker cannot do, stated plainly
