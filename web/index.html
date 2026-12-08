@@ -3926,8 +3926,17 @@ function solarDeclination(msNow) {
 
 // Scene direction to the sun. The scene is a fixed view, so the point of interest is that the light
 // actually moves with the calendar: run this at the two solstices and the shadows differ.
+//
+// THE INTERIOR SUN IS AN ART SUN, CLAMPED AT THE EQUINOX, exactly like the street sun in ART-DIRECTION
+// §1 ("the elevation is clamped to 0.40–0.60" because a near-vertical sun puts everything in shade).
+// Measured 2026-12-08: at the solstice declination the unclamped formula put the June sun at el = 0.72 rad
+// (41°), and the beam through the window landed 0.98–2.65 m inside the room -- only 4.8 % of floor pixels
+// cleared luma 150, against 16 % at the equinox, and the room failed its own range clause (2.8–3.4:1 vs
+// the 6:1 the clause holds). The clause is the room's light side being visible, not a formality. At 0.55 rad
+// the June light is the equinox light, which passes; declination still deepens the winter sun below it
+// (el = 0.39 rad in late December), which is the raking-light look the room was built for.
 function sunDirection(declRad) {
-  const el = Math.max(0.08, 0.55 + 0.42 * Math.sin(declRad));   // elevation rises with declination
+  const el = Math.max(0.08, Math.min(0.55, 0.55 + 0.42 * Math.sin(declRad)));   // elevation rises with declination, clamped at equinox
   const az = Math.PI * 0.72;                                     // fixed azimuth for this view
   return [-Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)];
 }
