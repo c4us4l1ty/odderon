@@ -176,12 +176,6 @@
     padding: 5px 6px; border-radius: 5px; font: inherit; font-size: 12px;
     background: #151b22; border: 1px solid #2a3642; color: #d6e8f8; font-variant-numeric: tabular-nums;
   }
-  #pad-fill, #pad-reset {
-    margin-top: 6px; width: 100%; padding: 7px 8px; border-radius: 5px; cursor: pointer;
-    background: #1d2733; border: 1px solid #30404f; color: #cfe3f5; font: inherit;
-  }
-  #pad-fill:active, #pad-reset:active { background: #27384a; }
-  #pad-reset { margin-top: 4px; font-size: 11px; color: #9fb0c0; }
   #pad-note { margin-top: 5px; font-size: 11px; line-height: 1.4; }
   #pad-stand { margin-top: 6px; font-size: 11px; line-height: 1.4; max-height: 180px; overflow-y: auto; }
   .wreck { margin-bottom: 5px; padding: 5px 6px; border-radius: 5px; background: #151b22; border: 1px solid #2a3642; }
@@ -234,11 +228,11 @@
        <foreignObject>, and 44px min-height / padding on those buttons renders
        differently inside the SVG, breaking the match. The scale toolbar is a
        tactile toolbar, not a primary touch target. */
-    button, #toggle, #measure, #snap, #pad-fill, #pad-reset,
+    button, #toggle, #measure, #snap,
     .pad-inputs input, .wreck {
       min-height: 44px;
     }
-    button, #measure, #snap, #pad-fill, #pad-reset {
+    button, #measure, #snap {
       padding: 10px 8px;
     }
     .pad-inputs input {
@@ -416,11 +410,7 @@
   <div class="sep" style="margin:6px 0"></div>
   <h3>the static fire</h3>
   <div class="muted" id="fire-intro">mark two gauges before the fire. one you'll be right about, one you won't.</div>
-  <div class="pad-inputs">
-    <label>mark vapour frac <input id="fire-mark-v" type="number" min="0" max="1" step="0.05" value=""></label>
-    <label>mark pressure (kPa) <input id="fire-mark-p" type="number" min="0" max="500" step="10" value=""></label>
-  </div>
-  <button id="fire-run">run the fire</button>
+  <div class="muted" id="fire-how">the marks are the grease on the two glasses; the red key on the panel runs the fire.</div>
   <div class="row"><span>fire verdict</span><span id="m-fire-verdict">—</span></div>
   <div class="row"><span>actual vapour</span><span id="m-fire-vapour">—</span></div>
   <div class="row"><span>actual pressure</span><span id="m-fire-pressure">—</span></div>
@@ -432,18 +422,9 @@
   <div class="sep" style="margin:6px 0"></div>
   <div class="row"><span>chill down (s)</span><span id="m-pad-chill">5</span></div>
   <div class="row"><span>purge cycles</span><span id="m-pad-bleeds">0</span></div>
-  <div class="pad-inputs">
-    <label>chill s <input id="pad-chill" type="number" min="0" step="5" value="5"></label>
-    <label>bleeds <input id="pad-bleeds" type="number" min="0" step="1" value="0"></label>
-  </div>
-  <button id="pad-fill">fill the line</button>
-  <button id="pad-reset">reset to the checklist</button>
+  <div class="muted" id="pad-how">the dials live on the firing panel against the far wall -- the chill and purge are their own cranks; the red wheel fills the line.</div>
   <div class="row"><span>grease mark (inlet vapour)</span><span id="m-pad-mark">—</span></div>
-  <div class="pad-inputs">
-    <label>mark where the needle settles <input id="pad-mark" type="number" min="0" max="1" step="0.1" value=""></label>
-    <button id="pad-mark-place">place mark</button>
-    <button id="pad-mark-clear">clear mark</button>
-  </div>
+  <div class="muted" id="mark-how">the marks are grease on the firing panel's two gauge glasses -- the tap inks or wipes, the two cranks set the hands.</div>
   <div id="pad-ghost" class="muted"></div>
   <div class="row"><span>pump inlet vapour</span><span id="m-pad-frac">—</span></div>
   <div class="row"><span>residual heat</span><span id="m-pad-heat">—</span></div>
@@ -544,7 +525,7 @@
   <div class="muted" id="akashi-intro">mark an expectation, fill the line, and export the Loop of Consequence as a self-contained report.</div>
   <div class="row"><span>design hash</span><span id="m-akashi-hash">—</span></div>
   <div class="row"><span>epoch</span><span id="m-akashi-epoch">—</span></div>
-  <button id="akashi-export">export akashi entry</button>
+  <div class="muted" id="akashi-how">the brass pull on the firing bench files the entry.</div>
   <div id="akashi-note" class="muted"></div>
 
   <div class="sep"></div>
@@ -936,10 +917,10 @@ uniform float uSettledOpenK;// the room's settled temperature with the curtain o
 uniform vec3  uEye;
 uniform float uYaw;
 uniform float uPitch;
-uniform vec3  uProp[12];      // centres
-uniform vec3  uPropSize[12];  // half-extents
-uniform int   uPropId[12];    // the id each is painted with
-uniform int   uPropCount;     // how many of the twelve are in the room
+uniform vec3  uProp[24];      // centres
+uniform vec3  uPropSize[24];  // half-extents
+uniform int   uPropId[24];    // the id each is painted with
+uniform int   uPropCount;     // how many of the twenty-four are in the room
 
 // THE STREET (R5). Every number below comes from helicity_astro::street through the wasm seam; the page holds
 // none of them and derives only what the kernel cannot (where a house's frontage sits along the street, which
@@ -965,6 +946,21 @@ uniform float uWireY[9];
 uniform float uBusLoad;
 uniform float uLampOn;       // 1 = the desk lamp is switched on; 0 = it is off. A hand switch, not physics.
 uniform float uVisorDown;    // 1 = the visor sits DOWN (the Eidos lens, annotated); 0 = UP (raw instruments). The position is a player input; what each position SHOWS is the kernel's rule.
+uniform float uClipStrike;   // the kernel-validated wrong line's index once the checklist has been read, or -1 unread. The page cannot draw a red line on a line it has not been told is wrong.
+uniform float uClipItems;    // the checklist's item count, for the number of ruled rows on the paper. 6 before the first read (the page's own default); the kernel's count after.
+// THE FIRING PANEL (Blocks 2-3, the pad loop by hand). Every one of these is the page's own reading of the pad
+// state, which the kernel owns; nothing here is a substitute for a kernel number, it is the *presentation* of it.
+uniform float uVapMark;      // the vapour-fraction grease hand's position, 0..1 (the player's mark, pure input)
+uniform float uVapActual;    // the vapour-fraction steel needle, 0..1 (the kernel's reading after a run)
+uniform float uVapMarkOn;    // 1 while the vapour grease mark is placed
+uniform float uPreMark;      // the pressure grease hand's position, 0..1 of 500 kPa
+uniform float uPreActual;    // the pressure steel needle, 0..1 of 500 kPa
+uniform float uPreMarkOn;    // 1 while the pressure grease mark is placed
+uniform float uChillNorm;    // the chill dial's pointer, 0..1 across its detents (page-mapped from the detent index)
+uniform float uBleedNorm;    // the purge dial's pointer, 0..1 across 0..9 purge cycles
+uniform float uNeedleOn;     // 1 once any run (fill or fire) has produced a steel reading
+uniform float uRan;          // 0 = no fire yet, 1 = fire lit, 2 = did not light (the kernel's verdict; only the red key's lamp reads it)
+uniform float uWrecks;       // how many wrecks sit on the stand (the kernel counts them; >=1 chars the test article)
 uniform vec3  uRoomLo;      // the inside room's inner corner (x, y, z), scene units
 uniform vec3  uRoomHi;      // ... and its far corner. A box, because a room is one.
 
@@ -1119,7 +1115,7 @@ vec3 shaftSample(vec3 ro, vec3 rd, float tHit, float dayLight) {
 // one far away only darkens partly.
 float sunShadow(vec3 p, vec3 sd, float tMax) {
   float vis = 1.0;
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < 24; k++) {
     if (k >= uPropCount) break;
     float tk = iBox(p, sd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
     if (tk > 0.0 && tk < tMax) {
@@ -1137,14 +1133,14 @@ float sunShadow(vec3 p, vec3 sd, float tMax) {
 // These two walk the active entries, so moving a prop in PROP_CENTRES moves its paint with it and adding one
 // never renumbers the others.
 vec3 propAt(int which) {
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < 24; k++) {
     if (k >= uPropCount) break;
     if (uPropId[k] == which) return uProp[k];
   }
   return vec3(0.0);
 }
 vec3 propHalf(int which) {
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < 24; k++) {
     if (k >= uPropCount) break;
     if (uPropId[k] == which) return uPropSize[k];
   }
@@ -1368,6 +1364,129 @@ float vnoise(vec2 p) {
   float d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+
+// ---------- the instruments: gauges, dials, knobs, keys ----------
+// Shared face painters for the firing panel on the +x wall and the bench below it. Every instrument is a
+// box, so every face is painted in object space like everything else in this ladder; the circles, ticks and
+// hands are analytic, not textures. uv is the instrument-face space in [-1, 1] with y up.
+float wrapDiff(float a) { return mod(a + 3.14159265, 6.2831853) - 3.14159265; }
+const float SWEEP_LO = -2.35619;   // 0 sits at the 7-o'clock detent
+const float SWEEP = 4.71239;       // 270 deg of travel, clockwise through twelve
+float sweepAngle(float v) { return SWEEP_LO - SWEEP * clamp(v, 0.0, 1.0); }
+
+// A circular gauge: bezel ring, cream face, ten ticks, an amber grease hand (the mark) and a steel needle
+// (the actual). The mark and the needle are separate hands so the player reads the distance between them.
+vec3 gaugeFace(vec2 uv, float markV, float actualV, float markOn, float needleOn) {
+  float r = length(uv);
+  vec3 a = vec3(0.118, 0.125, 0.138);                            // the mounting corners
+  a = mix(a, vec3(0.30, 0.30, 0.33), 1.0 - smoothstep(0.88, 0.95, r));   // bezel
+  a = mix(a, vec3(0.86, 0.84, 0.76), 1.0 - smoothstep(0.76, 0.83, r));   // face
+  float ang = atan(uv.y, uv.x);
+  for (int i = 0; i <= 10; i++) {
+    float ta = sweepAngle(float(i) * 0.1);
+    float d = abs(wrapDiff(ang - ta));
+    float tick = (1.0 - smoothstep(0.012, 0.026, d)) * smoothstep(0.58, 0.64, r) * (1.0 - smoothstep(0.68, 0.74, r));
+    a = mix(a, vec3(0.16, 0.16, 0.17), tick * 0.9);
+  }
+  if (markOn > 0.5) {
+    float d = abs(wrapDiff(ang - sweepAngle(markV)));
+    float hand = (1.0 - smoothstep(0.042, 0.075, d)) * smoothstep(0.13, 0.20, r) * (1.0 - smoothstep(0.50, 0.57, r));
+    a = mix(a, vec3(0.78, 0.55, 0.11), hand * 0.95);             // grease amber, short and thick
+  }
+  if (needleOn > 0.5) {
+    float d = abs(wrapDiff(ang - sweepAngle(actualV)));
+    float hand = (1.0 - smoothstep(0.011, 0.030, d)) * smoothstep(0.09, 0.15, r) * (1.0 - smoothstep(0.63, 0.71, r));
+    a = mix(a, vec3(0.90, 0.91, 0.92), hand * 0.97);             // steel, long and thin
+  }
+  a = mix(a, vec3(0.17, 0.16, 0.15), 1.0 - smoothstep(0.065, 0.085, r));  // the hub
+  return a;
+}
+
+// A detented dial: dark face, a ring of dots (one per detent), a light pointer. The dial shows the
+// input log's own value; the player sets it with the crank, and the kernel reads it.
+vec3 dialFace(vec2 uv, float norm, int detents, vec3 faceCol) {
+  float r = length(uv);
+  vec3 a = vec3(0.118, 0.125, 0.138);
+  a = mix(a, vec3(0.30, 0.30, 0.33), 1.0 - smoothstep(0.86, 0.94, r));
+  a = mix(a, faceCol, 1.0 - smoothstep(0.74, 0.82, r));
+  float ang = atan(uv.y, uv.x);
+  for (int i = 0; i < 13; i++) {
+    if (i >= detents) break;
+    float tv = detents > 1 ? float(i) / float(detents - 1) : 0.0;
+    float ta = sweepAngle(tv);
+    float dp = length(uv - 0.62 * vec2(cos(ta), sin(ta)));
+    a = mix(a, vec3(0.78, 0.78, 0.78), (1.0 - smoothstep(0.035, 0.055, dp)) * 0.9);
+  }
+  float d = abs(wrapDiff(ang - sweepAngle(norm)));
+  float pointer = (1.0 - smoothstep(0.026, 0.052, d)) * smoothstep(0.05, 0.13, r) * (1.0 - smoothstep(0.54, 0.62, r));
+  a = mix(a, vec3(0.93, 0.92, 0.87), pointer * 0.97);
+  a = mix(a, vec3(0.16, 0.15, 0.145), 1.0 - smoothstep(0.075, 0.095, r));
+  return a;
+}
+
+// A knurled brass crank: the ridges catch the light by angle, and a white index line marks the
+// current detent, so the player reads the hand's position without a numeral.
+vec3 knobFace(vec2 uv, float norm) {
+  float r = length(uv);
+  float ang = atan(uv.y, uv.x);
+  vec3 a = vec3(0.09, 0.085, 0.08);                               // the collar
+  a = mix(a, vec3(0.52, 0.36, 0.15), 1.0 - smoothstep(0.84, 0.93, r));
+  float ridge = 0.5 + 0.5 * sin(ang * 16.0);
+  a = mix(a, mix(vec3(0.44, 0.25, 0.10), vec3(0.74, 0.47, 0.22), ridge), 1.0 - smoothstep(0.58, 0.67, r));
+  float d = abs(wrapDiff(ang - sweepAngle(norm)));
+  float idx = (1.0 - smoothstep(0.05, 0.095, d)) * smoothstep(0.09, 0.16, r) * (1.0 - smoothstep(0.46, 0.54, r));
+  a = mix(a, vec3(0.95, 0.93, 0.88), idx * 0.95);
+  a = mix(a, vec3(0.28, 0.16, 0.065), 1.0 - smoothstep(0.09, 0.12, r));
+  return a;
+}
+
+// The fill valve: a wheel you can see is a wheel — rim, four spokes, hub.
+vec3 valveFace(vec2 uv) {
+  float r = length(uv);
+  float ang = atan(uv.y, uv.x);
+  vec3 a = vec3(0.155, 0.095, 0.075);                             // the body
+  float rim = 1.0 - smoothstep(0.05, 0.10, abs(r - 0.60));
+  a = mix(a, vec3(0.56, 0.15, 0.105), rim);
+  float sp = pow(abs(cos(ang * 2.0)), 24.0) * (1.0 - smoothstep(0.52, 0.60, r)) * smoothstep(0.10, 0.17, r);
+  a = mix(a, vec3(0.56, 0.15, 0.105), sp);
+  a = mix(a, vec3(0.64, 0.18, 0.125), 1.0 - smoothstep(0.15, 0.21, r));
+  a = mix(a, vec3(0.19, 0.055, 0.04), 1.0 - smoothstep(0.06, 0.085, r));
+  return a;
+}
+
+// The fire key: red paint, a black slot, and one lamp that is the kernel's verdict — dark before the
+// first fill, green after a clean run, red after a cavitation. No text on the face; the sentence is.
+vec3 fireKeyFace(vec2 uv, float ran) {
+  vec3 a = vec3(0.50, 0.125, 0.085) * (0.85 + 0.15 * vnoise(uv * 26.0 + 3.7));
+  float slot = (1.0 - smoothstep(0.13, 0.20, abs(uv.x))) * (1.0 - smoothstep(0.16, 0.24, abs(uv.y + 0.16)));
+  a = mix(a, vec3(0.05, 0.05, 0.055), slot);
+  float lamp = 1.0 - smoothstep(0.075, 0.115, length(uv - vec2(0.0, 0.58)));
+  vec3 lampCol = ran < 0.5 ? vec3(0.085)
+               : ran < 1.5 ? vec3(0.16, 0.78, 0.32)
+                           : vec3(0.62, 0.055, 0.035) + vec3(0.55, 0.20, 0.10) * vnoise(uv * 40.0);
+  a = mix(a, lampCol, lamp);
+  return a;
+}
+
+// The ivory key: same slot language, no lamp. It returns the panel to the checklist's own numbers.
+vec3 ivoryKeyFace(vec2 uv) {
+  vec3 a = vec3(0.82, 0.80, 0.72) * (0.85 + 0.15 * vnoise(uv * 26.0 + 9.1));
+  float slot = (1.0 - smoothstep(0.13, 0.20, abs(uv.x))) * (1.0 - smoothstep(0.16, 0.24, abs(uv.y + 0.10)));
+  a = mix(a, vec3(0.10, 0.095, 0.09), slot);
+  return a;
+}
+
+// The Akashi pull: a dark plate and a brass bar. The archive's drawer handle, not a button.
+vec3 akashiFace(vec2 uv) {
+  vec3 a = vec3(0.135, 0.135, 0.15) * (0.85 + 0.15 * vnoise(uv * 22.0 + 5.3));
+  float bar = (1.0 - smoothstep(0.11, 0.17, abs(uv.y - 0.08))) * (1.0 - smoothstep(0.42, 0.52, abs(uv.x)));
+  a = mix(a, vec3(0.83, 0.64, 0.30), bar);
+  float post1 = 1.0 - smoothstep(0.07, 0.11, length(uv - vec2(-0.38, 0.08)));
+  float post2 = 1.0 - smoothstep(0.07, 0.11, length(uv - vec2( 0.38, 0.08)));
+  a = mix(a, vec3(0.52, 0.39, 0.16), max(post1, post2));
+  return a;
+}
+
 
 void main() {
   vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;
@@ -1715,7 +1834,7 @@ void main() {
     // nothing in this loop.
     float fp = 1e9;
     int fid = 0;
-    for (int k = 0; k < 12; k++) {
+    for (int k = 0; k < 24; k++) {
       if (k >= uPropCount) break;
       float fk = iBox(ro, rd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
       if (fk > 0.0 && fk < fp) { fp = fk; fid = uPropId[k]; }
@@ -2000,7 +2119,7 @@ void main() {
     // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
     // and the proxy is a smooth ramp out from the footprint edge. It is a shading term on an existing
     // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
-    for (int k = 0; k < 12; k++) {
+    for (int k = 0; k < 24; k++) {
       if (k >= uPropCount) break;
       vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
       float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
@@ -2153,13 +2272,16 @@ void main() {
     float gv = vnoise(p.xz * 0.5) * 0.6 + vnoise(p.xz * 1.9 + 5.0) * 0.4;
     vec3 verge = mix(vec3(0.16, 0.18, 0.07), vec3(0.42, 0.37, 0.20), gv);
     float grav = vnoise(p.xz * 2.7 + 17.0) * 0.5 + vnoise(p.xz * 0.6 + 3.0) * 0.5;
-    vec3 road = mix(vec3(0.085, 0.088, 0.095), vec3(0.145, 0.145, 0.150), grav);
+    // 2026-12-07 (vista-chroma pass): sun-struck asphalt is a warm dark, not a blue grey -- same value
+    // range, hue moved toward the earth it sits on.
+    vec3 road = mix(vec3(0.095, 0.085, 0.078), vec3(0.155, 0.142, 0.128), grav);
     float onRoad = (p.z < uStreet.x && p.z > uStreet.y) ? 1.0 : 0.0;
     float onFar  = (p.z <= uStreet.y) ? 1.0 : 0.0;
     float kerb = max(1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.x)),
                      1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.y)));
     albedo = mix(verge, road, onRoad);
-    albedo = mix(albedo, mix(vec3(0.20, 0.19, 0.17), road, 0.55), onFar);
+    // 2026-12-07 (vista-chroma pass): the far pavement is warm stone, not cement -- same luminance class.
+    albedo = mix(albedo, mix(vec3(0.215, 0.190, 0.160), road, 0.55), onFar);
     albedo = mix(albedo, vec3(0.34, 0.33, 0.30), kerb * 0.8);
   } else if (id == 17) {
     // THE TERRACE. Brick, punched windows, a parapet course, tile above the eaves -- and every dimension is a
@@ -2180,7 +2302,10 @@ void main() {
     float bounce = clamp(1.0 - p.y / max(fw2, 1.0), 0.0, 1.0);
     facadeBounce = bounce * bounce;
     // UPPER STOREY: wattle-and-daub plaster, warm cream, per-house warmth, trowel noise.
-    vec3 plaster = mix(vec3(0.615, 0.475, 0.325), vec3(0.720, 0.570, 0.420), hs);
+    // 2026-12-07 (the vista-chroma pass): hue, not luminance. The old plaster was a desaturated umber and,
+    // against the dark boards, the whole window read as one brown wash -- the thing the player called 'feels
+    // off'. Same value range, pushed back toward fired earth; the per-house variation does the rest.
+    vec3 plaster = mix(vec3(0.650, 0.465, 0.295), vec3(0.760, 0.575, 0.385), hs);
     plaster *= 0.88 + 0.22 * vnoise(vec2(p.x * 1.35 + hs * 9.0, p.y * 1.1));
     // STORE POSTS at the house boundaries, black umber, full height above the plinth.
     float dEdge = min(hf, 1.0 - hf) * fw2;
@@ -2227,10 +2352,20 @@ void main() {
     float latV = smoothstep(0.90, 0.995, abs(sin(p.x * 23.0 + hs * 11.0)));
     float latH = smoothstep(0.90, 0.995, abs(sin(p.y * 33.0 + 1.7)));
     koshi = mix(koshi, vec3(0.125, 0.092, 0.055), max(latV, latH) * (1.0 - latFade) * 0.9);
-    // NOREN on some houses: a pale cloth across the top of the bay with a single dark stroke suggesting
-    // the character -- no text is drawn, the gesture is the sign.
-    float noren = step(0.6, hs) * row0 * step(0.565, wv);
-    vec3 norenC = mix(vec3(0.325, 0.295, 0.225), vec3(0.070, 0.058, 0.042), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    // NOREN on some houses: a cloth across the top of the bay with a single dark stroke suggesting the
+    // character -- no text is drawn, the gesture is the sign. 2026-12-07 (vista-chroma pass): the cloth is
+    // AI-ZOME, dyed indigo, not pale linen. One cool line at the shopfront height is what separates a
+    // street from a brown wall, and indigo noren on a machiya is the honest article, not a flourish. The
+    // per-house value jitter keeps six hand-dyed cloths from being one flat swatch; the white stroke is
+    // gone -- a dye yard does not print, and the eye reads the sign from hue and rhythm alone.
+    // 2026-12-07, second iteration (vista-chroma): every bay carries the cloth. One house flashes its indigo
+    // at the far edge of the aperture and the rest go naked timber -- a single blue accent, but a STUTTERING
+    // one, which reads as a street with one shop in it, not as a line. A shopping street's noren is continuous
+    // along the frontage; this is the accent the window was missing. The per-house jitter (hs) keeps six
+    // hand-dyed cloths uneven.
+    float noren = row0 * step(0.565, wv);
+    vec3 norenC = mix(vec3(0.215, 0.265, 0.415), vec3(0.085, 0.105, 0.185), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    norenC *= 0.82 + 0.36 * hs;
     koshi = mix(koshi, norenC, noren * 0.92);
     vec3 shutter = vec3(0.150, 0.104, 0.060);
     float rail = smoothstep(0.80, 0.97, abs(sin(p.y * 30.0 + 0.4)));
@@ -2243,7 +2378,8 @@ void main() {
     // so the tile rhythm follows the geometry instead of being a stripe frequency chosen to look busy.
     float course = uStreetDim2.z > 1e-4 ? 0.26 / uStreetDim2.z : 0.30;
     float tiles = fract(p.y / max(course, 0.05) + fract(p.x * 0.7) * 0.5);
-    albedo = mix(vec3(0.175, 0.155, 0.158), vec3(0.240, 0.215, 0.212), smoothstep(0.0, 0.6, tiles));
+    // 2026-12-07 (vista-chroma pass): kawara grey is a warm grey -- sun-faded tile, not poured concrete.
+    albedo = mix(vec3(0.185, 0.152, 0.128), vec3(0.255, 0.220, 0.190), smoothstep(0.0, 0.6, tiles));
     albedo *= 0.80 + 0.20 * vnoise(p.xz * vec2(1.4, 3.0));
     n = vec3(0.0, 0.35, 0.94);
   } else if (id == 18) {
@@ -2351,6 +2487,160 @@ void main() {
     }
     // the strap's shadow side on the far cheek
     if (r27.z < -0.4) albedo *= 0.8;
+  } else if (id == 39) {
+    // THE AKASHI PULL — the archive's drawer pull, in brass. A tap files the Loop of Consequence as a
+    // downloadable entry. It is the artifact pipeline's one hand-scale door.
+    vec3 r39 = (p - propAt(39)) / propHalf(39);
+    vec3 ar39 = abs(r39);
+    n = (ar39.x > ar39.y && ar39.x > ar39.z) ? vec3(sign(r39.x), 0.0, 0.0)
+      : (ar39.y > ar39.z) ? vec3(0.0, sign(r39.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r39.z));
+    albedo = vec3(0.135, 0.135, 0.15);
+    if (ar39.x > 0.55) albedo = akashiFace(vec2(r39.z, r39.y));   // the pull is mounted on the bench's flank
+  } else if (id == 40) {
+    // THE TEST ARTICLE — the piece the pad proves itself on. Clean steel until the kernel says a fill is a
+    // wreck; then it chars, and stays charred, because a wreck that happened is not undone by a run that did not.
+    vec3 r40 = (p - propAt(40)) / propHalf(40);
+    vec3 ar40 = abs(r40);
+    n = (ar40.y > ar40.x && ar40.y > ar40.z) ? vec3(0.0, sign(r40.y), 0.0)
+      : (ar40.x > ar40.z) ? vec3(sign(r40.x), 0.0, 0.0)
+                          : vec3(0.0, 0.0, sign(r40.z));
+    vec3 steel = vec3(0.62, 0.63, 0.66) * (0.85 + 0.15 * vnoise(p.xz * 90.0 + p.y * 30.0));
+    vec3 charred = vec3(0.09, 0.075, 0.065) * (0.7 + 0.3 * vnoise(p.xy * 60.0 + p.z * 45.0));
+    albedo = uWrecks > 0.5 ? mix(steel, charred, 0.75 + 0.25 * vnoise(p.xz * 40.0)) : steel;
+    if (ar40.y > 0.55) albedo *= 1.15;                                // the top face catches the window
+  } else if (id == 28) {
+    // THE CLIPBOARD, lying flat on the desk with the work. Hardboard back, paper, ruled rows -- and once the
+    // player has read it, the validator's line carries the grease stroke. Unread, the paper is clean and the
+    // question is the player's; read, the picture shows the kernel's answer in red grease, which is the point
+    // of a checklist you can hold: the hand that reads it sees what the machine saw.
+    vec3 r28 = (p - propAt(28)) / propHalf(28);
+    vec3 ar28 = abs(r28);
+    n = (ar28.z > ar28.x && ar28.z > ar28.y) ? vec3(0.0, 0.0, sign(r28.z))
+      : (ar28.x > ar28.y) ? vec3(sign(r28.x), 0.0, 0.0)
+                          : vec3(0.0, sign(r28.y), 0.0);
+    albedo = vec3(0.135, 0.095, 0.050);                 // the hardboard back and its edges
+    if (ar28.z > 0.55) {                                // the paper faces the room
+      float u = r28.x * 0.5 + 0.5;
+      float v = r28.y * 0.5 + 0.5;                       // bottom of the paper at v = 0
+      albedo = vec3(0.74, 0.72, 0.65) * (0.93 + 0.07 * vnoise(vec2(p.x * 140.0, p.y * 140.0)));
+      if (v > 0.88 && abs(u - 0.5) < 0.16) albedo = vec3(0.50, 0.50, 0.52);   // the steel clip at the top
+      float rows = clamp(uClipItems, 1.0, 8.0);
+      float line = (1.0 - v) * rows;                      // lines read top to bottom, like the panel
+      float row = floor(line);
+      float frac = fract(line);
+      // the rules: thin lines near the foot of each line, the treatment a pad of paper gets
+      float rule = smoothstep(0.86, 0.90, frac);
+      albedo *= 1.0 - 0.38 * rule;
+      // the grease stroke across the validated line. Unread (uClipStrike < 0) there is no stroke -- the
+      // wrong line is not for the picture to give away.
+      if (uClipStrike >= 0.0 && row == uClipStrike) {
+        float ink = smoothstep(0.42, 0.12, abs(frac - 0.58));
+        albedo = mix(albedo, vec3(0.42, 0.13, 0.08), ink * 0.9);
+      }
+    }
+  } else if (id == 29) {
+    // THE BENCH — the work table the firing panel belongs to. Off the walk path, against the +x wall,
+    // at the height a person sets a line down at. Its verbs are its instruments'; the cabinet itself is
+    // a room, not a control.
+    vec3 r29 = (p - propAt(29)) / propHalf(29);
+    vec3 ar29 = abs(r29);
+    n = (ar29.y > ar29.x && ar29.y > ar29.z) ? vec3(0.0, sign(r29.y), 0.0)
+      : (ar29.x > ar29.z) ? vec3(sign(r29.x), 0.0, 0.0)
+                          : vec3(0.0, 0.0, sign(r29.z));
+    albedo = vec3(0.30, 0.21, 0.12);               // stained pine
+    if (ar29.y > 0.55) albedo = vec3(0.42, 0.30, 0.17) * (0.9 + 0.1 * vnoise(p.xz * 30.0));   // the top, worn
+    else if (ar29.x > 0.55) {                        // the face toward the room: two drawer fronts and a seam
+      albedo = vec3(0.33, 0.23, 0.13);
+      float seam = smoothstep(0.26, 0.30, abs(fract(r29.y * 2.0 + 0.5) - 0.5) / 0.5);
+      albedo *= 0.75 + 0.25 * seam;
+      float pull = smoothstep(0.05, 0.02, length(vec2(fract(r29.z * 2.0) - 0.5, fract(r29.y * 2.0) - 0.5)));
+      albedo *= 1.0 - 0.5 * pull;
+    }
+  } else if (id == 30) {
+    // THE VAPOUR GAUGE — 0..1 inlet vapour fraction, the quantity the whole pad loop is about. The amber
+    // hand is the player's grease mark; the steel needle is where the kernel says it settled.
+    vec3 r30 = (p - propAt(30)) / propHalf(30);
+    vec3 ar30 = abs(r30);
+    n = (ar30.x > ar30.y && ar30.x > ar30.z) ? vec3(sign(r30.x), 0.0, 0.0)
+      : (ar30.y > ar30.z) ? vec3(0.0, sign(r30.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r30.z));
+    albedo = vec3(0.118, 0.125, 0.138);
+    if (ar30.x > 0.55) albedo = gaugeFace(vec2(r30.z, r30.y), uVapMark, uVapActual, uVapMarkOn, uNeedleOn);
+  } else if (id == 31) {
+    // THE PRESSURE GAUGE — 0..500 kPa, the fire's second expectation. Same hands, same rule.
+    vec3 r31 = (p - propAt(31)) / propHalf(31);
+    vec3 ar31 = abs(r31);
+    n = (ar31.x > ar31.y && ar31.x > ar31.z) ? vec3(sign(r31.x), 0.0, 0.0)
+      : (ar31.y > ar31.z) ? vec3(0.0, sign(r31.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r31.z));
+    albedo = vec3(0.118, 0.125, 0.138);
+    if (ar31.x > 0.55) albedo = gaugeFace(vec2(r31.z, r31.y), uPreMark, uPreActual, uPreMarkOn, uNeedleOn);
+  } else if (id == 32) {
+    // THE CHILL DIAL — the input log's first number, detented. The checklist says 5; the kernel's remedy
+    // is 300, and both are detents. Rotate with the crank below it.
+    vec3 r32 = (p - propAt(32)) / propHalf(32);
+    vec3 ar32 = abs(r32);
+    n = (ar32.x > ar32.y && ar32.x > ar32.z) ? vec3(sign(r32.x), 0.0, 0.0)
+      : (ar32.y > ar32.z) ? vec3(0.0, sign(r32.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r32.z));
+    albedo = vec3(0.118, 0.125, 0.138);
+    if (ar32.x > 0.55) albedo = dialFace(vec2(r32.z, r32.y), uChillNorm, 13, vec3(0.145, 0.185, 0.225));
+  } else if (id == 33) {
+    // THE PURGE DIAL — the input log's second number, 0..9 cycles.
+    vec3 r33 = (p - propAt(33)) / propHalf(33);
+    vec3 ar33 = abs(r33);
+    n = (ar33.x > ar33.y && ar33.x > ar33.z) ? vec3(sign(r33.x), 0.0, 0.0)
+      : (ar33.y > ar33.z) ? vec3(0.0, sign(r33.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r33.z));
+    albedo = vec3(0.118, 0.125, 0.138);
+    if (ar33.x > 0.55) albedo = dialFace(vec2(r33.z, r33.y), uBleedNorm, 10, vec3(0.17, 0.17, 0.21));
+  } else if (id == 34) {
+    // THE VAPOUR CRANK — advance the grease hand one detent per turn of the wrist; wraps.
+    vec3 r34 = (p - propAt(34)) / propHalf(34);
+    vec3 ar34 = abs(r34);
+    n = (ar34.x > ar34.y && ar34.x > ar34.z) ? vec3(sign(r34.x), 0.0, 0.0)
+      : (ar34.y > ar34.z) ? vec3(0.0, sign(r34.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r34.z));
+    albedo = vec3(0.09, 0.085, 0.08);
+    if (ar34.x > 0.55) albedo = knobFace(vec2(r34.z, r34.y), uVapMark);
+  } else if (id == 35) {
+    // THE PRESSURE CRANK — same wrist, coarser travel: 25 kPa a detent, wraps at 500.
+    vec3 r35 = (p - propAt(35)) / propHalf(35);
+    vec3 ar35 = abs(r35);
+    n = (ar35.x > ar35.y && ar35.x > ar35.z) ? vec3(sign(r35.x), 0.0, 0.0)
+      : (ar35.y > ar35.z) ? vec3(0.0, sign(r35.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r35.z));
+    albedo = vec3(0.09, 0.085, 0.08);
+    if (ar35.x > 0.55) albedo = knobFace(vec2(r35.z, r35.y), uPreMark);
+  } else if (id == 36) {
+    // THE FIRING VALVE — the wheel that opens the cryo line. The fill runs the pad.
+    vec3 r36 = (p - propAt(36)) / propHalf(36);
+    vec3 ar36 = abs(r36);
+    n = (ar36.x > ar36.y && ar36.x > ar36.z) ? vec3(sign(r36.x), 0.0, 0.0)
+      : (ar36.y > ar36.z) ? vec3(0.0, sign(r36.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r36.z));
+    albedo = vec3(0.155, 0.095, 0.075);
+    if (ar36.x > 0.55) albedo = valveFace(vec2(r36.z, r36.y));
+  } else if (id == 37) {
+    // THE FIRE KEY — the red key. The lamp above the slot is the kernel's own verdict on the last run.
+    vec3 r37 = (p - propAt(37)) / propHalf(37);
+    vec3 ar37 = abs(r37);
+    n = (ar37.x > ar37.y && ar37.x > ar37.z) ? vec3(sign(r37.x), 0.0, 0.0)
+      : (ar37.y > ar37.z) ? vec3(0.0, sign(r37.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r37.z));
+    albedo = vec3(0.50, 0.125, 0.085);
+    if (ar37.x > 0.55) albedo = fireKeyFace(vec2(r37.z, r37.y), uRan);
+  } else if (id == 38) {
+    // THE CHECKLIST KEY — the ivory slot. It returns both dials to the checklist's own numbers and fills,
+    // which is the productive failure one touch away, on purpose.
+    vec3 r38 = (p - propAt(38)) / propHalf(38);
+    vec3 ar38 = abs(r38);
+    n = (ar38.x > ar38.y && ar38.x > ar38.z) ? vec3(sign(r38.x), 0.0, 0.0)
+      : (ar38.y > ar38.z) ? vec3(0.0, sign(r38.y), 0.0)
+                          : vec3(0.0, 0.0, sign(r38.z));
+    albedo = vec3(0.82, 0.80, 0.72);
+    if (ar38.x > 0.55) albedo = ivoryKeyFace(vec2(r38.z, r38.y));
   } else if (id >= 21 && id <= 26) {
     // THE ROOM AROUND THE DESK. Six boxes, and each one is painted as the thing it stands for. They share this
     // branch because they share the arithmetic -- object coordinates from the table, a face normal, an albedo
@@ -2554,7 +2844,7 @@ void main() {
   // so a new piece of furniture added to the table would have been lit as though it were outside -- the props'
   // ids are data now, so the test is "is this one of the props" rather than a list that can fall behind.
   bool inside = (id == 1 || id == 2 || id == 3 || id == 7);
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < 24; k++) {
     if (k >= uPropCount) break;
     if (id == uPropId[k]) inside = true;
   }
@@ -2584,7 +2874,12 @@ void main() {
     // shadowed wall is never sky-grey. Baked multiplicatively into the albedo above it only deepens what is
     // already warm; added here it does what light does. Kept small enough that the machiya stays a dark
     // timber frontage -- the bounce is a whisper at the base rising to nothing at the eaves.
-    if (facadeBounce > 0.0) col += vec3(1.0, 0.66, 0.36) * facadeBounce * 0.055 * uExposure;
+    // 2026-12-07 (vista-chroma pass): the reflected-earthlight term was a whisper (0.055) and the shaded
+    // facade -- which is what the window frames, since the sun is on the far side of the street -- read as
+    // flat neutral grey over warm albedo. A shaded wall above a sunlit road genuinely receives this light;
+    // this is the warm half of the warm/cool split the aperture exists to deliver. Kept under the boards'
+    // own value so it reads as bounce, not as a second sun.
+    if (facadeBounce > 0.0) col += vec3(1.0, 0.66, 0.36) * facadeBounce * 0.16 * uExposure;
     // Haze over distance: the outside is the far side of the depth cue.
     // THE HAZE SCALE IS A DISTANCE, AND THE STREET IS TWENTY-FOUR METRES OUT. At 0.020 per metre a surface at
     // 24 m is veiled at 38 % of a blue-grey horizon colour, which is enough to take a warm brick wall and paint
@@ -2900,6 +3195,10 @@ void main() {
   // that goes to zero exactly where the wall is parallel to the glass. The floor of 0.42 is the diffuse half:
   // a wall beside an opening collects light from the opening's edges, which is what makes the wall next to a
   // window the brightest plaster in a room.
+  // 2026-12-07: a 0.58 floor was tried against the player's report that the room 'feels off' and measured
+  // NOTHING (panel wall 42.9 -> 43.0): the floor is multiplied by winTerm AND winNear, the squared form
+  // factor, which empties the far end of the room regardless of this constant. Reverted same day; the
+  // comment stays so the next person does not spend another cycle on this lever.
   float winSolid = 0.42 + 0.58 * max(dot(winNorm, -winDir), 0.0);
   float winArea = 4.0 * uWinHalf.x * uWinHalf.y;
   // The falloff is the form factor's own: the aperture's area over PI d^2 + the aperture's area, which
@@ -2953,7 +3252,12 @@ void main() {
   // ambient comes down and the window's own term carries the room. It cannot go to nothing: the no-kernel
   // contract still requires a legible room (measured at 1.85 without this line), and the contract is a floor
   // on the picture, not on the physics.
-  float ambFull = (uSettledOpenK > 1.0) ? 0.70 : 1.85;
+  // 2026-12-07: the ambient floor moved from 0.70 to 0.85 against the player's report that the room 'feels
+  // off' -- the far end of the room and the bench corner were gaps of pure murk (bench side mean ~68 with a
+  // third of the pixels in the teens). This is the one term every surface collects, which is why it is the
+  // honest lever for "the room reads cave-dark" -- but it is also the term that decides the near/far wall
+  // ratio, so check-light's walls-gradient clause is the measurement that judges it.
+  float ambFull = (uSettledOpenK > 1.0) ? 0.85 : 1.85;
   vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
   col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky) * uExposure
@@ -3164,6 +3468,33 @@ const PROP_TABLE = [
   // strides half a metre at this distance, so anything small aliases under it. 0.44 x 0.30 m is an
   // oversized Eidos, and an oversized optic is the one object in this room nobody questions.
   { c: [-0.95, 0.81, -3.08], h: [0.22, 0.15, 0.06], id: 27 }, // the visor, standing on the desk
+  // THE CLIPBOARD stands beside the work. The one item of the checklist is
+  // wrong and the kernel is the only thing that knows which; the validator's answer goes on the paper in red.
+  // A board lying flat at this distance is a sliver below the reach floor (4 of 20160 swept views), like
+  // the visor before its upright pose: the sweep strides half a metre at the desk, and a sheet on the
+  // desk is nearer to edge-on than to seen. So it stands on its bottom edge at the desk's left back
+  // corner, propped against the wall behind the work -- the pose a board is left in beside a firing
+  // problem -- face to the room, grease still wet on the struck line.
+  { c: [-1.30, 0.87, -3.385], h: [0.145, 0.21, 0.012], id: 28 }, // the clipboard, propped at the desk's left end
+  // THE FIRING BENCH, against the +x wall below the coat hook's lower neighbours: the test stand came home.
+  // Everything Blocks 2-3 wire, reachable with both hands. The bench itself is passive (its instruments are
+  // the verbs); every instrument faces the room and is named by the picker.
+  { c: [ 2.26, 0.38, -1.55], h: [0.29, 0.38, 0.42], id: 29 }, // the firing bench
+  // THE REACH GATE SETS THE SIZES, AND ERGONOMICS SETS THE HEIGHTS. Two rules came out of the sweep:
+  // faces smaller than ~0.19 m alias under a 0.10 rad yaw step seen from the far side of the room, and
+  // anything below chest height is addressed from below the pitch the sweep reaches from near spots --
+  // controls on a real firing panel live between the ribs and the eyes anyway, so the low row moved up.
+  { c: [ 2.545, 1.58, -2.03], h: [0.032, 0.160, 0.160], id: 30 }, // the vapour gauge
+  { c: [ 2.545, 1.58, -1.01], h: [0.032, 0.160, 0.160], id: 31 }, // the pressure gauge
+  { c: [ 2.545, 1.58, -1.52], h: [0.032, 0.160, 0.160], id: 32 }, // the chill dial
+  { c: [ 2.545, 0.98, -2.03], h: [0.032, 0.150, 0.200], id: 33 }, // the purge dial
+  { c: [ 2.545, 1.28, -2.03], h: [0.034, 0.130, 0.130], id: 34 }, // the vapour crank
+  { c: [ 2.545, 1.28, -1.01], h: [0.034, 0.130, 0.130], id: 35 }, // the pressure crank
+  { c: [ 2.53, 1.28, -1.52], h: [0.060, 0.105, 0.125], id: 36 },  // the fill valve
+  { c: [ 2.53, 0.98, -1.52], h: [0.060, 0.150, 0.200], id: 37 },  // the fire key
+  { c: [ 2.545, 0.98, -1.01], h: [0.050, 0.150, 0.160], id: 38 }, // the checklist key
+  { c: [ 1.925, 0.6, -1.55], h: [0.045, 0.130, 0.420], id: 39 }, // the Akashi pull, a drawer-wide brass bar on the bench's flank
+  { c: [ 2.26, 0.890, -1.70], h: [0.115, 0.130, 0.095], id: 40 }, // the test article, on the bench
   // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
   // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
   // along its slats. It has moved down the same wall to where it is a thing at the edge of vision rather than a
@@ -3188,6 +3519,19 @@ const PROP_NAME_BY_ID = new Map([
   [24, 'plant'],
   [25, 'coat'],
   [27, 'visor'],
+  [28, 'clipboard'],
+  [29, 'bench'],
+  [30, 'vapour-gauge'],
+  [31, 'pressure-gauge'],
+  [32, 'chill-dial'],
+  [33, 'purge-dial'],
+  [34, 'vapour-crank'],
+  [35, 'pressure-crank'],
+  [36, 'fill-valve'],
+  [37, 'fire-key'],
+  [38, 'checklist-key'],
+  [39, 'akashi-pull'],
+  [40, 'test-article'],
   [26, 'crate'],
 ]);
 
@@ -3265,6 +3609,19 @@ const U = {
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
   lampOn: gl.getUniformLocation(prog, 'uLampOn'),
   visorDown: gl.getUniformLocation(prog, 'uVisorDown'),
+  clipStrike: gl.getUniformLocation(prog, 'uClipStrike'),
+  clipItems: gl.getUniformLocation(prog, 'uClipItems'),
+  vapMark: gl.getUniformLocation(prog, 'uVapMark'),
+  vapActual: gl.getUniformLocation(prog, 'uVapActual'),
+  vapMarkOn: gl.getUniformLocation(prog, 'uVapMarkOn'),
+  preMark: gl.getUniformLocation(prog, 'uPreMark'),
+  preActual: gl.getUniformLocation(prog, 'uPreActual'),
+  preMarkOn: gl.getUniformLocation(prog, 'uPreMarkOn'),
+  chillNorm: gl.getUniformLocation(prog, 'uChillNorm'),
+  bleedNorm: gl.getUniformLocation(prog, 'uBleedNorm'),
+  needleOn: gl.getUniformLocation(prog, 'uNeedleOn'),
+  ran: gl.getUniformLocation(prog, 'uRan'),
+  wrecks: gl.getUniformLocation(prog, 'uWrecks'),
   roomLo: gl.getUniformLocation(prog, 'uRoomLo'),
   roomHi: gl.getUniformLocation(prog, 'uRoomHi'),
   bodyOn: gl.getUniformLocation(prog, 'uBodyOn'),
@@ -4067,6 +4424,16 @@ const padState = {
   // The wreck the debrief is currently explaining. -1 means none selected (the debrief explains the most
   // recent wreck, or prompts if there is none). Selecting a wreck on the stand makes its debrief appear.
   selectedWreck: -1,
+  // THE FIRING PANEL STATE. The hands and needles on the wall are the pad state made visible: the streak of
+  // grease. the page keeps the hand positions here, the marks' placed flags, and the latest actual readings --
+  // which are the fill's (inlet fraction, line pressure) or the fire's (actualV, actualP), whichever ran last.
+  vapHand: 0.3,           // the vapour grease hand, 0..1 (detents of 0.1)
+  preHand: 200.0,         // the pressure grease hand, kPa (detents of 25)
+  vapMarkPlaced: false,   // is the grease actually on the glass? (the mark is explicit, never implied)
+  preMarkPlaced: false,
+  lastActualV: NaN,       // the latest steel reading, vapour fraction (fill or fire)
+  lastActualP: NaN,       // the latest steel reading, kPa (fill or fire)
+  fireVerdict: NaN,       // NaN until a fire has run; then the kernel's verdict (1 lit, 0 did not, -1 refused)
   // THE GREASE MARK. The player's expectation, recorded before the fill: where they think the inlet
   // vapour fraction will settle. `null` means no mark placed -- the Loop of Consequence can fire without
   // a prediction, but a mark is what makes δ visible. The mark is a pure input: it is not a reading.
@@ -4086,6 +4453,22 @@ const padState = {
 /// "one item that is wrong" -- named so the default is one obvious value and the reset returns to it.
 const PAD_CHECKLIST = { chillS: 5.0, bleeds: 0 };
 
+/// The chill dial's detents, seconds. The checklist's 5 s home and the kernel's 300 s remedy are both detents;
+/// the rest of the travel is a 30 s ladder, because a test stand's pre-chill dial does not pretend to finer
+/// authority than the model has. 13 detents, tap to advance, wraps.
+const CHILL_DETENTS = [5, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360];
+/// Nearest detent index for a chill value -- used to place the dial's pointer, not to clamp the kernel input,
+/// which accepts any finite seconds.
+function chillDetentIndex(chillS) {
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < CHILL_DETENTS.length; i++) {
+    const d = Math.abs(CHILL_DETENTS[i] - chillS);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
 /// Run a cryo load from the current checklist and report what the kernel says.
 ///
 /// Reads the inputs, calls the kernel, and writes the outcome to `padState` and the panel. The failure is
@@ -4093,10 +4476,10 @@ const PAD_CHECKLIST = { chillS: 5.0, bleeds: 0 };
 /// the claim `tools/check-pad.mjs` checks against the wasm exports.
 function runPad() {
   const k = kernelState.module;
-  const chillS = Number($('pad-chill').value);
-  const bleeds = Math.max(0, Math.floor(Number($('pad-bleeds').value)));
-  padState.chillS = chillS;
-  padState.bleeds = bleeds;
+  // The dials ARE the input log now; the DOM readout shows them, it does not carry them. The values are
+  // whatever the last crank left, because that is what a test stand is.
+  const chillS = padState.chillS;
+  const bleeds = Math.max(0, Math.floor(padState.bleeds));
 
   if (!k) {
     padState.ran = false;
@@ -4113,6 +4496,9 @@ function runPad() {
   padState.liquidKg = k.pad_liquid_kg(chillS, bleeds, PAD_FILL_RATE, PAD_WINDOW_S);
   padState.pressureKpa = k.pad_pressure_kpa(chillS, bleeds, PAD_FILL_RATE, PAD_WINDOW_S);
   padState.ran = true;
+  // The steel needles: the latest reading is the fill's, until a fire overwrites it.
+  padState.lastActualV = padState.inletFraction;
+  padState.lastActualP = padState.pressureKpa;
 
   // THE WRECK, RECORDED. If this input log produces a wreck -- the pump cavitated -- the failed run is
   // added to the stand as an examinable record: the input log that produced it plus the state it failed
@@ -4314,6 +4700,8 @@ function renderDebrief() {
 const clipState = {
   // The wrong item's index, from clipboard_validate. -1 if not validated.
   wrongIndex: -1,
+  // The checklist's item count (clipboard_item_count), kept for the paper's ruled rows; 0 before the first read.
+  items: 0,
   // The last fire result, or null.
   fire: null,
 };
@@ -4332,6 +4720,7 @@ function renderClipboard() {
     return;
   }
   const n = k.clipboard_item_count();
+  clipState.items = n;
   clipState.wrongIndex = k.clipboard_validate();
   const items = [];
   for (let i = 0; i < n; i++) {
@@ -4397,25 +4786,18 @@ function runStaticFire() {
     $('fire-note').className = 'muted warn';
     return;
   }
-  const chillS = Number($('pad-chill').value);
-  const bleeds = Math.max(0, Math.floor(Number($('pad-bleeds').value)));
+  const chillS = padState.chillS;
+  const bleeds = Math.max(0, Math.floor(padState.bleeds));
 
-  // Read the marks. Empty or non-finite marks are refused: the divergence is the point of the fire,
-  // and a fire with no mark has nothing to measure.
-  const markVRaw = $('fire-mark-v').value;
-  const markPRaw = $('fire-mark-p').value;
-  if (markVRaw === '' || markPRaw === '') {
-    $('fire-note').textContent = 'place marks on both gauges before running the fire.';
+  // The marks are the grease on the glass now. The divergence is the point of the fire, and a fire with no
+  // mark has nothing to measure -- refuse out loud, not with a silent no-op.
+  if (!padState.vapMarkPlaced || !padState.preMarkPlaced) {
+    $('fire-note').textContent = 'place marks on both gauges before running the fire (the tap on the gauge places or clears its grease).';
     $('fire-note').className = 'muted warn';
     return;
   }
-  const markV = Number(markVRaw);
-  const markP = Number(markPRaw);
-  if (!Number.isFinite(markV) || !Number.isFinite(markP)) {
-    $('fire-note').textContent = 'marks must be finite numbers.';
-    $('fire-note').className = 'muted warn';
-    return;
-  }
+  const markV = padState.vapHand;
+  const markP = padState.preHand;
 
   // The kernel returns the verdict (1 = lit, 0 = did not light, -1 = refused) and the two gauge
   // readings as separate scalar exports -- the same ABI shape the pad uses, so the page holds no
@@ -4423,6 +4805,8 @@ function runStaticFire() {
   const verdict = k.clipboard_fire(chillS, bleeds, PAD_FILL_RATE, PAD_WINDOW_S);
 
   if (verdict === -1) {
+    // A refusal moved nothing: the verdict stays dark and the needles stay where the last run left them.
+    padState.fireVerdict = NaN;
     $('m-fire-verdict').textContent = '— refused (bad input)';
     $('m-fire-verdict').className = 'row big warn';
     $('m-fire-vapour').textContent = '—';
@@ -4442,6 +4826,10 @@ function runStaticFire() {
   const divV = k.clipboard_divergence(markV, actualV);
   const divP = k.clipboard_divergence(markP, actualP);
   clipState.fire = { verdict, actualV, actualP, markV, markP, chillS, bleeds, divergenceV: divV, divergenceP: divP };
+  // The needles after a fire are the fire's readings, and the lamp is the fire's verdict.
+  padState.lastActualV = actualV;
+  padState.lastActualP = actualP;
+  padState.fireVerdict = verdict;
 
   // Render the verdict and readings.
   $('m-fire-verdict').textContent = verdict === 1 ? 'FIRE LIT' : 'FIRE DID NOT LIGHT';
@@ -4534,18 +4922,10 @@ function renderFireGhost(markV, actualV, divV, markP, actualP, divP, verdict) {
 /// [0, 1] is refused -- the inlet vapour fraction is a fraction, and a mark outside its own gauge's
 /// range is a mark with no meaning.
 function placeMark() {
-  const raw = $('pad-mark').value;
-  if (raw === '' || raw === null) {
-    $('pad-ghost').textContent = 'enter a value between 0 and 1 to place a mark.';
-    $('pad-ghost').className = 'muted';
-    return;
-  }
-  const expected = Number(raw);
-  if (!Number.isFinite(expected) || expected < 0.0 || expected > 1.0) {
-    $('pad-ghost').textContent = 'a mark must be a fraction between 0 and 1.';
-    $('pad-ghost').className = 'muted warn';
-    return;
-  }
+  // The grease goes ON at the hand's position. The mark is a pure input -- the crank is the player's
+  // judgement about where the needle will settle, not a reading.
+  const expected = padState.vapHand;
+  padState.vapMarkPlaced = true;
   padState.mark = {
     expected,
     chillS: padState.chillS,
@@ -4564,11 +4944,12 @@ function placeMark() {
 /// Clear the grease-pencil mark. The Loop of Consequence can fire without a mark -- the wreck still
 /// records the consequence -- but a cleared mark means no δ and no arrow.
 function clearMark() {
+  padState.vapMarkPlaced = false;
   padState.mark = null;
   padState.ghost = null;
   padState.arrow = null;
   $('m-pad-mark').textContent = '—';
-  $('pad-ghost').textContent = 'mark cleared. place a new mark before the fill to see a divergence.';
+  $('pad-ghost').textContent = 'mark cleared. the grease comes off the glass; place a new mark before the fill to see a divergence.';
   $('pad-ghost').className = 'muted';
 }
 
@@ -9721,6 +10102,11 @@ function cacheResize(w, h) {
 /// anyway. It is a test hook, deliberately named as one, and it changes nothing about what is shaded.
 let sunFrozenForTest = false;
 
+/// NaN-aware equality for kernel readings: two NaNs are the same non-reading; a NaN and a number, or two
+/// different numbers, are different. `!==` answers `true` for NaN vs NaN, which is how the cold boot --
+/// where this project signs off on the pad NOT running -- came to invalidate the cache on every frame.
+const sameReading = (a, b) => (Number.isFinite(a) || Number.isFinite(b)) ? a === b : true;
+
 function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, bodyReceive) {
   if (!cache.valid) return true;
   // THE CAMERA MOVES THE PICTURE. Checked first because it is the cheapest test and the most certain one:
@@ -9829,6 +10215,21 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   // shape of a test that tests its own setup.
   if (roomState.lampOn !== cache.lastLampOn) return true;
   if (visor.position !== cache.lastVisorDown) return true;
+  if (clipState.wrongIndex !== cache.lastClipStrike || clipState.items !== cache.lastClipItems) return true;
+  if (padState.vapHand !== cache.lastVapHand || padState.preHand !== cache.lastPreHand ||
+      padState.vapMarkPlaced !== cache.lastVapMarkOn || padState.preMarkPlaced !== cache.lastPreMarkOn) return true;
+  if (padState.chillS !== cache.lastChillS || padState.bleeds !== cache.lastBleeds) return true;
+  // THE NEEDLE AND THE VERDICT ARE NaN UNTIL A RUN HAPPENS, AND `NaN !== NaN` IS TRUE. The pad does
+  // NOT run at boot, so lastActualV/lastActualP/fireVerdict were NaN on every frame, this clause never
+  // quiesced, and every requestFrame re-shaded at full price -- the cache that can never be valid
+  // defeats the one component this renderer exists to defend. Two NaNs mean "no reading yet", which
+  // is not a change; the room-temperature clause above records the same lesson, and this block
+  // re-introduced it when the pad landed.
+  if (!sameReading(padState.lastActualV, cache.lastActualV)) return true;
+  if (!sameReading(padState.lastActualP, cache.lastActualP)) return true;
+  if (Number.isFinite(padState.lastActualV) !== cache.lastNeedleOn) return true;
+  if (!sameReading(padState.fireVerdict, cache.lastFireVerdict)) return true;
+  if (padState.wrecks.length !== cache.lastWrecks) return true;
   if (breakersThrown() !== cache.lastBreakers) return true;
   // THE CURTAIN'S TRANSMISSION. `uRoomLight` is `room_light_fraction`, and without an entry a curtain
   // closed by any path that forgets to clear the cache re-blits a fully lit room -- the "sun seems missing"
@@ -10092,6 +10493,22 @@ function drawFrame(nowMs) {
     gl.uniform1f(U.busLoad, busFrac);
     gl.uniform1f(U.lampOn, roomState.lampOn ? 1.0 : 0.0);
     gl.uniform1f(U.visorDown, visor.position === 0 ? 1.0 : 0.0);
+    // The paper: unread is six ruled rows and NO stroke; read is the kernel's count and the validator's line marked.
+    gl.uniform1f(U.clipItems, clipState.items > 0 ? clipState.items : 6.0);
+    gl.uniform1f(U.clipStrike, clipState.wrongIndex);
+    // The firing panel: the page's reading of the pad state, presented. The hands are the player's (pure
+    // inputs); the steel needles are the kernel's (readings). Nothing here substitutes for a kernel number.
+    gl.uniform1f(U.vapMark, padState.vapHand);
+    gl.uniform1f(U.vapActual, Number.isFinite(padState.lastActualV) ? padState.lastActualV : 0.0);
+    gl.uniform1f(U.vapMarkOn, padState.vapMarkPlaced ? 1.0 : 0.0);
+    gl.uniform1f(U.preMark, padState.preHand / 500.0);
+    gl.uniform1f(U.preActual, Number.isFinite(padState.lastActualP) ? Math.min(1.0, Math.max(0.0, padState.lastActualP / 500.0)) : 0.0);
+    gl.uniform1f(U.preMarkOn, padState.preMarkPlaced ? 1.0 : 0.0);
+    gl.uniform1f(U.chillNorm, chillDetentIndex(padState.chillS) / 12.0);
+    gl.uniform1f(U.bleedNorm, Math.min(9, Math.max(0, Math.floor(padState.bleeds))) / 9.0);
+    gl.uniform1f(U.needleOn, Number.isFinite(padState.lastActualV) ? 1.0 : 0.0);
+    gl.uniform1f(U.ran, Number.isFinite(padState.fireVerdict) ? (padState.fireVerdict === 1 ? 1.0 : 2.0) : 0.0);
+    gl.uniform1f(U.wrecks, padState.wrecks.length);
     gl.uniform1f(U.roomTemp, Number.isFinite(roomState.temperatureK) ? roomState.temperatureK : 0.0);
     gl.uniform1f(U.settledOpenK, Number.isFinite(roomState.settledOpenK) ? roomState.settledOpenK : 0.0);
     // Hiding the body when there is no orbit is the same rule as everywhere else in this file: no
@@ -10152,6 +10569,19 @@ function drawFrame(nowMs) {
     // from, so the two cannot disagree.
     cache.lastLampOn = roomState.lampOn;
     cache.lastVisorDown = visor.position;
+    cache.lastClipStrike = clipState.wrongIndex;
+    cache.lastClipItems = clipState.items;
+    cache.lastVapHand = padState.vapHand;
+    cache.lastPreHand = padState.preHand;
+    cache.lastVapMarkOn = padState.vapMarkPlaced;
+    cache.lastPreMarkOn = padState.preMarkPlaced;
+    cache.lastChillS = padState.chillS;
+    cache.lastBleeds = padState.bleeds;
+    cache.lastNeedleOn = Number.isFinite(padState.lastActualV);
+    cache.lastActualV = padState.lastActualV;
+    cache.lastActualP = padState.lastActualP;
+    cache.lastFireVerdict = padState.fireVerdict;
+    cache.lastWrecks = padState.wrecks.length;
     cache.lastBreakers = breakersThrown();
     cache.lastLightFraction = roomState.lightFraction;
     // THE BODY IS PART OF THE IMAGE. This line was missing for one day and the symptom was exactly what a
@@ -11393,6 +11823,59 @@ function describeSurface(id, p) {
       `${Math.round(draw)} W of draw, ${load === null ? 'capacity unknown' : `${Math.round(load * 100)}% of what it can do at that setting`}; ` +
       `reachable through this window, and a tap takes the dial colder`;
   }
+  if (id === 'bench') {
+    return `the firing bench, the line's owner left it here; its instruments are the verbs`;
+  }
+  if (id === 'vapour-gauge') {
+    return padState.vapMarkPlaced
+      ? `the vapour gauge, grease mark at ${padState.vapHand.toFixed(2)} of a unit${Number.isFinite(padState.lastActualV) ? `, needle at ${padState.lastActualV.toFixed(3)}` : ''}; a tap wipes the mark or re-greases it`
+      : `the vapour gauge, no grease on the glass; a tap inks the mark at the hand (${padState.vapHand.toFixed(2)})`;
+  }
+  if (id === 'pressure-gauge') {
+    return padState.preMarkPlaced
+      ? `the pressure gauge, grease mark at ${padState.preHand.toFixed(0)} kPa${Number.isFinite(padState.lastActualP) ? `, needle at ${padState.lastActualP.toFixed(0)}` : ''}; a tap wipes the mark or re-greases it`
+      : `the pressure gauge, no grease on the glass; a tap inks the mark at the hand (${padState.preHand.toFixed(0)} kPa)`;
+  }
+  if (id === 'chill-dial') {
+    return `the pre-chill, detent ${padState.chillS.toFixed(0)} s -- the checklist says 5, the kernel says 300; a turn advances the detent`;
+  }
+  if (id === 'purge-dial') {
+    return `the purge cycles, ${Math.floor(padState.bleeds)} -- the checklist says none; a turn advances one cycle, wraps at ten`;
+  }
+  if (id === 'vapour-crank') {
+    return `the vapour crank, grease hand at ${padState.vapHand.toFixed(2)}; each turn advances a tenth, wraps at full scale`;
+  }
+  if (id === 'pressure-crank') {
+    return `the pressure crank, grease hand at ${padState.preHand.toFixed(0)} kPa; each turn advances 25, wraps at 500`;
+  }
+  if (id === 'fill-valve') {
+    return padState.ran
+      ? `the fill valve; the last fill ${padState.failureTime >= 0 ? 'cavitated at ' + padState.failureTime.toFixed(1) + ' s' : 'ran clean'}. still live -- tap to fill again`
+      : `the fill valve; nothing has been filled yet. tap and the line fills`;
+  }
+  if (id === 'fire-key') {
+    return Number.isFinite(padState.fireVerdict)
+      ? `the fire key; the last fire ${padState.fireVerdict === 1 ? 'lit' : 'did not light'}. the lamp says so; the divergence is below`
+      : `the fire key; the red one. marks on both gauges, then tap`;
+  }
+  if (id === 'checklist-key') {
+    return `the checklist key. both dials back to the checklist's own numbers -- 5 s and no purges -- and the fill runs. the trap, on purpose, one touch away`;
+  }
+  if (id === 'akashi-pull') {
+    return padState.ran
+      ? `the Akashi pull; a tap files the last run as a self-contained entry (epoch ${padState.akashiEpoch + 1})`
+      : `the Akashi pull; it files a run that has not happened yet -- fill the line first`;
+  }
+  if (id === 'test-article') {
+    return padState.wrecks.length > 0
+      ? `the test article, charred -- ${padState.wrecks.length} wreck${padState.wrecks.length === 1 ? '' : 's'} on the stand. a tap walks through them`
+      : `the test article, clean steel; nothing has cavitated yet`;
+  }
+  if (id === 'clipboard') {
+    return clipState.wrongIndex >= 0
+      ? `the checklist, item ${clipState.wrongIndex + 1} struck in grease -- the kernel called it; a tap reads it again`
+      : `the checklist a tired person wrote, one item of it wrong; a tap reads it`;
+  }
   if (id === 'visor') {
     return `the second-hand Eidos visor on the desk, ${visor.position === 0 ? 'down: the annotated lens, the glass holding a low amber glint' : 'up: raw instruments, the glass dark'}; ` +
       `a tap flips it`;
@@ -11744,6 +12227,12 @@ window.addEventListener('keydown', (e) => {
   // Arrow keys scroll the page by default, which steals the input and jumps the view.
   e.preventDefault();
   if (walker.keys.has(e.code)) return;
+  // THE RECEIPT CLOCK. tools/check-walk.mjs divides the distance walked by the window between the first
+  // movement key going down and the last one coming up -- measured BY THE PAGE, at the key receipts, which
+  // excludes the harness's own dispatch latency (the CDP round trips on a loaded machine add hundreds of
+  // milliseconds to a wall-clock hold that the body never experiences). Bookkeeping for the gate, not game
+  // state: nothing in the page reads these.
+  if (walker.keys.size === 0) walker.holdT0 = performance.now();
   walker.keys.add(e.code);
   clearControlsHint();
   state.lastInput = performance.now();
@@ -11759,6 +12248,8 @@ window.addEventListener('keyup', (e) => {
   // clock says it should regardless of when the renderer got around to it.
   moveBody(performance.now());
   walker.keys.delete(e.code);
+  // the receipt clock's other end (see the keydown side): the last movement key, released
+  if (walker.keys.size === 0) walker.holdT1 = performance.now();
   if (walker.keys.size === 0) walker.walking = false;
 });
 // A tab switch or a lost focus must not leave a key held down: the browser never delivers the keyup, and
@@ -12157,6 +12648,141 @@ function activate(mouseEvent, aim = false) {
       say(describeSurface('ac-condenser', hitPoint(hit)));
       return 'ac-condenser';
     }
+    case 'vapour-gauge':
+    case 'pressure-gauge': {
+      // THE GREASE, PLACED OR WIPED. The hand shows where the grease is; the tap is the sweep of the wrist
+      // that inks the glass or cleans it. The mark is explicit, always: a fire with no marks refuses loudly.
+      const vap = hit.id === 'vapour-gauge';
+      if (vap) {
+        if (padState.vapMarkPlaced) clearMark(); else placeMark();
+        $('m-pad-mark').textContent = padState.vapMarkPlaced ? padState.vapHand.toFixed(2) : '—';
+        say(padState.vapMarkPlaced
+          ? `grease on the glass at ${padState.vapHand.toFixed(2)} -- the mark is the purest kind of guess`
+          : 'the vapour glass is clean; no mark, no divergence');
+      } else {
+        padState.preMarkPlaced = !padState.preMarkPlaced;
+        say(padState.preMarkPlaced
+          ? `grease on the pressure glass at ${padState.preHand.toFixed(0)} kPa`
+          : 'the pressure glass is clean; the fire will refuse without a mark there');
+      }
+      cache.valid = false;
+      requestFrame();
+      return hit.id;
+    }
+    case 'vapour-crank':
+    case 'pressure-crank': {
+      // THE CRANK: a detent per turn of the wrist, wrap at the end of travel. The grease hand is the player's
+      // judgement; the chalk stays where it was wiped, but a placed mark follows the hand -- it is the anchor.
+      if (hit.id === 'vapour-crank') {
+        padState.vapHand = (Math.round(padState.vapHand * 10) + 1) % 11 / 10;
+        if (padState.vapMarkPlaced) {
+          padState.mark = { expected: padState.vapHand, chillS: padState.chillS, bleeds: padState.bleeds };
+          $('m-pad-mark').textContent = padState.vapHand.toFixed(2);
+          if (padState.ran) computeGhostTwin();
+        }
+        say(`the vapour hand stands at ${padState.vapHand.toFixed(2)}`);
+      } else {
+        padState.preHand = (Math.round(padState.preHand / 25) + 1) % 21 * 25;
+        say(`the pressure hand stands at ${padState.preHand.toFixed(0)} kPa`);
+      }
+      cache.valid = false;
+      requestFrame();
+      return hit.id;
+    }
+    case 'chill-dial': {
+      const idx = (chillDetentIndex(padState.chillS) + 1) % CHILL_DETENTS.length;
+      padState.chillS = CHILL_DETENTS[idx];
+      $('m-pad-chill').textContent = padState.chillS.toFixed(0);
+      say(`the pre-chill detent sits at ${padState.chillS.toFixed(0)} s${padState.chillS === PAD_CHECKLIST.chillS ? ' -- the checklist’s own wrong number' : ''}`);
+      cache.valid = false;
+      requestFrame();
+      return 'chill-dial';
+    }
+    case 'purge-dial': {
+      padState.bleeds = (Math.max(0, Math.floor(padState.bleeds)) + 1) % 10;
+      $('m-pad-bleeds').textContent = String(padState.bleeds);
+      say(`the purge detent sits at ${padState.bleeds} cycle${padState.bleeds === 1 ? '' : 's'}`);
+      cache.valid = false;
+      requestFrame();
+      return 'purge-dial';
+    }
+    case 'fill-valve': {
+      // THE WHEEL. The line fills with whatever the dials say -- the kernel decides what happens next.
+      runPad();
+      cache.valid = false;
+      const ft = padState.failureTime;
+      say(padState.ran
+        ? (Number.isFinite(ft) && ft >= 0
+            ? `cavitated at ${ft.toFixed(1)} s of fill -- the wreck is on the stand`
+            : 'the line ran clean; the pump held prime')
+        : 'the kernel is not built; the valve turned but nothing flowed');
+      requestFrame();
+      return 'fill-valve';
+    }
+    case 'fire-key': {
+      // THE RED KEY. The marks are on the glass; the kernel answers for the fire -- lit or not, and by how much.
+      runStaticFire();
+      cache.valid = false;
+      const v = clipState.fire;
+      say(v
+        ? (v.verdict === 1
+            ? `fire lit; the mark diverged by ${Number.isFinite(v.divergenceV) ? v.divergenceV.toFixed(3) : '—'} in vapour and ${Number.isFinite(v.divergenceP) ? v.divergenceP.toFixed(1) : '—'} kPa in pressure`
+            : 'the fire did not light; the chilldown was under-specified')
+        : 'place marks on both gauges before running the fire');
+      requestFrame();
+      return 'fire-key';
+    }
+    case 'checklist-key': {
+      // THE TRAP, ONE TOUCH AWAY, ON PURPOSE. The checklist is the under-specified first load; reset returns
+      // both dials to it and fills, so the productive failure is reproducible with a single touch.
+      padState.chillS = PAD_CHECKLIST.chillS;
+      padState.bleeds = PAD_CHECKLIST.bleeds;
+      $('m-pad-chill').textContent = String(PAD_CHECKLIST.chillS);
+      $('m-pad-bleeds').textContent = String(PAD_CHECKLIST.bleeds);
+      say('back to the checklist: 5 s, no purges -- the line will cavitate');
+      runPad();
+      cache.valid = false;
+      requestFrame();
+      return 'checklist-key';
+    }
+    case 'akashi-pull': {
+      // THE ARCHIVE'S DRAWER, IN BRASS. Files the last run as the Akashi entry; refuses out loud before any run.
+      if (!padState.ran) {
+        say('the pull will not file an entry for a run that never happened -- fill the line first');
+        return 'akashi-pull';
+      }
+      exportAkashi();
+      say(`the Akashi entry is filed: epoch ${padState.akashiEpoch}, the Loop of Consequence on paper`);
+      return 'akashi-pull';
+    }
+    case 'test-article': {
+      // THE WRECK THAT STAYS. Cycle through the stand's examinable records; the debrief follows.
+      const n = padState.wrecks.length;
+      if (n === 0) { say('the article is clean steel; nothing has cavitated yet'); return 'test-article'; }
+      padState.selectedWreck = ((padState.selectedWreck + 1) + n) % n;   // -1 -> 0 -> 1 ... -> n-1 -> 0
+      renderDebrief();
+      const w = padState.wrecks[padState.selectedWreck];
+      say(`wreck ${padState.selectedWreck + 1} of ${n}: chilled ${w.chillS} s, ${w.bleeds} purge${w.bleeds === 1 ? '' : 's'}, failed at ${Number.isFinite(w.failureTime) ? w.failureTime.toFixed(1) + ' s' : '—'}`);
+      cache.valid = false;
+      requestFrame();
+      return 'test-article';
+    }
+    case 'clipboard': {
+      // THE INPUT LOG, BY HAND. The same path the console's button takes (sessionClipboard -> renderClipboard
+      // -> the kernel), plus the mark the verb owes the picture: the validator's line goes onto the paper in
+      // grease, so the reading is visible from anywhere in the room, not only in the panel.
+      const k = kernelState.module;
+      if (!k) { say('the clipboard needs the wasm kernel -- the checklist is a gate the kernel carries'); return 'clipboard'; }
+      sessionClipboard();
+      refreshRoom();
+      cache.valid = false;
+      const wrong = clipState.wrongIndex;
+      say(wrong >= 0
+        ? `the checklist: item ${wrong + 1} is the wrong one -- the kernel called it, and it is struck in red`
+        : 'the checklist reads clean; no item is wrong');
+      requestFrame();
+      return 'clipboard';
+    }
     case 'visor':
       // THE OBJECT IN THE BIBLE, CLICKED. Flipping the visor changes the lens (annotated / raw), never the
       // physics: the page changes the position (a player input) and asks the kernel what the new position
@@ -12229,10 +12855,22 @@ function scheduleWalkStep() {
 function moveBody(now) {
   const dt = Math.min(MAX_STEP_S, (now - (walker.lastApply ?? now)) / 1000);
   walker.lastApply = now;
+  // THE SECONDS THE GAME ACTUALLY INTEGRATED. tools/check-walk.mjs divides the walked distance by this
+  // accrued time (walker.accrued, post-clamp, movement keys held only) rather than by a wall or receipt window, because the two
+  // things those windows contain are not the game's business: the harness's CDP latency, and the stall
+  // clamp this very function applies by design. The gate's claim is "the body moves at 1.55 m/s in the
+  // time the page integrates", so it measures exactly that -- and the difference between this accrual and
+  // the key-receipt window is printed in the gate's log, where a stalled frame is visible instead of
+  // silently failing CI.
   const k = walker.keys;
   const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
   const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
   if (fwd === 0 && strafe === 0) return false;
+  // Accrue ONLY the seconds the body can actually move: dt with movement keys held. The stepper call
+  // that runs after keyup has been processed finds no keys and returns false before this line -- charging
+  // it would inflate the divisor with floor the body never walked. (The keyup handler's own settle call,
+  // by contrast, still sees the key held and correctly accrues the final stretch.)
+  walker.accrued = (walker.accrued || 0) + (dt > 0 ? dt : 0);
   // yaw is measured with the window wall at -z, so forward is (sin yaw, cos yaw) and right is its
   // perpendicular. The same convention the shader's forward vector uses -- one convention, not two.
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
@@ -12364,37 +13002,21 @@ $('curtain').addEventListener('click', () => {
 });
 paintCurtainButton();        // and once at boot, so the label starts as a reading rather than a default
 
-// THE CLIPBOARD. The input log is the checklist: chill time and purge cycles, then fill. The kernel
-// decides the outcome; the page reports it. Fill runs the load; reset returns to the bible's under-specified
-// first checklist and runs it, so the productive failure is one click away and reproducible.
-$('pad-fill').addEventListener('click', () => {
-  runPad();
-});
+// THE CLIPBOARD. The input log is the checklist: chill time and purge cycles, then the wheel on the firing
+// panel. The kernel decides the outcome; the page reports it. The dials are the crank verbs in the room;
+// the reset is the ivory checklist key, which returns both dials to the bible's under-specified first
+// load and fills -- so the productive failure stays one touch away.
 
-$('pad-reset').addEventListener('click', () => {
-  $('pad-chill').value = PAD_CHECKLIST.chillS;
-  $('pad-bleeds').value = PAD_CHECKLIST.bleeds;
-  runPad();
-});
-
-// The checklist values are shown as the player edits them, so the input log is visible before a fill.
-$('pad-chill').addEventListener('input', () => { $('m-pad-chill').textContent = $('pad-chill').value || '—'; });
-$('pad-bleeds').addEventListener('input', () => { $('m-pad-bleeds').textContent = $('pad-bleeds').value || '—'; });
-
-// THE GREASE PENCIL. Place a mark (the player's expectation) before the fill; clear it to fire the
-// loop without a prediction. The mark is a pure input -- the kernel computes the divergence.
-$('pad-mark-place').addEventListener('click', () => { placeMark(); });
-$('pad-mark-clear').addEventListener('click', () => { clearMark(); });
-
-// THE CLIPBOARD AND THE STATIC FIRE. The clipboard renders when the kernel loads and after every
-// reset; the fire runs on its own button. Both read the checklist from the kernel -- the page holds
-// no checklist constant of its own.
-$('fire-run').addEventListener('click', () => { runStaticFire(); });
+// THE STATIC FIRE. The red key on the firing panel runs it; the page holds no checklist constant of its own.
 
 // Render the clipboard after the kernel is available. The render is called from the boot sequence's
-// .then() so the checklist appears as soon as the wasm module is instantiated.
+// .then() so the checklist appears as soon as the wasm module is instantiated. The paper is part of the
+// shaded image, so the render invalidates the cache: a checklist that lands after the boot blit must not
+// wait for an unrelated click before the grease line shows.
 function refreshClipboard() {
   renderClipboard();
+  cache.valid = false;
+  requestFrame();
 }
 
 // THE SOUNDING ROCKET. The player authors the four launch parameters; every edit re-reads the kernel
@@ -12481,7 +13103,7 @@ $('rendezvous-compute').addEventListener('click', () => { computeRendezvous(); }
 
 // THE AKASHI EXPORT. Generates a self-contained HTML report of the Loop of Consequence from the
 // kernel's readings. The report is the product: deterministic, verifiable, offline-readable.
-$('akashi-export').addEventListener('click', () => { exportAkashi(); });
+// The Akashi entry is filed by the brass pull on the bench (the-tap); there is no console button for it.
 
 // THE MUSEUM VERIFY. Re-derives every archive entry from the kernel and refreshes the gallery. This
 // is the P4 gate made a button: "someone else can verify your work" means each record can be checked
@@ -12852,10 +13474,12 @@ loadKernel().then(() => {
   // the orbit does not invent an ellipse.
   setCurtain(roomState.curtain);
   updateHud();
-  // The pad, from the same kernel. The checklist defaults to the bible's under-specified first load, so
-  // the first thing the panel shows is the productive failure -- and it is reproducible: the same
-  // checklist, run again, fails the same way.
-  runPad();
+  // The pad does NOT run at boot, by decision (2026-12-03, the firing-panel pass): the desk used to fire the
+  // checklist for the player at load, which was a fine demo and a lie in the room -- the test article arrived
+  // already charred, the needles already down, and the Akashi pull could file an entry for a run no hand had
+  // made. Nothing runs until the player pulls it. The checklist panel still shows the under-specified plan,
+  // the clipboard still strikes the wrong line, and the failure is the player's to cause.
+  updatePadHud();
   // The sounding rocket, from the same kernel. The inherited launch parameters are the default, so
   // the panel shows the almost-working flight the player must diagnose -- and the readings are a pure
   // function of the parameters, so the HUD is correct before any launch is pressed.

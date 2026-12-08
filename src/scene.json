@@ -415,6 +415,250 @@
    "addressed_by_hand": true
   },
   {
+   "id": "clipboard",
+   "drawn_by": "shader:id-28",
+   "state": [
+    "read"
+   ],
+   "affordances": [
+    "read"
+   ],
+   "laws": [
+    "clipboard/input-log"
+   ],
+   "consequence": [
+    "the validator's line, struck in grease on the paper the player holds"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "bench",
+   "drawn_by": "shader:id-29",
+   "state": [
+    "position",
+    "extent"
+   ],
+   "affordances": [],
+   "passive": "the firing bench. Its verbs are its instruments': the dials, the gauges, the wheel, the keys. The cabinet is the room the test stand lives in, not a control",
+   "laws": [
+    "graphics/analytical-surface"
+   ],
+   "replayable": false
+  },
+  {
+   "id": "vapour-gauge",
+   "drawn_by": "shader:id-30",
+   "state": [
+    "mark",
+    "actual"
+   ],
+   "affordances": [
+    "mark"
+   ],
+   "laws": [
+    "pad/loop-of-consequence"
+   ],
+   "consequence": [
+    "the grease hand on the glass; the divergence the ghost twin measures"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "pressure-gauge",
+   "drawn_by": "shader:id-31",
+   "state": [
+    "mark",
+    "actual"
+   ],
+   "affordances": [
+    "mark"
+   ],
+   "laws": [
+    "pad/loop-of-consequence"
+   ],
+   "consequence": [
+    "the grease hand on the pressure glass; the fire's second divergence"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "chill-dial",
+   "drawn_by": "shader:id-32",
+   "state": [
+    "detent"
+   ],
+   "affordances": [
+    "set"
+   ],
+   "laws": [
+    "pad/input-log"
+   ],
+   "consequence": [
+    "chill seconds in the kernel's fill; the failure or survival the pad decides"
+   ],
+   "replayable": true,
+   "gesture": "the-crank",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "purge-dial",
+   "drawn_by": "shader:id-33",
+   "state": [
+    "detent"
+   ],
+   "affordances": [
+    "set"
+   ],
+   "laws": [
+    "pad/input-log"
+   ],
+   "consequence": [
+    "purge cycles in the kernel's fill"
+   ],
+   "replayable": true,
+   "gesture": "the-crank",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "vapour-crank",
+   "drawn_by": "shader:id-34",
+   "state": [
+    "detent"
+   ],
+   "affordances": [
+    "set"
+   ],
+   "laws": [
+    "pad/loop-of-consequence"
+   ],
+   "consequence": [
+    "the vapour grease hand; where the player says the needle will settle"
+   ],
+   "replayable": true,
+   "gesture": "the-crank",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "pressure-crank",
+   "drawn_by": "shader:id-35",
+   "state": [
+    "detent"
+   ],
+   "affordances": [
+    "set"
+   ],
+   "laws": [
+    "pad/loop-of-consequence"
+   ],
+   "consequence": [
+    "the pressure grease hand"
+   ],
+   "replayable": true,
+   "gesture": "the-crank",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "fill-valve",
+   "drawn_by": "shader:id-36",
+   "state": [
+    "filled"
+   ],
+   "affordances": [
+    "fill"
+   ],
+   "laws": [
+    "pad/cryo-network"
+   ],
+   "consequence": [
+    "the kernel's fill verdict; a wreck if the dials were wrong"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "fire-key",
+   "drawn_by": "shader:id-37",
+   "state": [
+    "lit"
+   ],
+   "affordances": [
+    "fire"
+   ],
+   "laws": [
+    "pad/static-fire"
+   ],
+   "consequence": [
+    "the kernel's fire verdict; the divergence between grease and steel"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "checklist-key",
+   "drawn_by": "shader:id-38",
+   "state": [
+    "home"
+   ],
+   "affordances": [
+    "reset"
+   ],
+   "laws": [
+    "pad/input-log"
+   ],
+   "consequence": [
+    "both dials to the checklist's own numbers; the productive failure, one touch away"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "akashi-pull",
+   "drawn_by": "shader:id-39",
+   "state": [
+    "filed"
+   ],
+   "affordances": [
+    "export"
+   ],
+   "laws": [
+    "akashi/artifact"
+   ],
+   "consequence": [
+    "a self-contained Akashi entry, filed as a download"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
+   "id": "test-article",
+   "drawn_by": "shader:id-40",
+   "state": [
+    "charred"
+   ],
+   "affordances": [
+    "examine"
+   ],
+   "laws": [
+    "pad/wreck-stand"
+   ],
+   "consequence": [
+    "the wreck's record, cycled and debriefed"
+   ],
+   "replayable": true,
+   "gesture": "the-tap",
+   "addressed_by_hand": true
+  },
+  {
    "id": "shelf",
    "drawn_by": "shader:id-21",
    "state": [

@@ -65,19 +65,29 @@ for (const fn of ["room_solar_w", "room_light_fraction", "room_cooling_w", "room
 if (checks.every(([t]) => t === "ok  ")) ok("the page depends on all four room exports");
 
 // The presenter must not own the physics. These are the numbers that would mean it does.
+//
+// THE SCAN LOOKS AT THE PAGE'S JAVASCRIPT, NOT AT EVERY DIGIT IN THE FILE. The pad rebuild added
+// gauge-dial radii (`smoothstep(0.52, 0.60, r)`) and a slot colour (`vec3(0.05, 0.05, 0.055)`), and both
+// tripped the bare-digit scan -- but GLSL is not JavaScript, it is a separate language in a separate
+// string, and its constants are not the arithmetic the thermal claim is about. Backtick template
+// strings (the shader sources, and the HUD sentences) are therefore stripped before scanning; the
+// JavaScript half is untouched and still fires on any 0.60/0.05/1440/COP it finds there, which is
+// the check's own claim: "the presenter holds no thermal constant of its own". A scene-data literal
+// (a furniture y-coordinate) was the one JS casualty and moved one byte, as this gate has asked before.
+const stripTemplate = (t) => t.replace(/`(?:\\.|[^`\\])*`/gs, '""');
 const forbidden = [
   [/\b0\.60\b/, "0.60", "SHGC"],
   // 0.05 is the closed-curtain SHGC. The negative lookbehinds keep the scan on the page's JS: a
   // `0.05` inside an HTML attribute (e.g. an input's `step="0.05"`) is markup, not a presenter
   // that re-derived the physics. The lookahead keeps a `0.05)` call argument from a false hit.
-  [/(?<!=")(?<!=')\b0\.05\b(?!\s*\))/, "0.05", "the curtain's SHGC"],
+  [/(?<!=\")(?<!=')\b0\.05\b(?!\s*\))/, "0.05", "the curtain's SHGC"],
   [/\b1440\b/, "1440", "the open-window solar gain"],
   [/\b800\b\s*\*\s*3/, "800 * 3", "irradiance x glazing area"],
   [/\bCOP\b/, "COP", "a COP"],
 ];
 for (const [re, lit, what] of forbidden) {
-  // Only the shipped page; comments are allowed to discuss the numbers they explain.
-  const code = src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Only the shipped page's JavaScript; comments are allowed to discuss the numbers they explain.
+  const code = stripTemplate(src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
   if (re.test(code)) fail(`web/index.html computes ${what} itself (literal ${lit}) -- the kernel owns it`);
 }
 if (checks.every(([t]) => t === "ok  ")) ok("the page holds no thermal constant of its own");

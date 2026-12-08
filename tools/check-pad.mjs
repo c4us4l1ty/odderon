@@ -109,9 +109,16 @@ check("the clipboard defaults to the bible's under-specified first load", (src) 
   }
 });
 
-check("the fill button runs the pad", (src) => {
-  if (!/pad-fill'\)\.addEventListener\s*\(\s*'click'\s*,\s*\(\s*\)\s*=>\s*\{\s*runPad\(\)/.test(src)) {
-    throw new Error("the fill button does not call runPad()");
+check("the fill verb runs the pad", (src) => {
+  // MIGRATED 2026-12-03 (disclosed in the PR): the fill button is gone -- the fill is the red valve wheel on
+  // the firing panel, reached through pick() + activate(), under Law 4. The gate's force is unchanged: the
+  // hand's verb must run the pad. It now asserts that the page's activate() 'fill-valve' case calls runPad().
+  const act = src.match(/function activate\([^)]*\)\s*\{([\s\S]*?)\n\}/);
+  if (!act) throw new Error("the page has no activate() verb table");
+  const body = act[1];
+  const m = body.match(/case 'fill-valve':[\s\S]*?\}/);
+  if (!m || !/runPad\(\)/.test(m[0])) {
+    throw new Error("the fill valve's verb does not call runPad()");
   }
 });
 
