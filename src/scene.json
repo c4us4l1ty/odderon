@@ -506,14 +506,28 @@
       "replayable": false
     },
     {
-      "id": "chair",
+      "id": "zabuton",
       "drawn_by": "shader:id-47",
       "state": [
         "position",
         "extent"
       ],
       "affordances": [],
-      "passive": "the chair at the low table, pulled out on the room side the way somebody left it; sitting is not in the interaction set, so it is passive for the same reason the stool is -- a chair nobody can sit in is still the chair the table is used with",
+      "passive": "the zabuton at the low table, indigo gone soft with years of sitting, flat on the tatami where a body goes when it sits in this room; sitting is not in the interaction set, so it is passive for the same reason the chair was -- a cushion nobody can sit on is still the cushion the table is used with",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "tansu",
+      "drawn_by": "shader:id-54",
+      "state": [
+        "position",
+        "extent"
+      ],
+      "affordances": [],
+      "passive": "the tansu against the right wall: chestnut drawers, iron-strapped corners, round pulls -- the storage a machiya's second floor actually ran on; what is inside it is the household's and not this game's to open, so it is passive by design and not for want of verbs",
       "laws": [
         "graphics/analytical-surface"
       ],

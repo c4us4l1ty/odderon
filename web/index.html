@@ -1907,8 +1907,12 @@ void main() {
   // but it is architecture, not furniture -- it has no entry in the prop table and no placement to
   // negotiate, so it is tested here with the shell and lets the merge below arbitrate nothing.
   {
-    float tBulb = iSphere(ro, rd, vec3(0.0, uRoomHi.y - 0.030, 0.30), 0.062);
-    if (tBulb > 0.0 && tBulb < t) { t = tBulb; id = 15; }
+    // THE BARE BULB ON ITS CORD. What a rented machiya hangs: a twisted-pair cord and a small paper dome,
+    // not flush hardware. The cord is a pencil-thin box, the dome a sphere just clear of the boards.
+    float tCord = iBox(ro, rd, vec3(-0.011, 2.02, 0.289), vec3(0.011, uRoomHi.y + 0.01, 0.311));
+    float tBulb = iSphere(ro, rd, vec3(0.0, 1.99, 0.30), 0.105);
+    float tLamp = min(tCord > 0.0 ? tCord : 1e9, tBulb > 0.0 ? tBulb : 1e9);
+    if (tLamp < t) { t = tLamp; id = 15; }
   }
 
   // ---- the room's furniture ----------------------------------------------------------------
@@ -2307,7 +2311,7 @@ void main() {
     float mV = fract((p.z - uRoomLo.z) / 1.910);
     float odd = mod(mCol + mRow, 2.0);
     float tone = 0.90 + 0.20 * hash21(vec2(mCol, mRow) + 3.1);
-    vec3 tatami = vec3(0.395, 0.395, 0.225) * tone;
+    vec3 tatami = vec3(0.440, 0.425, 0.245) * tone;
     // the weave: slats across the mat, alternating direction mat to mat
     float slat = (odd > 0.5) ? sin(p.z * 6.2831 * 18.0) : sin(p.x * 6.2831 * 18.0);
     tatami *= 0.93 + 0.07 * slat;
@@ -2319,7 +2323,7 @@ void main() {
     // ... and mat ends butted in a shallow shadow line, footprint-aware
     float endW = 0.008 + clamp(fwidth(mV) * 1.5, 0.004, 0.05);
     float endSeam = 1.0 - smoothstep(0.0, endW, min(mV, 1.0 - mV) * 1.910);
-    tatami *= 1.0 - 0.26 * endSeam;
+    tatami *= 1.0 - 0.34 * endSeam;
     albedo = tatami;
     n = vec3(0.0, 1.0, 0.0);
     // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
@@ -2377,6 +2381,62 @@ void main() {
     if (onArch) {
       albedo = vec3(0.225, 0.16, 0.10) * (0.78 + 0.55 * smoothstep(0.115, 0.0, awEdge));   // the dark timber frame, its lit arris is what catches the eye
     }
+    // THE TOKONOMA. The empty end wall behind the futon is the room's picture wall: the machiya's answer to
+    // a second painting would still be none, so the one picture hangs there, centred, facing the chabudai --
+    // dead ahead when you look up from your bowl. The scroll holds ink on aged paper: the two humps of the
+    // headland hills, the sea band, the rocket's hairline streak standing on the horizon, one red seal in the
+    // corner. 2026-12-09: moved off the side wall, where it sat half behind the partition fin and half in the
+    // partition's drifting shadow -- the one wall that could not show it. Paint on the wall branch, no id,
+    // no state: it is a finish, like the skirting.
+    if (abs(p.z - uRoomHi.z) < 1e-3 && p.y > 0.52 && p.y < 1.74 && p.x > -0.675 && p.x < 0.675) {
+      float u = p.x, v = p.y;                       // in-plane metres: x horizontal, y vertical
+      // the panel and its border: aged paper inside, dark cloth mount above and below
+      float eL = smoothstep(-0.675, -0.645, u), eR = 1.0 - smoothstep(0.645, 0.675, u);
+      float inU = eL * eR;
+      bool onMount = v > 1.63 || v < 0.63;
+      vec3 paper = vec3(0.310, 0.290, 0.245) * (0.88 + 0.24 * vnoise(vec2(u * 5.0 + 3.3, v * 5.0 + 8.1)));
+      // the vignette where the paper meets the mount
+      float vig = smoothstep(0.0, 0.055, min(min(u + 0.675, 0.675 - u), min(v - 0.63, 1.63 - v)));
+      paper *= 0.72 + 0.28 * vig;
+      // THE INK, BOLD ENOUGH TO READ FROM THE TABLE. An ink painting that needs a nose to the paper is not a
+      // machiya's picture, it is a texture. The two humps carry the recognition -- grey far, black near -- and
+      // they span the full width of the panel, so the silhouette arrives before any detail does.
+      float farRidge = 1.150 + 0.075 * sin(u * 2.3 + 1.2) + 0.030 * sin(u * 4.7 + 0.4);
+      float nearRidge = 0.985 + 0.110 * sin(u * 2.9 + 0.6) + 0.055 * sin(u * 6.1 + 1.9);
+      vec3 inkFar  = vec3(0.305, 0.295, 0.265);
+      vec3 inkNear = vec3(0.105, 0.095, 0.082);
+      float farM  = (1.0 - smoothstep(farRidge - 0.045, farRidge + 0.020, v)) * smoothstep(nearRidge - 0.110, nearRidge, v);
+      float nearM = 1.0 - smoothstep(nearRidge - 0.090, nearRidge + 0.015, v);
+      vec3 ink = mix(paper, inkFar, clamp(farM * 0.85, 0.0, 1.0));
+      ink = mix(ink, inkNear, clamp(nearM, 0.0, 1.0) * 0.96);
+      // the sea: a pale band under the hills, a hard dark line where water meets sky
+      float seaBand = step(0.760, v) * step(v, 0.905);
+      ink = mix(ink, vec3(0.615, 0.600, 0.520), seaBand * 0.92 * (1.0 - smoothstep(0.885, 0.905, v)));
+      float horLine = 1.0 - smoothstep(0.000, 0.0060, abs(v - 0.910));
+      ink = mix(ink, vec3(0.235, 0.220, 0.190), horLine * 0.9);
+      // the rocket's hairline, standing on the horizon, fading up; a bright seed at its foot
+      float streak = (1.0 - smoothstep(0.0022, 0.0050, abs(u + 0.175))) * step(0.910, v) * (1.0 - smoothstep(1.02, 1.145, v));
+      ink = mix(ink, vec3(0.780, 0.775, 0.720), streak * 0.85);
+      float seed = 1.0 - smoothstep(0.008, 0.017, length(vec2((u + 0.175) * 3.4, (v - 0.918) * 5.2)));
+      ink = mix(ink, vec3(0.840, 0.835, 0.775), seed * 0.9);
+      // the water: short horizontal dashes, denser near the horizon
+      if (v < 0.760) {
+        float row = floor(v / 0.038);
+        float phase = hash21(vec2(row, 17.3)) * 40.0;
+        float dash = smoothstep(0.25, 0.80, sin(u * 48.0 + phase)) * smoothstep(0.55, 0.95, 1.0 - (0.760 - v) / 0.42);
+        ink = mix(ink, vec3(0.300, 0.288, 0.252), dash * 0.55);
+      }
+      // the seal: one red square, lower right
+      float seal = step(0.135, u) * step(u, 0.205) * step(0.636, v) * step(v, 0.704);
+      ink = mix(ink, vec3(0.430, 0.082, 0.050), seal * 0.95);
+      vec3 mount = vec3(0.075, 0.059, 0.044) * (0.74 + 0.50 * vnoise(vec2(u * 22.0 + 1.7, v * 46.0 + 4.2)));
+      vec3 scroll = onMount ? mount : ink;
+      albedo = mix(albedo, scroll, inU * 0.97);
+      // the wall just right of the panel and just below its foot takes a soft shadow of it
+      float shR = smoothstep(0.675, 0.71, u) * (1.0 - smoothstep(0.71, 0.76, u)) * step(0.60, v) * (1.0 - smoothstep(1.70, 1.78, v));
+      float shB = smoothstep(0.485, 0.515, v) * (1.0 - smoothstep(0.515, 0.55, v)) * step(-0.675, u) * (1.0 - smoothstep(0.66, 0.70, u));
+      albedo *= 1.0 - 0.30 * max(shR, shB);
+    }
     vec3 hp = p;
     bool onBack  = abs(hp.z - uRoomHi.z) < 1e-3;
     bool onLeft  = abs(hp.x - uRoomLo.x) < 1e-3;
@@ -2385,7 +2445,8 @@ void main() {
     // THE CORNER POSTS AND THE TOP PLATE. A machiya's walls END at timber, not at plaster: the corner
     // posts read through three materials of joinery against the plaster's flat field, and the top plate
     // is the shadow line the eye uses to find where wall meets ceiling. Paint, like the skirting.
-    float dSide = min(min(p.x - uRoomLo.x, uRoomHi.x - p.x), min(p.z - uRoomLo.z, uRoomHi.z - p.z));
+    float dSide = onBack ? min(p.x - uRoomLo.x, uRoomHi.x - p.x)
+                         : min(p.z - uRoomLo.z, uRoomHi.z - p.z);
     if (dSide < 0.075) {
       albedo = vec3(0.155, 0.10, 0.058) * (0.78 + 0.44 * vnoise(vec2(p.y * 1.8, dSide * 34.0)));
     } else if (p.y > uRoomHi.y - 0.145 && abs(n.y) < 0.5) {
@@ -2417,7 +2478,7 @@ void main() {
     // exactly where one band is about to become narrower than one pixel.
     float fw = clamp(fwidth(jz) * 1.4, 0.03, 0.5);
     float gap = smoothstep(0.0, fw, joist) * smoothstep(1.0, 1.0 - fw, joist);
-    gap = mix(0.62, gap, 1.0 - smoothstep(0.18, 0.55, fwidth(jz)));
+    gap = mix(0.55, gap, 1.0 - smoothstep(0.18, 0.55, fwidth(jz)));
     // ALIASING, measured: at the far end of the ceiling the joists are seen at a couple of degrees and the
     // banding turned into a dot grid -- a moire of a surface that is fine at this end and a screen pixel
     // wide at that one. The derivative of the band coordinate IS the pixel footprint in joists, so it fades
@@ -2427,6 +2488,11 @@ void main() {
     // The right quantity here is the ray's own slope across the surface -- a ceiling seen at 5 degrees
     // compresses 2.6 bands per metre into a few pixels, and the ray knows that before any derivative does.
     albedo = mix(vec3(0.165, 0.12, 0.086), vec3(0.305, 0.24, 0.158), gap);   // joists near-black; boards dark aged timber, not sun-struck
+    // THE ROOF COMES DOWN AT THE EDGES. A machiya's second-floor ceiling IS the roof's own boards: the long
+    // x-edges of the room run into the slope, and the shade pools there before the boards begin. Broad and
+    // soft -- this is depth, not a stripe.
+    float edge = smoothstep(0.88, 1.43, abs(p.x));
+    albedo *= 1.0 - 0.30 * edge * edge;
     // THE JOISTS ARE A DEPTH, NOT A COLOUR, and that is the difference between a ceiling with relief in it
     // and a ceiling with a stripe painted on it. Measured before this: the ceiling's own spread across the
     // whole frame was 4.1 luma, so the banding was drawn and its luminance did not contain it -- a surface
@@ -2474,7 +2540,7 @@ void main() {
     {
       float bd = length(vec2(p.x, p.z - 0.30));
       float plate = smoothstep(0.118, 0.104, bd);
-      albedo = mix(albedo, vec3(0.78, 0.735, 0.66), plate);
+      albedo = mix(albedo, vec3(0.475, 0.441, 0.385), plate);
     }
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
@@ -3041,8 +3107,8 @@ void main() {
       // THE FUTON: indigo ticking, the narrow navy-and-cream stripe every rental bedding had. The stripe runs
       // along the box's z (head to foot), which is how a futon is ticked -- and two cream bands bound it at the
       // top and bottom of the ticking so it reads as cloth and not as corduroy.
-      float tick = step(0.44, fract(rc.x * 3.1));
-      albedo = mix(vec3(0.055, 0.075, 0.150), vec3(0.60, 0.57, 0.475), tick * 0.78);
+      float tick = step(0.68, fract(rc.x * 7.3 + 0.3));
+      albedo = mix(vec3(0.050, 0.068, 0.140), vec3(0.615, 0.585, 0.485), tick * 0.85);
       albedo *= 0.88 + 0.12 * sin(rc.z * 7.0);               // the cloth's own loft and sag
       // THE LONG SIDES ARE WHERE A FUTON IS READ FROM THE ROOM, and rc.x is constant on them -- the tick
       // cannot show there. The cover wraps, so what a side face shows is the ticking's own edge: a cream
@@ -3060,12 +3126,14 @@ void main() {
       // THE SQUAT PAN: aged porcelain, and the only two features it has -- the foot pads either side of the
       // drain, and the drain's own dark mouth. Everything else about it is that it is a floor you step onto,
       // not a seat you sit on, and the geometry says so.
-      albedo = vec3(0.81, 0.79, 0.73) * (0.93 + 0.07 * vnoise(p.xz * 240.0));
+      albedo = vec3(0.615, 0.580, 0.525) * (0.86 + 0.14 * vnoise(p.xz * 240.0));
       if (arc.y > 0.9 && rc.y > 0.0) {
-        float drain = smoothstep(0.34, 0.20, length(vec2(rc.x * 1.6, rc.z * 0.9)));
-        albedo = mix(albedo, vec3(0.16, 0.15, 0.13), drain * 0.85);
-        float pad = smoothstep(0.16, 0.06, abs(abs(rc.x) - 0.52));
-        albedo = mix(albedo, vec3(0.66, 0.64, 0.59), pad * 0.8);
+        float drain = smoothstep(0.36, 0.19, length(vec2(rc.x * 1.6, rc.z * 0.9)));
+        albedo = mix(albedo, vec3(0.095, 0.080, 0.070), drain * 0.92);
+        float ring = smoothstep(0.045, 0.012, abs(length(vec2(rc.x * 1.6, rc.z * 0.9)) - 0.42));
+        albedo = mix(albedo, vec3(0.230, 0.205, 0.165), ring * 0.75);   // the ring years of water leaves
+        float pad = smoothstep(0.17, 0.055, abs(abs(rc.x) - 0.52));
+        albedo = mix(albedo, vec3(0.400, 0.375, 0.340), pad * 0.9);
       }
     } else if (id == 44) {
       // THE CISTERN: the high-level wooden tank of a washiki -- planked, capped, darker with the years of damp
@@ -3085,14 +3153,44 @@ void main() {
       if (arc.y > 0.9) albedo = vec3(0.47, 0.335, 0.20) * (0.9 + 0.1 * sin(rc.x * 17.0 + rc.z * 5.0));   // the top catches the light
       if (arc.y < -0.9) albedo *= 0.7;
     } else if (id == 47) {
-      // THE CHAIR: a plain timber chair, rush seat. Legs darker, seat rush, back painted as the chair's own
-      // two rails -- the object-space paint is all this renderer has, and one box with three bands reads as
-      // a chair when the legs are dark and the seat is rush.
-      if (arc.y > 0.55) {
-        albedo = vec3(0.16, 0.155, 0.13) * (0.9 + 0.2 * sin(rc.x * 21.0) * sin(rc.z * 21.0));   // the rush seat
-      } else {
-        albedo = vec3(0.36, 0.27, 0.17) * (0.85 + 0.3 * hash21(vec2(floor(rc.x * 6.0), floor(rc.z * 6.0))));
+      // THE ZABUTON. The flat floor cushion a machiya sits on -- where the chair was. Indigo body gone soft
+      // with years of sitting, the centre paler where a body actually lands, a darker piped edge sewn all
+      // the way round. Flat as the thing itself is: 11 cm of cushion, no legs, no back.
+      float piped = smoothstep(0.74, 0.93, max(arc.x, arc.z));
+      vec3 indigo = vec3(0.145, 0.160, 0.235);
+      indigo *= 0.86 + 0.28 * vnoise(vec2(p.x * 7.0 + 5.0, p.z * 7.0 + 2.0));
+      vec3 sat = vec3(0.225, 0.240, 0.300);                              // the centre, sat pale
+      float satM = 1.0 - smoothstep(0.28, 0.62, max(arc.x, arc.z));
+      albedo = mix(indigo, sat, satM * 0.85);
+      albedo = mix(albedo, vec3(0.055, 0.060, 0.105), piped * 0.9);      // the sewn edge
+      if (arc.y > 0.9) albedo *= 1.18;                                   // the top face takes the room's light
+      if (arc.y < -0.9) albedo *= 0.65;                                  // and the footprint's own shade
+    } else if (id == 54) {
+      // THE TANSU. The chestnut chest a machiya's second floor ran on: three drawers (two deep over one
+      // small is the country pattern; this one is even depths and older), grain along the board, iron-
+      // strapped corners, round wooden pulls, and a top board that has taken the room's dust and the
+      // window's sun. The flank against the wall sees none of it.
+      vec3 timber = vec3(0.260, 0.172, 0.100);
+      timber *= 0.80 + 0.38 * vnoise(vec2(p.z * 4.2 + 3.0, p.y * 1.15));        // grain along the boards
+      timber *= 0.90 + 0.18 * sin(p.y * 47.0 + vnoise(vec2(p.z * 9.0, 1.7)) * 2.6);   // board seams, unevenly spaced
+      float seam = min(abs(rc.y - 0.35), abs(rc.y + 0.30));
+      timber = mix(timber, vec3(0.050, 0.036, 0.021), (1.0 - smoothstep(0.016, 0.043, seam)) * 0.85);
+      float proud = smoothstep(0.020, 0.0, abs(seam - 0.037));
+      timber = mix(timber, vec3(0.400, 0.270, 0.155), proud * 0.55);           // the fronts stand proud: a line of light under each
+      // round wooden pulls, two per drawer, on the room-facing face only
+      float pull = 0.0;
+      if (rc.x < -0.90) {
+        float r0 = length(vec2((abs(rc.z) - 0.45) * 0.40, (rc.y - 0.68) * 0.46));
+        float r1 = length(vec2((abs(rc.z) - 0.45) * 0.40, (rc.y - 0.025) * 0.46));
+        float r2 = length(vec2((abs(rc.z) - 0.45) * 0.40, (rc.y + 0.65) * 0.46));
+        pull = smoothstep(0.078, 0.045, min(min(r0, r1), r2));
       }
+      timber = mix(timber, vec3(0.070, 0.052, 0.035), pull * 0.9);
+      // iron straps on the front corners
+      float corner = step(0.80, abs(rc.z)) * step(0.66, abs(rc.y)) * step(-0.90, -rc.x);
+      timber = mix(timber, vec3(0.040, 0.040, 0.046), corner * 0.9);
+      if (rc.x > 0.90) timber *= 0.62;                                       // the flank against the wall sees less of everything
+      if (rc.y > 0.90) timber = timber * 1.42 + vec3(0.045, 0.032, 0.018);    // the top board, dust and sun
     } else if (id == 45) {
       // THE SCREEN WALL: the machiya's answer to a doorway -- a plaster fragment with one timber post at its
       // open end, so the edge where the room turns the corner is timber and not a raw plaster cut. Written in
@@ -3101,14 +3199,23 @@ void main() {
       if (arc.z > 0.90 && rc.z < 0.0) albedo = vec3(0.23, 0.17, 0.11) * (0.90 + 0.10 * sin(p.y * 34.0));
     }
   } else if (id == 15) {
-    // THE BARE BULB. Opal glass, brighter at the crown, a hairline of shadow where the dome meets
-    // its plate. lampGlow is the switch's share: when the verb flips it, the emissive term below
-    // lights the room's own light -- the only one that is not the sun's.
-    vec3 bp = ro + rd * t - vec3(0.0, uRoomHi.y - 0.030, 0.30);
-    float dome = clamp(length(bp) / 0.062, 0.0, 1.0);
-    albedo = mix(vec3(0.93, 0.895, 0.765), vec3(0.62, 0.585, 0.485), dome * dome);
-    n = normalize(bp);
-    lampGlow = 1.0;
+    // THE BARE BULB ON ITS CORD. Two halves, one id: a twisted black cord from the plate, and a small
+    // washi-paper dome -- warm shade ribs, darker at the mouth where the cord enters, brighter at the
+    // belly. lampGlow is the switch's share: when the verb flips it, the emissive term below lights
+    // the room's own light -- the only one that is not the sun's.
+    if (p.y > 2.06) {
+      // the cord: a twisted pair, seen straight on it is a dark thread -- it never glows, even with the bulb on
+      albedo = vec3(0.030, 0.027, 0.024) * (0.85 + 0.30 * abs(sin(p.y * 260.0 + p.x * 90.0)));
+      n = vec3(0.0, 0.0, 1.0);
+      lampGlow = 0.0;
+    } else {
+      vec3 bp = ro + rd * t - vec3(0.0, 1.99, 0.30);
+      float dome = clamp(length(bp) / 0.105, 0.0, 1.0);
+      float ribs = 0.88 + 0.12 * abs(sin(atan(bp.z, bp.x) * 7.0));
+      albedo = mix(vec3(0.855, 0.775, 0.585), vec3(0.520, 0.445, 0.325), dome * dome) * ribs;
+      n = normalize(bp);
+      lampGlow = 1.0;   // the dome glows; the cord above it is a dead thread, always
+    }
   } else if (id == 48) {
     // THE SUDARE, course by course. Aged bamboo, darker at the slit's lip where the shadow of the
     // course above falls, a grain along the reed, and a course-to-course tone so the blind is woven
@@ -3668,7 +3775,14 @@ void main() {
   float ambFull = (uSettledOpenK > 1.0) ? 0.85 : 1.85;
   vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
-  col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky) * uExposure
+  // THE PENDANT'S POOL. A washi dome is a lantern, not a bright plate on the ceiling: switch the bulb and
+  // the end wall warms, the chabudai picks up a highlight, the futon's ticking throws its own faint warm
+  // line. One point light with no shadow of its own (the room's only thrown shadows belong to the sun),
+  // warm as the dome's paper. It is tied to the switch BY DESIGN: with the bulb cold the room keeps the
+  // sun as its only source and the tokonoma stays a silhouette; one tap on the pendant reveals it.
+  float pDist = distance(p, vec3(0.0, 1.99, 0.30));
+  vec3 pendantLit = vec3(1.00, 0.80, 0.55) * (uLampOn * 0.55) / (1.0 + 1.15 * pDist);
+  col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit) * uExposure
       + emissive;
 
   // PAINTER PROTOTYPE (?painter=1): ink at the silhouette (the surface turns away from the eye),
@@ -3838,8 +3952,9 @@ const PROP_TABLE = [
   { c: [-1.26, 1.55,  -1.62], h: [0.14, 0.19, 0.15], id: 44 },  // the high-level cistern, wooden, in the nook's corner
   { c: [-0.72, 1.16,  -1.23], h: [0.055, 1.16, 0.68], id: 45 }, // the screen wall, plaster over lath, timber-framed
   { c: [-0.28, 0.165, -1.10], h: [0.30, 0.165, 0.275], id: 46 }, // the low table, under the window's left half, clear of the door's sightline to the glass and of the screen wall's face (2026-12-08: -0.38 clipped it by 1.5 cm; check-reach's intersection clause caught it)
-  { c: [-0.28, 0.22,  -0.40], h: [0.21, 0.22, 0.21], id: 47 },   // the chair, pulled out on the room side, left under the table
+  { c: [-0.28, 0.055, -0.40], h: [0.235, 0.055, 0.26], id: 47 },  // the zabuton, the flat indigo floor cushion where the chair was -- a machiya sits low
   { c: [-0.28, 0.36,  -1.12], h: [0.085, 0.028, 0.06], id: 27 }, // the visor, lying on the table where it was left
+  { c: [ 1.245, 0.46,  1.05], h: [0.185, 0.46, 0.40], id: 54 },  // the tansu, the storage a machiya 2F ran on -- chestnut drawers against the right wall, added 2026-12-09
 ];
 
 
@@ -3860,7 +3975,8 @@ const PROP_NAME_BY_ID = new Map([
   [44, 'toilet-tank'],
   [45, 'partition'],
   [46, 'low-table'],
-  [47, 'chair'],
+  [47, 'zabuton'],
+  [54, 'tansu'],
 ]);
 
 // ---------------------------------------------------------------------------------------------
@@ -12154,7 +12270,8 @@ function describeSurface(id, p) {
   // ...IN FRONT of the desk, not under it: the mat lies clear of the desk's front face, where a chair's
   // front legs land. The sentence says where it is.
   if (id === 'low-table') return `a low table under the window, chabudai-low; ${inSunPatch(p) ? 'its top is in the sun' : 'its top is in the shade'}; ${temp}`;
-  if (id === 'chair') return `the chair at the low table, pulled out on the room side, as somebody left it; ${temp}`;
+  if (id === 'zabuton') return `the zabuton at the low table, indigo with a piped edge, flat on the tatami where a body sits when it sits here; ${temp}`;
+  if (id === 'tansu') return `the tansu against the right wall: chestnut drawers, iron-strapped corners, two deep over one small -- the storage a machiya's second floor ran on; ${temp}`;
   // ...in the LIGHT, not the corner: the corner is where it stood first and it read as plaster, so it moved
   // beside the aperture, then out of the sightline, and the sentence must describe where it stands NOW.
   // ...along the LEFT wall (PROP_TABLE), not the back wall it stood against before it moved down it after
@@ -12748,7 +12865,7 @@ const FOCUS_NAMES = {
   'fuse-box': 'the breaker panel', lamp: 'the bare bulb',
   'ac-condenser': 'the condenser — outside',
   bed: 'the futon', pillow: 'a pillow', toilet: 'the washiki', 'toilet-tank': 'the cistern',
-  partition: 'the screen wall', 'low-table': 'the low table', chair: 'the chair', visor: 'the visor — yours',
+  partition: 'the screen wall', 'low-table': 'the low table', zabuton: 'the zabuton', tansu: 'the tansu', visor: 'the visor — yours',
   'street-ground': 'the road', terrace: 'the terrace', 'terrace-roof': 'the terrace roof',
   sea: 'the sea',
   'street-poles': 'a distribution pole', 'street-wire': 'the wire', 'outside-ground': 'the ground beyond',
@@ -13025,10 +13142,10 @@ function pick(px, py, w, h) {
       }
     }
   }
-  // THE BARE BULB. The hand reaches the fixture, not the physics: the pick radius is the porcelain
-  // plate's (0.118 m), not the glass (0.062) -- a tap anywhere on the mount names the lamp, which is
-  // what a person aiming at a ceiling fixture means. The drawn sphere is untouched.
-  take(raySphere(o, d, [0.0, ROOM_HI[1] - 0.030, 0.30], 0.118), 'lamp');
+  // THE BARE BULB. The hand reaches the fixture, not the physics: the pick radius is a touch larger than
+  // the washi dome the shader hangs, so a tap near it names the lamp -- what a person aiming at a hanging
+  // cord means. The drawn sphere is untouched.
+  take(raySphere(o, d, [0.0, ROOM_HI[1] - 0.33, 0.30], 0.125), 'lamp');
   // The props, by the manifest's own names -- one table, so the picker cannot disagree with the shader about
   // which box is which. The names are looked up by ID rather than by position, and the shader is given the same
   // table: a prop added to PROP_TABLE is drawn, pickable and named in one edit.
