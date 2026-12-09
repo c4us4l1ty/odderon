@@ -6613,9 +6613,16 @@ const SURVEY_STARS = [
   [6,           0.000,               1.000,               0.000, 200.0,  15.0,      8.5,   0.15,     NaN,    NaN],
   [7,           0.31622776601683794, 0.9486832980505138,  0.000, 35.0,  0.8,       5.0,   0.04,     NaN,    NaN],
   [8,          -0.49999999999999994, -0.8660254037844387,  0.000, 90.0,  6.0,       7.2,   0.08,     NaN,    NaN],
+  // two beacons inside the default search cone (ra 0, dec 0, 15 deg), so a first-time player who
+  // presses the search gets a sky that answers, not a silent zero. The fixture is still synthetic;
+  // the seam is the point.
+  [9,           1.0,               0.0,                  0.000,  5.0,  0.1,       6.0,   0.03,     NaN,    NaN],
+  [10,          0.9961946980917455, 0.0871557427476582,  0.000,  18.0, 0.4,       7.0,   0.055,    NaN,    NaN],
 ];
 
-// Build the flat f64 star buffer from SURVEY_STARS. Returns a Float64Array the kernel can read.
+// The fixture as a plain JS buffer, for harnesses and for the comment's sake. NOT for the ABI:
+// the kernel reads its own linear memory, never this array; the call path below writes through
+// kernelScratch instead. Kept under the old name so nothing that read it before breaks.
 function surveyStarBuffer() {
   const buf = new Float64Array(SURVEY_STARS.length * SURVEY_STAR_FLOATS);
   for (let i = 0; i < SURVEY_STARS.length; i++) {
@@ -6628,30 +6635,64 @@ function surveyStarBuffer() {
   return buf;
 }
 
+// Write the synthetic star field into the kernel's scratch memory, where the kernel can actually
+// read it. THE FIRST VERSION OF THIS PATH BUILT A JAVASCRIPT Float64Array AND PASSED ITS byteOffset
+// TO THE WASM AS IF IT WERE A LINEAR-MEMORY OFFSET. It was not: a JS typed array lives on the managed
+// heap, the wasm reads its own linear memory, and the "stars" the kernel validated were whatever f64s
+// happen to sit at that offset in the module's memory -- which is why the cone search refused every
+// call with kernel error -4 (a non-unit direction), and why no fixture star could ever be returned.
+// Measured by capturing the survey panel: `the cone search was refused: kernel error -4`, always.
+// The fix is the pattern the museum's gallery layout already uses: inputs in, call, outputs out,
+// one scratch region, no JS-heap pointers crossing the ABI.
+function surveyWriteStars(dv, off) {
+  for (let i = 0; i < SURVEY_STARS.length; i++) {
+    const s = SURVEY_STARS[i];
+    const base = off + i * SURVEY_STAR_FLOATS * 8;
+    for (let j = 0; j < SURVEY_STAR_FLOATS; j++) {
+      dv.setFloat64(base + j * 8, s[j], true);
+    }
+  }
+}
+
+const SURVEY_ERROR_NAMES = {
+  '-1': 'bad star data or output capacity',
+  '-2': 'bad direction (declination off the sphere, or non-finite)',
+  '-3': 'bad radius (not finite, not positive, or wider than a hemisphere)',
+  '-4': 'a backend star had a non-unit direction',
+};
+
 // Run a cone search through the kernel. Returns { count, stars, truncated, error }.
 function surveyConeSearch(raRad, decRad, radiusRad) {
   const k = kernelState.module;
   if (!k) return { count: -1, stars: [], truncated: false, error: 'kernel not loaded' };
-  const stars = surveyStarBuffer();
-  const out = new Float64Array(SURVEY_MAX_N * SURVEY_STAR_FLOATS);
+  if (!k.memory) return { count: -1, stars: [], truncated: false, error: 'kernel not loaded' };
+  const n = SURVEY_STARS.length;
+  const inBytes = n * SURVEY_STAR_FLOATS * 8;
+  const outBytes = SURVEY_MAX_N * SURVEY_STAR_FLOATS * 8;
+  const sc = kernelScratch(inBytes + outBytes);
+  if (!sc) return { count: -1, stars: [], truncated: false, error: 'scratch memory refused' };
+  const dv = sc.dv;
+  const inOff = sc.off, outOff = inOff + inBytes;
+  surveyWriteStars(dv, inOff);
   try {
     const raw = k.survey_cone_search(
-      stars.byteOffset, stars.length / SURVEY_STAR_FLOATS,
+      inOff, n,
       raRad, decRad, radiusRad,
-      out.byteOffset, SURVEY_MAX_N
+      outOff, SURVEY_MAX_N
     );
-    if (raw < 0) return { count: raw, stars: [], truncated: false, error: 'kernel error ' + raw };
+    if (raw < 0) return { count: raw, stars: [], truncated: false,
+                          error: 'kernel refused the search: ' + (SURVEY_ERROR_NAMES[String(raw)] || ('error ' + raw)) };
     // The count is in the low 16 bits; bit 16 carries the kernel's `truncated` flag.
     const count = raw & 0xFFFF;
     const truncated = (raw & 0x10000) !== 0;
     const result = [];
     for (let i = 0; i < count; i++) {
-      const base = i * SURVEY_STAR_FLOATS;
+      const base = outOff + i * SURVEY_STAR_FLOATS * 8;
       result.push({
-        id: out[base],
-        x: out[base + 1], y: out[base + 2], z: out[base + 3],
-        distance: out[base + 4], distanceSigma: out[base + 5],
-        magnitude: out[base + 6], magnitudeSigma: out[base + 7],
+        id: dv.getFloat64(base, true),
+        x: dv.getFloat64(base + 8, true), y: dv.getFloat64(base + 16, true), z: dv.getFloat64(base + 24, true),
+        distance: dv.getFloat64(base + 32, true), distanceSigma: dv.getFloat64(base + 40, true),
+        magnitude: dv.getFloat64(base + 48, true), magnitudeSigma: dv.getFloat64(base + 56, true),
       });
     }
     return { count, stars: result, truncated, error: null };
@@ -12068,12 +12109,12 @@ const SFX = (() => {
     },
     lampClick() {
       burst('highpass', 2400, 0.9, 0.02, 0.35);
-      tone('sine', 320, 0.05, 0.12, 0.004);
+      tone('sine', 320, 0.055, 0.12, 0.004);
     },
     // the visor's hinge is plastic on steel: a tick, then the faintest spring settle
     visorTick() {
       burst('bandpass', 2600, 2.2, 0.03, 0.30);
-      tone('triangle', 1900, 0.05, 0.05, 0.03);
+      tone('triangle', 1900, 0.055, 0.055, 0.03);
     },
     // the condenser dial's detent is mechanical; one degree is one click, never a slide
     condenserDetent() { burst('bandpass', 3100, 3.0, 0.018, 0.28); },
@@ -12669,9 +12710,9 @@ function pick(px, py, w, h) {
       if (bikeMaskJS(hq) > 0.5) take(bikeT, 'bicycle');
     }
     // ---- THE LAUNDRY RAIL: bar, two posts, two cloths ----
-    take(rayBox(o, d, [-6.40, 3.365, -21.85], [0.95, 0.045, 0.05]), 'laundry-rail');
-    take(rayBox(o, d, [-7.28, 3.13, -21.85], [0.03, 0.19, 0.05]), 'laundry-rail');
-    take(rayBox(o, d, [-5.52, 3.13, -21.85], [0.03, 0.19, 0.05]), 'laundry-rail');
+    take(rayBox(o, d, [-6.40, 3.365, -21.85], [0.95, 0.045, 0.055]), 'laundry-rail');
+    take(rayBox(o, d, [-7.28, 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
+    take(rayBox(o, d, [-5.52, 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
     take(rayBox(o, d, [-6.90, 3.03, -21.84], [0.17, 0.27, 0.02]), 'laundry-rail');
     take(rayBox(o, d, [-6.15, 3.01, -21.84], [0.15, 0.29, 0.02]), 'laundry-rail');
     // ---- THE POTTED PLANTS: two pots, two shrubs ----
