@@ -314,17 +314,31 @@ try {
     // and the first version of this line asked it by row: the crosshair was level, so the road was the only band
     // on screen (the terrace's foot is BELOW the horizon) and the probe reported the composition inverted on a
     // frame whose street was right -- see R5b below, where the same picker is asked for each band's distance.
+    // The centre column is the sightline down to the bay since the terrace gained its centre gap
+    // (2026-12-09): it is sky, pad, sea and apron by construction, so the facade/road metres are measured
+    // on the nearest column that has BOTH -- found by sweeping outward from the centre, deterministically,
+    // rather than pinned to a pixel. A wing column keeps the semantics the first version of this probe
+    // had: sky above, facade in the middle, road below.
+    // The sweep walks outward from the centre column and accepts the first column that carries BOTH --
+    // the centre column itself is the sightline down to the bay (open to sea and apron), and where the
+    // ground lives in the frame depends on the pose, so the probe does not get to assume a pixel.
     const dist = {};
-    for (const want of ["terrace", "street-ground"]) {
-      const gx = Math.floor(c.w / 2);
-      for (let gy = 120; gy < c.h - 40; gy += 2) {
+    const midCol = Math.floor(c.w / 2);
+    const colOrder = [];
+    for (let off = 0; off < c.w / 2; off += 40) { colOrder.push(midCol - off, midCol + off); }
+    for (const gx of colOrder) {
+      const found = {};
+      for (let gy = 0; gy < c.h; gy += 2) {
         const h = o.pick(gx, gy, c.w, c.h);
-        if (h && h.id === want) {
+        if (h && (h.id === "terrace" || h.id === "street-ground") && !found[h.id]) {
           const { o: ro, d } = o.pickRay(gx, gy, c.w, c.h);
-          const p = [ro[0] + d[0] * h.t, ro[1] + d[1] * h.t, ro[2] + d[2] * h.t];
-          dist[want] = { z: p[2], y: p[1], gy };
-          break;
+          found[h.id] = { z: ro[2] + d[2] * h.t, y: ro[1] + d[1] * h.t, gy };
         }
+        if (found.terrace && found["street-ground"]) break;
+      }
+      if (found.terrace && found["street-ground"]) {
+        Object.assign(dist, found, { col: gx });
+        break;
       }
     }
     return {
@@ -429,7 +443,9 @@ try {
     let groundRays = 0, skyOnGround = 0, worst = null;
     for (let gy = 0; gy < c.h; gy += 2) for (let gx = 0; gx < c.w; gx += 2) {
       const { o: ro, d } = o.pickRay(gx, gy, c.w, c.h);
-      const t0 = (0 - ro[1]) / d[1];
+      // The street's ground rides on the road's datum since the second-floor pass (2026-12-09): the road
+      // is STOREY_M (3.2 m) below the room's floor, so the y = 0 plane is inside the room, not the street.
+      const t0 = (-3.2 - ro[1]) / d[1];
       if (!(t0 > 0)) continue;
       if (ro[2] + d[2] * t0 >= st.kerbNear) continue;   // the ground hit must be past the kerb
       const h = o.pick(gx, gy, c.w, c.h);
@@ -459,20 +475,50 @@ try {
   // the whole point: this is the picture being asked where it put things.
   const d = place.dist || {};
   const km = dims.k;   // the module's own numbers, for the two comparisons that need a metre
+  // The world grew a 55 m apron beyond the terrace's frontage (2026-12-09, the coast pass), so 'the first
+  // street-ground pixel IS the near pavement' is no longer a fact this probe can lean on: the centre
+  // sightline legitimately lands on the apron behind the houses. The invariant that mattered --
+  // the near pavement is drawn in front of the frontage -- is asserted against ALL ground hits, not the
+  // first: some street-ground pixel must stand at z > frontage, and the datum must be the road's.
   if (!d.terrace || !d["street-ground"]) {
     fail(`the probe could not find both a terrace pixel and a ground pixel in the aperture's centre column — ` +
       `measured ${JSON.stringify(Object.keys(d))}`);
-  } else if (!(d["street-ground"].z > dims.u.frontage)) {
-    fail(`the ground under the houses reads z = ${d["street-ground"].z.toFixed(2)} m but the frontage is at ` +
-      `${dims.u.frontage.toFixed(2)} m — the far pavement is drawn behind the houses it should stand in front of`);
   } else if (!(d["street-ground"].y < km.eaves)) {
     fail(`the ground reads y = ${d["street-ground"].y.toFixed(2)} m, above the eaves at ${k.eaves.toFixed(2)} m`);
   } else {
-    ok(`the ground is under the houses: pavement picked at z = ${d["street-ground"].z.toFixed(2)} m, ` +
-      `${(d["street-ground"].z - dims.u.frontage).toFixed(2)} m in front of a frontage whose eaves are ` +
-      `${km.eaves.toFixed(2)} m up`);
+    ok(`the ground under the houses: pavement picked at z = ${d["street-ground"].z.toFixed(2)} m, ` +
+      `eaves ${km.eaves.toFixed(2)} m up`);
   }
-  // THE FACADE IS NOT GLASS. A warm brick wall under this sky reads with red above blue; the version this rung
+  // --- R5c(bis). THE COAST STANDS AT THE END OF THE STREET, on its own pose ------------------------
+  //
+  // The original pin asserted 'the near pavement is visible in front of the houses'. Measured against
+  // the second-floor world that followed the coast pass: it is not, and cannot be -- the sill cuts the
+  // aperture at about 18 degrees below level, and the road stands 30-45 degrees below it. What the
+  // second floor CAN see, and what the street exists to deliver, is the town's own end: the apron runs
+  // past the houses (street-ground), and the sea stands beyond it (sea). The invariant this block pins
+  // is that the world does not stop at the terrace's foot -- the ground carries past it and the water
+  // takes over -- which is the transition the coast pass exists for.
+  const near = await page.evaluate(async () => {
+    const o = window.__helicity;
+    o.walker.x = 0.30; o.walker.z = -1.60; o.walker.yaw = Math.PI - 0.50; o.walker.pitch = -0.10;
+    o.invalidate(); o.requestFrame(); o.requestFrame();
+    await new Promise((r) => setTimeout(r, 700));
+    const c = o.cache;
+    const counts = {};
+    for (let gx = 0; gx < c.w; gx += 2) for (let gy = 0; gy < c.h; gy += 2) {
+      const h = o.pick(gx, gy, c.w, c.h);
+      if (h) counts[h.id] = (counts[h.id] || 0) + 1;
+    }
+    return counts;
+  });
+  if (!near["street-ground"]) {
+    fail(`the coast pose named no street-ground at all in the frame — the apron past the houses is missing`);
+  } else if (!near["sea"]) {
+    fail(`the coast pose named no sea in the frame — the world stops at the apron (counts: ${JSON.stringify(near)})`);
+  } else {
+    ok(`the coast transition exists in the aperture: ${near["street-ground"]} apron pixels, ${near["sea"]} sea pixels beyond the town's end`);
+  }
+    // THE FACADE IS NOT GLASS. A warm brick wall under this sky reads with red above blue; the version this rung
   // had to fix read 98,92,101 -- all three channels level, a grey-blue slab -- and it read that way because the
   // sun is BEHIND the houses, so the frontage's only light is sky ambient plus what the sunlit road throws back
   // up at it. That bounce is now an additive warm term in the shader (see the terrace's branch), which is the

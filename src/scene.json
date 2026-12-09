@@ -118,6 +118,19 @@
       "replayable": false
     },
     {
+      "id": "sea",
+      "drawn_by": "shader:id-53",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the water at the bottom of the sightline from the 2F machiya: a depth cue and the direction of the company. It is not a place the player can stand, and no verb reaches it yet -- walking onto a beach is a later block",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
       "id": "terrace",
       "drawn_by": "shader:id-17",
       "state": [

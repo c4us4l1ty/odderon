@@ -954,6 +954,9 @@ uniform vec4  uStreetDim2;
 uniform float uVerge;
 uniform float uPoleOffset;
 uniform float uWireY[9];
+// The second-floor drop: the street's road sits this many metres BELOW the room's floor. The page sets it once
+// from STOREY_M so the GLSL never carries a copy of the number. Every exterior base rides on roadY below.
+uniform float uStoreyDrop;
 // 0..1, the kernel's cooling draw mapped onto the machine. It drives the condenser's grille glow and the
 // fuse box's breaker position, so the room's electrical state is visible as an object rather than only as
 // a number in the panel. When the kernel is absent this is 0 and both objects read as OFF -- which is the
@@ -1015,7 +1018,9 @@ float sdSeg(vec2 p, vec2 a, vec2 b) {
 // silhouette does not claim is a hole in the box, the same convention the window's hole uses. The parts
 // are a step-through frame: two wheel rings, five tubes, a seat, a handlebar and a crank.
 float bicycleMask(vec3 q) {
-  vec2 lp = vec2(q.x - 6.80, q.y);
+  // the world rides on the road's datum since the second-floor pass; the silhouette is authored in
+  // metres-above-road, so shift home here rather than in every caller
+  vec2 lp = vec2(q.x - 6.80, q.y + uStoreyDrop);
   float d = 1e9;
   d = min(d, abs(length(lp - vec2(-0.55, 0.30)) - 0.28) - 0.045);   // rear wheel ring
   d = min(d, abs(length(lp - vec2( 0.55, 0.30)) - 0.28) - 0.045);   // front wheel ring
@@ -1087,7 +1092,7 @@ bool clothCovers(vec3 q) {
 // (the brief's "sunlight streams through the slats"), and it is the band across the top of the aperture that
 // the eye reads as "someone shades this room from the summer sun". It is a plane at the glazing line with
 // the gaps left OPEN, so what the ray does geometrically is what the light does: slits pass, reeds stop.
-const float BLIND_DROP  = 0.232;  // four courses of reed hanging below the head, m -- a fifth of the opening
+const float BLIND_DROP  = 0.145;  // two and a half courses of reed hanging below the head, m -- a valance, not a shade: the bay is the point of this room
 const float BLIND_PITCH = 0.058;  // one reed course
 const float BLIND_GAP   = 0.020;  // the open slit at the bottom of each course
 float blindPhase(vec3 q) {
@@ -1625,7 +1630,7 @@ void main() {
     // and turn, is the regression R1 was written to reverse. It now straddles the jamb: the outer third reads
     // as mounted on the face of the building, the inner part is framed by the opening, and it is in the
     // picture from anywhere in the room that can see that corner of the glass.
-    float tBox = iBox(ro, rd, vec3(0.42, 0.90, -2.11), vec3(1.02, 1.45, -1.91));
+    float tBox = iBox(ro, rd, vec3(0.42, 0.29, -2.11), vec3(1.02, 0.84, -1.91));
     float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;
     // THE ROCKET PATH. The sounding rocket's trajectory, sampled by the page from the kernel and
     // uploaded as a uniform array of scene-unit points. Each sample is a small sphere, so the path
@@ -1684,7 +1689,12 @@ void main() {
   // condenser uses, and it is what keeps a street from being drawn through the wall.
   float tStreet = 1e9;
   int sid = 0;
+  float roofFace = 0.0;   // 0 = none, 1 = front slope, 2+ = a gable end (units digit: which end, tens: which wing)
   if (throughWindow) {
+    // THE SECOND FLOOR. The world's datum (y = 0) is the room's floor, not the road; the road lies
+    // uStoreyDrop metres below it. Every exterior height hangs off this one line so the street and the
+    // sea end up in one world rather than two stacked pictures.
+    float roadY = uRoomLo.y - uStoreyDrop;
     float zw = (uStreet.x + uStreet.y) * 0.5;      // the wire's plane: the middle of the road
     float fw = uStreetDim2.x, span = uStreetDim.x, eave = uStreetDim.y;
     float ridge = uStreetDim2.y, houses = uStreetDim2.w;
@@ -1693,11 +1703,27 @@ void main() {
     // the kerbs, and everything beyond the far kerb. The band boundaries are the kernel's, so a road that moves
     // in the module moves in the paint. (The first version kept only z BELOW the far kerb -- a sign error that
     // discarded the road and the verge and left the terrace's foot floating on sky.)
+    // THE GROUND ENDS. Until this pass it ran to infinity, which is why an eye at 1.6 m above it could
+    // never see past the town's far edge: every ray below the horizon hit the same plane forever and the sea
+    // stayed unpaintable. The town now ENDS -- a 55 m apron of verge past the terrace's frontage, then the
+    // water. Rays that clear the edge fall through to the sky branch, which paints the sea below the
+    // horizon and the hills and the pad above it.
+    const float COAST_D = 55.0;
     {
-      float tg = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
+      float tg = iPlane(ro, rd, vec3(0.0, roadY, 0.0), vec3(0.0, 1.0, 0.0));
       if (tg > 0.0) {
         vec3 q = ro + rd * tg;
-        if (q.z <= uStreet.z || (q.z < uStreet.x && q.z > uStreet.z - 30.0)) { tStreet = tg; sid = 16; }
+        if (q.z <= uStreet.z && q.z > uStreet.z - COAST_D) { tStreet = tg; sid = 16; }
+      }
+    }
+    // THE SEA. Same datum plane, same ray, different metre marks: everything past the coastline. One id
+    // because it is one world, not a backdrop. The water rides lower than the town -- the land falls to
+    // the shore -- so a ray that clears the ground's far edge and still falls finds the sea 2 m below it.
+    {
+      float tg = iPlane(ro, rd, vec3(0.0, roadY - 2.2, 0.0), vec3(0.0, 1.0, 0.0));
+      if (tg > 0.0) {
+        vec3 q = ro + rd * tg;
+        if (q.z <= uStreet.z - COAST_D) { tStreet = tg; sid = 53; }
       }
     }
 
@@ -1705,19 +1731,62 @@ void main() {
     // frontage and bounded it by the ridge, so a ray aimed above a house crossed that plane far above the roof
     // and was rejected only after it had already displaced the real candidate. A box has a far face and a top,
     // and a ray that misses the box misses the house.
+    // THE TERRACE HAS A GAP IN IT. The street ends at the coast, the way a coastal machiya town ends,
+    // and the gap is the sightline down it: from the second floor the eye passes between the two wings,
+    // over the far edge of the town, onto the bay and the pad on the headland beyond. Both the wall and
+    // the roof are split on the same |x| < 2.9 m cut so the sightline is a clean notch, not a spelling
+    // error between the two halves.
     {
       float halfW = fw * houses * 0.5;
-      float t1 = iBox(ro, rd, vec3(-halfW, uRoomLo.y, uStreet.z - 7.0), vec3(halfW, eave, uStreet.z));
-      if (t1 > 0.0 && t1 < tStreet) { tStreet = t1; sid = 17; }
-      float t2 = iBox(ro, rd, vec3(-halfW, eave, uStreet.z - 7.0), vec3(halfW, ridge, uStreet.z - 0.05));
-      if (t2 > 0.0 && t2 < tStreet) { tStreet = t2; sid = 20; }
+      float gap = 2.9;
+      float tL = iBox(ro, rd, vec3(-halfW, roadY, uStreet.z - 7.0), vec3(-gap, roadY + eave, uStreet.z));
+      float tR = iBox(ro, rd, vec3( gap, roadY, uStreet.z - 7.0), vec3( halfW, roadY + eave, uStreet.z));
+      float t1 = min(tL > 0.0 ? tL : 1e9, tR > 0.0 ? tR : 1e9);
+      if (t1 < tStreet) { tStreet = t1; sid = 17; }
+      // THE ROOF IS A GABLE, not a box. The first version was a flat-topped prism: the silhouette cut
+      // the ridge into a slab and the "pitch" existed only as paint. A machiya ridge runs parallel
+      // to the street, so what the street sees is the front slope, a ridge-tile course standing proud
+      // of the sky, and -- from down the gap -- the gable ends. Half-span derived from the kernel's
+      // own numbers: (ridge - eave) / slope, never a second copy of the geometry.
+      float eaveY = roadY + eave;
+      float ridgeY = roadY + ridge;
+      float zEave = uStreet.z;
+      float zRidge = uStreet.z - (ridge - eave) / uStreetDim2.z;   // 1.89 / 0.7002 = 2.7 m back
+      float zBack  = zEave - 2.0 * (zEave - zRidge);               // the mirrored back slope's foot
+      vec3 nF = normalize(vec3(0.0, (zEave - zRidge), (ridge - eave)));   // the front slope faces up-town
+      for (int w = 0; w < 2; w++) {
+        float x0 = w == 0 ? -halfW : gap;
+        float x1 = w == 0 ? -gap : halfW;
+        // the front slope: a plane through the eave line and the ridge, bounded by y in [eave, ridge]
+        float dn = dot(rd, nF);
+        if (abs(dn) > 1e-5) {
+          float tF = dot(vec3(0.0, eaveY, zEave) - ro, nF) / dn;
+          vec3 hp = ro + rd * tF;
+          if (tF > 0.0 && hp.x >= x0 && hp.x <= x1 && hp.y >= eaveY - 0.001 && hp.y <= ridgeY + 0.001 && hp.z <= zEave + 0.001 && hp.z >= zRidge - 0.001) {
+            if (tF < tStreet) { tStreet = tF; sid = 20; roofFace = 1.0; }
+          }
+        }
+        // the two gable ends: right triangles at x0 and x1, base eave, apex ridge at zRidge. From the
+        // gap these are the faces that say "pitched roof" in one triangle each.
+        for (int g = 0; g < 2; g++) {
+          float xg = g == 0 ? x0 : x1;
+          if (abs(rd.x) > 1e-5) {
+            float tG = (xg - ro.x) / rd.x;
+            vec3 hp = ro + rd * tG;
+            float yMax = ridgeY - abs(hp.z - zRidge) * ((ridge - eave) / (zEave - zRidge));
+            if (tG > 0.0 && hp.z <= zEave + 0.001 && hp.z >= zBack - 0.001 && hp.y >= eaveY - 0.001 && hp.y <= yMax + 0.001) {
+              if (tG < tStreet) { tStreet = tG; sid = 20; roofFace = 2.0 + float(g) + (w == 0 ? 0.0 : 10.0); }
+            }
+          }
+        }
+      }
     }
 
     // 18. THE POLES. One box each, at the kernel's span from the kernel's offset. Seven is what the aperture
     // can see of a 40 m spacing; the loop is bounded, not a while loop.
     {
       for (int i = -3; i <= 3; i++) {
-        vec3 base = vec3(float(i) * span + uPoleOffset, uRoomLo.y, uStreet.x);
+        vec3 base = vec3(float(i) * span + uPoleOffset, roadY, uStreet.x);
         float tp = iBox(ro, rd, base + vec3(-0.09, 0.0, -0.09), base + vec3(0.09, uStreetDim.y, 0.09));
         if (tp > 0.0 && tp < tStreet) { tStreet = tp; sid = 18; }
       }
@@ -1733,7 +1802,8 @@ void main() {
         for (int k = 0; k < 8; k++) {
           float xa = x0 + span * (float(k) / 8.0);
           float xb = x0 + span * (float(k + 1) / 8.0);
-          float ya = uWireY[k], yb = uWireY[k + 1];
+          float ya = uWireY[k] == uWireY[k] ? uWireY[k] + roadY : uWireY[k];
+          float yb = uWireY[k + 1] == uWireY[k + 1] ? uWireY[k + 1] + roadY : uWireY[k + 1];
           if (ya != ya || yb != yb) continue;          // the kernel refused: no wire here
           float tz = iPlane(ro, rd, vec3(0.0, 0.0, zw), vec3(0.0, 0.0, 1.0));
           if (tz > 0.0) {
@@ -1763,34 +1833,34 @@ void main() {
     // the silhouette passes through to the facade behind -- the same convention the window's hole uses --
     // because a bike is a shape with air in it, and a brown slab standing against the wall is not one.
     {
-      float tb = iBox(ro, rd, vec3(5.94, 0.0, -21.99), vec3(7.66, 1.10, -21.79));
+      float tb = iBox(ro, rd, vec3(5.94, roadY, -21.99), vec3(7.66, roadY + 1.10, -21.79));
       if (tb > 0.0 && tb < tStreet && bicycleMask(ro + rd * tb) > 0.5) { tStreet = tb; sid = 49; }
       // the rail: bar at eave height, two posts to the boards/plaster boundary, two cloths hung out.
-      float t50a = iBox(ro, rd, vec3(-7.35, 3.32, -21.90), vec3(-5.45, 3.41, -21.80));
+      float t50a = iBox(ro, rd, vec3(-7.35, roadY + 3.32, -21.90), vec3(-5.45, roadY + 3.41, -21.80));
       if (t50a > 0.0 && t50a < tStreet) { tStreet = t50a; sid = 50; }
-      float t50b = iBox(ro, rd, vec3(-7.31, 2.94, -21.90), vec3(-7.25, 3.32, -21.80));
+      float t50b = iBox(ro, rd, vec3(-7.31, roadY + 2.94, -21.90), vec3(-7.25, roadY + 3.32, -21.80));
       if (t50b > 0.0 && t50b < tStreet) { tStreet = t50b; sid = 50; }
-      float t50c = iBox(ro, rd, vec3(-5.55, 2.94, -21.90), vec3(-5.49, 3.32, -21.80));
+      float t50c = iBox(ro, rd, vec3(-5.55, roadY + 2.94, -21.90), vec3(-5.49, roadY + 3.32, -21.80));
       if (t50c > 0.0 && t50c < tStreet) { tStreet = t50c; sid = 50; }
-      float t50d = iBox(ro, rd, vec3(-7.07, 2.76, -21.86), vec3(-6.73, 3.30, -21.82));
+      float t50d = iBox(ro, rd, vec3(-7.07, roadY + 2.76, -21.86), vec3(-6.73, roadY + 3.30, -21.82));
       if (t50d > 0.0 && t50d < tStreet) { tStreet = t50d; sid = 50; }
-      float t50e = iBox(ro, rd, vec3(-6.30, 2.72, -21.86), vec3(-6.00, 3.30, -21.82));
+      float t50e = iBox(ro, rd, vec3(-6.30, roadY + 2.72, -21.86), vec3(-6.00, roadY + 3.30, -21.82));
       if (t50e > 0.0 && t50e < tStreet) { tStreet = t50e; sid = 50; }
       // the two pots at the shopfront, flanking the door side the reference puts them on
-      float t51a = iBox(ro, rd, vec3(3.38, 0.0, -21.95), vec3(3.72, 0.26, -21.61));
+      float t51a = iBox(ro, rd, vec3(3.38, roadY, -21.95), vec3(3.72, roadY + 0.26, -21.61));
       if (t51a > 0.0 && t51a < tStreet) { tStreet = t51a; sid = 51; }
-      float t51b = iBox(ro, rd, vec3(4.38, 0.0, -21.95), vec3(4.72, 0.26, -21.61));
+      float t51b = iBox(ro, rd, vec3(4.38, roadY, -21.95), vec3(4.72, roadY + 0.26, -21.61));
       if (t51b > 0.0 && t51b < tStreet) { tStreet = t51b; sid = 51; }
-      float t51c = iSphere(ro, rd, vec3(3.55, 0.52, -21.78), 0.30);
+      float t51c = iSphere(ro, rd, vec3(3.55, roadY + 0.52, -21.78), 0.30);
       if (t51c > 0.0 && t51c < tStreet) { tStreet = t51c; sid = 51; }
-      float t51d = iSphere(ro, rd, vec3(4.55, 0.52, -21.78), 0.30);
+      float t51d = iSphere(ro, rd, vec3(4.55, roadY + 0.52, -21.78), 0.30);
       if (t51d > 0.0 && t51d < tStreet) { tStreet = t51d; sid = 51; }
       // the red maple at the street's far left end, on the frontage island
-      float t52a = iBox(ro, rd, vec3(-10.69, 0.0, -19.29), vec3(-10.51, 2.30, -19.11));
+      float t52a = iBox(ro, rd, vec3(-10.69, roadY, -19.29), vec3(-10.51, roadY + 2.30, -19.11));
       if (t52a > 0.0 && t52a < tStreet) { tStreet = t52a; sid = 52; }
-      float t52b = iSphere(ro, rd, vec3(-10.60, 3.00, -19.20), 1.00);
+      float t52b = iSphere(ro, rd, vec3(-10.60, roadY + 3.00, -19.20), 1.00);
       if (t52b > 0.0 && t52b < tStreet) { tStreet = t52b; sid = 52; }
-      float t52c = iSphere(ro, rd, vec3(-10.15, 3.75, -19.20), 0.65);
+      float t52c = iSphere(ro, rd, vec3(-10.15, roadY + 3.75, -19.20), 0.65);
       if (t52c > 0.0 && t52c < tStreet) { tStreet = t52c; sid = 52; }
     }
   }
@@ -1984,6 +2054,108 @@ void main() {
                           vec3(0.294, 0.636, 0.710),   // 130,166,171 -- the rim the light comes through
                           litFace);
       sc = mix(sc, cloudLit, cover * 0.82);
+    }
+
+    // THE BAY, THE HILLS AND THE PAD -- the far matte layers (VISION.md 5.4: the far world is attention,
+    // the near world is simulation). Analytic silhouettes from the ray direction, in front of nothing, drawn
+    // from named constants. They exist so the window has a DIRECTION: the company lives past the town's end,
+    // on the headland, and the room frames it the way the reference frames the Tanegashima arc. Nobody can
+    // walk to them yet -- they are matte -- and they will resolve into real geometry when the train ride lands.
+    float az = atan(rd.x, -rd.z);
+    // azimuth-anti-aliased edges everywhere below use one foot width
+    float azF = max(fwidth(az), 1e-5);
+    float elvF = max(fwidth(rd.y), 1e-5);
+
+    // HILLS ACROSS THE BAY. Two volcanic-green masses across the water, their ends dissolving into the
+    // haze where they meet the sea, with a low saddle in the middle where the open water runs. They are a
+    // matte layer in the honest sense of VISION.md 5.4: an analytic silhouette from the ray direction,
+    // drawn from named constants, not a texture. The summit heights are 4 to 5 degrees of elevation,
+    // which is what a 300 to 450 m island reads as from three to four kilometres across a bay.
+    float hillNoise = vnoise(vec2(az * 29.0, 5.1)) * 0.006 + vnoise(vec2(az * 83.0, 2.3)) * 0.0024;
+    float hillL = 0.108 * exp(-pow((az + 0.385) / 0.175, 2.0));
+    float hillR = 0.128 * exp(-pow((az - 0.375) / 0.195, 2.0));
+    float hillC = 0.014 * exp(-pow(az / 0.085, 2.0));
+    float hillH = max(max(hillL, hillR), hillC) + hillNoise * smoothstep(0.03, 0.075, rd.y > 0.0 ? rd.y : 0.0);
+    if (rd.y < hillH) {
+      vec3 hillNear = vec3(0.026, 0.068, 0.040);   // deep forest green, in the bay's own shadowed light
+      vec3 hillFar  = vec3(0.118, 0.208, 0.205);   // the crests, four kilometres of air over them
+      float hgt = clamp(rd.y / max(hillH, 1e-4), 0.0, 1.0);
+      vec3 hill = mix(mix(hillNear, hillFar, 0.22 + hgt * 0.55), vec3(0.235, 0.330, 0.335), smoothstep(0.62, 1.0, hgt) * 0.38);
+      float fold = vnoise(vec2(az * 210.0, rd.y * 330.0));
+      hill *= 0.86 + 0.28 * fold;
+      float cov = smoothstep(hillH + elvF * 1.6, hillH - elvF * 1.6, rd.y);
+      sc = mix(sc, hill, cov);
+    }
+
+    // THE PAD ON THE HEADLAND, 1.2 km across the bay, right of the gap's axis (azimuth +0.048 rad).
+    // The siting is the Uchinoura one: the pad stands at the tip of a forested headland over the
+    // water (the reference frames the Mu Center tower against the blue), with the bay and the
+    // far hills behind it. Heights above the sea datum, at 1200 m with the eye 4.8 m up:
+    // headland crest 24 m, deck to 30 m, service tower to 56 m, rocket 30 to 56 m, masts to 58 m.
+    // Nobody can walk to it yet -- the pad is the direction of the destination, not a place.
+    {
+      float a0 = 0.048;
+      vec3 hazeCol = vec3(0.330, 0.470, 0.520);    // the bay's own air
+      float haze = 0.28;                             // 1.2 km of coastal air: the silhouette stays, the detail goes
+      // the headland: the dark forested point the pad stands at the tip of, crest ~24 m over the bay
+      float head = 0.0160 * exp(-pow((az - a0) / 0.022, 2.0)) + vnoise(vec2(az * 150.0, 7.7)) * 0.0021;
+      if (rd.y < head) {
+        vec3 rock = mix(vec3(0.020, 0.040, 0.022), vec3(0.062, 0.100, 0.052), vnoise(vec2(az * 300.0, 3.3)) * 0.75);
+        rock = mix(rock, hazeCol, 0.22);
+        sc = mix(sc, rock, smoothstep(head + elvF * 1.7, head - elvF * 1.7, rd.y));
+      }
+      // the launch deck and flame duct: a low grey box on the crest of the point
+      float inBase = smoothstep(a0 - 0.0050 - azF, a0 - 0.0050 + azF, az) * (1.0 - smoothstep(a0 + 0.0050 - azF, a0 + 0.0050 + azF, az));
+      float baseBand = smoothstep(0.0125, 0.0138, rd.y) * (1.0 - smoothstep(0.0188, 0.0198, rd.y));
+      if (inBase > 0.0 && baseBand > 0.0) {
+        sc = mix(sc, mix(vec3(0.150, 0.144, 0.133), hazeCol, 0.30), inBase * baseBand);
+      }
+      // the service tower: dark rust lattice, beside the rocket (sub-pixel at this range: a solid mass, not a grid)
+      float inTower = smoothstep(a0 + 0.0032 - azF, a0 + 0.0032 + azF, az) * (1.0 - smoothstep(a0 + 0.0088 - azF, a0 + 0.0088 + azF, az));
+      float towerBand = smoothstep(0.0138, 0.0150, rd.y) * (1.0 - smoothstep(0.0415, 0.0427, rd.y));
+      if (inTower > 0.0 && towerBand > 0.0) {
+        float lat = step(0.45, fract(rd.y * 380.0)) * 0.22;
+        vec3 rust = mix(vec3(0.145, 0.072, 0.048), vec3(0.245, 0.135, 0.088), lat + vnoise(vec2(rd.y * 700.0, 4.2)) * 0.25);
+        sc = mix(sc, mix(rust, hazeCol, haze), inTower * towerBand);
+      }
+      // the gantry arm: one stub out of the tower to the rocket's shoulder
+      float inArm = smoothstep(a0 - 0.0004 - azF, a0 - 0.0004 + azF, az) * (1.0 - smoothstep(a0 + 0.0032 - azF, a0 + 0.0032 + azF, az));
+      float armBand = smoothstep(0.0258, 0.0265, rd.y) * (1.0 - smoothstep(0.0274, 0.0281, rd.y));
+      if (inArm > 0.0 && armBand > 0.0) {
+        sc = mix(sc, mix(vec3(0.110, 0.101, 0.091), hazeCol, haze), inArm * armBand);
+      }
+      // the rocket: 26 m of white on a 4 m mount, sun on its left flank, two joint lines
+      float inBody = smoothstep(a0 - 0.0016 - azF, a0 - 0.0016 + azF, az) * (1.0 - smoothstep(a0 + 0.0016 - azF, a0 + 0.0016 + azF, az));
+      float bodyBand = smoothstep(0.0168, 0.0180, rd.y) * (1.0 - smoothstep(0.0415, 0.0427, rd.y));
+      if (inBody > 0.0 && bodyBand > 0.0) {
+        float litSide = clamp((a0 + 0.00025 - az) / 0.00110, 0.0, 1.0);
+        vec3 body = mix(vec3(0.235, 0.235, 0.228), vec3(0.880, 0.865, 0.800), pow(litSide, 1.35));
+        float j1 = 1.0 - smoothstep(0.0, elvF * 2.2, abs(rd.y - 0.0293));
+        float j2 = 1.0 - smoothstep(0.0, elvF * 2.2, abs(rd.y - 0.0351));
+        body *= 1.0 - (max(j1, j2) * 0.40);
+        sc = mix(sc, mix(body, hazeCol, haze * 0.60), inBody * bodyBand);
+      }
+      // the nose: a shallow cone over the body, same white
+      float inNose = smoothstep(0.0415, 0.0426, rd.y) * (1.0 - smoothstep(0.0481, 0.0492, rd.y));
+      if (inNose > 0.0) {
+        float taper = clamp((0.0508 - rd.y) / 0.0072, 0.0, 1.0) * 0.00160;
+        float nose = smoothstep(taper + azF, taper - azF, abs(az - a0));
+        sc = mix(sc, mix(vec3(0.760, 0.745, 0.690), hazeCol, haze * 0.65), nose * inNose);
+      }
+      // two lightning masts flanking the pad: pale shafts with the red obstruction lights on top
+      for (int mi = 0; mi < 2; mi++) {
+        float mx = a0 + (mi == 0 ? -0.0110 : 0.0130);
+        float inMast = 1.0 - smoothstep(0.00040, 0.00056 + azF * 0.5, abs(az - mx));
+        float mastBand = smoothstep(0.0150, 0.0162, rd.y) * (1.0 - smoothstep(0.0438, 0.0449, rd.y));
+        if (inMast > 0.0 && mastBand > 0.0) {
+          sc = mix(sc, mix(vec3(0.460, 0.460, 0.435), hazeCol, haze), inMast * mastBand);
+        }
+        float tip = 1.0 - smoothstep(0.00052, 0.00072 + azF * 0.5, abs(az - mx));
+        float tipBand = smoothstep(0.0428, 0.0436, rd.y) * (1.0 - smoothstep(0.0473, 0.0483, rd.y));
+        if (tip > 0.0 && tipBand > 0.0) {
+          sc = mix(sc, vec3(0.550, 0.070, 0.042), tip * tipBand * 0.9);
+        }
+      }
     }
 
     // The sun: a real disc (0.53 degrees) plus a forward-scattering halo. The disc is a smoothstep on the
@@ -2355,8 +2527,55 @@ void main() {
     cl *= 0.80 + 0.20 * vnoise(vec2(p.x * 3.1, 4.2));
     albedo = mix(albedo, vec3(0.60, 0.585, 0.525), cl * 0.62 * onRoad);
     albedo = mix(albedo, vec3(0.34, 0.33, 0.30), kerb * 0.8);
+    // THE TOWN ENDS AT A BEACH. The last four metres of the apron go pale sand before the water starts,
+    // which is the one cue that says 'coast' rather than 'the road carried on' -- grass, then sand, then sea.
+    float sand = smoothstep(uStreet.z - 51.0, uStreet.z - 55.0, p.z);
+    float sandN = vnoise(p.xz * 0.75 + 11.0) * 0.5 + vnoise(p.xz * 2.3 + 3.0) * 0.5;
+    albedo = mix(albedo, mix(vec3(0.52, 0.47, 0.34), vec3(0.62, 0.57, 0.44), sandN), clamp(sand * 1.35, 0.0, 1.0));
+    // AIR BETWEEN HERE AND THE COAST. Fifty metres is nothing indoors and a veil out here; without it the
+    // apron ends at a hard line and reads as cardboard, not as ground falling away to the sea.
+    float slantG = length(p - ro);
+    albedo = mix(albedo, vec3(0.365, 0.475, 0.500), (1.0 - exp(-slantG * 0.0062)) * 0.62);
+  } else if (id == 53) {
+    // THE SEA (Block: the coast at the end of the street). The water sits 2.2 m below the town on the same
+    // plane, and the shading is the same idea as the sky's: colour by column, glitter by direction, haze to
+    // the horizon. Normal up; the sun does the rest through the shared lighting terms below.
+    n = vec3(0.0, 1.0, 0.0);
+    // OVER SAND, THEN OVER DEEP WATER. The first metre of the bay is turquoise where the water is knee-deep
+    // over the shore sand, and the colour steps through olive-teal to the bay's own deep blue-green. This is
+    // the cue that says coast rather than lake: colour it by depth, not by wave.
+    float dShore = uStreet.z - 55.0 - p.z;                       // metres past the coastline
+    float chop = vnoise(p.xz * 0.06 + 2.0) * 0.6 + vnoise(p.xz * 0.23 + 9.0) * 0.4;
+    float shallow = smoothstep(10.0, 0.0, dShore);
+    vec3 waterShallow = mix(vec3(0.045, 0.195, 0.195), vec3(0.185, 0.355, 0.330), chop * 0.7);
+    vec3 waterDeep    = mix(vec3(0.020, 0.055, 0.090), vec3(0.048, 0.120, 0.165), chop * 0.7);
+    albedo = mix(waterDeep, waterShallow, shallow);
+    // the waves themselves: long shore-parallel crests, combed by the wind, fading with footprint
+    float swell = sin(p.z * 2.4 + vnoise(p.xz * 0.35 + 4.0) * 2.2) * 0.5 + 0.5;
+    swell *= 1.0 - smoothstep(0.0, 14.0, dShore);
+    albedo += vec3(0.035, 0.055, 0.055) * swell * (1.0 - shallow * 0.55);
+    // distance haze toward the horizon: air length grows with slant distance; the far water goes pale
+    float slant = length(p - ro);
+    float air = 1.0 - exp(-slant * 0.0016);
+    albedo = mix(albedo, vec3(0.245, 0.375, 0.445), air * 0.65);
+    // SUN GLITTER: a broken path toward the sun's azimuth. Sparkle is a hash of the cell, gated by the sun's
+    // forward lobe in VIEW space at paint time (the cheap, honest version: glitter where the reflected
+    // half-vector is tight, broken up so it never reads as a mirror).
+    vec3 vdir = normalize(p - ro);
+    vec3 hvec = normalize(vdir + uSunDir);
+    float spec = pow(max(dot(n, hvec), 0.0), 480.0);
+    float cells = hash21(floor(p.xz * 6.0));
+    spec *= smoothstep(0.55, 0.95, cells) * 26.0;
+    // Fresnel: grazing rays reflect sky, not water. Everything far does this anyway, but close range needs it too.
+    float fres = pow(1.0 - max(dot(-vdir, n), 0.0), 4.0);
+    albedo = mix(albedo, vec3(0.42, 0.60, 0.68), fres * 0.32);
+    // THE FOAM LINE. Where the town ends, the water starts; a one-metre pale line at the cut sells the coast.
+    float foam = 1.0 - smoothstep(0.0, 1.6, uStreet.z - 55.0 - p.z);
+    albedo = mix(albedo, vec3(0.68, 0.70, 0.66), clamp(foam, 0.0, 1.0) * 0.75);
+    albedo += vec3(1.0, 0.94, 0.80) * spec;
   } else if (id == 17) {
     // THE TERRACE. Brick, punched windows, a parapet course, tile above the eaves -- and every dimension is a
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // METRE in the world rather than a fraction of the frame.
     //
     // THE HOUSES OPPOSITE ARE MACHIYA NOW -- dark-tiled gables, wattle-and-daub upper storeys, oiled
@@ -2371,7 +2590,7 @@ void main() {
     float hs = fract(sin(house * 12.9898) * 43758.5453);       // this house's own small variation
     float eaveLine = uStreetDim2.y - uStreetDim2.z * fw2 * 0.5;
     // THE ROAD'S BOUNCE IS A LIGHT, NOT A TINT, AND IT IS THE ONLY WARM LIGHT THIS WALL GETS. (unchanged)
-    float bounce = clamp(1.0 - p.y / max(fw2, 1.0), 0.0, 1.0);
+    float bounce = clamp(1.0 - pf / max(fw2, 1.0), 0.0, 1.0);
     facadeBounce = bounce * bounce;
     // UPPER STOREY: wattle-and-daub plaster, warm cream, per-house warmth, trowel noise.
     // 2026-12-07 (the vista-chroma pass): hue, not luminance. The old plaster was a desaturated umber and,
@@ -2380,27 +2599,27 @@ void main() {
     // 2026-12-08 (the exterior pass): weathered grey-beige, the sumi-e stock the reference facades are built
     // of -- komorebi reads as SHADE on pale plaster and as nothing on tan. Same warmth, lifted and desaturated.
     vec3 plaster = mix(vec3(0.615, 0.575, 0.505), vec3(0.730, 0.690, 0.610), hs);
-    plaster *= 0.88 + 0.22 * vnoise(vec2(p.x * 1.35 + hs * 9.0, p.y * 1.1));
+    plaster *= 0.88 + 0.22 * vnoise(vec2(p.x * 1.35 + hs * 9.0, pf * 1.1));
     // STORE POSTS at the house boundaries, black umber, full height above the plinth.
     float dEdge = min(hf, 1.0 - hf) * fw2;
     float post = 1.0 - smoothstep(0.055, 0.13, dEdge);
     // GATHERED at the second storey: one mid post per house, softer
     float dMid = abs(hf - (0.5 + (hs - 0.5) * 0.5)) * fw2;
-    float midPost = (1.0 - smoothstep(0.045, 0.11, dMid)) * step(2.95, p.y);
+    float midPost = (1.0 - smoothstep(0.045, 0.11, dMid)) * step(2.95, pf);
     // GROUND FLOOR: vertical oiled boards over a stone plinth.
     vec3 boards = mix(vec3(0.135, 0.093, 0.055), vec3(0.185, 0.125, 0.075), hs);
-    boards *= 0.85 + 0.28 * vnoise(vec2(p.x * 2.3 + hs * 37.0, p.y * 0.32));
+    boards *= 0.85 + 0.28 * vnoise(vec2(p.x * 2.3 + hs * 37.0, pf * 0.32));
     boards *= 0.84 + 0.16 * sin(p.x * 24.0 + hs * 19.0);
-    float plinthJ = step(0.5, fract(p.y / 0.28 + 0.25));
+    float plinthJ = step(0.5, fract(pf / 0.28 + 0.25));
     vec3 stone = vec3(0.105, 0.100, 0.098) * (0.82 + 0.30 * plinthJ);
-    vec3 wall = (p.y < 2.95) ? boards : plaster;
+    vec3 wall = (pf < 2.95) ? boards : plaster;
     wall = mix(wall, wall * vec3(1.34, 1.02, 0.78), bounce * bounce * 0.95 + 0.18);
-    wall = mix(stone, wall, step(0.55, p.y));
-    wall = mix(wall, vec3(0.075, 0.052, 0.032), post * step(0.55, p.y) * 0.90);
+    wall = mix(stone, wall, step(0.55, pf));
+    wall = mix(wall, vec3(0.075, 0.052, 0.032), post * step(0.55, pf) * 0.90);
     wall = mix(wall, vec3(0.075, 0.052, 0.032), midPost * 0.70);
     // BARGEBOARD course above the eaves, near-black umber, per-house tint.
     vec3 barge = mix(vec3(0.145, 0.100, 0.062), vec3(0.195, 0.138, 0.088), hs);
-    albedo = (p.y > eaveLine - 0.17) ? barge : wall;
+    albedo = (pf > eaveLine - 0.17) ? barge : wall;
     // OPENINGS in metres, one per storey. 2026-12-08 (the exterior pass): the old single grid (2.6 m pitch from
     // y = 1.15, hidden behind the eaveLine - 0.55 mask) never landed a full opening on the upper storey -- the
     // shopfront band ate the row and the upper window survived as a 0.43 m slot under the bargeboard. A machiya's
@@ -2409,13 +2628,13 @@ void main() {
     // shared so they stack in the frame.
     float wx = (p.x + fw2 * 6.0) / 1.9;
     float wu = fract(wx);
-    float winLo = step(0.22, wu) * step(wu, 0.78) * step(0.75, p.y) * step(p.y, 2.35);   // the doma: 1.6 m tall
-    float winHi = step(0.28, wu) * step(wu, 0.72) * step(3.55, p.y) * step(p.y, 4.95);   // the upper window: 1.4 m
+    float winLo = step(0.22, wu) * step(wu, 0.78) * step(0.75, pf) * step(pf, 2.35);   // the doma: 1.6 m tall
+    float winHi = step(0.28, wu) * step(wu, 0.72) * step(3.55, pf) * step(pf, 4.95);   // the upper window: 1.4 m
     float win = max(winLo, winHi);
     // The reveal ring, one per opening, each inside its own metres -- the lesson of the masked-ring failure
     // recorded below is kept: a frame must not outlive the opening it belongs to.
-    float frameLo = clamp(step(0.18, wu) * step(wu, 0.82) * step(0.71, p.y) * step(p.y, 2.39) - winLo, 0.0, 1.0);
-    float frameHi = clamp(step(0.24, wu) * step(wu, 0.76) * step(3.51, p.y) * step(p.y, 4.99) - winHi, 0.0, 1.0);
+    float frameLo = clamp(step(0.18, wu) * step(wu, 0.82) * step(0.71, pf) * step(pf, 2.39) - winLo, 0.0, 1.0);
+    float frameHi = clamp(step(0.24, wu) * step(wu, 0.76) * step(3.51, pf) * step(pf, 4.99) - winHi, 0.0, 1.0);
     float frame = clamp(frameLo + frameHi, 0.0, 1.0);
     // A timber reveal, darker than the plaster, not painted pale.
     albedo = mix(albedo, vec3(0.135, 0.095, 0.055), frame * 0.85);
@@ -2424,21 +2643,45 @@ void main() {
     // what comes back through a shaded opening is a sliver of sky plus a dark interior, and the openings must
     // not drag the wall's hue toward blue (measured, repeatedly, on the brick terrace).
     vec3 koshi = vec3(0.060, 0.035, 0.020);
-    float latFade = clamp(fwidth(p.x * 23.0) + fwidth(p.y * 33.0), 0.0, 1.0);
+    float latFade = clamp(fwidth(p.x * 23.0) + fwidth(pf * 33.0), 0.0, 1.0);
     float latV = smoothstep(0.90, 0.995, abs(sin(p.x * 23.0 + hs * 11.0)));
-    float latH = smoothstep(0.90, 0.995, abs(sin(p.y * 33.0 + 1.7)));
+    float latH = smoothstep(0.90, 0.995, abs(sin(pf * 33.0 + 1.7)));
     koshi = mix(koshi, vec3(0.125, 0.092, 0.055), max(latV, latH) * (1.0 - latFade) * 0.9);
     // NOREN, and the note history matters here: 2026-12-07's two iterations ended on "every bay carries the
     // cloth" because one indigo bay in six read as a stuttering single shop. The cloths were too small to say
     // the word, but the rhythm was right; 2026-12-08 (the exterior pass) hangs the same cloth as a real band
     // across the TOP of the doma opening, where a noren actually lives, in deeper ai-zome.
-    float noren = winLo * step(1.80, p.y);
+    float noren = winLo * step(1.80, pf);
     vec3 norenC = mix(vec3(0.155, 0.180, 0.305), vec3(0.055, 0.068, 0.145), smoothstep(0.055, 0.015, abs(wu - 0.53)));
     norenC *= 0.82 + 0.36 * hs;
     koshi = mix(koshi, norenC, noren * 0.92);
+    // THE LANTERN ROW (chochin), strung at the kamoi between the storeys -- the reference's paper
+    // lanterns over the shopfront. Three per house, unlit at this hour (a lantern lit at noon reads
+    // as a sign, and this street does not need one): warm washi paper, shade-drawn ribs, a dark cap
+    // top and bottom, and the rim on the street side catching the open sky. Painted, not geometry --
+    // at 24 m a lantern is ten pixels, and paint is what ten pixels of chochin is.
+    {
+      const vec3 LANT = vec3(0.660, 0.585, 0.440);
+      const vec3 LANT_SH = vec3(0.205, 0.160, 0.115);
+      for (int li = 0; li < 3; li++) {
+        float lc = li == 0 ? 0.33 : (li == 1 ? 0.50 : 0.67);
+        float ldx = (wu - lc) / 0.045;
+        float ldy = (pf - 2.62) / 0.185;
+        float lr2 = ldx * ldx + ldy * ldy;
+        float body = 1.0 - smoothstep(0.72, 1.0, lr2);
+        if (body > 0.0) {
+          float rib = 0.78 + 0.22 * abs(sin(ldy * 5.5));
+          vec3 lc3 = mix(LANT, LANT_SH, smoothstep(-0.35, 0.95, ldx) * 0.72);
+          lc3 *= rib * (0.86 + 0.28 * hs);
+          float cap = smoothstep(0.78, 0.92, abs(ldy));
+          lc3 = mix(lc3, vec3(0.065, 0.048, 0.032), cap * 0.85);
+          koshi = mix(koshi, lc3, body * 0.96);
+        }
+      }
+    }
     // THE UPPER WINDOW: boardized shutters -- oiled timber, two horizontal rails, a centre stile.
     vec3 shutter = vec3(0.115, 0.078, 0.045);
-    float rail = smoothstep(0.80, 0.97, abs(sin(p.y * 30.0 + 0.4)));
+    float rail = smoothstep(0.80, 0.97, abs(sin(pf * 30.0 + 0.4)));
     shutter = mix(shutter, vec3(0.060, 0.041, 0.024), rail * 0.85);
     shutter = mix(shutter, vec3(0.060, 0.041, 0.024), smoothstep(0.045, 0.012, abs(wu - 0.50)) * 0.85);
     // THE CLOTH IN THE UPPER WINDOW, and it is one of two kinds per house. Half the row shows a pale,
@@ -2450,22 +2693,22 @@ void main() {
     float uu = clamp((wu - 0.28) / 0.44, 0.0, 1.0);          // 0..1 across the upper opening
     if (hs < 0.5) {
       float hem = 4.58 - 0.30 * sin(3.14159 * uu);            // the hem sags in the middle
-      float clothMask = step(hem, p.y) * step(p.y, 4.95);
+      float clothMask = step(hem, pf) * step(pf, 4.95);
       vec3 clothC = vec3(0.760, 0.740, 0.665);
       float stripe = smoothstep(0.30, 0.10, abs(uu - 0.30)) + smoothstep(0.30, 0.10, abs(uu - 0.68));
       clothC = mix(clothC, vec3(0.405, 0.465, 0.600), clamp(stripe, 0.0, 1.0) * 0.55);
-      clothC *= 0.82 + 0.18 * vnoise(vec2(p.x * 8.0, p.y * 15.0 + hs * 7.0));
+      clothC *= 0.82 + 0.18 * vnoise(vec2(p.x * 8.0, pf * 15.0 + hs * 7.0));
       shutter = mix(shutter, clothC, clothMask);
       // the hem's cast line on the boards just below it
-      float hemSh = smoothstep(0.075, 0.0, abs(p.y - (hem - 0.055)));
+      float hemSh = smoothstep(0.075, 0.0, abs(pf - (hem - 0.055)));
       shutter = mix(shutter, vec3(0.050, 0.034, 0.020), hemSh * 0.6);
     } else {
       // the tan awning: a band hugging the top of the opening, folds along its width, a hard lip shadow.
-      float awnA = smoothstep(4.28, 4.55, p.y);
-      vec3 awnC = vec3(0.800, 0.575, 0.300) * (0.88 + 0.22 * vnoise(vec2(p.x * 7.0, p.y * 11.0 + hs * 5.0)));
+      float awnA = smoothstep(4.28, 4.55, pf);
+      vec3 awnC = vec3(0.800, 0.575, 0.300) * (0.88 + 0.22 * vnoise(vec2(p.x * 7.0, pf * 11.0 + hs * 5.0)));
       awnC *= 0.90 + 0.18 * sin(uu * 41.0 + hs * 9.0);
       shutter = mix(shutter, awnC, awnA);
-      float lip = smoothstep(0.06, 0.0, abs(p.y - 4.24));
+      float lip = smoothstep(0.06, 0.0, abs(pf - 4.24));
       shutter = mix(shutter, vec3(0.075, 0.050, 0.026), lip * 0.8);
     }
     albedo = mix(albedo, mix(shutter, koshi, winLo), win);
@@ -2478,55 +2721,88 @@ void main() {
       // 2026-12-08, second pass: the first dapple was a soft mottle at every scale. Leaf shadow has SHARP
       // edges and ONE large feature size; the soft falloff did the rest. Harder threshold here, two octaves
       // merged before it, features ~1 m.
-      vec2 kp = vec2(p.x * 0.52 + p.y * 0.26, p.y * 0.40);
+      vec2 kp = vec2(p.x * 0.52 + pf * 0.26, pf * 0.40);
       float km = vnoise(kp * 1.6 + 3.7) * 0.60 + vnoise(kp * 3.4 + 11.0) * 0.40;
       km = smoothstep(0.47, 0.63, km);
       albedo *= 0.76 + 0.40 * km;                                   // the shade pools, the gaps take the sun
       albedo = mix(albedo, albedo * vec3(1.14, 1.03, 0.82), smoothstep(0.55, 0.95, km) * 0.65);   // warm gaps
     }
+    // THE EAVE SHADOW. The roof's front slope faces the town and stands in the sun's own shadow; what the
+    // eye reads across the street is a hard dark line where the roof overhang cuts the light off the wall
+    // below it. Without this band the roof plane and the wall merge into one slab and the silhouette lies
+    // about the house. A machiya's deepest shadow lives under its eave; it is painted here as one.
+    float eaveSh = smoothstep(4.78, 5.02, pf) * (1.0 - smoothstep(5.02, 5.22, pf));
+    albedo *= 1.0 - 0.42 * eaveSh;
     // RAIN STREAKS FROM THE EAVES. 2026-12-08: a machiya's first-storey plaster is painted by its own roof --
     // years of rain off the tile edge draw the vertical streaks every reference photograph shows. Upper
     // storey only; the boards below weather by their own rhythm. Vertical field (constant in y), per-house phase.
-    if (p.y > 2.4) {
+    if (pf > 2.4) {
       float vstreak = smoothstep(0.58, 0.86, vnoise(vec2(p.x * 9.0 + hs * 13.0, 0.8)));
       albedo *= 1.0 - 0.15 * vstreak;
     }
+    float gapSeam = 1.0 - smoothstep(0.0, 0.42, abs(abs(p.x) - 2.9));
+    albedo *= 1.0 - 0.32 * gapSeam;
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 20) {
-    // THE ROOF: tiles in courses whose spacing is computed from the pitch the kernel derived the ridge from,
-    // so the tile rhythm follows the geometry instead of being a stripe frequency chosen to look busy.
+    // THE ROOF. The geometry is a real gable now (the front slope plane and the gable ends, built from
+    // the kernel's ridge/eave/slope in the intersection block); this branch paints it by which face won.
+    // Course pitch follows the kernel's slope so the tile rhythm is derived, not chosen.
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
+    float rise = uStreetDim2.y - uStreetDim.y;
+    float halfSpan = rise / uStreetDim2.z;
+    vec3 nSlope = normalize(vec3(0.0, halfSpan, rise));               // the front slope faces up-town
     float course = uStreetDim2.z > 1e-4 ? 0.26 / uStreetDim2.z : 0.30;
-    float tiles = fract(p.y / max(course, 0.05) + fract(p.x * 0.7) * 0.5);
-    // 2026-12-07 (vista-chroma pass): kawara grey is a warm grey -- sun-faded tile, not poured concrete.
-    // 2026-12-08 (the exterior pass): deeper values -- the roof is the dark half of the picture's value
-    // structure. Sun-struck crowns, near-black course gaps, per-tile and per-course jitter.
-    albedo = mix(vec3(0.115, 0.092, 0.075), vec3(0.235, 0.200, 0.172), smoothstep(0.05, 0.62, tiles));
-    albedo *= 0.78 + 0.22 * vnoise(p.xz * vec2(1.4, 3.0));
-    albedo *= 0.90 + 0.20 * vnoise(vec2(p.x * 9.0, p.y * 7.0));
-    // MOSS. 2026-12-08, the reference pass: the kawara in the references carries green moss in patches,
-    // thickest near the course lips and the ridge shadow. Threshold-noise patches, broken up per course so
-    // they read as growth and not as camo.
-    {
-      float moss = smoothstep(0.62, 0.80, vnoise(p.xz * vec2(0.9, 2.3) + 17.0))
-                 * (0.55 + 0.45 * vnoise(vec2(p.x * 3.2 + p.y * 1.5, 4.4)));
-      albedo = mix(albedo, vec3(0.130, 0.135, 0.068), moss * 0.40);
+    if (roofFace < 1.5) {
+      // ---- the front slope ----
+      float row = floor(pf / course);
+      float rowJ = fract(sin(row * 12.9898) * 43758.5453);
+      float cs = fract(pf / course);
+      float pan = smoothstep(0.16, 0.44, cs) * (1.0 - smoothstep(0.78, 0.97, cs));
+      float lip = smoothstep(0.80, 0.97, cs);
+      // 2026-12-09: deeper course shadows than the first kawara pass -- pan vs lip is the whole read.
+      albedo = mix(vec3(0.092, 0.072, 0.058), vec3(0.255, 0.218, 0.188), pan * 0.72 + rowJ * 0.28);
+      albedo *= 0.78 + 0.22 * vnoise(p.xz * vec2(1.4, 3.0));
+      albedo = mix(albedo, vec3(0.048, 0.037, 0.029), lip * 0.82);
+      // the slope lights by degrees as it lifts toward the ridge -- the open sky holds the top courses in full
+      float lift = smoothstep(5.2, 7.05, pf);
+      albedo *= 0.66 + 0.72 * lift;
+      // MOSS. green patches, thickest near the course lips and the ridge shadow; broken up per course.
+      {
+        float moss = smoothstep(0.62, 0.80, vnoise(p.xz * vec2(0.9, 2.3) + 17.0))
+                   * (0.55 + 0.45 * vnoise(vec2(p.x * 3.2 + pf * 1.5, 4.4)));
+        albedo = mix(albedo, vec3(0.130, 0.135, 0.068), moss * 0.40);
+      }
+      // THE RIDGE: scalloped ridge-tile ends -- a dark undulating lip with a sun-catch just above it.
+      float ry = uStreetDim2.y - pf;
+      float scallop = 0.085 + 0.075 * abs(sin(p.x * 10.47 + 0.6));       // 0.30 m ridge tiles
+      float lipM = 1.0 - smoothstep(scallop, scallop + 0.035, ry);
+      float lipRest = smoothstep(scallop - 0.030, scallop, ry) * (1.0 - smoothstep(scallop, scallop + 0.035, ry));
+      albedo = mix(albedo, vec3(0.085, 0.070, 0.058), lipM * 0.85);
+      albedo = mix(albedo, vec3(0.300, 0.260, 0.225), lipRest * 0.55);
+      // the marugawara crown is the one part of the roof the sky holds in full: flat-up normal, sky light
+      n = ry < scallop + 0.045 ? vec3(0.0, 1.0, 0.0) : nSlope;
+    } else {
+      // ---- the gable ends: plaster above boards, darker than the wall because the face is edge-on ----
+      float gSign = mod(roofFace - 2.0, 10.0) < 0.5 ? -1.0 : 1.0;
+      vec3 boards = mix(vec3(0.075, 0.052, 0.031), vec3(0.105, 0.070, 0.042), fract(sin(floor(p.x) * 7.13) * 43758.5));
+      vec3 plaster = vec3(0.300, 0.278, 0.240);
+      albedo = (pf < 2.95) ? boards : plaster;
+      // the plank lines of the gable boards
+      albedo *= 0.80 + 0.28 * vnoise(vec2(pf * 7.5, floor(p.x * 2.0)));
+      // one small round vent the way machiya end walls carry them — a dark disc, kerbed pale
+      float dv = length(vec2(p.z - (uStreet.z - halfSpan), pf - 4.35));
+      albedo = mix(albedo, vec3(0.070, 0.052, 0.034), smoothstep(0.14, 0.115, dv) * 0.9);
+      albedo = mix(albedo, vec3(0.335, 0.300, 0.240), smoothstep(0.165, 0.15, dv) * (1.0 - smoothstep(0.155, 0.14, dv)) * 0.7);
+      n = vec3(gSign, 0.0, 0.0);
     }
-    // THE RIDGE UNDER THE ROOF'S TOP EDGE: scalloped ridge-tile ends, the most load-bearing Japanese detail
-    // the silhouette can say at 20 m. A dark undulating lip with a sun-catch just above it, 0.30 m period.
-    float ry = uStreetDim2.y - p.y;
-    float scallop = 0.085 + 0.075 * abs(sin(p.x * 10.47 + 0.6));       // 0.30 m ridge tiles
-    float lip = 1.0 - smoothstep(scallop, scallop + 0.035, ry);
-    float lipRest = smoothstep(scallop - 0.030, scallop, ry) * (1.0 - smoothstep(scallop, scallop + 0.035, ry));
-    albedo = mix(albedo, vec3(0.085, 0.070, 0.058), lip * 0.85);
-    albedo = mix(albedo, vec3(0.300, 0.260, 0.225), lipRest * 0.55);
-    n = vec3(0.0, 0.35, 0.94);
   } else if (id == 49) {
     // THE BICYCLE, painted on the slab the coverage test gates. The mask already refused everything that
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // is not the machine, so here every pixel is a part of it. Wheels near-black with a sun-caught rim;
     // the step-through frame a desaturated teal-grey, lighter along the top of the tubes where the sun
     // grazes; seat and bar dark rubber. The hit face is nearly flat to the viewer -- the sun is nearly
     // frontal -- so the form is carried by the paint, which is what a 24 m bicycle gets.
-    vec2 blp = vec2(p.x - 6.80, p.y);
+    vec2 blp = vec2(p.x - 6.80, pf);
     float dw = min(abs(length(blp - vec2(-0.55, 0.30)) - 0.28),
                    abs(length(blp - vec2( 0.55, 0.30)) - 0.28));
     float dt = min(min(sdSeg(blp, vec2(-0.02, 0.30), vec2(-0.33, 0.64)),
@@ -2540,64 +2816,68 @@ void main() {
                          sdSeg(blp, vec2(-0.50, 0.80), vec2(-0.27, 0.80))),
                      min(sdSeg(blp, vec2( 0.34, 0.66), vec2( 0.44, 0.90)),
                          sdSeg(blp, vec2( 0.32, 0.91), vec2( 0.56, 0.91))));
-    vec3 frame = vec3(0.295, 0.385, 0.385) * (0.86 + 0.22 * vnoise(vec2(p.x * 14.0, p.y * 14.0)));
+    vec3 frame = vec3(0.295, 0.385, 0.385) * (0.86 + 0.22 * vnoise(vec2(p.x * 14.0, pf * 14.0)));
     frame = mix(frame, vec3(0.420, 0.520, 0.505), smoothstep(0.055, 0.015, dt) * 0.55);
-    vec3 rubber = vec3(0.055, 0.055, 0.060) * (0.85 + 0.3 * vnoise(vec2(p.x * 22.0 + p.y * 9.0, 4.0)));
+    vec3 rubber = vec3(0.055, 0.055, 0.060) * (0.85 + 0.3 * vnoise(vec2(p.x * 22.0 + pf * 9.0, 4.0)));
     albedo = dw < dt && dw < dbar ? rubber : (dbar < dt ? vec3(0.10, 0.09, 0.085) : frame);
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 50) {
     // THE LAUNDRY RAIL. Bar and posts in chalked white; two cloths hung out -- the one white in the
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // dark half of the picture doing the job it exists for, carrying the same ai-zome stripes as the
     // noren across the street (the same house would hang both). Flat facing: a white bar and two flags.
-    if (p.y < 3.30 && p.y > 2.70 && p.x > -7.15 && p.x < -5.9) {
+    if (pf < 3.30 && pf > 2.70 && p.x > -7.15 && p.x < -5.9) {
       albedo = vec3(0.780, 0.765, 0.715);
       float stripe = smoothstep(0.10, 0.02, abs(fract((p.x + 7.07) * 5.6) - 0.5) - 0.16);
       albedo = mix(albedo, vec3(0.360, 0.425, 0.570), clamp(stripe, 0.0, 1.0) * 0.35);
-      albedo *= 0.86 + 0.20 * vnoise(vec2(p.x * 9.0, p.y * 16.0));
+      albedo *= 0.86 + 0.20 * vnoise(vec2(p.x * 9.0, pf * 16.0));
     } else {
-      albedo = vec3(0.840, 0.830, 0.790) * (0.88 + 0.16 * vnoise(vec2(p.x * 30.0, p.y * 30.0)));
+      albedo = vec3(0.840, 0.830, 0.790) * (0.88 + 0.16 * vnoise(vec2(p.x * 30.0, pf * 30.0)));
     }
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 51) {
     // THE POTTED SHRUBS. Terracotta below the rim line, a near-black soil disc on the top face,
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // leaf-dark green above with sun speck caught on the crown's sun side.
-    if (p.y < 0.27) {
-      float rim = smoothstep(0.19, 0.22, p.y);
+    if (pf < 0.27) {
+      float rim = smoothstep(0.19, 0.22, pf);
       albedo = mix(vec3(0.475, 0.235, 0.135), vec3(0.335, 0.160, 0.090), rim);
-      albedo *= 0.82 + 0.28 * vnoise(vec2(p.x * 16.0, p.z * 16.0 + p.y * 30.0));
-      if (abs(p.y - 0.26) < 0.012) albedo = vec3(0.085, 0.065, 0.045);   // the soil
-      if (p.y > 0.235 && p.y < 0.26) albedo = mix(albedo, vec3(0.560, 0.300, 0.170), 0.5);   // rim catch
+      albedo *= 0.82 + 0.28 * vnoise(vec2(p.x * 16.0, p.z * 16.0 + pf * 30.0));
+      if (abs(pf - 0.26) < 0.012) albedo = vec3(0.085, 0.065, 0.045);   // the soil
+      if (pf > 0.235 && pf < 0.26) albedo = mix(albedo, vec3(0.560, 0.300, 0.170), 0.5);   // rim catch
     } else {
-      float leaf = vnoise(vec2(p.x * 23.0 + p.y * 14.0, p.y * 19.0 + p.z * 11.0));
+      float leaf = vnoise(vec2(p.x * 23.0 + pf * 14.0, pf * 19.0 + p.z * 11.0));
       albedo = mix(vec3(0.085, 0.125, 0.055), vec3(0.165, 0.215, 0.085), leaf);
       albedo = mix(albedo, vec3(0.235, 0.265, 0.115), smoothstep(0.72, 0.95, leaf) * 0.7);   // sun-speck
     }
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 52) {
     // THE RED MAPLE at the street's end. A trunk the colour of soot-shadow, a crown of late-autumn
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // crimsons gone rust and soot at the edges -- the one warm mass in the far field, placed where the
     // reference puts its maple. The crown carries real normals (sphere about the nearest centre) so it
     // falls off round instead of reading as a flat cut-out; the trunk takes its face normal. The colour
     // is kept desaturated on purpose: a poster-red disc is what a maple looks like at noon in bad
     // weather, and this is neither.
-    if (p.y < 2.30) {
-      albedo = vec3(0.150, 0.100, 0.065) * (0.80 + 0.35 * vnoise(vec2(p.x * 14.0, p.y * 5.0)));
+    if (pf < 2.30) {
+      albedo = vec3(0.150, 0.100, 0.065) * (0.80 + 0.35 * vnoise(vec2(p.x * 14.0, pf * 5.0)));
       float tdx = p.x + 10.60, tdz = p.z + 19.20;
       n = abs(tdx) > abs(tdz) ? vec3(sign(tdx), 0.0, 0.0) : vec3(0.0, 0.0, sign(tdz));
     } else {
       vec3 c1 = vec3(-10.60, 3.00, -19.20);
       vec3 c2 = vec3(-10.15, 3.75, -19.20);
       n = normalize(p - (distance(p, c2) < distance(p, c1) ? c2 : c1));
-      float leaf = vnoise(vec2(p.x * 6.5 + p.y * 3.1, p.y * 5.4 + p.z * 4.2));
-      float leaf2 = vnoise(vec2(p.x * 13.0 - p.y * 5.0, p.y * 9.0));
+      float leaf = vnoise(vec2(p.x * 6.5 + pf * 3.1, pf * 5.4 + p.z * 4.2));
+      float leaf2 = vnoise(vec2(p.x * 13.0 - pf * 5.0, pf * 9.0));
       vec3 deep = vec3(0.260, 0.075, 0.050);
       vec3 rust = vec3(0.420, 0.165, 0.075);
       albedo = mix(deep, rust, smoothstep(0.30, 0.78, leaf) * 0.70 + leaf2 * 0.25);
-      albedo *= 0.78 + 0.32 * vnoise(vec2(p.x * 2.2, p.y * 2.2));
+      albedo *= 0.78 + 0.32 * vnoise(vec2(p.x * 2.2, pf * 2.2));
       albedo = mix(albedo, vec3(0.180, 0.070, 0.045), smoothstep(0.55, 1.0, leaf2) * 0.45);
     }
   } else if (id == 18) {
     // A POLE: weathered timber, with the cross-arm's band painted just under the attachment height -- no arm
+    float pf = p.y + uStoreyDrop;   // above-road frame: every height literal in the exterior branches is measured from the road datum
     // geometry, because that is another intersection for a 4 px feature.
     float px0 = p.x - uPoleOffset;
     float pole = floor(px0 / uStreetDim.x + 0.5);
@@ -2606,11 +2886,11 @@ void main() {
     // not sawn -- with the streaks of years of rain down it, a cross-arm shadow band, and the painted
     // orange cap at the very top, the safety marker both reference photographs show. The timber brown
     // scattered warm light onto facades that are already warm; grey separates, the way it does over there.
-    albedo = vec3(0.265, 0.255, 0.235) * (0.86 + 0.14 * sin(p.y * 29.0 + p.x * 7.0));
-    albedo *= 0.82 + 0.18 * vnoise(vec2(p.x * 34.0, p.y * 1.6));
-    float arm = 1.0 - smoothstep(0.0, 0.16, abs(p.y - uStreetDim.y * 0.88));
+    albedo = vec3(0.265, 0.255, 0.235) * (0.86 + 0.14 * sin(pf * 29.0 + p.x * 7.0));
+    albedo *= 0.82 + 0.18 * vnoise(vec2(p.x * 34.0, pf * 1.6));
+    float arm = 1.0 - smoothstep(0.0, 0.16, abs(pf - uStreetDim.y * 0.88));
     albedo = mix(albedo, vec3(0.175, 0.170, 0.160), arm * 0.75);
-    float cap = smoothstep(uStreetDim.y - 0.16, uStreetDim.y - 0.02, p.y);
+    float cap = smoothstep(uStreetDim.y - 0.16, uStreetDim.y - 0.02, pf);
     albedo = mix(albedo, vec3(0.760, 0.310, 0.075), cap);
   } else if (id == 19) {
     // THE WIRE must read as a WIRE at two pixels: dark against the sky, with a single bright edge where the
@@ -2797,7 +3077,7 @@ void main() {
     // The same box the picker and the geometry test use -- see AC_BOX. It straddles the right jamb so that it
     // is in the frame from anywhere the corner of the glass can be seen, and so that a hand reaches it through
     // the opening rather than past the wall.
-    vec3 lo = vec3(0.42, 0.90, -2.11), hi = vec3(1.02, 1.45, -1.91);
+    vec3 lo = vec3(0.42, 0.29, -2.11), hi = vec3(1.02, 0.84, -1.91);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
     vec3 ar = abs(rel);
@@ -3437,6 +3717,7 @@ function compile(type, src) {
 //   * the floor below the window is the surface the sun patch has to land on.
 // The previous version had these as a decorative rectangle on the *outside* of a wall 14 m away, which
 // is why the room read as a hole: nothing about it was a room.
+const STOREY_M  = 4.3;                        // how far the SECOND FLOOR stands above the street: the reference's own geometry -- our eye at the machiya's upper storey, the opposite roof edge-on, the street dropping away below the sill (2026-12-09)
 const ROOM_LO   = [-1.43, 0.00, -1.91];    // Kyōma 6-jō: 2.86 m (3 mats) by 3.82 m (2 mat lengths)
 const ROOM_HI   = [ 1.43, 2.32,  1.91];    // second-floor ceiling, low the way a machiya's is
 // The room's own middle, so "which wall am I near" can be answered by asking which side of the room the
@@ -3461,7 +3742,7 @@ const WINDOW_HALF = [0.95, 0.62];           // 1.90 x 1.24 m -- the same window 
 /// 5 of 20160 swept views, and invisible from the spawn. The box is 0.60 x 0.55 x 0.20 m -- a small split unit,
 /// which is what the reference image hangs there -- and its inner third is now inside the opening's own width,
 /// so a hand reaches it through the glass from anywhere that corner is visible.
-const AC_BOX = { centre: [0.72, 1.175, -2.01], half: [0.30, 0.275, 0.10] };   // the condenser, straddling the aperture's right jamb
+const AC_BOX = { centre: [0.72, 0.565, -2.01], half: [0.30, 0.275, 0.10] };   // the condenser, hung on the wall below the sill -- the reference's own placement, off the glass
 
 // THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source. Each row is a
 // box: centre, half-extents, and the id the shader paints it with -- matched to `uProp`/`uPropSize` and to
@@ -3579,6 +3860,7 @@ const U = {
   verge: gl.getUniformLocation(prog, 'uVerge'),
   poleOffset: gl.getUniformLocation(prog, 'uPoleOffset'),
   wireY: gl.getUniformLocation(prog, 'uWireY'),
+  storeyDrop: gl.getUniformLocation(prog, 'uStoreyDrop'),
   busLoad: gl.getUniformLocation(prog, 'uBusLoad'),
   lampOn: gl.getUniformLocation(prog, 'uLampOn'),
   visorDown: gl.getUniformLocation(prog, 'uVisorDown'),
@@ -10481,6 +10763,7 @@ function drawFrame(nowMs) {
     gl.uniform1f(U.verge, streetU.vergeFraction);
     gl.uniform1f(U.poleOffset, streetU.poleOffset);
     gl.uniform1fv(U.wireY, streetU.wireY);
+    gl.uniform1f(U.storeyDrop, STOREY_M);
     // THE ROOM. `uRoomLight` is the network's ratio of two solar gains, not a brightness constant:
     // closing the curtain makes it one twelfth, because the glazing's transmission falls by that factor and
     // nothing else did. The two SHGC values are the kernel's; this page never names them (check-room.mjs).
@@ -11782,6 +12065,10 @@ function describeSurface(id, p) {
   if (id === 'potted-plant') return `a potted shrub at the shopfront across the road; ${temp}`;
   if (id === 'red-maple') return `the red maple at the street's far end, late in its colour; ${temp}`;
   if (id === 'outside-ground') return `the ground past the opening, seen and never reached; ${temp}`;
+  if (id === 'sea') {
+    return `the sea at the end of the street: shallow over the shore sand going deep past the cut, ` +
+      `swell running parallel to the coast; ${temp}`;
+  }
   if (id === 'sky') {
     return `the sky above the street: pale at the horizon and deep at the zenith, with the cloud deck ` +
       `across it; the one thing in this room a hand can never reach`;
@@ -12388,6 +12675,7 @@ const FOCUS_NAMES = {
   bed: 'the futon', pillow: 'a pillow', toilet: 'the washiki', 'toilet-tank': 'the cistern',
   partition: 'the screen wall', 'low-table': 'the low table', chair: 'the chair', visor: 'the visor — yours',
   'street-ground': 'the road', terrace: 'the terrace', 'terrace-roof': 'the terrace roof',
+  sea: 'the sea',
   'street-poles': 'a distribution pole', 'street-wire': 'the wire', 'outside-ground': 'the ground beyond',
   sky: 'the sky',
 };
@@ -12546,7 +12834,7 @@ function rayPlaneY(o, d, y) {
 /// ray a pixel the shader painted as facade, and the other way round; one mask in two languages is the
 /// standing hazard of this codebase, so both are written from the same segment table.
 function bikeMaskJS(q) {
-  const lp = [q[0] - 6.80, q[1]];
+  const lp = [q[0] - 6.80, q[1] + STOREY_M];
   const seg = (a, b) => {
     const pa = [lp[0] - a[0], lp[1] - a[1]];
     const ba = [b[0] - a[0], b[1] - a[1]];
@@ -12692,38 +12980,65 @@ function pick(px, py, w, h) {
       const tYard = rayPlaneY(o, d, ROOM_LO[1]);
       if (tYard != null && tYard > 0) take(tYard, 'outside-ground');
     } else {
-    // the terrace and its roof, as the shader draws them: boxes
+    // the terrace and its roof, as the shader draws them: two wings either side of the centre gap, on the
+    // road's own datum (the second floor stands STOREY_M above it)
     const halfW = st.frontageW * st.houses * 0.5;
-    take(rayBox(o, d, [0, (ROOM_LO[1] + st.eaves) * 0.5, st.frontage - 3.5],
-      [halfW, (st.eaves - ROOM_LO[1]) * 0.5, 3.5]), 'terrace');
-    take(rayBox(o, d, [0, (st.eaves + st.ridge) * 0.5, st.frontage - 3.475],
-      [halfW, (st.ridge - st.eaves) * 0.5, 3.475]), 'terrace-roof');
+    const roadY = ROOM_LO[1] - STOREY_M;
+    const GAP = 2.9;
+    for (const [x0, x1] of [[-halfW, -GAP], [GAP, halfW]]) {
+      const cx = (x0 + x1) * 0.5, hw = (x1 - x0) * 0.5;
+      take(rayBox(o, d, [cx, roadY + st.eaves * 0.5, st.frontage - 3.5],
+        [hw, st.eaves * 0.5, 3.5]), 'terrace');
+      // the gable roof: the same two primitive kinds the shader marches (the front slope plane
+      // and the gable-end triangles), half-span derived from the kernel's own ridge/eave/slope
+      const eaveY = roadY + st.eaves, ridgeY = roadY + st.ridge;
+      const rise = st.ridge - st.eaves;
+      const zE = st.frontage, zR = st.frontage - rise / st.roofSlope;
+      const zB = zE - 2 * (zE - zR);
+      const dnF = d[1] * (zE - zR) + d[2] * rise;    // unnormalised: the t ratio is the same
+      if (Math.abs(dnF) > 1e-6) {
+        const tF = ((eaveY - o[1]) * (zE - zR) + (zE - o[2]) * rise) / dnF;
+        if (tF > 0) {
+          const qy = o[1] + d[1] * tF, qx = o[0] + d[0] * tF;
+          const qz = o[2] + d[2] * tF;
+          if (qx >= x0 && qx <= x1 && qy >= eaveY - 1e-3 && qy <= ridgeY + 1e-3 && qz <= zE + 1e-3 && qz >= zR - 1e-3) take(tF, 'terrace-roof');
+        }
+      }
+      for (const xg of [x0, x1]) {
+        if (Math.abs(d[0]) > 1e-6) {
+          const tG = (xg - o[0]) / d[0];
+          const qy = o[1] + d[1] * tG, qz = o[2] + d[2] * tG;
+          const yMax = ridgeY - Math.abs(qz - zR) * (rise / (zE - zR));
+          if (tG > 0 && qz <= zE + 1e-3 && qz >= zB - 1e-3 && qy >= eaveY - 1e-3 && qy <= yMax + 1e-3) take(tG, 'terrace-roof');
+        }
+      }
+    }
     // the poles, at the kernel's offset and span
     for (let i = -3; i <= 3; i++) {
       const px = i * st.poleSpan + st.poleOffset;
-      take(rayBox(o, d, [px, st.poleHeight * 0.5, st.kerbNear], [0.09, st.poleHeight * 0.5, 0.09]), 'street-poles');
+      take(rayBox(o, d, [px, roadY + st.poleHeight * 0.5, st.kerbNear], [0.09, st.poleHeight * 0.5, 0.09]), 'street-poles');
     }
     // ---- THE BICYCLE (one thin slab, the same silhouette the shader's coverage test uses) ----
-    const bikeT = rayBox(o, d, [6.80, 0.55, -21.89], [0.86, 0.55, 0.10]);
+    const bikeT = rayBox(o, d, [6.80, roadY + 0.55, -21.89], [0.86, 0.55, 0.10]);
     if (bikeT != null) {
       const hq = [o[0] + d[0] * bikeT, o[1] + d[1] * bikeT, o[2] + d[2] * bikeT];
       if (bikeMaskJS(hq) > 0.5) take(bikeT, 'bicycle');
     }
     // ---- THE LAUNDRY RAIL: bar, two posts, two cloths ----
-    take(rayBox(o, d, [-6.40, 3.365, -21.85], [0.95, 0.045, 0.055]), 'laundry-rail');
-    take(rayBox(o, d, [-7.28, 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
-    take(rayBox(o, d, [-5.52, 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
-    take(rayBox(o, d, [-6.90, 3.03, -21.84], [0.17, 0.27, 0.02]), 'laundry-rail');
-    take(rayBox(o, d, [-6.15, 3.01, -21.84], [0.15, 0.29, 0.02]), 'laundry-rail');
+    take(rayBox(o, d, [-6.40, roadY + 3.365, -21.85], [0.95, 0.045, 0.055]), 'laundry-rail');
+    take(rayBox(o, d, [-7.28, roadY + 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
+    take(rayBox(o, d, [-5.52, roadY + 3.13, -21.85], [0.03, 0.19, 0.055]), 'laundry-rail');
+    take(rayBox(o, d, [-6.90, roadY + 3.03, -21.84], [0.17, 0.27, 0.02]), 'laundry-rail');
+    take(rayBox(o, d, [-6.15, roadY + 3.01, -21.84], [0.15, 0.29, 0.02]), 'laundry-rail');
     // ---- THE POTTED PLANTS: two pots, two shrubs ----
-    take(rayBox(o, d, [3.55, 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
-    take(rayBox(o, d, [4.55, 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
-    take(raySphere(o, d, [3.55, 0.52, -21.78], 0.30), 'potted-plant');
-    take(raySphere(o, d, [4.55, 0.52, -21.78], 0.30), 'potted-plant');
+    take(rayBox(o, d, [3.55, roadY + 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
+    take(rayBox(o, d, [4.55, roadY + 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
+    take(raySphere(o, d, [3.55, roadY + 0.52, -21.78], 0.30), 'potted-plant');
+    take(raySphere(o, d, [4.55, roadY + 0.52, -21.78], 0.30), 'potted-plant');
     // ---- THE RED MAPLE: trunk and two crowns ----
-    take(rayBox(o, d, [-10.60, 1.15, -19.20], [0.09, 1.15, 0.09]), 'red-maple');
-    take(raySphere(o, d, [-10.60, 3.00, -19.20], 1.00), 'red-maple');
-    take(raySphere(o, d, [-10.15, 3.75, -19.20], 0.65), 'red-maple');
+    take(rayBox(o, d, [-10.60, roadY + 1.15, -19.20], [0.09, 1.15, 0.09]), 'red-maple');
+    take(raySphere(o, d, [-10.60, roadY + 3.00, -19.20], 1.00), 'red-maple');
+    take(raySphere(o, d, [-10.15, roadY + 3.75, -19.20], 0.65), 'red-maple');
     // THE WIRE, ON THE PLANE THE SHADER DRAWS IT ON. The shader puts the wire over the MIDDLE of the road
     // (`zw = (uStreet.x + uStreet.y) * 0.5`, which is where a line between poles on the kerb actually hangs
     // above) and this test was projecting onto the NEAR KERB -- 3.5 m in front of it. Two planes, one wire, and
@@ -12733,7 +13048,7 @@ function pick(px, py, w, h) {
     const tw = Math.abs(d[2]) < 1e-6 ? null : (wireZ - o[2]) / d[2];
     if (tw != null && tw > 0) {
       const q = [o[0] + d[0] * tw, o[1] + d[1] * tw, o[2] + d[2] * tw];
-      if (wireAt(st, q[0], q[1])) take(tw, 'street-wire');
+      if (wireAt(st, q[0], q[1] - roadY)) take(tw, 'street-wire');
     }
     // the verge, the road and the pavement: one plane. THE SHADER PAINTS IT sid 16 EVERYWHERE PAST THE
     // KERB -- its acceptance (`q.z <= uStreet.z || (q.z < uStreet.x && q.z > uStreet.z - 30.0)`) is every
@@ -12744,11 +13059,13 @@ function pick(px, py, w, h) {
     // them (measured: a 3-pixel sliver at this direction, the ray hitting y = 0 at z = -46..-184) -- was
     // drawn by the shader as street-ground and named SKY by the picker, 36 samples of it. The lower bound
     // never occluded anything; it just refused to name pavement the frame contains.
-    const tgr = rayPlaneY(o, d, ROOM_LO[1]);
+    // the apron, same datum as the shader (y = ROOM_LO - STOREY_M): named to the coastline, sea beyond
+    const tgr = rayPlaneY(o, d, ROOM_LO[1] - STOREY_M);
     if (tgr != null && tgr > 0) {
       const q = [o[0] + d[0] * tgr, o[1] + d[1] * tgr, o[2] + d[2] * tgr];
-      if (q[2] < st.kerbNear) take(tgr, 'street-ground');    // sid 16, everywhere past the kerb
-      else take(tgr, 'outside-ground');                       // id 4: the near verge, which sid 16 refuses
+      if (q[2] <= st.frontage && q[2] > st.frontage - 55.0) take(tgr, 'street-ground');   // sid 16: kerb to coast
+      else if (q[2] < st.frontage - 55.0) take(tgr, 'sea');                              // sid 53: the bay
+      else take(tgr, 'outside-ground');                                                   // id 4: the near verge
     }
     }
   }
