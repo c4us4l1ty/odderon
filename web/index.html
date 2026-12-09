@@ -1617,9 +1617,10 @@ void main() {
     // outside wall the way the reference photograph shows it.
     //
     // It hangs on the outside face of the window wall, left of the opening and clear of the fence post, at
-    // 1.95..2.55 m -- above head height from inside, so it crosses the sky through the TOP of the window
-    // rather than sitting on the sill. Reaching it also needs the sightline to stop being clipped to the
-    // aperture's own rectangle: see the outside block, where the wall is tested as a solid.
+    // 2026-12-09: mounted the way the reference hangs it -- HIGH on the wall beside the upper window,
+    // a slim perch hugging the head of the opening (1.74..2.04 m), mostly on the jamb. Reaching it also needs the sightline to
+    // stop being clipped to the aperture's own rectangle: see the outside block, where the wall is tested
+    // as a solid.
     // THE UNIT IS SEEN THROUGH THE GLASS, NOT PAST THE JAMB.
     //
     // It hung from x = 0.42 to 1.02 on the facade's outer face; the aperture runs from -0.95 to +0.95, so
@@ -1630,7 +1631,7 @@ void main() {
     // and turn, is the regression R1 was written to reverse. It now straddles the jamb: the outer third reads
     // as mounted on the face of the building, the inner part is framed by the opening, and it is in the
     // picture from anywhere in the room that can see that corner of the glass.
-    float tBox = iBox(ro, rd, vec3(0.42, 0.29, -2.11), vec3(1.02, 0.84, -1.91));
+    float tBox = iBox(ro, rd, vec3(0.66, 1.74, -2.11), vec3(1.14, 2.04, -1.91));
     float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;
     // THE ROCKET PATH. The sounding rocket's trajectory, sampled by the page from the kernel and
     // uploaded as a uniform array of scene-unit points. Each sample is a small sphere, so the path
@@ -2652,7 +2653,17 @@ void main() {
     // the word, but the rhythm was right; 2026-12-08 (the exterior pass) hangs the same cloth as a real band
     // across the TOP of the doma opening, where a noren actually lives, in deeper ai-zome.
     float noren = winLo * step(1.80, pf);
-    vec3 norenC = mix(vec3(0.155, 0.180, 0.305), vec3(0.055, 0.068, 0.145), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    vec3 norenC;
+    if (hs > 0.62) {
+      // the reference's own shop-cloth: a split ecru panel hanging slack from the lintel, black brush-work
+      norenC = mix(vec3(0.770, 0.750, 0.685), vec3(0.745, 0.720, 0.650), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+      float s1 = smoothstep(0.030, 0.008, abs(wu - (0.400 + 0.10 * hs))) * (1.0 - smoothstep(1.95, 2.20, pf)) * step(1.85, pf);
+      float s2 = smoothstep(0.022, 0.006, abs(wu - (0.665 - 0.08 * hs))) * (1.0 - smoothstep(1.86, 2.05, pf)) * step(1.82, pf);
+      norenC = mix(norenC, vec3(0.088, 0.073, 0.060), clamp(s1 + s2 * 0.85, 0.0, 1.0) * 0.88);
+      norenC = mix(norenC, vec3(0.072, 0.058, 0.048), smoothstep(0.016, 0.003, abs(wu - 0.53)) * 0.78);
+    } else {
+      norenC = mix(vec3(0.155, 0.180, 0.305), vec3(0.055, 0.068, 0.145), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    }
     norenC *= 0.82 + 0.36 * hs;
     koshi = mix(koshi, norenC, noren * 0.92);
     // THE LANTERN ROW (chochin), strung at the kamoi between the storeys -- the reference's paper
@@ -2661,8 +2672,9 @@ void main() {
     // top and bottom, and the rim on the street side catching the open sky. Painted, not geometry --
     // at 24 m a lantern is ten pixels, and paint is what ten pixels of chochin is.
     {
-      const vec3 LANT = vec3(0.660, 0.585, 0.440);
-      const vec3 LANT_SH = vec3(0.205, 0.160, 0.115);
+      // Half the row hangs washi paper; the louder shops hang red lacquer (the reference's right-hand row).
+      vec3 LANT = hs < 0.30 ? vec3(0.520, 0.085, 0.055) : vec3(0.660, 0.585, 0.440);
+      vec3 LANT_SH = hs < 0.30 ? vec3(0.235, 0.040, 0.026) : vec3(0.205, 0.160, 0.115);
       for (int li = 0; li < 3; li++) {
         float lc = li == 0 ? 0.33 : (li == 1 ? 0.50 : 0.67);
         float ldx = (wu - lc) / 0.045;
@@ -2712,6 +2724,55 @@ void main() {
       shutter = mix(shutter, vec3(0.075, 0.050, 0.026), lip * 0.8);
     }
     albedo = mix(albedo, mix(shutter, koshi, winLo), win);
+    // THE BALCONY. The reference's strongest second-storey read: a railed gallery standing in front of the
+    // shuttered window, top rail proud in the light, balusters tick-tick-tick below it, end posts, and a
+    // hard band of its own shade thrown down the plaster. Paint, not geometry -- at 24 m the whole assembly
+    // is a hand's width of dark against a lit wall, and paint is what that is.
+    {
+      float inSpan = smoothstep(0.125, 0.165, wu) * (1.0 - smoothstep(0.835, 0.875, wu));
+      float railTop = smoothstep(3.86, 3.90, pf) * (1.0 - smoothstep(3.98, 4.02, pf));
+      float midRail = smoothstep(3.63, 3.67, pf) * (1.0 - smoothstep(3.72, 3.76, pf));
+      float post = (smoothstep(0.035, 0.0, abs(wu - 0.165)) + smoothstep(0.035, 0.0, abs(wu - 0.835)))
+                 * step(3.28, pf) * (1.0 - smoothstep(3.98, 4.05, pf));
+      float bl = abs(sin((p.x + fw2 * 6.0) * 10.5 + hs * 3.1));
+      float balusters = smoothstep(0.85, 0.97, bl) * step(3.45, pf) * (1.0 - smoothstep(3.64, 3.71, pf));
+      vec3 timber = vec3(0.112, 0.079, 0.045);
+      albedo = mix(albedo, timber, clamp((railTop + midRail * 0.9 + balusters) * inSpan, 0.0, 1.0) * 0.92);
+      albedo = mix(albedo, vec3(0.375, 0.278, 0.172), railTop * inSpan * 0.65);          // the crown catches sky
+      albedo = mix(albedo, timber, clamp(post, 0.0, 1.0) * 0.95);
+      // the shade the gallery throws down the wall, just under its own foot -- kept shallow: the wall is
+      // backlit already, and a deeper band here strangles the warm the bounce is trying to give it
+      float throwSh = smoothstep(3.04, 3.26, pf) * (1.0 - smoothstep(3.26, 3.50, pf));
+      albedo *= 1.0 - 0.20 * throwSh * inSpan;
+    }
+    // THE CONDENSER, on the opposite facade. The reference's own unit: mounted HIGH on the plaster beside the
+    // upper opening, under the eave line -- the brightest small object on a shaded wall. Only the sunnier
+    // houses carry one (hs > 0.55); the rest are bare timber, which is also what the reference shows.
+    if (hs > 0.55) {
+      vec3 body = vec3(0.520, 0.510, 0.485) * (0.90 + 0.20 * hs);
+      float bx = step(0.735, wu) * step(wu, 0.895);
+      float by = step(4.18, pf) * step(pf, 4.74);
+      float boxm = bx * by;
+      float fd = length(vec2((wu - 0.815) * 1.9, pf - 4.46));
+      float fan = smoothstep(0.150, 0.122, fd);
+      albedo = mix(albedo, body, boxm * 0.92);
+      albedo = mix(albedo, vec3(0.118, 0.113, 0.108), fan * boxm * 0.85);
+      float csh = smoothstep(4.00, 4.13, pf) * (1.0 - smoothstep(4.17, 4.24, pf)) * step(0.735, wu) * (1.0 - smoothstep(0.895, 0.93, wu));
+      albedo *= 1.0 - 0.28 * csh;
+    }
+    // THE MENU BOARD. The reference's left shop hangs a framed menu beside the door: pale panel, red frame,
+    // dark rows of print. The shadier houses carry it (hs <= 0.55, the complement of the condenser rule).
+    if (hs <= 0.55) {
+      float mb = step(0.815, wu) * step(wu, 0.972) * step(1.06, pf) * step(pf, 2.16);
+      float mbu = clamp((wu - 0.815) / 0.157, 0.0, 1.0);
+      vec3 panel = vec3(0.760, 0.718, 0.605);
+      float lines = smoothstep(0.45, 0.75, abs(sin(pf * 13.0 + 0.7)));
+      panel = mix(panel, vec3(0.155, 0.140, 0.120), lines * 0.55 * step(0.10, mbu) * (1.0 - smoothstep(0.86, 0.93, mbu)));
+      vec3 frame = vec3(0.415, 0.072, 0.046);
+      float edge = step(mbu, 0.055) + (1.0 - smoothstep(0.945, 1.0, mbu)) + step(pf, 1.14) * 0.8 + (1.0 - smoothstep(2.08, 2.16, pf)) * 0.8;
+      vec3 board = mix(panel, frame, clamp(edge, 0.0, 1.0) * 0.9);
+      albedo = mix(albedo, board, mb * 0.94);
+    }
     // KOMOREBI. 2026-12-08, the reference pass: the facades are SUNBATHED, and sun through leaves arrives
     // as a large-scale dapple, not a softbox. Two scales of value noise, tilted as if the light slants
     // through a canopy at ~30 degrees, one warm tint in the gaps. Static and world-anchored -- this room has
@@ -2763,6 +2824,10 @@ void main() {
       albedo = mix(vec3(0.092, 0.072, 0.058), vec3(0.255, 0.218, 0.188), pan * 0.72 + rowJ * 0.28);
       albedo *= 0.78 + 0.22 * vnoise(p.xz * vec2(1.4, 3.0));
       albedo = mix(albedo, vec3(0.048, 0.037, 0.029), lip * 0.82);
+      // THE COURSE'S SUN CATCH. Just under the lip's darkest line, each course carries a thin warm edge --
+      // the kawara's rolled nose, the one part of the slope the open sky and the bay both strike. Without it
+      // the rows read as corduroy; with it, as tile.
+      albedo += vec3(0.112, 0.094, 0.064) * smoothstep(0.66, 0.75, cs) * (1.0 - smoothstep(0.78, 0.86, cs));
       // the slope lights by degrees as it lifts toward the ridge -- the open sky holds the top courses in full
       float lift = smoothstep(5.2, 7.05, pf);
       albedo *= 0.66 + 0.72 * lift;
@@ -3074,10 +3139,11 @@ void main() {
     // The angle comes from uFrame, the same frame clock the grain uses, so at zero load the blade stops --
     // which is the truth when the unit is off.
     albedo = vec3(0.56, 0.55, 0.52) * (0.92 + 0.08 * vnoise(p.xy * 210.0 + p.z * 130.0));   // off-white enamel with fifteen summers of grime worked into it
-    // The same box the picker and the geometry test use -- see AC_BOX. It straddles the right jamb so that it
-    // is in the frame from anywhere the corner of the glass can be seen, and so that a hand reaches it through
-    // the opening rather than past the wall.
-    vec3 lo = vec3(0.42, 0.29, -2.11), hi = vec3(1.02, 0.84, -1.91);
+    // The same box the picker and the geometry test use -- see AC_BOX. 2026-12-09: re-mounted the way the
+    // reference photograph hangs the unit -- HIGH on the facade beside the upper window, hugging the head of
+    // the opening, the way every machiya of the reference row carries one -- so it stands in the frame from
+    // anywhere the upper corner of the glass can be seen, and a hand reaches it through the opening.
+    vec3 lo = vec3(0.66, 1.74, -2.11), hi = vec3(1.14, 2.04, -1.91);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
     vec3 ar = abs(rel);
@@ -3210,7 +3276,14 @@ void main() {
     // flat neutral grey over warm albedo. A shaded wall above a sunlit road genuinely receives this light;
     // this is the warm half of the warm/cool split the aperture exists to deliver. Kept under the boards'
     // own value so it reads as bounce, not as a second sun.
-    if (facadeBounce > 0.0) col += vec3(1.0, 0.66, 0.36) * facadeBounce * 0.16 * uExposure;
+    if (facadeBounce > 0.0) col += albedo * vec3(1.0, 0.66, 0.36) * facadeBounce * 0.18 * uExposure;
+    // THE BAY'S BOUNCE. 2026-12-09: the sunlit field of the apron and the sea stands in front of these
+    // facades and feeds them light top to bottom -- the whole lit half of the world is a warm reflector
+    // facing them, not only the tarmac at their feet. Added as IRRADIANCE (light, never a re-tint of the
+    // surface): horizontal-facing walls take it full, up-facing surfaces take none, and the horizontal
+    // width of the bay keeps the split honest across the whole frontage rather than only at the base.
+    float bayFacer = clamp(1.0 - abs(n.y), 0.0, 1.0);
+    col += albedo * vec3(0.95, 0.74, 0.50) * bayFacer * bayFacer * 0.10 * uExposure;
     // PAINTER PROTOTYPE (?painter=1): ink the turning edge, tooth the fill. n and rd are in scope here.
     if (uPainter > 0.5) {
       float rimX = pow(1.0 - clamp(abs(dot(n, -rd)), 0.0, 1.0), 3.0);
@@ -3736,13 +3809,15 @@ const WINDOW_HALF = [0.95, 0.62];           // 1.90 x 1.24 m -- the same window 
 // 650 mm wide, 600 mm tall and 150 mm deep, hung so its top is above the sill, and it stands 100 mm
 // proud of the wall so its front face
 // catches the sun. The shader carries the same numbers in `iBox`.
-/// THE CONDENSER, on the outside face of the window wall, straddling the right jamb.
+/// THE CONDENSER, on the outside face of the window wall, HIGH beside the upper window.
 ///
 /// It used to sit from 2.15 to 2.75 and the aperture ends at 2.15, so the machine was behind the wall: named in
 /// 5 of 20160 swept views, and invisible from the spawn. The box is 0.60 x 0.55 x 0.20 m -- a small split unit,
-/// which is what the reference image hangs there -- and its inner third is now inside the opening's own width,
-/// so a hand reaches it through the glass from anywhere that corner is visible.
-const AC_BOX = { centre: [0.72, 0.565, -2.01], half: [0.30, 0.275, 0.10] };   // the condenser, hung on the wall below the sill -- the reference's own placement, off the glass
+/// which is what the reference image hangs high on the facade beside the upper window, under the eave. 2026-12-09:
+/// mounted the same way -- a slim wall perch hung high beside the head of the opening (0.66..1.14 x 1.74..2.04),
+/// half of it proud of the jamb on the wall face -- and its inner flank is inside
+/// the opening's own width, so a hand reaches it through the glass from anywhere that corner is visible.
+const AC_BOX = { centre: [0.90, 1.89, -2.01], half: [0.24, 0.15, 0.10] };   // the condenser, mounted HIGH beside the window's head -- the reference's own placement
 
 // THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source. Each row is a
 // box: centre, half-extents, and the id the shader paints it with -- matched to `uProp`/`uPropSize` and to

@@ -369,7 +369,7 @@ try {
     // -3.4 -- outside the 2.86 x 3.82 m kyo-ma that replaced it, and behind its wall, so the pick found
     // nothing). Rebased inside the room near the glass; the condenser hangs at the same place it always
     // has, seen through the same aperture.
-    const C = [0.72, 1.175, -2.01];
+    const C = [0.90, 1.89, -2.01];
     let spot = null;
     for (let z = -1.7; z <= 1.2 && !spot; z += 0.2) for (let x = -1.2; x <= 1.2 && !spot; x += 0.2) {
       w.x = x; w.z = z;
