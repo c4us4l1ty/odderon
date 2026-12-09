@@ -505,6 +505,58 @@
         "graphics/analytical-surface"
       ],
       "replayable": false
+    },
+    {
+      "id": "bicycle",
+      "drawn_by": "shader:id-49",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a bicycle leaned against the far facade, at the ground floor's right end -- the one shape of movement in the street's still life, through the glass and out of the hand's reach; it has no verb and no state to keep, and it is drawn because the street is not finished until it looks like somebody's",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "laundry-rail",
+      "drawn_by": "shader:id-50",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the laundry rail under the eave across the street with washing hung out -- the white X against the dark boards that says the house is occupied; it has no verb, nothing in the interaction set is washing day, and it is drawn for the same reason the houses' windows are painted dark",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "potted-plant",
+      "drawn_by": "shader:id-51",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a potted shrub on the shopfront's threshold across the road -- one of the few green things in a picture built of timber and tile; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "red-maple",
+      "drawn_by": "shader:id-52",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the red maple at the street's far end, late in its colour -- the one warm mass in the far field, where the photographs put it; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
     }
   ]
 }
