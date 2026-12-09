@@ -24,6 +24,8 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | 15 | [`BUILD-PLAN.md`](BUILD-PLAN.md) | How the work is actually done: the three layers, the toolchain, the build→instrument→measure→correct loop, what "Block 1 done" means as five measurable claims, and the risks specific to the way we build. | **Process.** |
 | 16 | [`DETERMINISM.md`](DETERMINISM.md) | The six determinism rules and how CI enforces each; the golden hash; and the **CI-as-compiler** loop that exists because the dev sandbox has a different toolchain. | **Correctness of replay + how Rust gets built.** |
 | 17 | [`REFERENCE-B.md`](REFERENCE-B.md) | The runbook for the reference phone (Kirin 710 / Mali-G51): device preparation, the instrument order, the exact run, and how numbers get recorded — including what it cannot produce (a per-frame measurement without a GPU timer). | **How Reference B evidence is made.** |
+| 18 | [`LAWS.md`](LAWS.md) | The kernel of laws (D12): the six closed layers — LAW-1 conservation core, LAW-2 gravity point-first with additive PN terms, LAW-3 equilibrium chemistry from CEA data + Gibbs minimisation, LAW-4 materials + failure criteria, LAW-5 lumped thermal/fluids, LAW-6 narrow-band EM — and the five truthfulness bands on the `Prov` type. What "the game advances as science advances" means for physics. | **The physics the game stands on, and what is refused in each layer.** |
+| 19 | [`REMAINING.md`](REMAINING.md) | The completion gap analysis (2026-12-09), measured: what exists with numbers, what is missing by category (stars/data/legal/chemistry/audio/shipping), what "completely complete" means, order of operations, honest sizing. | **What is left.** Updated in the same commit that closes a row of it. |
 
 ## Which document wins
 
@@ -35,7 +37,7 @@ it is binding, and it is the first place to look before changing a number that a
 
 ## Where the project stands
 
-Status as of 2026-12-03. **The status of record is [`BUILD-PLAN.md` §4b](BUILD-PLAN.md)** — that table is
+Status as of 2026-12-09. **The status of record is [`BUILD-PLAN.md` §4b](BUILD-PLAN.md)** — that table is
 kept current, rung by rung, with the measurement that closed each row. This section is a summary and is
 deliberately not allowed to contradict it.
 
@@ -68,13 +70,13 @@ deliberately not allowed to contradict it.
 - **No ephemeris** (`deep-space-ephemeris`), no surface path, no frame *graph*, no Life bundle format, no
   scene manifest. `SCALE.md`, `INTERACTION.md` and `LIFE.md` describe these as plans and say so in their
   own text.
-- **No hand.** `web/index.html` has pointer handlers on the canvas but no **picking path** — nothing can
-  name the object under the cursor, and every verb is a DOM `<button>` (measured by `check-scene.mjs`:
-  `2 addressable of 12 drawn, 10 explicitly passive`). That
-  is a Law 4 violation recorded as **D7** in `DECISIONS.md`, and it is the largest single piece of debt in
-  the project.
-- **The room does not look like a room.** It is an honest thermal chamber — twelve ray-traced primitives,
-  one affordance — and `BUILD-PLAN.md` §4b says so in its own words.
+- **A hand exists, barely.** The page has a ray-consistent picking path (visor tags, and taps on the
+  curtain, the lamp, the fuse box, the street's four ids) — but most verbs in the session era are still
+  DOM `<button>`s, so **D7's debt is open** at system level. See `REMAINING.md` §E.
+- **The room looks like a room now** (the 2026-12-09 machiya pass: the exterior street, kawara roofs,
+  koshi, hanging cloths, the bicycle and the maple; PR #180). Nobody outside this repository has
+  ever played it, nothing has been measured on Reference A, and audio is entirely absent. See
+  `REMAINING.md`.
 
 **The honest caveat about *how* this is built:** the sandbox toolchain is 1.85.0 while CI pins 1.83.0, so
 **CI is the compiler of record**. A local pass is evidence; a pinned-toolchain pass is proof. And GPU

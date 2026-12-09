@@ -1,0 +1,164 @@
+# Helicity — what is actually left, measured (2026-12-09)
+
+**Status: the completion gap analysis. Authority: `BUILD-PLAN.md` §4b (the rung-by-rung status of
+record); this document summarises it and adds the categories the ladder does not track. Where the
+two disagree, BUILD-PLAN §4b wins.** Opened after D12 (`LAWS.md`), because the question it answers is
+the one D12 was opened by: *is this game completable at all, and what does complete mean?*
+
+House rule: no number without a unit; where a quantity is not measured, this document says so instead
+of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
+(§6).
+
+---
+
+## 1. What exists, measured today (2026-12-09)
+
+| Thing | Measured state |
+| --- | --- |
+| Rust kernel (`helicity-dmath`, `helicity-astro`, `helicity-dmath-wasm`) | ~20,700 lines of Rust, **no external dependencies**, `no_std` discipline on the math |
+| Tests | 766 `#[test]` sites by grep; docs cite **749 passing natively** (1.85.0 sandbox); `clippy -D warnings` and `cargo fmt --check` clean; native-vs-wasm32 golden hash armed (`0xde40c5c2bd62aadb`) |
+| Gates | **63 `tools/check-*.mjs`** plus 7 armed CI jobs (native test + golden hash, wasm32 build, kernel-policy lint, class-certification lint, shell claims, clippy, rustfmt) |
+| The world renderer | `web/index.html` (~13,970 lines): the Block 1 room — a kyo-ma machiya second floor, exterior street (kawara roofs, kōshi, cloths, spans, maple, bicycle, laundry rail, pots; PR #180, merged 2026-12-09), picking path, visor/curtain/lamp/fuse-box verbs, in-page thermal kernel read-outs, localStorage archive |
+| Orbit math | two-body + elements, J2 secular (ISS-class nodal regression reproduced), J2/J3/J4 through DP5(4), Lambert ~1e-9, Hohmann, Schwarzschild periapsis (Mercury 43.0″/c < 1%), UTC 1972–2026 + leap seconds (typed refusal past 2026-12-31), frame ladder at 4,000/8,000 ly, light-cone/light-time, thermal network |
+| Session era | Blocks 20–27 kernel-wired and gated (session, orbital mission, ghost run, protégé, survey/museum/mail, clipboard, ending, anomaly) |
+| Reference-B performance | full-shade pass 26.63 ms; blit 1.27 ms (vs 1.5 ms budget) → **R2 supported; claim 4 open** (no direct per-frame GPU measurement — Mali-G51 has no GPU timer on the runbook) |
+
+Frame budget on **Reference A** (HD 520 laptop): never run. Frame cost on any real GPU: two laptop
+runs, one of them on SwiftShader, timings meaningless there.
+
+## 2. What is missing, by category
+
+### A. The universe itself is empty — *zero celestial bodies, zero stars, zero planets, no ephemeris*
+
+- `CLASSES.md`: **12 of 14 classes are `absent`** (`thermo-cea`, `atmosphere-1976`, both GATED Gaia/
+  Hipparcos sets, `DE440`, small bodies, exoplanets, 2MASS, Pan-STARRS, Tycho-2-mirror, planetary
+  surfaces). Two `present`: body-constants (4 bodies, provenance-bearing), thermal-network (no data).
+- No `data/` directory. The binary ships zero star fields. `SCALE.md` §3's runtime HTTP-range tile
+  pipeline is **spec, not code**; `helicity-preprocess` does not exist.
+- `Survey` seam exists; **no backend**. The sky the player looks at cannot be rendered as catalog
+  content — today's "sky" is a shader dome with a pinned art sun.
+- Consequence: the 4,000 ly claim currently survives on 6 arithmetic tests of the frame ladder and
+  nothing else.
+
+### B. The physics D12 just specified is not written (LAWS.md)
+
+- **LAW-3 equilibrium chemistry: ZERO.** No `thermo-cea` acquisition, no Gibbs solver, no species
+  network, no combustion validation. Until this lands, every engine in the game has scripted
+  performance — the exact inversion `IMPORTANT-1.md` forbids.
+- **LAW-4 materials: ZERO.** No tables, no failure criteria; the invention system cannot be
+  *calculable* yet.
+- LAW-5 exists and runs in the room; 1-D cryo fill/chill loop (Block 2's failure mode) not built.
+- LAW-6 narrow band only; `atmosphere-1976` not acquired (telescope photometry and sky colour blocked).
+- Permanently refused (recorded in D12): frame-dragging, geodesic GR, enumerated reactions, quantum
+  chemistry. Time systems refuse dates past the IERS horizon — an ops duty, not a one-time task.
+
+### C. Licensing and legal is a pipeline, not a flag
+
+- `deep-space-ephemeris` = `yes-with-indemnity` — needs a **legal read** (TSPA export
+  classification + Caltech/NASA indemnity) before paid release.
+- `exoplanets` = `needs-authorisation` — the NASA Exoplanet Archive terms page has never been quoted
+  verbatim into the manifest.
+- GATED classes (Gaia DR3, ESA Hipparcos/Tycho) may only ever arrive through a player-side
+  `Survey`; nothing may ship them as defaults. Enforcement is `check-classes.mjs` + manifest
+  review — a **release process**, not a feature.
+- No legal entity, IP search on the name *Helicity*, terms of service, privacy policy, age rating,
+  export classification — **none of this has been started** (nothing in the repo suggests it).
+- A **permanent science-intake newsroom** (D11's cost, plainly): someone reads every revision's
+  papers, updates tables, re-classes, and writes the Science Wire. Person-months per year, forever.
+
+### D. Block 1 (*The Room*) is not finished against its own brief
+
+The brief (bible §17) is *wake up, walk, close the curtain, watch the room cool, watch the AC draw
+fall, the sky through the window*. Measured state:
+
+- The room exists visually and thermally-coupled (breakers, bulb, curtain — measured).
+- "Wake up, walk" — walk exists; **no door, no schedule, no sleeping/waking ritual, no day cycle**;
+  no audio at all (**zero** `AudioContext` lines against `PERFORMANCE.md` I3 "audio carries temporal
+  resolution" — an entire pillar of the platform doctrine is unbuilt).
+- The apartment-as-spacecraft framing (bible §6.7) has no code.
+- **Never run on Reference A** (HD 520) — the machine the brief names. Reference B: R2-only evidence.
+- The mobile/touch story: untested; bible's own pre-mortem says if touch fails on a phone, mobile
+  becomes "design and review" and must be said publicly — that verdict is open.
+- Boot/hitch/descent (`IMMERSION.md`) — unverified; the room renders on demand but nothing has been
+  measured against the hitch budget on device.
+
+### E. Blocks 2–27: wired and gated, not *playable*
+
+Every block 20–27 has a kernel module + a `check-*-session.mjs` gate. None of it has been played,
+tuned, paced, or shown to a second human. Specific open debts recorded by the project itself:
+
+- **D7 (button world):** most verbs in the session era are still DOM `<button>`s. The picking path
+  exists as of this month (visor, curtain, lamp, fuse box, street ids) but covers a tiny fraction of
+  the 40 button verbs. Law 9 (*nothing drawn is inert*, `INTERACTION.md`) is unmet at system level.
+- **No second human has ever played any block.** `GAME-DESIGN-BIBLE.md` pre-mortem lists this; the
+  gate that cannot be written is the playtest. Zero external playtests to date.
+- **Content breadth:** the economy (`economy.rs`, `company.rs`, `city.rs` — kernel + gates exist) has
+  never been validated against a real price sheet; the contract price model (§12.1) is pinned to
+  constants chosen in-session, not to a market.
+- The Museum (Block 7) foundation exists in code; no archive has ever accumulated a career.
+- Esse (the ELO) folds exist; **no calibration study exists**; the bible calls for a published,
+  honest rating — unmeasured.
+- The Akashi page export: `clipboard.rs` implements it in-kernel; no external verifier has validated
+  a bundle produced by the shipped build.
+
+### F. D11/D12 — the two science trains: design complete, implementation **zero**, on purpose
+
+- No data revisions exist to pin; the manifest hash has nothing to hash; the Science Wire does not
+  exist; `LIFE.md`'s epoch pinning and per-life Esse have no wire-format implementation; no
+  world-revision pipeline has ever run; `LAWS.md` (this commit) is the first artifact and it is a
+  refusal document, correctly.
+
+### G. Shipping, business, audience: nothing exists
+
+- No website, no storefront, no Steam page, no press kit, no community, no support channel, no
+  privacy-safe telemetry, no crash pipeline.
+- No pricing decision (the brief fantasises NASA/ESA/SpaceX recommending it; that is a product
+  claim requiring customers, a sales motion, and — the original ambition — an organisation).
+- The **kill criteria** in `BUILD-PLAN.md` §3 / `CREDIBILITY.md` §14 (if X is red after N days, cut
+  Y and say so publicly) have never been invoked — nor explicitly checked against.
+
+## 3. What "completely complete" actually means (and what it costs to claim)
+
+The game's own brief defines the finish line behaviorally: **aerospace professionals recommend it to
+sharpen intuition.** No checklist reaches that. The measurable subset of "done" this repository can
+honestly hold itself to is:
+
+1. Blocks 1–27 all playable by a stranger on **Reference A and Reference B**, each phase past its
+   kill criterion, each rung of `CREDIBILITY.md` declared with the evidence it stands on.
+2. The full truthfulness contract live: `Prov` in every instrument, bands in the visor, `thermo-cea`
+   + materials shipped as data packs through the class gate, one Science Wire revision issued and
+   verified by an outsider.
+3. One complete **Proof-of-Flight verification** by a third party (rung 4 of the credibility ladder).
+4. The mobile verdict decided and said out loud (device pass, or public "design and review" pivot).
+
+## 4. Order of operations — what to do first, in dependency order
+
+1. **Reference A pass of the current build** (one machine, one afternoon) — closes or fails the
+   frame claim the entire renderer doctrine stakes itself on.
+2. **`thermo-cea` acquisition + class referencing** (LAWS-3 prerequisite; also the last
+   no-code-needed step before any chemistry claim).
+3. **Audio pillar** (violates I3 today — cheapest real gap: events exist, nothing plays).
+4. **Block 2 pad: the 1-D cryo fill/chill network** — the first "you can watch a rocket die of your
+   own checklist" loop, the game's reason to exist.
+5. **D7 debt sweep**: move verbs off buttons onto the picking path block-by-block (starting with the
+   session verbs), one gate per block.
+6. **The first star field** — Tier-0 backend before any data ships: `ir-stars-2mass` / `optical-stars-tycho2-adc` (both
+   classed `OPEN`, clear licences) → a sky the player can actually look at.
+7. **The mobile verdict** (Reference B instrument runs already exist; they need the full frame-cost
+   table, not the R2 point).
+8. Only then: the science-intake/newsroom hiring decision — which is a business question wearing a
+   pipeline's clothes.
+
+## 5. Honest sizing
+
+The bible's own pre-mortem lists *"this is a decade of work"* as a fatal risk and answers it with
+the block ladder and per-block kill criteria — which is the only honest answer available. This
+document will not invent person-months. It will say: **what exists is a strong, gate-covered kernel
+and one room. What is missing is the universe it was written for, the chemistry that makes invention
+calculable, the audio, the second player, and the organisation.** The branch ladder remains the
+route; nothing here should be read as "near done", and nothing here should be read as "impossible."
+
+## 6. Maintenance of this file
+
+Update it in the same commit that closes a row. Deleted rows are claims retired, not rows erased —
+move them to `BUILD-PLAN.md` §4b with the measurement that closed them.
