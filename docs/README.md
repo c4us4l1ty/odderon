@@ -75,8 +75,8 @@ deliberately not allowed to contradict it.
   DOM `<button>`s, so **D7's debt is open** at system level. See `REMAINING.md` §E.
 - **The room looks like a room now** (the 2026-12-09 machiya pass: the exterior street, kawara roofs,
   koshi, hanging cloths, the bicycle and the maple; PR #180). Nobody outside this repository has
-  ever played it, nothing has been measured on Reference A, and audio is entirely absent. See
-  `REMAINING.md`.
+  ever played it, nothing has been measured on Reference A. The ear exists as of 2026-12-09 (synthesized,
+  event-driven; `check-audio.mjs`). See `REMAINING.md`.
 
 **The honest caveat about *how* this is built:** the sandbox toolchain is 1.85.0 while CI pins 1.83.0, so
 **CI is the compiler of record**. A local pass is evidence; a pinned-toolchain pass is proof. And GPU

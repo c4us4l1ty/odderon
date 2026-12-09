@@ -11987,6 +11987,127 @@ document.addEventListener('pointerlockerror', () => {
   if (note) { note.textContent = 'this browser refused the pointer capture \u2014 drag to look instead'; note.dataset.refusal = 'pointer'; }
 });
 
+/// THE EAR, AS AN INSTRUMENT. PERFORMANCE.md I3: audio carries temporal resolution, and it is scheduled
+/// on EVENTS, never on frames -- there is deliberately no per-frame call anywhere in this module, and
+/// `check-audio.mjs` fails the build if one appears. Everything is synthesized (the zero-asset law), one
+/// noise buffer is created at first unlock and reused, nodes are short-lived and garbage by construction,
+/// and the master gain is a room's worth of sound, not a cinema's.
+///
+/// THE FIRST GESTURE PAYS FOR THE AUDIOCONTEXT, AND ONLY THE FIRST. Browsers refuse an AudioContext that
+/// is created before a user gesture, so `ensure()` is called from the pointerdown path and defensively
+/// from every play -- on the second call it finds a live context and returns. `unlock()` exists so the
+/// gate has a name for the thing the gesture does, and so the failure ("no AudioContext in this
+/// browser") is a silence, not a crash.
+const SFX = (() => {
+  const CUES = ['curtainGrab', 'curtainToggle', 'fuseClack', 'lampClick', 'visorTick',
+    'condenserDetent', 'buttonTick', 'footStep'];
+  let ctx = null, master = null, noiseBuffer = null;
+  const log = [];                       // the gate reads this; capped, timestamped by performance.now()
+  const LOG_CAP = 64;
+  const record = (name) => {
+    log.push({ cue: name, t: Math.round(performance.now()) });
+    if (log.length > LOG_CAP) log.shift();
+  };
+  const ensure = () => {
+    if (ctx) return ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.22;
+    master.connect(ctx.destination);
+    // ONE noise source for every scrape, thump and tap the room makes. Created once per context.
+    noiseBuffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return ctx;
+  };
+  /// A shaped noise burst. `type`: bandpass centre Hz; `q`: selectivity; `dur`: seconds; `gain`: peak.
+  const burst = (type, freq, q, dur, gain, when = 0) => {
+    if (!ctx) return;
+    const t = ctx.currentTime + when;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type; filter.frequency.value = freq; filter.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter); filter.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur + 0.02);
+  };
+  /// A shaped tone. Used for the two cues that are pitched on purpose (the breaker's body and the lamp).
+  const tone = (type, freq, dur, gain, when = 0, slideTo = null) => {
+    if (!ctx) return;
+    const t = ctx.currentTime + when;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  };
+  const RENDER = {
+    curtainGrab() { burst('bandpass', 700, 1.1, 0.09, 0.20); },
+    // the rasp of reed courses past a hand: two band-limited strokes, the second quieter
+    curtainToggle() {
+      const closing = roomState.curtain;
+      burst('bandpass', closing ? 900 : 600, 1.4, 0.16, 0.30);
+      burst('bandpass', closing ? 550 : 850, 1.4, 0.13, 0.18, 0.07);
+    },
+    // the fuse box's two sounds: the detent out, the box's hollow body behind it
+    fuseClack() {
+      burst('highpass', 1800, 0.8, 0.03, 0.45);
+      tone('square', 172, 0.07, 0.28, 0.005, 96);
+      tone('sine', 68, 0.14, 0.30, 0.01);
+    },
+    lampClick() {
+      burst('highpass', 2400, 0.9, 0.02, 0.35);
+      tone('sine', 320, 0.05, 0.12, 0.004);
+    },
+    // the visor's hinge is plastic on steel: a tick, then the faintest spring settle
+    visorTick() {
+      burst('bandpass', 2600, 2.2, 0.03, 0.30);
+      tone('triangle', 1900, 0.05, 0.05, 0.03);
+    },
+    // the condenser dial's detent is mechanical; one degree is one click, never a slide
+    condenserDetent() { burst('bandpass', 3100, 3.0, 0.018, 0.28); },
+    buttonTick() { burst('bandpass', 1500, 1.6, 0.03, 0.16); },
+    // a bare foot on the boards: felt, not heel -- low, dull, and easy to stop hearing
+    footStep() {
+      burst('lowpass', 420, 0.9, 0.09, 0.22);
+      tone('sine', 95, 0.08, 0.10, 0.004, 60);
+    },
+  };
+  const play = (name) => {
+    const c = ensure();
+    if (!c) return false;                       // no AudioContext: silence, never an exception
+    if (c.state === 'suspended') c.resume();    // a gesture resumed a suspended context
+    const render = RENDER[name];
+    if (!render) return false;                  // an unknown cue is a bug the gate is built to catch
+    render();
+    record(name);
+    return true;
+  };
+  const api = {
+    /// What the player-facing code calls. Named so the gate can count call sites per cue.
+    play,
+    /// Called from the first pointerdown anywhere; resumes a context the browser suspended.
+    unlock() { const c = ensure(); if (c && c.state === 'suspended') c.resume(); return !!c; },
+    /// The instrument (`check-audio.mjs` reads this): recent cue names in order, and where to look.
+    monitor: { log, cap: LOG_CAP },
+    /// The cue table, for the gate: what exists vs. what is called.
+    cues: CUES.slice(),
+  };
+  window.__sfx = api.monitor;                   // the window hook is the instrument; nothing else writes it
+  return api;
+})();
+
 /// WHAT THE PRESS LANDED ON. `cloth` when it is the cloth, otherwise null.
 ///
 /// The cloth is the one object in this room whose verb is a CONTINUOUS gesture rather than a press, so it
@@ -12030,6 +12151,7 @@ canvas.addEventListener('pointerdown', (e) => {
     look.grab = curtainDrawn();
     look.grabY = e.clientY;
     look.drag = false;             // the head does not turn while a hand is on the cloth
+    SFX.play('curtainGrab');
     return;
   }
   look.grab = null;
@@ -12702,6 +12824,7 @@ function activate(mouseEvent, aim = false) {
   switch (hit.id) {
     case 'curtain':
       setCurtain(!roomState.curtain);
+      SFX.play('curtainToggle');
       return 'curtain';
     case 'fuse-box':
       // THROWING THE BREAKER IS A REAL ACTION WITH A REAL CONSEQUENCE: it takes one of the six bars away.
@@ -12709,6 +12832,7 @@ function activate(mouseEvent, aim = false) {
       // load -- which means the switch has to be an input to that number, not a decoration drawn beside it.
       // `setBreakers()` below clamps the part load; see its comment for why the clamp is in part-load units.
       setBreakers(breakersThrown() >= 5 ? 0 : breakersThrown() + 1);
+      SFX.play('fuseClack');
       return 'fuse-box';
     case 'ac-condenser': {
       // THE DIAL IS COMMANDED THROUGH THE GLASS. The unit hangs outside the window, so the gesture is a hand
@@ -12731,6 +12855,7 @@ function activate(mouseEvent, aim = false) {
       const asking = commandedSetpointK() - stepK;
       const next = asking < lo - 1e-9 ? hi : Math.max(lo, asking);
       setThermostat(next);
+      SFX.play('condenserDetent');
       say(describeSurface('ac-condenser', hitPoint(hit)));
       return 'ac-condenser';
     }
@@ -12746,6 +12871,7 @@ function activate(mouseEvent, aim = false) {
       // shows. The glint on the lens follows the same input, so the flip is visible in the picture -- the
       // lamp's own lesson, applied to the one object whose verb was a promise.
       visor.position = visor.position === 0 ? 1 : 0;
+      SFX.play('visorTick');
       renderVisor();
       refreshRoom();
       cache.valid = false;
@@ -12754,6 +12880,7 @@ function activate(mouseEvent, aim = false) {
       return 'visor';
     case 'lamp':
       roomState.lampOn = !roomState.lampOn;
+      SFX.play('lampClick');
       refreshRoom();                       // the bulb is part of the image, so the cache must go
       cache.valid = false;                 // ... and SAY SO. The predicate covers it now, but a verb that
                                            // depends on a list elsewhere to be visible is how this broke.
@@ -12833,6 +12960,11 @@ function moveBody(now) {
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
   const len = Math.hypot(fwd, strafe) || 1;
   const v = (WALK_SPEED * dt) / len;
+  // THE FOOT IS A METER, NOT A TIMER. Steps are paid in metres actually walked on the page's own
+  // integrated time, so a dropped frame costs nothing and a stalled tab does not drum the boards.
+  // 0.65 m per step is a slow indoor gait at the walker's own 1.55 m/s.
+  walker.stepAcc = (walker.stepAcc || 0) + WALK_SPEED * dt;
+  while (walker.stepAcc >= 0.65) { walker.stepAcc -= 0.65; SFX.play('footStep'); }
   walker.x += (sy * fwd + cy * strafe) * v;
   walker.z += (cy * fwd - sy * strafe) * v;
   clampWalker();
@@ -13337,6 +13469,14 @@ function noteAware() {
 }
 window.addEventListener('pointermove', noteAware, { passive: true });
 window.addEventListener('pointerdown', noteAware, { passive: true });
+// THE FIRST GESTURE BUYS THE AUDIOCONTEXT, AND EVERY BUTTON PAYS A TICK. One delegated listener covers
+// every <button> in the page -- the console, the panels, the export -- so no handler anywhere has to
+// remember to sound, and a button added tomorrow sounds by construction. `closest('button')` keeps a
+// press on a panel's empty fibre silent; only a press ON the control ticks.
+window.addEventListener('pointerdown', (e) => {
+  SFX.unlock();
+  if (e.target && e.target.closest && e.target.closest('button')) SFX.play('buttonTick');
+}, { passive: true, capture: true });
 window.addEventListener('touchstart', noteAware, { passive: true });
 window.addEventListener('keydown', noteAware);
 
