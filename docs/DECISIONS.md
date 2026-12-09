@@ -26,6 +26,7 @@ the loser.
 | **What to build next, in what order** | bible §17 (block ladder) | — |
 | **Reach, frames, catalogue streaming, surface fidelity** | **`SCALE.md`** | `IMPORTANT-1.md` §C arithmetic (see D8) |
 | **What is player-addressable; what "interactive" means** | **`INTERACTION.md`** (law 9) | the fixed-camera diorama and the button-verb pattern (see D7) |
+| **The kernel of laws, truthfulness bands, estimation policy** | **`LAWS.md`** (see D12) | "absolute scientific precision" as an engineering target; enumerating reactions; unlabelled estimates |
 | **What a save is; many playthroughs** | **`LIFE.md`** | the word "world" doing two jobs (see D10) |
 
 ---
@@ -330,6 +331,58 @@ the awe budget — the revision is a door, not a spoiler.
 cadence honesty, and for now — zero code: this entry sequences *design* before *surface code*, so the
 pipeline is built for reality instead of retrofitted to it. Nothing here is implemented
 (`SCALE.md` §6 stands).
+
+### D12 — The kernel of laws, and the refusal of absolute precision (opened 2026-12-09)
+
+The user's question, verbatim: **"Something is fundamentally wrong with the game … how do you plan to
+simulate the whole universe — with absolute visual/mathematical/scientific precision? What's the small
+set of laws that make up the whole universe? … For things we've not discovered we'd estimate it. The
+game advances as science advances."**
+
+**Refused, before the good parts:**
+
+- **"Absolute visual/mathematical/scientific precision" as a goal.** It does not exist at any budget,
+  anywhere — Google Earth included. The achievable contract is: conservation exact in-engine, provenance
+  on every communicated fact, every quantity labelled measured / derived / estimated / not-known, and
+  revisions that make the world truer on the science cadence. Anything stronger is a marketing claim
+  `CREDIBILITY.md` §1 forbids the project from making.
+- **"Write the periodic table paired with the laws of physics" read as a wall chart.** A static table
+  does not compose. The load-bearing substitution: equilibrium chemistry *solved at runtime* from
+  Gordon & McBride (NASA CEA) thermodynamic data — the method CEA has used in production for decades —
+  never an enumerated reaction list.
+- **Unlabelled estimates.** The Moon's `J2` and the Sun's oblateness stay `NotKnown` with recorded
+  reasons, not guesses: a wrong guess there is silent and load-bearing. Estimates are legal only as
+  visible, labelled, revision-pinned `Assumed{basis}` quantities; the Eidos visor renders the band.
+
+**Decision as asked — one kernel of laws, six layers, one notation, one gate:**
+
+`LAWS.md` is now the authority for the physics the game stands on. LAW-1 conservation core (energy,
+momentum, angular momentum, element/charge) never bends; LAW-2 gravity point-first with zonal
+harmonics and post-Newtonian terms *additive to* the Newtonian elements (Schwarzschild periapsis
+advance implemented; frame-dragging and geodesic GR refused, permanently); LAW-3 equilibrium chemistry
+from CEA data + Gibbs minimisation (the combinatorial engine; `thermo-cea` is the authorised first
+data task); LAW-4 materials tables + explicit failure criteria (what makes invention calculable);
+LAW-5 lumped thermal/fluids (already built; the room's AC rides it); LAW-6 radiation/EM only in the
+band missions need (link budgets, Beer–Lambert; Maxwell refused). Everything else — geology, biology,
+economy, sociology — is a `Derived`/`Assumed` model labelled as one, and may not contradict LAW-1.
+
+The bands are the existing `Prov` type in `crates/helicity-astro/src/provenance.rs` — `Measured |
+Defined | Derived{method} | Assumed{basis} | Unknown(NaN)` — not a second notation. Revisions promote
+bands (`Assumed → Derived → Measured`), never redefine `Defined`; saves pin the revision (D11), so
+replays never see a different universe mid-run. LAWS.md sequences design before code, like D11: **zero
+chemistry code before `thermo-cea` is acquired and classed.**
+
+**Deleted:** "absolute precision" as an ambition anywhere in the document set; reaction enumeration;
+silent estimates; frame-dragging/geodesic GR as deferred scope (they are refused, not pending).
+
+**Kept, and now load-bearing:** D11's revision machinery and Science Wire (the laws' *inputs* revise;
+the laws do not); `Prov` as the single provenance type; `CREDIBILITY.md`'s rung honesty (a claim above
+its evidence is retracted publicly); the class gate (`thermo-cea`, `atmosphere-1976`, and a materials
+class must pass `check-classes.mjs` before any table ships).
+
+**Costs, plainly:** a thermo/materials/atmosphere acquisition programme (person-months of reading,
+classing, attributing); CEA acquisition before any engine-fidelity claim; the bands only exist if the
+visor renders them — a manifest-only `Prov` is a code-review artefact, not a feature.
 
 ---
 
