@@ -118,7 +118,7 @@ try {
     // A grid of standing positions inside the walkable box, corners included: an object visible only from
     // one corner is still reachable, and the report says which.
     const spots = [];
-    for (let x = -2.2; x <= 2.3; x += 1.5) for (let z = -2.4; z <= 2.1; z += 1.5) spots.push([x, z]);
+    for (let x = -1.15; x <= 1.2; x += 0.78) for (let z = -1.5; z <= 1.6; z += 0.78) spots.push([x, z]);
     const counts = Object.fromEntries(ids.map((id) => [id, { hits: 0, from: 0 }]));
     let looks = 0;
     // BOTH CURTAIN STATES. The cloth only exists as a surface when it is down -- with the window open a
@@ -128,8 +128,12 @@ try {
       o.setCurtain(closed);
       for (const [x, z] of spots) {
         o.walker.x = x; o.walker.z = z;
+        // THE PITCH FLOOR IS HUMANS, NOT THE HORIZON. A −0.45 rad floor (26° down) cannot name anything
+        // under knee height at two metres: the mat, the futon, the squat pan, the low table and the stool all
+        // measure zero from a standing sweep that never looks at its own feet. A person pitches their head
+        // past −70° routinely; the sweep now does too. The floor stays 20 rays of ~36 000.
         for (let yaw = 0; yaw < 6.2832; yaw += 0.10) {
-          for (let pitch = -0.45; pitch <= 0.46; pitch += 0.10) {
+          for (let pitch = -1.25; pitch <= 0.46; pitch += 0.10) {
             o.walker.yaw = yaw; o.walker.pitch = pitch;
             looks++;
             const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
@@ -176,8 +180,11 @@ try {
       fail(`parsed ${rows.length} prop boxes but the table declares ${declared} -- the intersection test would ` +
         `run over a subset and still pass, which is the failure this clause exists to prevent`);
     }
-    // the two arrangements the room intends: a lamp on a desk, and a mat under one
-    const INTENDED = new Set(["desk|fuse-box", "desk|lamp", "desk|mat", "desk|stool", "desk|shelf", "desk|crate"]);
+    // the arrangements the room intends: the pillow lying on the futon, and -- since the 2026-12-08 machiya
+    // redesign -- nothing else: every other resting object in this room stands tangent, by the PROP_TABLE's
+    // own convention (the visor lies ON the table with a 2 mm gap, the pillow is tangent on the futon's top).
+    // Keys are compared SORTED ("bed|pillow"), so the order written here is the sorted order.
+    const INTENDED = new Set(["bed|pillow"]);
     let overlaps = 0;
     for (let i = 0; i < rows.length; i++) {
       for (let j = i + 1; j < rows.length; j++) {
@@ -197,7 +204,7 @@ try {
           `boxes through each other from every angle that can see it`);
       }
     }
-    if (overlaps === 0) ok(`no two props intersect (${rows.length} boxes; the lamp stands on the desk and the mat lies under it, as arranged)`);
+    if (overlaps === 0) ok(`no two props intersect (${rows.length} boxes; the pillow lies on the futon tangent, as arranged)`);
   }
 
   for (const id of addressable) {

@@ -365,9 +365,13 @@ try {
     o.setThermostat(k.ac_setpoint_default_k());
     // Look at the condenser from the nearest standing spot that can see it: aim the camera at the box's
     // centre from a grid of positions and take the first the picker agrees about.
-    const C = [2.45, 1.175, -3.70];
+    // 2026-12-08, disclosed: the sweep grid lived in the pre-rescale room's coordinates (x to 2.4, z to
+    // -3.4 -- outside the 2.86 x 3.82 m kyo-ma that replaced it, and behind its wall, so the pick found
+    // nothing). Rebased inside the room near the glass; the condenser hangs at the same place it always
+    // has, seen through the same aperture.
+    const C = [0.72, 1.175, -2.01];
     let spot = null;
-    for (let z = -3.4; z <= -2.0 && !spot; z += 0.2) for (let x = 1.0; x <= 2.4 && !spot; x += 0.2) {
+    for (let z = -1.7; z <= 1.2 && !spot; z += 0.2) for (let x = -1.2; x <= 1.2 && !spot; x += 0.2) {
       w.x = x; w.z = z;
       w.yaw = Math.atan2(C[0] - x, C[2] - z);
       w.pitch = Math.atan2(C[1] - 1.62, Math.hypot(C[0] - x, C[2] - z));

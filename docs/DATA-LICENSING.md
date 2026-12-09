@@ -211,3 +211,31 @@ plausible falsehood, which is the one thing the project forbids.
 So the loop survives, and it is better: **you do not beat Gaia on Gaia's stars — you go where Gaia cannot
 see, and you measure what parallax alone cannot tell you.** The player still starts with uncertainty and
 still collapses it with instruments; the instruments are just pointed at the right problem.
+
+---
+
+## 5. World-revision packs are releases, not patches
+
+The world keeps being re-measured (`SCALE.md` §5a, `DECISIONS.md` D11) — deep space on mission cadence,
+Earth on an as-measured train. Every one of those updates is a *release* under this document, and the
+release path is the same gate this file already defines, re-run per revision; there is no "just live data"
+firehose and never will be:
+
+1. **Per-file manifest, per revision.** Each pack ships with (body, region, band, source mission, product
+   id, version, hash) entries, exactly as §3.1 requires, and this document's tables are the first stop,
+   not the last: NASA/USGS products cite mission and product ids in the manifest (patch notes cite papers);
+   ESA/JAXA/CNSA products get their rights re-read per pack, and attribution lands in-game (`R7` in
+   `check-classes.mjs` holds this true).
+2. **The class gate re-runs per revision.** A pack containing a GATED row is refused present, whatever
+   the mission was; an OPEN-bytes pack still carries attribution; indemnity remains an ephemeris-only
+   question (`R8`), untouched by surface revisions.
+3. **No photographic source, ever.** Earth's settlement fabric ships as per-district statistical priors
+   (street graph, height/roof/materials distributions) re-derived from open data, with **no reference
+   photograph in the provenance chain**. OSM-derived footprints carry the ODbL's share-alike obligation —
+   settled per revision, displayed in the manifest, never assumed.
+4. **Pinned saves never see a revision.** A Life is born pinned to a revision (§4 above); an update
+   cannot touch it, and a taken-down region never propagates into an already-pinned Life. This is what
+   makes the "takedown protocol" for an iconic district a content-pack change rather than a support
+   ticket.
+5. **What is still unmeasured is named in the release note.** Every revision's wire footer lists what is
+   *not* measured (`"Det Kappa: still unmeasured"`). A revision that claims completeness has failed review.

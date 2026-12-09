@@ -18,11 +18,12 @@ Read in this order. Each link says what the document is *for* and what it is aut
 | 9 | [`CREDIBILITY.md`](CREDIBILITY.md) | How the claims get earned: the rung ladder, the V&V suite with tolerances, the export bridge, Proof-of-Flight, HIL, the honest limits. | Claims and evidence. |
 | 10 | [`DATA-LICENSING.md`](DATA-LICENSING.md) | Which public datasets may ship in a commercial build, which may not, the per-file manifest, the two CI gates, and why catalogue uncertainty is a game mechanic. | **Data rights — a shipping gate.** |
 | 11 | [`CLASSES.md`](CLASSES.md) | The class-certification gate: `OPEN`/`GATED`, `src/classes.json`, and `check-classes.mjs` failing in both directions. | **What the kernel may contain at all.** |
-| 12 | [`SCALE.md`](SCALE.md) | Reach and frames: the four meanings of "1:1", the precision-vs-catalogue-error arithmetic, the frame ladder, tiles, and the L0/L1/L2 surface bands. | **Distance, catalogue streaming, surface fidelity.** |
+| 12 | [`SCALE.md`](SCALE.md) | Reach and frames: the four meanings of "1:1", the precision-vs-catalogue-error arithmetic, the frame ladder, tiles, the L0/L1/L2 surface bands, and the world-revision programme (§5a): the universe that keeps being corrected. | **Distance, catalogue streaming, surface fidelity, world revisions.** |
 | 13 | [`INTERACTION.md`](INTERACTION.md) | Law 9, *nothing drawn is inert*: the interaction chain, the six gestures, the scale table, the affordability argument, and the scene manifest. | **What is player-addressable.** |
 | 14 | [`LIFE.md`](LIFE.md) | One universe, many lives: what a save is, epoch pinning, the shareability rule, and per-life Esse. | **The shape of a saved game.** |
 | 15 | [`BUILD-PLAN.md`](BUILD-PLAN.md) | How the work is actually done: the three layers, the toolchain, the build→instrument→measure→correct loop, what "Block 1 done" means as five measurable claims, and the risks specific to the way we build. | **Process.** |
 | 16 | [`DETERMINISM.md`](DETERMINISM.md) | The six determinism rules and how CI enforces each; the golden hash; and the **CI-as-compiler** loop that exists because the dev sandbox has a different toolchain. | **Correctness of replay + how Rust gets built.** |
+| 17 | [`REFERENCE-B.md`](REFERENCE-B.md) | The runbook for the reference phone (Kirin 710 / Mali-G51): device preparation, the instrument order, the exact run, and how numbers get recorded — including what it cannot produce (a per-frame measurement without a GPU timer). | **How Reference B evidence is made.** |
 
 ## Which document wins
 

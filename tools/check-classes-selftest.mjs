@@ -17,6 +17,9 @@
  *   5. a record with no classifier, or classifier "team"     → R1
  *   6. an `implements` path that does not exist              → R4
  *   7. a stale generated table in the document                → R5
+ *   8. an OPEN present record whose terms are needs-authorisation → R6
+ *   9. a record whose attribution is missing                  → R7
+ *  10. a yes-with-indemnity verdict with no indemnity in the notes → R8
  *
  * Case 3 and case 4 are the pair that matters: a checker that only ever complains about *missing*
  * things would happily let an unvetted dataset in, which is the failure the user's Day-1 requirement is
@@ -144,6 +147,23 @@ expect("classifier is 'the team'", "R1", (l) => {
 
 expect("an implements path that does not exist", "R4", (l) => {
   l.records.find((r) => r.id === "body-constants").implements.push("crates/helicity-astro/src/imaginary.rs");
+});
+
+expect("an OPEN present record with unread terms", "R6", (l) => {
+  // body-constants is present and OPEN with commercial_ok yes; downgrading the verdict without touching
+  // anything else must fail, and nothing else may: the record keeps its promise, its path and its author.
+  l.records.find((r) => r.id === "body-constants").commercial_ok = "needs-authorisation";
+});
+
+expect("a record whose attribution is missing", "R7", (l) => {
+  delete l.records.find((r) => r.id === "thermo-cea").attribution;
+});
+
+expect("a yes-with-indemnity verdict with no indemnity named", "R8", (l) => {
+  // body-constants reads "yes" today; flipping it to yes-with-indemnity without naming the indemnity
+  // in notes is the decoration case the rule exists for.
+  const r = l.records.find((x) => x.id === "body-constants");
+  r.commercial_ok = "yes-with-indemnity";
 });
 
 expect(

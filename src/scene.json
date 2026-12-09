@@ -1,746 +1,562 @@
 {
- "schema": 1,
- "scene": "room",
- "doc": "docs/INTERACTION.md \u2014 law 9, nothing drawn is inert. Read by tools/check-scene.mjs, which parses the shader's id ladder out of web/index.html and fails in both directions. A `passive` entry is an explicit model decision with a named reason; it is not the absence of a decision.",
- "objects": [
-  {
-   "id": "floor",
-   "drawn_by": "shader:id-1",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "a surface the body stands on; contact mechanics are not modelled yet, so walking is not addressable",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "walls",
-   "drawn_by": "shader:id-2",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "the window wall carries the aperture, which is addressable through the curtain; the other walls have no verb until the room has objects on them",
-   "laws": [
-    "graphics/analytical-surface",
-    "thermal-network/convective-loss"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "ceiling",
-   "drawn_by": "shader:id-3",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "no verb; the ceiling matters only as a radiating surface in the zone balance",
-   "laws": [
-    "graphics/analytical-surface",
-    "thermal-network/convective-loss"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "outside-ground",
-   "drawn_by": "shader:id-4",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "seen through the aperture and never reached; the ground beyond is the depth cue, not a place yet",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "ac-condenser",
-   "drawn_by": "shader:id-5",
-   "state": [
-    "setpoint-k",
-    "running",
-    "draw-w",
-    "capacity-w",
-    "part-load"
-   ],
-   "affordances": [
-    "set"
-   ],
-   "gesture": "the-tap",
-   "affordance_note": "THE DIAL, THROUGH THE GLASS. The unit hangs on the OUTSIDE face of the window wall, so a hand reaches it through the aperture: the tap steps the setpoint one degree COLDER and wraps to the warm end at the bottom of its travel (16..30 C, the range the kernel's own `commanded_to` accepts). It is a real closed loop, not a label: the setpoint changes the evaporating temperature inside `VapourCompression::commanded_to`, so the load the room sees, the draw on the meter and the machine's own capacity all move together -- 506 W at 30 C up to 1038 W at 16 C, with capacity falling 4493 -> 2743 W as the evaporator gets colder, which is why the part-load bars read higher and higher. Nothing in the page invents any of those four numbers; they are four kernel exports. The unit is placed at 1.62..2.22 x 0.90..1.45 m, straddling the right jamb so it is in the frame from anywhere that corner of the glass can be seen -- measured by sweeping every standing position and every ray through the hole, after the first placement (2.15..2.75, entirely outboard of the jamb) was named in 5 of 20160 views and failed the reach floor.",
-   "laws": [
-    "thermal-network/vapour-compression",
-    "dc-bus/load"
-   ],
-   "consequence": [
-    "zone-temperature",
-    "ac-draw",
-    "bus-load"
-   ],
-   "replayable": false,
-   "position": {
-    "centre": [
-     1.92,
-     1.175,
-     -3.7
-    ],
-    "half": [
-     0.3,
-     0.275,
-     0.1
-    ],
-    "frame": "room, metres"
-   },
-   "refuses": [
-    "set-outside-16-30"
-   ]
-  },
-  {
-   "id": "street-ground",
-   "drawn_by": "shader:id-16",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "gesture": null,
-   "passive": "the verge, the road between the kerbs and the far pavement: three bands of ONE plane, whose boundaries are the kernel's own dimensions (street_verge_m, street_road_w_m, street_frontage_m). Nothing here moves or is addressable -- it is ground -- and it is an entry rather than bare shader code because the shader can emit its id, and a drawn id with no entry is decoration. The road's WIDTH is the one number on it that matters: 7 m kerb to kerb, derived with the verge and the pavement from one module, so the street cannot end up 12 m wide in front of 5.2 m houses.",
-   "laws": [
-    "graphics/analytical-surface",
-    "street/dimensions"
-   ],
-   "consequence": [
-    "street-extent"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "terrace",
-   "drawn_by": "shader:id-17",
-   "state": [
-    "surface",
-    "frontage-w",
-    "eaves-m",
-    "ridge-m"
-   ],
-   "affordances": [],
-   "gesture": null,
-   "passive": "the terrace across the street: six frontages of 5.4 m, eaves at 5.2 m, a 35 degree pitch to a ridge at 7.09 m, all from helicity_astro::street. It is drawn as a box up to the eaves and a second box up to the ridge, and the paint -- brick courses, punched windows at 1.9 m centres, a parapet course -- is the page's. The first two versions of this facade both read as grey glass for reasons that are now recorded in the shader: inverted tones below the sill (invisible from inside the room) and a window grid in unit coordinates rather than metres (a curtain wall). Its distance is the composition: at 12 m the terrace filled the whole aperture and the window came back as a wall with windows on it.",
-   "laws": [
-    "graphics/analytical-surface",
-    "street/dimensions",
-    "street/catenary"
-   ],
-   "consequence": [
-    "street-extent"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "street-poles",
-   "drawn_by": "shader:id-18",
-   "state": [
-    "span-m",
-    "height-m"
-   ],
-   "affordances": [],
-   "gesture": null,
-   "passive": "the distribution poles along the near verge: 7 m tall, 40 m apart, half a span off the window's centre line. That offset is a composition fact rather than a surveying one and the kernel's comment says so: on multiples of the span a pole stood 4 m outside the window at the exact bearing the player looks out along and cut the view in two. The 40 m span itself is AUTHORED, not derived, because a span is set by a conductor's allowable tension and this project models no conductor.",
-   "laws": [
-    "street/dimensions"
-   ],
-   "consequence": [
-    "street-extent"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "street-wire",
-   "drawn_by": "shader:id-19",
-   "state": [
-    "height-m-above-road",
-    "sag-m"
-   ],
-   "affordances": [],
-   "gesture": null,
-   "passive": "the wire between the poles: a catenary, y = a*cosh(x/a), solved in closed form in helicity_astro::street from the span and the sag, and sampled at eight points per span for the shader to interpolate. The sag is not a taste value -- it is the difference between the attachment height (6.4 m) and the clearance the line must hold over the road (5.5 m), so the wire is as slack as a line built to that clearance is. A parabola through the same three points misses it by 0.13 mm at this span, which is recorded in the test rather than claimed as a visible difference: the reason to use the catenary is that it is correct.",
-   "laws": [
-    "street/catenary"
-   ],
-   "consequence": [
-    "street-extent"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "terrace-roof",
-   "drawn_by": "shader:id-20",
-   "state": [
-    "surface",
-    "pitch"
-   ],
-   "affordances": [],
-   "gesture": null,
-   "passive": "the tiled roof above the eaves, to the ridge: the pitch the kernel derives (35 degrees, rise over run 0.700), painted in courses whose spacing is computed from that pitch rather than chosen to look busy. It is a separate id from the facade because a ray that hits the roof has hit a different surface at a different angle, and because the roof is the top edge of the world in this window: above it is sky, and the gate measures that boundary.",
-   "laws": [
-    "graphics/analytical-surface",
-    "street/dimensions"
-   ],
-   "consequence": [
-    "street-extent"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "orbiting-body",
-   "drawn_by": "shader:id-6",
-   "state": [
-    "orbit-state",
-    "pass",
-    "receive"
-   ],
-   "affordances": [],
-   "passive": "observable only: the kernel predicts its pass and light-time arrival and the page reads those; the room has no pointer that can pick it, so observation is an instrument reading rather than an interaction",
-   "laws": [
-    "astro/propagate",
-    "astro/passes",
-    "astro/lighttime"
-   ],
-   "consequence": [
-    "debrief-pass",
-    "comms-arrival"
-   ],
-   "replayable": true
-  },
-  {
-   "id": "sky",
-   "drawn_by": "shader:id-0",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "the sky through the opening: a gradient from a pale horizon to a deep zenith, with the cloud deck painted above it and, when it is up, the orbiting body crossing. It is the largest thing the room can see and the only one a hand can never reach",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "back-wall",
-   "drawn_by": "shader:id-7",
-   "state": [
-    "surface"
-   ],
-   "affordances": [],
-   "passive": "the wall at your back, lath and plaster, flat and never in the sun; it exists as its own surface so the shader's span sweep can tell it from the window wall -- the picker names it 'walls', and a hand on it reads the room-copy of the same sentence",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "curtain",
-   "drawn_by": "shader:id-8",
-   "state": [
-    "open",
-    "closed"
-   ],
-   "affordances": [
-    "draw"
-   ],
-   "gesture": "the-fill",
-   "laws": [
-    "thermal-network/solar-gain"
-   ],
-   "consequence": [
-    "zone-temperature",
-    "ac-draw",
-    "m-curtain"
-   ],
-   "refuses": [
-    "draw-while-torn"
-   ],
-   "replayable": true,
-   "addressed_by_hand": true
-  },
-  {
-   "id": "orbit-path",
-   "drawn_by": "shader:id-9",
-   "state": [
-    "trail"
-   ],
-   "affordances": [],
-   "passive": "a drawing of the body's past path; it has no state of its own beyond the kernel's trajectory",
-   "laws": [
-    "astro/propagate"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "rocket",
-   "drawn_by": "shader:id-10",
-   "state": [
-    "position",
-    "mass",
-    "thrust"
-   ],
-   "affordances": [
-    "launch",
-    "throttle",
-    "gimbal"
-   ],
-   "gesture": "the-crank",
-   "laws": [
-    "rocket/equation",
-    "astro/propagate"
-   ],
-   "consequence": [
-    "apogee",
-    "downrange",
-    "mission-score"
-   ],
-   "refuses": [
-    "launch-without-fill",
-    "launch-with-dry-tank"
-   ],
-   "replayable": true,
-   "addressed_by_hand": true,
-   "in_room": false,
-   "addressed_by": "dom",
-   "debt": "its launch is <button id=\"rocket-launch\">, so the craft is visible and cannot be touched: the verb exists, the reach does not. Recorded rather than fixed here because the rocket's verbs are a session's worth of design, not a click"
-  },
-  {
-   "id": "ghost-path",
-   "drawn_by": "shader:id-11",
-   "state": [
-    "trail"
-   ],
-   "affordances": [],
-   "passive": "the counterfactual trail, drawn in China-marker yellow; derived from the kernel's ghost trajectory",
-   "laws": [
-    "ghost/counterfactual"
-   ],
-   "replayable": true
-  },
-  {
-   "id": "ghost-rocket",
-   "drawn_by": "shader:id-12",
-   "state": [
-    "position"
-   ],
-   "affordances": [],
-   "passive": "the counterfactual craft at the same clock time as the real one; read-only by design, because changing it would change the counterfactual being compared",
-   "laws": [
-    "ghost/counterfactual"
-   ],
-   "replayable": true
-  },
-  {
-   "id": "desk",
-   "drawn_by": "shader:id-13",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a fixed surface the lamp stands on and the sun patch crosses. It stays passive on purpose: its verbs (put something down, take something up) are inventory verbs, and the room has nothing to put down yet. INTERACTION.md \u00a77 made it the first object to pick, and picking now works -- the verb is what is missing, not the reach",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "fuse-box",
-   "drawn_by": "shader:id-14",
-   "state": [
-    "breaker-count",
-    "breakers-thrown"
-   ],
-   "affordances": [
-    "throw"
-   ],
-   "gesture": "the-crank",
-   "laws": [
-    "thermal-network/vapour-compression"
-   ],
-   "consequence": [
-    "bus-load-display",
-    "part-load"
-   ],
-   "replayable": true,
-   "refuses": [
-    "throw-past-five"
-   ],
-   "addressed_by_hand": true
-  },
-  {
-   "id": "lamp",
-   "drawn_by": "shader:id-15",
-   "state": [
-    "lit"
-   ],
-   "affordances": [
-    "switch"
-   ],
-   "laws": [
-    "thermal-network/solar-gain"
-   ],
-   "consequence": [
-    "lamp-brightness"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "visor",
-   "drawn_by": "shader:id-27",
-   "state": [
-    "position"
-   ],
-   "affordances": [
-    "flip"
-   ],
-   "laws": [
-    "visor/two-visors"
-   ],
-   "consequence": [
-    "visor-mode (kernel's visor_mode: annotated down, raw up)"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "clipboard",
-   "drawn_by": "shader:id-28",
-   "state": [
-    "read"
-   ],
-   "affordances": [
-    "read"
-   ],
-   "laws": [
-    "clipboard/input-log"
-   ],
-   "consequence": [
-    "the validator's line, struck in grease on the paper the player holds"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "bench",
-   "drawn_by": "shader:id-29",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "the firing bench. Its verbs are its instruments': the dials, the gauges, the wheel, the keys. The cabinet is the room the test stand lives in, not a control",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "vapour-gauge",
-   "drawn_by": "shader:id-30",
-   "state": [
-    "mark",
-    "actual"
-   ],
-   "affordances": [
-    "mark"
-   ],
-   "laws": [
-    "pad/loop-of-consequence"
-   ],
-   "consequence": [
-    "the grease hand on the glass; the divergence the ghost twin measures"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "pressure-gauge",
-   "drawn_by": "shader:id-31",
-   "state": [
-    "mark",
-    "actual"
-   ],
-   "affordances": [
-    "mark"
-   ],
-   "laws": [
-    "pad/loop-of-consequence"
-   ],
-   "consequence": [
-    "the grease hand on the pressure glass; the fire's second divergence"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "chill-dial",
-   "drawn_by": "shader:id-32",
-   "state": [
-    "detent"
-   ],
-   "affordances": [
-    "set"
-   ],
-   "laws": [
-    "pad/input-log"
-   ],
-   "consequence": [
-    "chill seconds in the kernel's fill; the failure or survival the pad decides"
-   ],
-   "replayable": true,
-   "gesture": "the-crank",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "purge-dial",
-   "drawn_by": "shader:id-33",
-   "state": [
-    "detent"
-   ],
-   "affordances": [
-    "set"
-   ],
-   "laws": [
-    "pad/input-log"
-   ],
-   "consequence": [
-    "purge cycles in the kernel's fill"
-   ],
-   "replayable": true,
-   "gesture": "the-crank",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "vapour-crank",
-   "drawn_by": "shader:id-34",
-   "state": [
-    "detent"
-   ],
-   "affordances": [
-    "set"
-   ],
-   "laws": [
-    "pad/loop-of-consequence"
-   ],
-   "consequence": [
-    "the vapour grease hand; where the player says the needle will settle"
-   ],
-   "replayable": true,
-   "gesture": "the-crank",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "pressure-crank",
-   "drawn_by": "shader:id-35",
-   "state": [
-    "detent"
-   ],
-   "affordances": [
-    "set"
-   ],
-   "laws": [
-    "pad/loop-of-consequence"
-   ],
-   "consequence": [
-    "the pressure grease hand"
-   ],
-   "replayable": true,
-   "gesture": "the-crank",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "fill-valve",
-   "drawn_by": "shader:id-36",
-   "state": [
-    "filled"
-   ],
-   "affordances": [
-    "fill"
-   ],
-   "laws": [
-    "pad/cryo-network"
-   ],
-   "consequence": [
-    "the kernel's fill verdict; a wreck if the dials were wrong"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "fire-key",
-   "drawn_by": "shader:id-37",
-   "state": [
-    "lit"
-   ],
-   "affordances": [
-    "fire"
-   ],
-   "laws": [
-    "pad/static-fire"
-   ],
-   "consequence": [
-    "the kernel's fire verdict; the divergence between grease and steel"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "checklist-key",
-   "drawn_by": "shader:id-38",
-   "state": [
-    "home"
-   ],
-   "affordances": [
-    "reset"
-   ],
-   "laws": [
-    "pad/input-log"
-   ],
-   "consequence": [
-    "both dials to the checklist's own numbers; the productive failure, one touch away"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "akashi-pull",
-   "drawn_by": "shader:id-39",
-   "state": [
-    "filed"
-   ],
-   "affordances": [
-    "export"
-   ],
-   "laws": [
-    "akashi/artifact"
-   ],
-   "consequence": [
-    "a self-contained Akashi entry, filed as a download"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "test-article",
-   "drawn_by": "shader:id-40",
-   "state": [
-    "charred"
-   ],
-   "affordances": [
-    "examine"
-   ],
-   "laws": [
-    "pad/wreck-stand"
-   ],
-   "consequence": [
-    "the wreck's record, cycled and debriefed"
-   ],
-   "replayable": true,
-   "gesture": "the-tap",
-   "addressed_by_hand": true
-  },
-  {
-   "id": "shelf",
-   "drawn_by": "shader:id-21",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a low shelf along the left wall, three boards with things standing on them. It is the object that puts a height between the floor and the eye in a room that had only one, and it is passive because its verb is inventory's -- there is nothing to take down yet",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "stool",
-   "drawn_by": "shader:id-22",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a stool pushed back from the desk and turned, as somebody left it. Passive for now: sitting is a verb this room does not have, and a stool that cannot be sat on is still the thing that says the desk is used",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "mat",
-   "drawn_by": "shader:id-23",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a woven mat in front of the desk, where a foot lands. It is the cheapest thing in the room to draw and it does more for the floor than anything of its size, because a mat is a mark of where a person stands",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "plant",
-   "drawn_by": "shader:id-24",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a potted plant to the right of the window, in the light the beam crosses. It is here because every lived-in room has one and because it is the only object whose height crosses the window's sill line, so it reads against the daylight rather than against the wall; it was moved out of the corner, which is where the window's fill does not reach and the plant read as the plaster behind it",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "coat",
-   "drawn_by": "shader:id-25",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a coat on a hook beside the aperture, at shoulder height. Passive: wearing it is outside this room's verbs. It is a person's absence drawn as an object, which is the whole point of furniture in a room this small",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  },
-  {
-   "id": "crate",
-   "drawn_by": "shader:id-26",
-   "state": [
-    "position",
-    "extent"
-   ],
-   "affordances": [],
-   "passive": "a crate along the left wall, boards and a batten. It is the room's one heavy object and it sits where a workshop puts one -- out of the light, out of the walk, against the wall a person would stack against",
-   "laws": [
-    "graphics/analytical-surface"
-   ],
-   "replayable": false
-  }
- ]
+  "schema": 1,
+  "scene": "room",
+  "doc": "docs/INTERACTION.md — law 9, nothing drawn is inert. Read by tools/check-scene.mjs, which parses the shader's id ladder out of web/index.html and fails in both directions. A `passive` entry is an explicit model decision with a named reason; it is not the absence of a decision.",
+  "objects": [
+    {
+      "id": "floor",
+      "drawn_by": "shader:id-1",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a surface the body stands on; contact mechanics are not modelled yet, so walking is not addressable",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "walls",
+      "drawn_by": "shader:id-2",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the window wall carries the aperture, which is addressable through the curtain; the other walls have no verb until the room has objects on them",
+      "laws": [
+        "graphics/analytical-surface",
+        "thermal-network/convective-loss"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "ceiling",
+      "drawn_by": "shader:id-3",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "no verb; the ceiling matters only as a radiating surface in the zone balance",
+      "laws": [
+        "graphics/analytical-surface",
+        "thermal-network/convective-loss"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "outside-ground",
+      "drawn_by": "shader:id-4",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "seen through the aperture and never reached; the ground beyond is the depth cue, not a place yet",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "ac-condenser",
+      "drawn_by": "shader:id-5",
+      "state": [
+        "setpoint-k",
+        "running",
+        "draw-w",
+        "capacity-w",
+        "part-load"
+      ],
+      "affordances": [
+        "set"
+      ],
+      "gesture": "the-tap",
+      "affordance_note": "THE DIAL, THROUGH THE GLASS. The unit hangs on the OUTSIDE face of the window wall, so a hand reaches it through the aperture: the tap steps the setpoint one degree COLDER and wraps to the warm end at the bottom of its travel (16..30 C, the range the kernel's own `commanded_to` accepts). It is a real closed loop, not a label: the setpoint changes the evaporating temperature inside `VapourCompression::commanded_to`, so the load the room sees, the draw on the meter and the machine's own capacity all move together -- 506 W at 30 C up to 1038 W at 16 C, with capacity falling 4493 -> 2743 W as the evaporator gets colder, which is why the part-load bars read higher and higher. Nothing in the page invents any of those four numbers; they are four kernel exports. The unit is placed at 1.62..2.22 x 0.90..1.45 m, straddling the right jamb so it is in the frame from anywhere that corner of the glass can be seen -- measured by sweeping every standing position and every ray through the hole, after the first placement (2.15..2.75, entirely outboard of the jamb) was named in 5 of 20160 views and failed the reach floor.",
+      "laws": [
+        "thermal-network/vapour-compression",
+        "dc-bus/load"
+      ],
+      "consequence": [
+        "zone-temperature",
+        "ac-draw",
+        "bus-load"
+      ],
+      "replayable": false,
+      "position": {
+        "centre": [
+          1.92,
+          1.175,
+          -3.7
+        ],
+        "half": [
+          0.3,
+          0.275,
+          0.1
+        ],
+        "frame": "room, metres"
+      },
+      "refuses": [
+        "set-outside-16-30"
+      ]
+    },
+    {
+      "id": "street-ground",
+      "drawn_by": "shader:id-16",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "gesture": null,
+      "passive": "the verge, the road between the kerbs and the far pavement: three bands of ONE plane, whose boundaries are the kernel's own dimensions (street_verge_m, street_road_w_m, street_frontage_m). Nothing here moves or is addressable -- it is ground -- and it is an entry rather than bare shader code because the shader can emit its id, and a drawn id with no entry is decoration. The road's WIDTH is the one number on it that matters: 7 m kerb to kerb, derived with the verge and the pavement from one module, so the street cannot end up 12 m wide in front of 5.2 m houses.",
+      "laws": [
+        "graphics/analytical-surface",
+        "street/dimensions"
+      ],
+      "consequence": [
+        "street-extent"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "terrace",
+      "drawn_by": "shader:id-17",
+      "state": [
+        "surface",
+        "frontage-w",
+        "eaves-m",
+        "ridge-m"
+      ],
+      "affordances": [],
+      "gesture": null,
+      "passive": "the terrace across the street: six frontages of 5.4 m, eaves at 5.2 m, a 35 degree pitch to a ridge at 7.09 m, all from helicity_astro::street. It is drawn as a box up to the eaves and a second box up to the ridge, and the paint -- brick courses, punched windows at 1.9 m centres, a parapet course -- is the page's. The first two versions of this facade both read as grey glass for reasons that are now recorded in the shader: inverted tones below the sill (invisible from inside the room) and a window grid in unit coordinates rather than metres (a curtain wall). Its distance is the composition: at 12 m the terrace filled the whole aperture and the window came back as a wall with windows on it.",
+      "laws": [
+        "graphics/analytical-surface",
+        "street/dimensions",
+        "street/catenary"
+      ],
+      "consequence": [
+        "street-extent"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "street-poles",
+      "drawn_by": "shader:id-18",
+      "state": [
+        "span-m",
+        "height-m"
+      ],
+      "affordances": [],
+      "gesture": null,
+      "passive": "the distribution poles along the near verge: 7 m tall, 40 m apart, half a span off the window's centre line. That offset is a composition fact rather than a surveying one and the kernel's comment says so: on multiples of the span a pole stood 4 m outside the window at the exact bearing the player looks out along and cut the view in two. The 40 m span itself is AUTHORED, not derived, because a span is set by a conductor's allowable tension and this project models no conductor.",
+      "laws": [
+        "street/dimensions"
+      ],
+      "consequence": [
+        "street-extent"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "street-wire",
+      "drawn_by": "shader:id-19",
+      "state": [
+        "height-m-above-road",
+        "sag-m"
+      ],
+      "affordances": [],
+      "gesture": null,
+      "passive": "the wire between the poles: a catenary, y = a*cosh(x/a), solved in closed form in helicity_astro::street from the span and the sag, and sampled at eight points per span for the shader to interpolate. The sag is not a taste value -- it is the difference between the attachment height (6.4 m) and the clearance the line must hold over the road (5.5 m), so the wire is as slack as a line built to that clearance is. A parabola through the same three points misses it by 0.13 mm at this span, which is recorded in the test rather than claimed as a visible difference: the reason to use the catenary is that it is correct.",
+      "laws": [
+        "street/catenary"
+      ],
+      "consequence": [
+        "street-extent"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "terrace-roof",
+      "drawn_by": "shader:id-20",
+      "state": [
+        "surface",
+        "pitch"
+      ],
+      "affordances": [],
+      "gesture": null,
+      "passive": "the tiled roof above the eaves, to the ridge: the pitch the kernel derives (35 degrees, rise over run 0.700), painted in courses whose spacing is computed from that pitch rather than chosen to look busy. It is a separate id from the facade because a ray that hits the roof has hit a different surface at a different angle, and because the roof is the top edge of the world in this window: above it is sky, and the gate measures that boundary.",
+      "laws": [
+        "graphics/analytical-surface",
+        "street/dimensions"
+      ],
+      "consequence": [
+        "street-extent"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "orbiting-body",
+      "drawn_by": "shader:id-6",
+      "state": [
+        "orbit-state",
+        "pass",
+        "receive"
+      ],
+      "affordances": [],
+      "passive": "observable only: the kernel predicts its pass and light-time arrival and the page reads those; the room has no pointer that can pick it, so observation is an instrument reading rather than an interaction",
+      "laws": [
+        "astro/propagate",
+        "astro/passes",
+        "astro/lighttime"
+      ],
+      "consequence": [
+        "debrief-pass",
+        "comms-arrival"
+      ],
+      "replayable": true
+    },
+    {
+      "id": "sky",
+      "drawn_by": "shader:id-0",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the sky through the opening: a gradient from a pale horizon to a deep zenith, with the cloud deck painted above it and, when it is up, the orbiting body crossing. It is the largest thing the room can see and the only one a hand can never reach",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "back-wall",
+      "drawn_by": "shader:id-7",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the wall at your back, lath and plaster, flat and never in the sun; it exists as its own surface so the shader's span sweep can tell it from the window wall -- the picker names it 'walls', and a hand on it reads the room-copy of the same sentence",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "curtain",
+      "drawn_by": "shader:id-8",
+      "state": [
+        "open",
+        "closed"
+      ],
+      "affordances": [
+        "draw"
+      ],
+      "gesture": "the-fill",
+      "laws": [
+        "thermal-network/solar-gain"
+      ],
+      "consequence": [
+        "zone-temperature",
+        "ac-draw",
+        "m-curtain"
+      ],
+      "refuses": [
+        "draw-while-torn"
+      ],
+      "replayable": true,
+      "addressed_by_hand": true
+    },
+    {
+      "id": "sudare",
+      "drawn_by": "shader:id-48",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the reed blind hung over the top of the glazing, the machiya window’s own covering; it fixes where the light enters and it has no verb -- pulling it is what the cloth is for, and the cloth already owns that verb",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "orbit-path",
+      "drawn_by": "shader:id-9",
+      "state": [
+        "trail"
+      ],
+      "affordances": [],
+      "passive": "a drawing of the body's past path; it has no state of its own beyond the kernel's trajectory",
+      "laws": [
+        "astro/propagate"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "rocket",
+      "drawn_by": "shader:id-10",
+      "state": [
+        "position",
+        "mass",
+        "thrust"
+      ],
+      "affordances": [
+        "launch",
+        "throttle",
+        "gimbal"
+      ],
+      "gesture": "the-crank",
+      "laws": [
+        "rocket/equation",
+        "astro/propagate"
+      ],
+      "consequence": [
+        "apogee",
+        "downrange",
+        "mission-score"
+      ],
+      "refuses": [
+        "launch-without-fill",
+        "launch-with-dry-tank"
+      ],
+      "replayable": true,
+      "addressed_by_hand": true,
+      "in_room": false,
+      "addressed_by": "dom",
+      "debt": "its launch is <button id=\"rocket-launch\">, so the craft is visible and cannot be touched: the verb exists, the reach does not. Recorded rather than fixed here because the rocket's verbs are a session's worth of design, not a click"
+    },
+    {
+      "id": "ghost-path",
+      "drawn_by": "shader:id-11",
+      "state": [
+        "trail"
+      ],
+      "affordances": [],
+      "passive": "the counterfactual trail, drawn in China-marker yellow; derived from the kernel's ghost trajectory",
+      "laws": [
+        "ghost/counterfactual"
+      ],
+      "replayable": true
+    },
+    {
+      "id": "ghost-rocket",
+      "drawn_by": "shader:id-12",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "passive": "the counterfactual craft at the same clock time as the real one; read-only by design, because changing it would change the counterfactual being compared",
+      "laws": [
+        "ghost/counterfactual"
+      ],
+      "replayable": true
+    },
+    {
+      "id": "fuse-box",
+      "drawn_by": "shader:id-14",
+      "state": [
+        "breaker-count",
+        "breakers-thrown"
+      ],
+      "affordances": [
+        "throw"
+      ],
+      "gesture": "the-crank",
+      "laws": [
+        "thermal-network/vapour-compression"
+      ],
+      "consequence": [
+        "bus-load-display",
+        "part-load"
+      ],
+      "replayable": true,
+      "refuses": [
+        "throw-past-five"
+      ],
+      "addressed_by_hand": true
+    },
+    {
+      "id": "lamp",
+      "drawn_by": "shader:id-15",
+      "state": [
+        "lit"
+      ],
+      "affordances": [
+        "switch"
+      ],
+      "laws": [
+        "thermal-network/solar-gain"
+      ],
+      "consequence": [
+        "lamp-brightness"
+      ],
+      "replayable": true,
+      "gesture": "the-tap",
+      "addressed_by_hand": true
+    },
+    {
+      "id": "visor",
+      "drawn_by": "shader:id-27",
+      "state": [
+        "position"
+      ],
+      "affordances": [
+        "flip"
+      ],
+      "laws": [
+        "visor/two-visors"
+      ],
+      "consequence": [
+        "visor-mode (kernel's visor_mode: annotated down, raw up)"
+      ],
+      "replayable": true,
+      "gesture": "the-tap",
+      "addressed_by_hand": true
+    },
+    {
+      "id": "bed",
+      "drawn_by": "shader:id-41",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a futon and pillow on the floor in a rented second-floor room; sleeping and making-the-bed are not in the interaction set, so there is no verb to model and no state to keep -- it is passive because the manifest has no 'sleep', by the same rule that makes the shelf passive",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "pillow",
+      "drawn_by": "shader:id-42",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the pillow on the futon; the same reason the futon is passive -- no verb exists for it, and inventing a 'fluff' verb to make the object addressable would be a gesture nobody asked for",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "toilet",
+      "drawn_by": "shader:id-43",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a Japanese squat pan in the left-hand nook; no plumbing, water or waste model exists in this room's kernel yet, so the fixture has no state to keep and no verb to answer with -- it is the one object in the nook that is honest about having nothing to do",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "toilet-tank",
+      "drawn_by": "shader:id-44",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the high-level cistern above the pan; same absence as the pan -- the manifest models no water and no flush, so the tank is drawn, reachable and passive, and says so instead of pretending to a verb",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "partition",
+      "drawn_by": "shader:id-45",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the machiya's screen wall between the living area and the wash nook; it occludes, it is plaster and timber, and it carries a room's thermal mass -- but it has no verb and no state of its own, and a wall fragment is not secretly a door",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "low-table",
+      "drawn_by": "shader:id-46",
+      "state": [
+        "position",
+        "extent"
+      ],
+      "affordances": [],
+      "passive": "the low table under the window, chabudai-low, hardwood with a rush-brown edge band; it is passive because the interaction set has no 'eat' and no 'set the table', and a table with no verb and no state is furniture, not a prop with a secret",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "chair",
+      "drawn_by": "shader:id-47",
+      "state": [
+        "position",
+        "extent"
+      ],
+      "affordances": [],
+      "passive": "the chair at the low table, pulled out on the room side the way somebody left it; sitting is not in the interaction set, so it is passive for the same reason the stool is -- a chair nobody can sit in is still the chair the table is used with",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "bicycle",
+      "drawn_by": "shader:id-49",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a bicycle leaned against the far facade, at the ground floor's right end -- the one shape of movement in the street's still life, through the glass and out of the hand's reach; it has no verb and no state to keep, and it is drawn because the street is not finished until it looks like somebody's",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "laundry-rail",
+      "drawn_by": "shader:id-50",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the laundry rail under the eave across the street with washing hung out -- the white X against the dark boards that says the house is occupied; it has no verb, nothing in the interaction set is washing day, and it is drawn for the same reason the houses' windows are painted dark",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "potted-plant",
+      "drawn_by": "shader:id-51",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "a potted shrub on the shopfront's threshold across the road -- one of the few green things in a picture built of timber and tile; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "red-maple",
+      "drawn_by": "shader:id-52",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the red maple at the street's far end, late in its colour -- the one warm mass in the far field, where the photographs put it; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    }
+  ]
 }

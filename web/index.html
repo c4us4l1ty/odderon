@@ -128,6 +128,19 @@
   hr { border: 0; border-top: 1px solid #232a33; margin: 8px 0; }
   #note { margin-top: 8px; color: #59646f; font-size: 11px; line-height: 1.4; }
 
+  /* THE VISOR'S ID TAG. Recognition is the first affordance: a room full of anonymous shapes is a photograph,
+     not a place a person can act in -- measured 2026-12-08 in playtest, where the player could not name a
+     single thing in the room. The visor does what a §13 visor does in fiction: it names what the hand is on.
+     It is a CLASS FLIP AND A CSS TRANSITION, NOT A FRAME -- no shade is scheduled, the idle claim holds; and
+     it follows the cursor when the cursor is the pointer, or the crosshair when the eye is, because a tag
+     that names something other than what you are pointing at is a lie with a font. */
+  #focus {
+    position: fixed; z-index: 12; pointer-events: none; white-space: nowrap;
+    font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .07em;
+    color: #d8e6f2; background: rgba(10, 13, 17, .78); border: 1px solid rgba(110, 134, 160, .4);
+    border-radius: 4px; padding: 3px 9px; opacity: 0; transition: opacity .22s ease;
+  }
+  #focus.on { opacity: .94; }
   /* THE CROSSHAIR IS ONLY HONEST WHEN THE POINTER IS CAPTURED. With the cursor visible the player is aiming
      where the cursor is, and a dot in the middle of the screen would be a second, false centre. */
   body.locked { cursor: none; }
@@ -397,7 +410,7 @@
 
   <div class="sep"></div>
   <h2>the pad</h2>
-  <div class="muted" id="pad-intro">fill the line from the checklist. the first load is under-specified on purpose.</div>
+  <div class="muted" id="pad-intro">the pad bench is not in the room yet — the machiya wake does not carry it. the readouts are the last run’s, kept for when the bench stands again.</div>
 
   <div class="sep" style="margin:6px 0"></div>
   <h3>the clipboard</h3>
@@ -410,7 +423,7 @@
   <div class="sep" style="margin:6px 0"></div>
   <h3>the static fire</h3>
   <div class="muted" id="fire-intro">mark two gauges before the fire. one you'll be right about, one you won't.</div>
-  <div class="muted" id="fire-how">the marks are the grease on the two glasses; the red key on the panel runs the fire.</div>
+  <div class="muted" id="fire-how">when the firing panel returns, the marks are the grease on the two glasses; the red key on the panel runs the fire.</div>
   <div class="row"><span>fire verdict</span><span id="m-fire-verdict">—</span></div>
   <div class="row"><span>actual vapour</span><span id="m-fire-vapour">—</span></div>
   <div class="row"><span>actual pressure</span><span id="m-fire-pressure">—</span></div>
@@ -422,9 +435,9 @@
   <div class="sep" style="margin:6px 0"></div>
   <div class="row"><span>chill down (s)</span><span id="m-pad-chill">5</span></div>
   <div class="row"><span>purge cycles</span><span id="m-pad-bleeds">0</span></div>
-  <div class="muted" id="pad-how">the dials live on the firing panel against the far wall -- the chill and purge are their own cranks; the red wheel fills the line.</div>
+  <div class="muted" id="pad-how">when the firing panel returns (not in this room), the dials live on it — the chill and purge are their own cranks; the red wheel fills the line.</div>
   <div class="row"><span>grease mark (inlet vapour)</span><span id="m-pad-mark">—</span></div>
-  <div class="muted" id="mark-how">the marks are grease on the firing panel's two gauge glasses -- the tap inks or wipes, the two cranks set the hands.</div>
+  <div class="muted" id="mark-how">when the firing panel returns, the marks are grease on its two gauge glasses — the tap inks or wipes, the two cranks set the hands.</div>
   <div id="pad-ghost" class="muted"></div>
   <div class="row"><span>pump inlet vapour</span><span id="m-pad-frac">—</span></div>
   <div class="row"><span>residual heat</span><span id="m-pad-heat">—</span></div>
@@ -775,6 +788,7 @@
      attribute is a claim that goes stale the first time the panel is opened. -->
 <button id="toggle" type="button" aria-controls="hud" aria-expanded="false" aria-label="Open instrument">instrument</button>
 <div id="crosshair" aria-hidden="true"></div>
+<div id="focus" aria-hidden="true"></div>
 <!-- A LABELLED AFFORDANCE, not a hidden gesture. The first press on the canvas captures the pointer anyway,
      but a player who has not pressed yet has no way to know that. "click to start" is a sentence, not a
      hint you have to find. (No double hyphen in an HTML comment: the panel above is serialised as XML.) -->
@@ -864,6 +878,7 @@ uniform float uFrame;       // frame counter: decorrelates the grain so it reads
 uniform int   uTaps;        // solar-disc taps: 8 measured, 4 affordable
 uniform float uSimple;      // 1 = drop per-pixel features to buy shadow quality on tiny screens
 uniform float uExposure;    // stops: the setting every real camera exposes by hand
+uniform float uPainter;     // ?painter=1: the illustrated-look pass (ink at the silhouette, paper, a warm halo) — prototype, off by default
 uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
 uniform float uRoomLight;   // how much sun is in the room, 0..1, from the thermal network
 uniform float uCurtain;     // how far the cloth is DRAWN, 0 = open, 1 = closed; the geometry the light travels through
@@ -917,10 +932,10 @@ uniform float uSettledOpenK;// the room's settled temperature with the curtain o
 uniform vec3  uEye;
 uniform float uYaw;
 uniform float uPitch;
-uniform vec3  uProp[24];      // centres
-uniform vec3  uPropSize[24];  // half-extents
-uniform int   uPropId[24];    // the id each is painted with
-uniform int   uPropCount;     // how many of the twenty-four are in the room
+uniform vec3  uProp[32];      // centres
+uniform vec3  uPropSize[32];  // half-extents
+uniform int   uPropId[32];    // the id each is painted with
+uniform int   uPropCount;     // how many of the thirty-two slots are in the room -- the uniform is the truth, this number is only the array
 
 // THE STREET (R5). Every number below comes from helicity_astro::street through the wasm seam; the page holds
 // none of them and derives only what the kernel cannot (where a house's frontage sits along the street, which
@@ -944,7 +959,7 @@ uniform float uWireY[9];
 // a number in the panel. When the kernel is absent this is 0 and both objects read as OFF -- which is the
 // truth, not a substitute.
 uniform float uBusLoad;
-uniform float uLampOn;       // 1 = the desk lamp is switched on; 0 = it is off. A hand switch, not physics.
+uniform float uLampOn;       // 1 = the bare bulb is switched on; 0 = it is dark glass. A hand switch, not physics.
 uniform float uVisorDown;    // 1 = the visor sits DOWN (the Eidos lens, annotated); 0 = UP (raw instruments). The position is a player input; what each position SHOWS is the kernel's rule.
 uniform float uClipStrike;   // the kernel-validated wrong line's index once the checklist has been read, or -1 unread. The page cannot draw a red line on a line it has not been told is wrong.
 uniform float uClipItems;    // the checklist's item count, for the number of ruled rows on the paper. 6 before the first read (the page's own default); the kernel's count after.
@@ -985,6 +1000,37 @@ float iSphere(vec3 ro, vec3 rd, vec3 c, float r) {
   if (h < 0.0) return -1.0;
   float t = -b - sqrt(h);
   return t > 0.0 ? t : -1.0;
+}
+
+// Distance from a point to a segment. The bicycle's tubes need it, and a mask without segment distance
+// is a box coloured like a bicycle, which is what a box coloured like a bicycle is.
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// THE BICYCLE'S SILHOUETTE, in the bike's own metres: x centred on the machine's middle, y from the
+// ground. The box it is painted on is thin in z and wide enough to hold all of this; a pixel the
+// silhouette does not claim is a hole in the box, the same convention the window's hole uses. The parts
+// are a step-through frame: two wheel rings, five tubes, a seat, a handlebar and a crank.
+float bicycleMask(vec3 q) {
+  vec2 lp = vec2(q.x - 6.80, q.y);
+  float d = 1e9;
+  d = min(d, abs(length(lp - vec2(-0.55, 0.30)) - 0.28) - 0.045);   // rear wheel ring
+  d = min(d, abs(length(lp - vec2( 0.55, 0.30)) - 0.28) - 0.045);   // front wheel ring
+  d = min(d, sdSeg(lp, vec2(-0.02, 0.30), vec2(-0.33, 0.64)) - 0.035);   // seat tube (BB -> SC)
+  d = min(d, sdSeg(lp, vec2(-0.02, 0.30), vec2( 0.44, 0.46)) - 0.040);   // down tube (BB -> head lower)
+  d = min(d, sdSeg(lp, vec2(-0.33, 0.64), vec2( 0.34, 0.66)) - 0.040);   // top tube (SC -> head upper)
+  d = min(d, sdSeg(lp, vec2( 0.44, 0.46), vec2( 0.55, 0.30)) - 0.035);   // fork
+  d = min(d, sdSeg(lp, vec2(-0.02, 0.30), vec2(-0.55, 0.30)) - 0.035);   // chain stay
+  d = min(d, sdSeg(lp, vec2(-0.33, 0.64), vec2(-0.55, 0.30)) - 0.032);   // seat stay
+  d = min(d, sdSeg(lp, vec2(-0.38, 0.80), vec2(-0.33, 0.64)) - 0.028);   // seat post
+  d = min(d, sdSeg(lp, vec2(-0.50, 0.80), vec2(-0.27, 0.80)) - 0.026);   // the seat
+  d = min(d, sdSeg(lp, vec2( 0.34, 0.66), vec2( 0.44, 0.90)) - 0.028);   // steerer
+  d = min(d, sdSeg(lp, vec2( 0.32, 0.91), vec2( 0.56, 0.91)) - 0.024);   // the bar
+  d = min(d, sdSeg(lp, vec2(-0.10, 0.14), vec2( 0.06, 0.38)) - 0.028);   // the crank
+  return 1.0 - smoothstep(0.0, 0.012, d);
 }
 
 // Ray/AABB — the box occluder model of ART-DIRECTION §2. Analytic, no shadow map.
@@ -1032,6 +1078,35 @@ bool clothCovers(vec3 q) {
   if (uCurtain <= 0.001) return false;
   float fromHead = (uWinC.y + uWinHalf.y) - q.y;
   return fromHead <= 2.0 * uWinHalf.y * uCurtain;
+}
+
+// ---------- the sudare: the reed blind over the top of the opening --------------------------------
+//
+// A machiya's upper window is shaded by a sudare -- a blind of thin bamboo courses hung from the head --
+// and this one is fixed architecture, not a prop: it is why the light through the glass arrives in WARM BARS
+// (the brief's "sunlight streams through the slats"), and it is the band across the top of the aperture that
+// the eye reads as "someone shades this room from the summer sun". It is a plane at the glazing line with
+// the gaps left OPEN, so what the ray does geometrically is what the light does: slits pass, reeds stop.
+const float BLIND_DROP  = 0.232;  // four courses of reed hanging below the head, m -- a fifth of the opening
+const float BLIND_PITCH = 0.058;  // one reed course
+const float BLIND_GAP   = 0.020;  // the open slit at the bottom of each course
+float blindPhase(vec3 q) {
+  float fromHead = (uWinC.y + uWinHalf.y) - q.y;
+  if (fromHead < 0.0 || fromHead >= BLIND_DROP) return -1.0;
+  return fract(fromHead / BLIND_PITCH);
+}
+float blindSlatAt(vec3 q) {
+  float c = blindPhase(q);
+  if (c < 0.0) return 0.0;
+  return step(BLIND_GAP / BLIND_PITCH, c);
+}
+float blindLight(vec3 q) {
+  float c = blindPhase(q);
+  if (c < 0.0) return 1.0;                        // below the hem the ray is unobstructed
+  float g = BLIND_GAP / BLIND_PITCH;
+  float e = 0.10;
+  float gap = smoothstep(0.0, e, c) * (1.0 - smoothstep(g - e, g, c));
+  return mix(0.085, 0.94, gap);                   // reed: 8.5 % bleed-through; slit: 94 %
 }
 
 // ---------- the light shaft ------------------------------------------------------------------
@@ -1115,7 +1190,7 @@ vec3 shaftSample(vec3 ro, vec3 rd, float tHit, float dayLight) {
 // one far away only darkens partly.
 float sunShadow(vec3 p, vec3 sd, float tMax) {
   float vis = 1.0;
-  for (int k = 0; k < 24; k++) {
+  for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     float tk = iBox(p, sd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
     if (tk > 0.0 && tk < tMax) {
@@ -1133,14 +1208,14 @@ float sunShadow(vec3 p, vec3 sd, float tMax) {
 // These two walk the active entries, so moving a prop in PROP_CENTRES moves its paint with it and adding one
 // never renumbers the others.
 vec3 propAt(int which) {
-  for (int k = 0; k < 24; k++) {
+  for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     if (uPropId[k] == which) return uProp[k];
   }
   return vec3(0.0);
 }
 vec3 propHalf(int which) {
-  for (int k = 0; k < 24; k++) {
+  for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     if (uPropId[k] == which) return uPropSize[k];
   }
@@ -1273,7 +1348,9 @@ float apertureVis(vec3 p, vec3 sd, vec3 wLo, vec3 wHi, float wallZ) {
   // use, because it is the same Sun.
   float covered = clothCovers(q) ? (1.0 - smoothstep(-pen, pen, (uWinC.y + uWinHalf.y) - q.y
         - 2.0 * uWinHalf.y * uCurtain)) : 0.0;
-  return mx * my * (1.0 - covered);
+  // THE SUDARE, AT THE POINT THIS SUNWARD RAY CROSSES THE GLAZING. Same test the cloth gets: the light
+  // only exists where a hand could stand in front of the opening and see the sun between the reeds.
+  return mx * my * (1.0 - covered) * blindLight(q);
 }
 
 // ---------- analytical filter integration (GRAPHICS.md innovation 3) ----------------------------
@@ -1334,6 +1411,12 @@ void emit(vec3 c) {
   vec3 shadowTint = vec3(0.940, 0.955, 1.045);
   vec3 lightTint  = vec3(1.085, 1.005, 0.885);
   c = mix(c * shadowTint, c * lightTint, smoothstep(0.06, 0.94, luma));
+  // PAINTER PROTOTYPE (?painter=1): a printed page never renders its highlights as pure white paper-edge;
+  // the near-white bleeds warm into the fibre around it. One additive term, no kernel, both paths.
+  if (uPainter > 0.5) {
+    float halo = smoothstep(0.55, 1.02, luma);
+    c += halo * halo * vec3(0.16, 0.12, 0.07);
+  }
   // Lifted black point: film never renders #000, and neither should this.
   c = c * 0.975 + 0.012;
   // Sensor grain: 8-bit output on a smooth gradient bands, and a real sensor's noise dithers that
@@ -1364,129 +1447,6 @@ float vnoise(vec2 p) {
   float d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-
-// ---------- the instruments: gauges, dials, knobs, keys ----------
-// Shared face painters for the firing panel on the +x wall and the bench below it. Every instrument is a
-// box, so every face is painted in object space like everything else in this ladder; the circles, ticks and
-// hands are analytic, not textures. uv is the instrument-face space in [-1, 1] with y up.
-float wrapDiff(float a) { return mod(a + 3.14159265, 6.2831853) - 3.14159265; }
-const float SWEEP_LO = -2.35619;   // 0 sits at the 7-o'clock detent
-const float SWEEP = 4.71239;       // 270 deg of travel, clockwise through twelve
-float sweepAngle(float v) { return SWEEP_LO - SWEEP * clamp(v, 0.0, 1.0); }
-
-// A circular gauge: bezel ring, cream face, ten ticks, an amber grease hand (the mark) and a steel needle
-// (the actual). The mark and the needle are separate hands so the player reads the distance between them.
-vec3 gaugeFace(vec2 uv, float markV, float actualV, float markOn, float needleOn) {
-  float r = length(uv);
-  vec3 a = vec3(0.118, 0.125, 0.138);                            // the mounting corners
-  a = mix(a, vec3(0.30, 0.30, 0.33), 1.0 - smoothstep(0.88, 0.95, r));   // bezel
-  a = mix(a, vec3(0.86, 0.84, 0.76), 1.0 - smoothstep(0.76, 0.83, r));   // face
-  float ang = atan(uv.y, uv.x);
-  for (int i = 0; i <= 10; i++) {
-    float ta = sweepAngle(float(i) * 0.1);
-    float d = abs(wrapDiff(ang - ta));
-    float tick = (1.0 - smoothstep(0.012, 0.026, d)) * smoothstep(0.58, 0.64, r) * (1.0 - smoothstep(0.68, 0.74, r));
-    a = mix(a, vec3(0.16, 0.16, 0.17), tick * 0.9);
-  }
-  if (markOn > 0.5) {
-    float d = abs(wrapDiff(ang - sweepAngle(markV)));
-    float hand = (1.0 - smoothstep(0.042, 0.075, d)) * smoothstep(0.13, 0.20, r) * (1.0 - smoothstep(0.50, 0.57, r));
-    a = mix(a, vec3(0.78, 0.55, 0.11), hand * 0.95);             // grease amber, short and thick
-  }
-  if (needleOn > 0.5) {
-    float d = abs(wrapDiff(ang - sweepAngle(actualV)));
-    float hand = (1.0 - smoothstep(0.011, 0.030, d)) * smoothstep(0.09, 0.15, r) * (1.0 - smoothstep(0.63, 0.71, r));
-    a = mix(a, vec3(0.90, 0.91, 0.92), hand * 0.97);             // steel, long and thin
-  }
-  a = mix(a, vec3(0.17, 0.16, 0.15), 1.0 - smoothstep(0.065, 0.085, r));  // the hub
-  return a;
-}
-
-// A detented dial: dark face, a ring of dots (one per detent), a light pointer. The dial shows the
-// input log's own value; the player sets it with the crank, and the kernel reads it.
-vec3 dialFace(vec2 uv, float norm, int detents, vec3 faceCol) {
-  float r = length(uv);
-  vec3 a = vec3(0.118, 0.125, 0.138);
-  a = mix(a, vec3(0.30, 0.30, 0.33), 1.0 - smoothstep(0.86, 0.94, r));
-  a = mix(a, faceCol, 1.0 - smoothstep(0.74, 0.82, r));
-  float ang = atan(uv.y, uv.x);
-  for (int i = 0; i < 13; i++) {
-    if (i >= detents) break;
-    float tv = detents > 1 ? float(i) / float(detents - 1) : 0.0;
-    float ta = sweepAngle(tv);
-    float dp = length(uv - 0.62 * vec2(cos(ta), sin(ta)));
-    a = mix(a, vec3(0.78, 0.78, 0.78), (1.0 - smoothstep(0.035, 0.055, dp)) * 0.9);
-  }
-  float d = abs(wrapDiff(ang - sweepAngle(norm)));
-  float pointer = (1.0 - smoothstep(0.026, 0.052, d)) * smoothstep(0.05, 0.13, r) * (1.0 - smoothstep(0.54, 0.62, r));
-  a = mix(a, vec3(0.93, 0.92, 0.87), pointer * 0.97);
-  a = mix(a, vec3(0.16, 0.15, 0.145), 1.0 - smoothstep(0.075, 0.095, r));
-  return a;
-}
-
-// A knurled brass crank: the ridges catch the light by angle, and a white index line marks the
-// current detent, so the player reads the hand's position without a numeral.
-vec3 knobFace(vec2 uv, float norm) {
-  float r = length(uv);
-  float ang = atan(uv.y, uv.x);
-  vec3 a = vec3(0.09, 0.085, 0.08);                               // the collar
-  a = mix(a, vec3(0.52, 0.36, 0.15), 1.0 - smoothstep(0.84, 0.93, r));
-  float ridge = 0.5 + 0.5 * sin(ang * 16.0);
-  a = mix(a, mix(vec3(0.44, 0.25, 0.10), vec3(0.74, 0.47, 0.22), ridge), 1.0 - smoothstep(0.58, 0.67, r));
-  float d = abs(wrapDiff(ang - sweepAngle(norm)));
-  float idx = (1.0 - smoothstep(0.05, 0.095, d)) * smoothstep(0.09, 0.16, r) * (1.0 - smoothstep(0.46, 0.54, r));
-  a = mix(a, vec3(0.95, 0.93, 0.88), idx * 0.95);
-  a = mix(a, vec3(0.28, 0.16, 0.065), 1.0 - smoothstep(0.09, 0.12, r));
-  return a;
-}
-
-// The fill valve: a wheel you can see is a wheel — rim, four spokes, hub.
-vec3 valveFace(vec2 uv) {
-  float r = length(uv);
-  float ang = atan(uv.y, uv.x);
-  vec3 a = vec3(0.155, 0.095, 0.075);                             // the body
-  float rim = 1.0 - smoothstep(0.05, 0.10, abs(r - 0.60));
-  a = mix(a, vec3(0.56, 0.15, 0.105), rim);
-  float sp = pow(abs(cos(ang * 2.0)), 24.0) * (1.0 - smoothstep(0.52, 0.60, r)) * smoothstep(0.10, 0.17, r);
-  a = mix(a, vec3(0.56, 0.15, 0.105), sp);
-  a = mix(a, vec3(0.64, 0.18, 0.125), 1.0 - smoothstep(0.15, 0.21, r));
-  a = mix(a, vec3(0.19, 0.055, 0.04), 1.0 - smoothstep(0.06, 0.085, r));
-  return a;
-}
-
-// The fire key: red paint, a black slot, and one lamp that is the kernel's verdict — dark before the
-// first fill, green after a clean run, red after a cavitation. No text on the face; the sentence is.
-vec3 fireKeyFace(vec2 uv, float ran) {
-  vec3 a = vec3(0.50, 0.125, 0.085) * (0.85 + 0.15 * vnoise(uv * 26.0 + 3.7));
-  float slot = (1.0 - smoothstep(0.13, 0.20, abs(uv.x))) * (1.0 - smoothstep(0.16, 0.24, abs(uv.y + 0.16)));
-  a = mix(a, vec3(0.05, 0.05, 0.055), slot);
-  float lamp = 1.0 - smoothstep(0.075, 0.115, length(uv - vec2(0.0, 0.58)));
-  vec3 lampCol = ran < 0.5 ? vec3(0.085)
-               : ran < 1.5 ? vec3(0.16, 0.78, 0.32)
-                           : vec3(0.62, 0.055, 0.035) + vec3(0.55, 0.20, 0.10) * vnoise(uv * 40.0);
-  a = mix(a, lampCol, lamp);
-  return a;
-}
-
-// The ivory key: same slot language, no lamp. It returns the panel to the checklist's own numbers.
-vec3 ivoryKeyFace(vec2 uv) {
-  vec3 a = vec3(0.82, 0.80, 0.72) * (0.85 + 0.15 * vnoise(uv * 26.0 + 9.1));
-  float slot = (1.0 - smoothstep(0.13, 0.20, abs(uv.x))) * (1.0 - smoothstep(0.16, 0.24, abs(uv.y + 0.10)));
-  a = mix(a, vec3(0.10, 0.095, 0.09), slot);
-  return a;
-}
-
-// The Akashi pull: a dark plate and a brass bar. The archive's drawer handle, not a button.
-vec3 akashiFace(vec2 uv) {
-  vec3 a = vec3(0.135, 0.135, 0.15) * (0.85 + 0.15 * vnoise(uv * 22.0 + 5.3));
-  float bar = (1.0 - smoothstep(0.11, 0.17, abs(uv.y - 0.08))) * (1.0 - smoothstep(0.42, 0.52, abs(uv.x)));
-  a = mix(a, vec3(0.83, 0.64, 0.30), bar);
-  float post1 = 1.0 - smoothstep(0.07, 0.11, length(uv - vec2(-0.38, 0.08)));
-  float post2 = 1.0 - smoothstep(0.07, 0.11, length(uv - vec2( 0.38, 0.08)));
-  a = mix(a, vec3(0.52, 0.39, 0.16), max(post1, post2));
-  return a;
-}
-
 
 void main() {
   vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;
@@ -1566,7 +1526,8 @@ void main() {
 
   float t = 1e9;
   int id = 0;              // 0 sky, 1 floor, 2 wall, 3 ceiling, 4 outside ground, 5 outside crate, 6 body,
-                           // 16 street ground, 17 terrace, 18 poles, 19 wire, 20 roof
+                           // 7 back wall, 8 cloth, 9 orbit path, 10 rocket, 11 ghost path, 12 ghost rocket,
+                           // 13-20 outside and street, 14 fuse box, 15 bare bulb, 27 visor, 48 sudare
   vec3 n = vec3(0.0, 1.0, 0.0);
 
   // Floor and ceiling.
@@ -1584,6 +1545,9 @@ void main() {
   // and read as a decal painted on the glass -- the defect this project has already fixed once for the
   // pane itself.
   float tCloth = iPlane(ro, rd, vec3(0.0, 0.0, uRoomLo.z + 0.06), vec3(0.0, 0.0, 1.0));
+  // The sudare hangs ON the glazing (32 mm proud into the room, in front of nothing), a fixed band at the
+  // head of the opening. see blindSlatAt for the reed courses; the gaps are real gaps.
+  float tBlind = iPlane(ro, rd, vec3(0.0, 0.0, uRoomLo.z + 0.032), vec3(0.0, 0.0, 1.0));
   float tLeft  = iPlane(ro, rd, vec3(uRoomLo.x, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
   float tRight = iPlane(ro, rd, vec3(uRoomHi.x, 0.0, 0.0), vec3(-1.0, 0.0, 0.0));
   float tBehind = iPlane(ro, rd, vec3(0.0, 0.0, uRoomHi.z), vec3(0.0, 0.0, -1.0));
@@ -1606,18 +1570,25 @@ void main() {
       // positions. With a fraction it is visibly wrong: a cloth a tenth of the way down would black out the
       // whole opening. The test now happens on the CLOTH'S OWN PLANE, so the part of the pane above the hem
       // still shows the yard and the part below it shows cloth.
+      //
+      // AND THE SUDARE IS BEHIND THE CLOTH, IN THE OPENING ITSELF: where the reed stops the ray, the frame
+      // shows reed (id 48); where the slit lets it pass, the ray goes on to the outside -- the same way a
+      // hand sees sky between two bamboo courses. Two planes, one question, each answered where it stands.
+      float tCover = -1.0; int cover_id = 0;
       if (tCloth > 0.0 && tCloth < tWindowWall) {
         vec3 cq = ro + rd * tCloth;
-        if (clothCovers(cq) && all(lessThan(abs(cq.xy - uWinC.xy), uWinHalf))) {
-          id = 8;             // cloth, on its rail in front of the glass
-          t = tCloth;
-          throughWindow = false;   // and NOT through it: the outside block below would overwrite this
-        } else {
-          id = 0;             // open here: the ray goes outside
-          t = 1e9;
-        }
+        if (clothCovers(cq) && all(lessThan(abs(cq.xy - uWinC.xy), uWinHalf))) { tCover = tCloth; cover_id = 8; }
+      }
+      if (cover_id == 0 && tBlind > 0.0 && tBlind < tWindowWall) {
+        vec3 bq = ro + rd * tBlind;
+        if (blindSlatAt(bq) > 0.5 && all(lessThan(abs(bq.xy - uWinC.xy), uWinHalf))) { tCover = tBlind; cover_id = 48; }
+      }
+      if (cover_id != 0) {
+        id = cover_id;        // the covering in front of the day, whichever one caught the ray
+        t = tCover;
+        throughWindow = false;   // and NOT through it: the outside block below would overwrite this
       } else {
-        id = 0;
+        id = 0;             // open here: the ray goes outside
         t = 1e9;
       }
     }
@@ -1646,7 +1617,7 @@ void main() {
     // aperture's own rectangle: see the outside block, where the wall is tested as a solid.
     // THE UNIT IS SEEN THROUGH THE GLASS, NOT PAST THE JAMB.
     //
-    // It hung from x = 2.15 to 2.75, and the aperture runs from -0.15 to 2.15 -- so the whole machine sat
+    // It hung from x = 0.42 to 1.02 on the facade's outer face; the aperture runs from -0.95 to +0.95, so
     // BEHIND the right jamb and was drawn only when a ray happened to catch it through the last centimetre of
     // glass at a grazing angle. Measured by check-reach: the unit was named in 5 of 20160 swept views, 0.02 %,
     // and the gate passed because its floor is "more than zero". R1's whole claim is that the condenser hangs
@@ -1654,7 +1625,7 @@ void main() {
     // and turn, is the regression R1 was written to reverse. It now straddles the jamb: the outer third reads
     // as mounted on the face of the building, the inner part is framed by the opening, and it is in the
     // picture from anywhere in the room that can see that corner of the glass.
-    float tBox = iBox(ro, rd, vec3(1.62, 0.90, -3.80), vec3(2.22, 1.45, -3.60));
+    float tBox = iBox(ro, rd, vec3(0.42, 0.90, -2.11), vec3(1.02, 1.45, -1.91));
     float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;
     // THE ROCKET PATH. The sounding rocket's trajectory, sampled by the page from the kernel and
     // uploaded as a uniform array of scene-unit points. Each sample is a small sphere, so the path
@@ -1776,6 +1747,52 @@ void main() {
         }
       }
     }
+
+    // ---- 49. THE BICYCLE, 50. THE LAUNDRY RAIL, 51. THE POTTED PLANTS, 52. THE RED MAPLE ----------
+    //
+    // 2026-12-08, the object rung. Four things the reference photographs have and this world did not:
+    // a bicycle leaned against the ground floor's right end (the one shape of movement in the street's
+    // still life), a white laundry rail under the eave with washing hung out (image-16's white X against
+    // the dark boards), two terracotta pots with shrubs at the shopfront, and the autumn maple at the
+    // street's end. All four stand on or against the far facade's ground floor / the far pavement --
+    // 20 m away, below the aperture's sightline to the sky -- so none of them can shade the aperture's
+    // sun fan (the beam gate re-measures that), and all four exist only when a ray leaves through the
+    // glass, like the street they stand in.
+    //
+    // THE BICYCLE IS PAINTED ON A SLAB, AND THE SLAB IS MOSTLY A HOLE. A ray that hits the box but not
+    // the silhouette passes through to the facade behind -- the same convention the window's hole uses --
+    // because a bike is a shape with air in it, and a brown slab standing against the wall is not one.
+    {
+      float tb = iBox(ro, rd, vec3(5.94, 0.0, -21.99), vec3(7.66, 1.10, -21.79));
+      if (tb > 0.0 && tb < tStreet && bicycleMask(ro + rd * tb) > 0.5) { tStreet = tb; sid = 49; }
+      // the rail: bar at eave height, two posts to the boards/plaster boundary, two cloths hung out.
+      float t50a = iBox(ro, rd, vec3(-7.35, 3.32, -21.90), vec3(-5.45, 3.41, -21.80));
+      if (t50a > 0.0 && t50a < tStreet) { tStreet = t50a; sid = 50; }
+      float t50b = iBox(ro, rd, vec3(-7.31, 2.94, -21.90), vec3(-7.25, 3.32, -21.80));
+      if (t50b > 0.0 && t50b < tStreet) { tStreet = t50b; sid = 50; }
+      float t50c = iBox(ro, rd, vec3(-5.55, 2.94, -21.90), vec3(-5.49, 3.32, -21.80));
+      if (t50c > 0.0 && t50c < tStreet) { tStreet = t50c; sid = 50; }
+      float t50d = iBox(ro, rd, vec3(-7.07, 2.76, -21.86), vec3(-6.73, 3.30, -21.82));
+      if (t50d > 0.0 && t50d < tStreet) { tStreet = t50d; sid = 50; }
+      float t50e = iBox(ro, rd, vec3(-6.30, 2.72, -21.86), vec3(-6.00, 3.30, -21.82));
+      if (t50e > 0.0 && t50e < tStreet) { tStreet = t50e; sid = 50; }
+      // the two pots at the shopfront, flanking the door side the reference puts them on
+      float t51a = iBox(ro, rd, vec3(3.38, 0.0, -21.95), vec3(3.72, 0.26, -21.61));
+      if (t51a > 0.0 && t51a < tStreet) { tStreet = t51a; sid = 51; }
+      float t51b = iBox(ro, rd, vec3(4.38, 0.0, -21.95), vec3(4.72, 0.26, -21.61));
+      if (t51b > 0.0 && t51b < tStreet) { tStreet = t51b; sid = 51; }
+      float t51c = iSphere(ro, rd, vec3(3.55, 0.52, -21.78), 0.30);
+      if (t51c > 0.0 && t51c < tStreet) { tStreet = t51c; sid = 51; }
+      float t51d = iSphere(ro, rd, vec3(4.55, 0.52, -21.78), 0.30);
+      if (t51d > 0.0 && t51d < tStreet) { tStreet = t51d; sid = 51; }
+      // the red maple at the street's far left end, on the frontage island
+      float t52a = iBox(ro, rd, vec3(-10.69, 0.0, -19.29), vec3(-10.51, 2.30, -19.11));
+      if (t52a > 0.0 && t52a < tStreet) { tStreet = t52a; sid = 52; }
+      float t52b = iSphere(ro, rd, vec3(-10.60, 3.00, -19.20), 1.00);
+      if (t52b > 0.0 && t52b < tStreet) { tStreet = t52b; sid = 52; }
+      float t52c = iSphere(ro, rd, vec3(-10.15, 3.75, -19.20), 0.65);
+      if (t52c > 0.0 && t52c < tStreet) { tStreet = t52c; sid = 52; }
+    }
   }
   // A TIE GOES TO THE STREET, and that one character is the difference between a road and a meadow.
   //
@@ -1815,6 +1832,14 @@ void main() {
     if (!onWin && !onLeft && !onRight && !onBack) { id = 0; t = 1e9; }
   }
 
+  // THE BARE BULB: a small opal dome flush on the ceiling's boards. Tested nearest-wins like a prop,
+  // but it is architecture, not furniture -- it has no entry in the prop table and no placement to
+  // negotiate, so it is tested here with the shell and lets the merge below arbitrate nothing.
+  {
+    float tBulb = iSphere(ro, rd, vec3(0.0, uRoomHi.y - 0.030, 0.30), 0.062);
+    if (tBulb > 0.0 && tBulb < t) { t = tBulb; id = 15; }
+  }
+
   // ---- the room's furniture ----------------------------------------------------------------
   //
   // THE FIRST VERSION OF THIS BLOCK WAS INERT, and the reason is worth keeping: it tested the props only
@@ -1834,7 +1859,7 @@ void main() {
     // nothing in this loop.
     float fp = 1e9;
     int fid = 0;
-    for (int k = 0; k < 24; k++) {
+    for (int k = 0; k < 32; k++) {
       if (k >= uPropCount) break;
       float fk = iBox(ro, rd, uProp[k] - uPropSize[k], uProp[k] + uPropSize[k]);
       if (fk > 0.0 && fk < fp) { fp = fk; fid = uPropId[k]; }
@@ -2023,7 +2048,9 @@ void main() {
     // aperture coordinate means the folds stay attached to the window as the eye moves, rather than
     // sliding, which is the tell that a texture is being projected rather than a surface being seen.
     float drape = 0.5 + 0.5 * sin(ac.x * 15.0 + 0.6);
-    float weave = 0.94 + 0.06 * sin(ac.x * 240.0);
+    // canvas duck crossweave: warps down the drop, wefts across it -- two directions of thread, both
+    // inside the cloth's own UV, both static, no frame ever scheduled for them.
+    float weave = 0.90 + 0.06 * sin(ac.x * 240.0) + 0.05 * sin(fromHead * 160.0);
 
     // The cloth is BACKLIT: the day is behind it, so it glows at the folds facing the light and goes dark
     // where the cloth turns away. Mid-tone, and well below the sky it covers -- a lit curtain seen from
@@ -2087,8 +2114,7 @@ void main() {
   // is bright even with the curtain down) and the patch is allowed to be the only saturated warm thing.
   vec3 albedo = vec3(0.55);
   float fuseGlow = 0.0;   // 1 where a breaker is lit; added emissively after lighting (see id 14)
-  float deskTop = 0.0;    // 1 on the desk's top face, which is the one surface the sun can reach
-  float lampGlow = 0.0;   // the bulb's share, scaled by the kernel's light fraction (see id 15)
+  float lampGlow = 0.0;   // the ceiling bulb's share, painted by the ceiling branch (flush-mounted)
   float visorGlow = 0.0;  // 1 on the lens face when the visor is down; added emissively after lighting (see id 27)
   float facadeBounce = 0.0;   // the road's up-bounce, strongest at the base of the terrace's wall; added AFTER ambient so the dark timber can receive light, not just reflect it
   if (id == 1) {
@@ -2097,29 +2123,38 @@ void main() {
     // their seams converge toward the window -- the perspective cue that gives the floor its size. The
     // per-board tone is a hash of the board index, so no two are the same colour, which is the difference
     // between a floor and a varnished plane. Gaps fade with the pixel footprint, as everything does here.
-    float bx = p.x * 1.0 / 0.19;
-    float bi = floor(bx);
-    float bf = fract(bx);
-    float tone = 0.93 + 0.14 * hash21(vec2(bi, 3.1));
-    float seamW = clamp(fwidth(bx) * 1.4, 0.012, 0.35);
-    float seam = smoothstep(0.0, seamW, bf) * smoothstep(1.0, 1.0 - seamW, bf);
-    seam = mix(0.86, seam * 0.93 + 0.07, 1.0 - smoothstep(0.25, 0.6, fwidth(bx)));
-    // end joints, staggered per board so the floor is not a grid. (The first version of this computed a
-    // joint mask and then multiplied by a constant 1.0 -- a term that could never darken anything, which is
-    // worse than no term at all because it reads as a feature in the source.)
-    float ez = p.z * 0.62 + hash21(vec2(bi, 7.7)) * 3.0;
-    float ezw = clamp(fwidth(ez) * 1.4, 0.015, 0.40);
-    float ej = smoothstep(0.0, ezw, fract(ez)) * smoothstep(1.0, 1.0 - ezw, fract(ez));
-    ej = mix(0.88, ej * 0.92 + 0.08, 1.0 - smoothstep(0.25, 0.6, fwidth(ez)));
-    albedo = vec3(0.46, 0.35, 0.24) * tone * seam * ej
-           * (0.94 + 0.06 * sin(p.x * 21.0) * sin(p.z * 6.3));
+    // TATAMI. Kyōma module (0.955 m by 1.91 m), the 6-jo layout: three columns of mats, two mats deep,
+    // and every mat lying with its length along the room. The weave rotates 90 degrees mat to mat -- the
+    // pinwheel every Kyōma room was laid in -- and each long side is bound in a finger of dark cloth (the
+    // heri). Rush never greys; it goes olive-brown with the years. Laid darker than fresh tatami because
+    // the floor is the surface the sun's patch lands on whole, and a bright floor cannot show the patch.
+    float mCol = floor((p.x - uRoomLo.x) / 0.955);
+    float mRow = floor((p.z - uRoomLo.z) / 1.910);
+    float mU = fract((p.x - uRoomLo.x) / 0.955);
+    float mV = fract((p.z - uRoomLo.z) / 1.910);
+    float odd = mod(mCol + mRow, 2.0);
+    float tone = 0.90 + 0.20 * hash21(vec2(mCol, mRow) + 3.1);
+    vec3 tatami = vec3(0.395, 0.395, 0.225) * tone;
+    // the weave: slats across the mat, alternating direction mat to mat
+    float slat = (odd > 0.5) ? sin(p.z * 6.2831 * 18.0) : sin(p.x * 6.2831 * 18.0);
+    tatami *= 0.93 + 0.07 * slat;
+    tatami *= 0.94 + 0.06 * vnoise(p.xz * 1.7 + vec2(mRow, mCol));
+    // the heri -- a 2.6 cm cloth band along each long side of every mat
+    float heriW = 0.026 + clamp(fwidth(mU) * 1.4, 0.004, 0.06);
+    float heri = 1.0 - smoothstep(0.0, heriW, min(mU, 1.0 - mU) * 0.955);
+    tatami = mix(tatami, vec3(0.155, 0.155, 0.195), heri * 0.88);
+    // ... and mat ends butted in a shallow shadow line, footprint-aware
+    float endW = 0.008 + clamp(fwidth(mV) * 1.5, 0.004, 0.05);
+    float endSeam = 1.0 - smoothstep(0.0, endW, min(mV, 1.0 - mV) * 1.910);
+    tatami *= 1.0 - 0.26 * endSeam;
+    albedo = tatami;
     n = vec3(0.0, 1.0, 0.0);
     // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
     // common tell of a primitive-only renderer. This is an approximation and is labelled as one: the desk
     // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
     // and the proxy is a smooth ramp out from the footprint edge. It is a shading term on an existing
     // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
-    for (int k = 0; k < 24; k++) {
+    for (int k = 0; k < 32; k++) {
       if (k >= uPropCount) break;
       vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
       float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
@@ -2148,6 +2183,17 @@ void main() {
     // Plaster is not flat-coat paint. A very low-frequency mottle, a couple of percent, is the difference
     // between a wall and a fill colour -- and it is the same noise the clouds use, so it costs nothing new.
     albedo *= 0.965 + 0.06 * vnoise(vec2(p.x * 1.9 + p.y * 0.7, p.z * 1.9 + p.y * 1.3));
+    // RISING DAMP + THE LONG PICTURE. A machiya wall holds the weather it was built in: a wavy high-water
+    // line about a third of a metre up, plaster that has cured unevenly over its life, and rain-washed
+    // streaks below the sill where water found the boards. All three are paint on an existing branch --
+    // no id, no state, and they are what turns a flat plaster plane into a wall with a history.
+    float highWater = 0.34 + 0.10 * vnoise(vec2(p.x * 2.6 + p.z * 1.9, 11.3));
+    albedo = mix(albedo, vec3(0.40, 0.335, 0.255), (1.0 - smoothstep(highWater - 0.18, highWater + 0.05, p.y)) * 0.55);
+    if (abs(p.z - uRoomLo.z) < 1e-3 && p.y < uWinC.y - uWinHalf.y) {
+      float streak = vnoise(vec2(p.x * 7.3, 4.4));
+      albedo *= 1.0 - 0.15 * smoothstep(0.55, 0.85, streak) * smoothstep(1.6, 0.2, uWinC.y - uWinHalf.y - p.y);
+    }
+    albedo *= 0.925 + 0.15 * vnoise(vec2(p.x * 0.55 + p.z * 0.44, p.y * 0.36 + 2.2));
     // THE ARCHITRAVE. A hole cut in a plane has square corners; a real opening has a frame standing proud
     // of the plaster, and the light on that frame's edge is the cue that says "this wall has a thickness".
     // It is a finish on an existing wall -- no id, no state, no draw call -- and it is the one detail the
@@ -2156,13 +2202,22 @@ void main() {
     float awEdge = max(aw.x, aw.y);
     bool onArch = abs(p.z - uRoomLo.z) < 1e-3 && awEdge < 0.115 && awEdge > 0.0;
     if (onArch) {
-      albedo = vec3(0.86, 0.83, 0.78) * (0.93 + 0.07 * smoothstep(0.115, 0.0, awEdge));
+      albedo = vec3(0.225, 0.16, 0.10) * (0.78 + 0.55 * smoothstep(0.115, 0.0, awEdge));   // the dark timber frame, its lit arris is what catches the eye
     }
     vec3 hp = p;
     bool onBack  = abs(hp.z - uRoomHi.z) < 1e-3;
     bool onLeft  = abs(hp.x - uRoomLo.x) < 1e-3;
     bool onRight = abs(hp.x - uRoomHi.x) < 1e-3;
     n = onBack ? vec3(0.0, 0.0, -1.0) : (onLeft ? vec3(1.0, 0.0, 0.0) : vec3(-1.0, 0.0, 0.0));
+    // THE CORNER POSTS AND THE TOP PLATE. A machiya's walls END at timber, not at plaster: the corner
+    // posts read through three materials of joinery against the plaster's flat field, and the top plate
+    // is the shadow line the eye uses to find where wall meets ceiling. Paint, like the skirting.
+    float dSide = min(min(p.x - uRoomLo.x, uRoomHi.x - p.x), min(p.z - uRoomLo.z, uRoomHi.z - p.z));
+    if (dSide < 0.075) {
+      albedo = vec3(0.155, 0.10, 0.058) * (0.78 + 0.44 * vnoise(vec2(p.y * 1.8, dSide * 34.0)));
+    } else if (p.y > uRoomHi.y - 0.145 && abs(n.y) < 0.5) {
+      albedo = vec3(0.175, 0.115, 0.068);
+    }
     // A frame stands 55 mm off the plaster, so its face is not in the wall's plane and its own reveal sees
     // the sky. Moving the shading point that far into the room is not a fudge: it is the distance the
     // moulding stands proud, and it is what lets apertureVis answer. Measured without it: the architrave
@@ -2198,7 +2253,7 @@ void main() {
     // fwidth() was tried first and did NOT clear it: measured in an 840x360 crop, the dot grid survived.
     // The right quantity here is the ray's own slope across the surface -- a ceiling seen at 5 degrees
     // compresses 2.6 bands per metre into a few pixels, and the ray knows that before any derivative does.
-    albedo = mix(vec3(0.19, 0.145, 0.11), vec3(0.40, 0.33, 0.25), gap);
+    albedo = mix(vec3(0.165, 0.12, 0.086), vec3(0.305, 0.24, 0.158), gap);   // joists near-black; boards dark aged timber, not sun-struck
     // THE JOISTS ARE A DEPTH, NOT A COLOUR, and that is the difference between a ceiling with relief in it
     // and a ceiling with a stripe painted on it. Measured before this: the ceiling's own spread across the
     // whole frame was 4.1 luma, so the banding was drawn and its luminance did not contain it -- a surface
@@ -2241,6 +2296,13 @@ void main() {
     // like when the light cannot reach it, and it is the difference between a band drawn on a plane and a
     // plane with joints in it.
     albedo *= mix(1.0, 0.66, isWellFloor);
+    // THE BARE BULB'S MOUNT. A porcelain plate under the boards, flush, the way a machiya's ceiling
+    // light is. The bulb itself is a sphere of its own (id 15), so this is just the plate behind it.
+    {
+      float bd = length(vec2(p.x, p.z - 0.30));
+      float plate = smoothstep(0.118, 0.104, bd);
+      albedo = mix(albedo, vec3(0.78, 0.735, 0.66), plate);
+    }
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
@@ -2274,14 +2336,24 @@ void main() {
     float grav = vnoise(p.xz * 2.7 + 17.0) * 0.5 + vnoise(p.xz * 0.6 + 3.0) * 0.5;
     // 2026-12-07 (vista-chroma pass): sun-struck asphalt is a warm dark, not a blue grey -- same value
     // range, hue moved toward the earth it sits on.
-    vec3 road = mix(vec3(0.095, 0.085, 0.078), vec3(0.155, 0.142, 0.128), grav);
+    // 2026-12-08 (the exterior pass): a shade darker still. In the capture the road read as a pale band at
+    // the same value as the far pavement -- a road that does not read from the second floor is a yard, not
+    // a street -- and the white centre line below needs the dark field to have something to be a line against.
+    vec3 road = mix(vec3(0.070, 0.063, 0.057), vec3(0.128, 0.115, 0.102), grav);
     float onRoad = (p.z < uStreet.x && p.z > uStreet.y) ? 1.0 : 0.0;
     float onFar  = (p.z <= uStreet.y) ? 1.0 : 0.0;
     float kerb = max(1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.x)),
                      1.0 - smoothstep(0.0, 0.14, abs(p.z - uStreet.y)));
     albedo = mix(verge, road, onRoad);
     // 2026-12-07 (vista-chroma pass): the far pavement is warm stone, not cement -- same luminance class.
-    albedo = mix(albedo, mix(vec3(0.215, 0.190, 0.160), road, 0.55), onFar);
+    albedo = mix(albedo, mix(vec3(0.165, 0.145, 0.122), road, 0.60), onFar);
+    // THE CENTRE LINE, worn. A 7 m carriageway is two lanes and the one line the eye uses to read it is
+    // the one whose edges the tar took years ago -- drawn crisp it is a decal, broken up it is a road.
+    float cl = 1.0 - smoothstep(0.055, 0.125, abs(p.z - (uStreet.x + uStreet.y) * 0.5));
+    float clWear = vnoise(vec2(p.x * 0.33 + 9.1, 7.7));
+    cl *= 0.30 + 0.70 * smoothstep(0.42, 0.78, clWear);
+    cl *= 0.80 + 0.20 * vnoise(vec2(p.x * 3.1, 4.2));
+    albedo = mix(albedo, vec3(0.60, 0.585, 0.525), cl * 0.62 * onRoad);
     albedo = mix(albedo, vec3(0.34, 0.33, 0.30), kerb * 0.8);
   } else if (id == 17) {
     // THE TERRACE. Brick, punched windows, a parapet course, tile above the eaves -- and every dimension is a
@@ -2305,7 +2377,9 @@ void main() {
     // 2026-12-07 (the vista-chroma pass): hue, not luminance. The old plaster was a desaturated umber and,
     // against the dark boards, the whole window read as one brown wash -- the thing the player called 'feels
     // off'. Same value range, pushed back toward fired earth; the per-house variation does the rest.
-    vec3 plaster = mix(vec3(0.650, 0.465, 0.295), vec3(0.760, 0.575, 0.385), hs);
+    // 2026-12-08 (the exterior pass): weathered grey-beige, the sumi-e stock the reference facades are built
+    // of -- komorebi reads as SHADE on pale plaster and as nothing on tan. Same warmth, lifted and desaturated.
+    vec3 plaster = mix(vec3(0.615, 0.575, 0.505), vec3(0.730, 0.690, 0.610), hs);
     plaster *= 0.88 + 0.22 * vnoise(vec2(p.x * 1.35 + hs * 9.0, p.y * 1.1));
     // STORE POSTS at the house boundaries, black umber, full height above the plinth.
     float dEdge = min(hf, 1.0 - hf) * fw2;
@@ -2327,51 +2401,96 @@ void main() {
     // BARGEBOARD course above the eaves, near-black umber, per-house tint.
     vec3 barge = mix(vec3(0.145, 0.100, 0.062), vec3(0.195, 0.138, 0.088), hs);
     albedo = (p.y > eaveLine - 0.17) ? barge : wall;
-    // OPENINGS in metres: 1.9 m along the frontage, 2.6 m between storeys, 0.95 x 1.25 m bays.
+    // OPENINGS in metres, one per storey. 2026-12-08 (the exterior pass): the old single grid (2.6 m pitch from
+    // y = 1.15, hidden behind the eaveLine - 0.55 mask) never landed a full opening on the upper storey -- the
+    // shopfront band ate the row and the upper window survived as a 0.43 m slot under the bargeboard. A machiya's
+    // openings are two different things: a koshi-latticed doma below, a shuttered board window above, each tall
+    // enough to read across the street. Both are full masks in their own metres now; the 1.9 m bay pitch is
+    // shared so they stack in the frame.
     float wx = (p.x + fw2 * 6.0) / 1.9;
-    float wy = (p.y - 1.15) / 2.6;
-    float wu = fract(wx), wv = fract(wy);
-    float win = step(0.28, wu) * step(wu, 0.78) * step(0.30, wv) * step(wv, 0.78);
-    win *= step(p.y, eaveLine - 0.55) * step(0.6, p.y);
-    float frame = clamp(step(0.24, wu) * step(wu, 0.82) * step(0.26, wv) * step(wv, 0.82) - win, 0.0, 1.0);
-    // THE FRAME DOES NOT OUTLIVE THE OPENING. win is masked to p.y > 0.6 and p.y < eaveLine - 0.55, and the
-    // mask was never applied to the reveal ring -- so wherever the mask zeroed the window, the ring drew as a
-    // SOLID panel: a dark slab hanging over every upper-floor bay and a dashed course along the plinth, both
-    // at the openings' own 1.9 m pitch. Measured on a pixel probe: fy 0.45 -> world y 5.01 (no window exists
-    // there) still painted reveal; fy 0.615 -> p.y 0.1 painted a plinth dash. Same two masks, same line.
-    frame *= step(0.6, p.y) * step(p.y, eaveLine - 0.55);
+    float wu = fract(wx);
+    float winLo = step(0.22, wu) * step(wu, 0.78) * step(0.75, p.y) * step(p.y, 2.35);   // the doma: 1.6 m tall
+    float winHi = step(0.28, wu) * step(wu, 0.72) * step(3.55, p.y) * step(p.y, 4.95);   // the upper window: 1.4 m
+    float win = max(winLo, winHi);
+    // The reveal ring, one per opening, each inside its own metres -- the lesson of the masked-ring failure
+    // recorded below is kept: a frame must not outlive the opening it belongs to.
+    float frameLo = clamp(step(0.18, wu) * step(wu, 0.82) * step(0.71, p.y) * step(p.y, 2.39) - winLo, 0.0, 1.0);
+    float frameHi = clamp(step(0.24, wu) * step(wu, 0.76) * step(3.51, p.y) * step(p.y, 4.99) - winHi, 0.0, 1.0);
+    float frame = clamp(frameLo + frameHi, 0.0, 1.0);
     // A timber reveal, darker than the plaster, not painted pale.
     albedo = mix(albedo, vec3(0.135, 0.095, 0.055), frame * 0.85);
     // TWO KINDS OF OPENING a machiya has. Below: kōshi lattice -- near-black bay, thin warm verticals and
     // horizontals. Above: shuttered boards -- oiled timber with a mid rail and a centre stile. Both stay dark:
     // what comes back through a shaded opening is a sliver of sky plus a dark interior, and the openings must
     // not drag the wall's hue toward blue (measured, repeatedly, on the brick terrace).
-    float row0 = step(p.y, 3.0);
     vec3 koshi = vec3(0.060, 0.035, 0.020);
     float latFade = clamp(fwidth(p.x * 23.0) + fwidth(p.y * 33.0), 0.0, 1.0);
     float latV = smoothstep(0.90, 0.995, abs(sin(p.x * 23.0 + hs * 11.0)));
     float latH = smoothstep(0.90, 0.995, abs(sin(p.y * 33.0 + 1.7)));
     koshi = mix(koshi, vec3(0.125, 0.092, 0.055), max(latV, latH) * (1.0 - latFade) * 0.9);
-    // NOREN on some houses: a cloth across the top of the bay with a single dark stroke suggesting the
-    // character -- no text is drawn, the gesture is the sign. 2026-12-07 (vista-chroma pass): the cloth is
-    // AI-ZOME, dyed indigo, not pale linen. One cool line at the shopfront height is what separates a
-    // street from a brown wall, and indigo noren on a machiya is the honest article, not a flourish. The
-    // per-house value jitter keeps six hand-dyed cloths from being one flat swatch; the white stroke is
-    // gone -- a dye yard does not print, and the eye reads the sign from hue and rhythm alone.
-    // 2026-12-07, second iteration (vista-chroma): every bay carries the cloth. One house flashes its indigo
-    // at the far edge of the aperture and the rest go naked timber -- a single blue accent, but a STUTTERING
-    // one, which reads as a street with one shop in it, not as a line. A shopping street's noren is continuous
-    // along the frontage; this is the accent the window was missing. The per-house jitter (hs) keeps six
-    // hand-dyed cloths uneven.
-    float noren = row0 * step(0.565, wv);
-    vec3 norenC = mix(vec3(0.215, 0.265, 0.415), vec3(0.085, 0.105, 0.185), smoothstep(0.055, 0.015, abs(wu - 0.53)));
+    // NOREN, and the note history matters here: 2026-12-07's two iterations ended on "every bay carries the
+    // cloth" because one indigo bay in six read as a stuttering single shop. The cloths were too small to say
+    // the word, but the rhythm was right; 2026-12-08 (the exterior pass) hangs the same cloth as a real band
+    // across the TOP of the doma opening, where a noren actually lives, in deeper ai-zome.
+    float noren = winLo * step(1.80, p.y);
+    vec3 norenC = mix(vec3(0.155, 0.180, 0.305), vec3(0.055, 0.068, 0.145), smoothstep(0.055, 0.015, abs(wu - 0.53)));
     norenC *= 0.82 + 0.36 * hs;
     koshi = mix(koshi, norenC, noren * 0.92);
-    vec3 shutter = vec3(0.150, 0.104, 0.060);
+    // THE UPPER WINDOW: boardized shutters -- oiled timber, two horizontal rails, a centre stile.
+    vec3 shutter = vec3(0.115, 0.078, 0.045);
     float rail = smoothstep(0.80, 0.97, abs(sin(p.y * 30.0 + 0.4)));
-    shutter = mix(shutter, vec3(0.072, 0.050, 0.030), rail * 0.85);
-    shutter = mix(shutter, vec3(0.072, 0.050, 0.030), smoothstep(0.045, 0.012, abs(wu - 0.53)) * 0.85);
-    albedo = mix(albedo, mix(shutter, koshi, row0), win);
+    shutter = mix(shutter, vec3(0.060, 0.041, 0.024), rail * 0.85);
+    shutter = mix(shutter, vec3(0.060, 0.041, 0.024), smoothstep(0.045, 0.012, abs(wu - 0.50)) * 0.85);
+    // THE CLOTH IN THE UPPER WINDOW, and it is one of two kinds per house. Half the row shows a pale,
+    // striped cloth hanging slack from the lintel (the reference's left window: faded washing, gone soft
+    // between the seasons); half shows a tan awning cloth over the top of the opening (the reference's
+    // right window: a projection read purely as a value edge -- bright band above, hard lip shadow on the
+    // boards below). Paint, not geometry: at 20 m a real projection is two pixels of tan and one of
+    // shadow, and that is exactly what is painted.
+    float uu = clamp((wu - 0.28) / 0.44, 0.0, 1.0);          // 0..1 across the upper opening
+    if (hs < 0.5) {
+      float hem = 4.58 - 0.30 * sin(3.14159 * uu);            // the hem sags in the middle
+      float clothMask = step(hem, p.y) * step(p.y, 4.95);
+      vec3 clothC = vec3(0.760, 0.740, 0.665);
+      float stripe = smoothstep(0.30, 0.10, abs(uu - 0.30)) + smoothstep(0.30, 0.10, abs(uu - 0.68));
+      clothC = mix(clothC, vec3(0.405, 0.465, 0.600), clamp(stripe, 0.0, 1.0) * 0.55);
+      clothC *= 0.82 + 0.18 * vnoise(vec2(p.x * 8.0, p.y * 15.0 + hs * 7.0));
+      shutter = mix(shutter, clothC, clothMask);
+      // the hem's cast line on the boards just below it
+      float hemSh = smoothstep(0.075, 0.0, abs(p.y - (hem - 0.055)));
+      shutter = mix(shutter, vec3(0.050, 0.034, 0.020), hemSh * 0.6);
+    } else {
+      // the tan awning: a band hugging the top of the opening, folds along its width, a hard lip shadow.
+      float awnA = smoothstep(4.28, 4.55, p.y);
+      vec3 awnC = vec3(0.800, 0.575, 0.300) * (0.88 + 0.22 * vnoise(vec2(p.x * 7.0, p.y * 11.0 + hs * 5.0)));
+      awnC *= 0.90 + 0.18 * sin(uu * 41.0 + hs * 9.0);
+      shutter = mix(shutter, awnC, awnA);
+      float lip = smoothstep(0.06, 0.0, abs(p.y - 4.24));
+      shutter = mix(shutter, vec3(0.075, 0.050, 0.026), lip * 0.8);
+    }
+    albedo = mix(albedo, mix(shutter, koshi, winLo), win);
+    // KOMOREBI. 2026-12-08, the reference pass: the facades are SUNBATHED, and sun through leaves arrives
+    // as a large-scale dapple, not a softbox. Two scales of value noise, tilted as if the light slants
+    // through a canopy at ~30 degrees, one warm tint in the gaps. Static and world-anchored -- this room has
+    // no wind, and a drifting pattern would be a shader tell. Applied to the whole house: even a shutter is
+    // in leaf-shade, and dark-on-dark reads the same as dark-on-plaster at 20 m.
+    {
+      // 2026-12-08, second pass: the first dapple was a soft mottle at every scale. Leaf shadow has SHARP
+      // edges and ONE large feature size; the soft falloff did the rest. Harder threshold here, two octaves
+      // merged before it, features ~1 m.
+      vec2 kp = vec2(p.x * 0.52 + p.y * 0.26, p.y * 0.40);
+      float km = vnoise(kp * 1.6 + 3.7) * 0.60 + vnoise(kp * 3.4 + 11.0) * 0.40;
+      km = smoothstep(0.47, 0.63, km);
+      albedo *= 0.76 + 0.40 * km;                                   // the shade pools, the gaps take the sun
+      albedo = mix(albedo, albedo * vec3(1.14, 1.03, 0.82), smoothstep(0.55, 0.95, km) * 0.65);   // warm gaps
+    }
+    // RAIN STREAKS FROM THE EAVES. 2026-12-08: a machiya's first-storey plaster is painted by its own roof --
+    // years of rain off the tile edge draw the vertical streaks every reference photograph shows. Upper
+    // storey only; the boards below weather by their own rhythm. Vertical field (constant in y), per-house phase.
+    if (p.y > 2.4) {
+      float vstreak = smoothstep(0.58, 0.86, vnoise(vec2(p.x * 9.0 + hs * 13.0, 0.8)));
+      albedo *= 1.0 - 0.15 * vstreak;
+    }
     n = vec3(0.0, 0.0, 1.0);
   } else if (id == 20) {
     // THE ROOF: tiles in courses whose spacing is computed from the pitch the kernel derived the ridge from,
@@ -2379,60 +2498,125 @@ void main() {
     float course = uStreetDim2.z > 1e-4 ? 0.26 / uStreetDim2.z : 0.30;
     float tiles = fract(p.y / max(course, 0.05) + fract(p.x * 0.7) * 0.5);
     // 2026-12-07 (vista-chroma pass): kawara grey is a warm grey -- sun-faded tile, not poured concrete.
-    albedo = mix(vec3(0.185, 0.152, 0.128), vec3(0.255, 0.220, 0.190), smoothstep(0.0, 0.6, tiles));
-    albedo *= 0.80 + 0.20 * vnoise(p.xz * vec2(1.4, 3.0));
+    // 2026-12-08 (the exterior pass): deeper values -- the roof is the dark half of the picture's value
+    // structure. Sun-struck crowns, near-black course gaps, per-tile and per-course jitter.
+    albedo = mix(vec3(0.115, 0.092, 0.075), vec3(0.235, 0.200, 0.172), smoothstep(0.05, 0.62, tiles));
+    albedo *= 0.78 + 0.22 * vnoise(p.xz * vec2(1.4, 3.0));
+    albedo *= 0.90 + 0.20 * vnoise(vec2(p.x * 9.0, p.y * 7.0));
+    // MOSS. 2026-12-08, the reference pass: the kawara in the references carries green moss in patches,
+    // thickest near the course lips and the ridge shadow. Threshold-noise patches, broken up per course so
+    // they read as growth and not as camo.
+    {
+      float moss = smoothstep(0.62, 0.80, vnoise(p.xz * vec2(0.9, 2.3) + 17.0))
+                 * (0.55 + 0.45 * vnoise(vec2(p.x * 3.2 + p.y * 1.5, 4.4)));
+      albedo = mix(albedo, vec3(0.130, 0.135, 0.068), moss * 0.40);
+    }
+    // THE RIDGE UNDER THE ROOF'S TOP EDGE: scalloped ridge-tile ends, the most load-bearing Japanese detail
+    // the silhouette can say at 20 m. A dark undulating lip with a sun-catch just above it, 0.30 m period.
+    float ry = uStreetDim2.y - p.y;
+    float scallop = 0.085 + 0.075 * abs(sin(p.x * 10.47 + 0.6));       // 0.30 m ridge tiles
+    float lip = 1.0 - smoothstep(scallop, scallop + 0.035, ry);
+    float lipRest = smoothstep(scallop - 0.030, scallop, ry) * (1.0 - smoothstep(scallop, scallop + 0.035, ry));
+    albedo = mix(albedo, vec3(0.085, 0.070, 0.058), lip * 0.85);
+    albedo = mix(albedo, vec3(0.300, 0.260, 0.225), lipRest * 0.55);
     n = vec3(0.0, 0.35, 0.94);
+  } else if (id == 49) {
+    // THE BICYCLE, painted on the slab the coverage test gates. The mask already refused everything that
+    // is not the machine, so here every pixel is a part of it. Wheels near-black with a sun-caught rim;
+    // the step-through frame a desaturated teal-grey, lighter along the top of the tubes where the sun
+    // grazes; seat and bar dark rubber. The hit face is nearly flat to the viewer -- the sun is nearly
+    // frontal -- so the form is carried by the paint, which is what a 24 m bicycle gets.
+    vec2 blp = vec2(p.x - 6.80, p.y);
+    float dw = min(abs(length(blp - vec2(-0.55, 0.30)) - 0.28),
+                   abs(length(blp - vec2( 0.55, 0.30)) - 0.28));
+    float dt = min(min(sdSeg(blp, vec2(-0.02, 0.30), vec2(-0.33, 0.64)),
+                       sdSeg(blp, vec2(-0.02, 0.30), vec2( 0.44, 0.46))),
+                   min(min(sdSeg(blp, vec2(-0.33, 0.64), vec2( 0.34, 0.66)),
+                           sdSeg(blp, vec2( 0.44, 0.46), vec2( 0.55, 0.30))),
+                       min(min(sdSeg(blp, vec2(-0.02, 0.30), vec2(-0.55, 0.30)),
+                               sdSeg(blp, vec2(-0.33, 0.64), vec2(-0.55, 0.30))),
+                           sdSeg(blp, vec2(-0.10, 0.14), vec2( 0.06, 0.38)))));
+    float dbar = min(min(sdSeg(blp, vec2(-0.38, 0.80), vec2(-0.33, 0.64)),
+                         sdSeg(blp, vec2(-0.50, 0.80), vec2(-0.27, 0.80))),
+                     min(sdSeg(blp, vec2( 0.34, 0.66), vec2( 0.44, 0.90)),
+                         sdSeg(blp, vec2( 0.32, 0.91), vec2( 0.56, 0.91))));
+    vec3 frame = vec3(0.295, 0.385, 0.385) * (0.86 + 0.22 * vnoise(vec2(p.x * 14.0, p.y * 14.0)));
+    frame = mix(frame, vec3(0.420, 0.520, 0.505), smoothstep(0.055, 0.015, dt) * 0.55);
+    vec3 rubber = vec3(0.055, 0.055, 0.060) * (0.85 + 0.3 * vnoise(vec2(p.x * 22.0 + p.y * 9.0, 4.0)));
+    albedo = dw < dt && dw < dbar ? rubber : (dbar < dt ? vec3(0.10, 0.09, 0.085) : frame);
+    n = vec3(0.0, 0.0, 1.0);
+  } else if (id == 50) {
+    // THE LAUNDRY RAIL. Bar and posts in chalked white; two cloths hung out -- the one white in the
+    // dark half of the picture doing the job it exists for, carrying the same ai-zome stripes as the
+    // noren across the street (the same house would hang both). Flat facing: a white bar and two flags.
+    if (p.y < 3.30 && p.y > 2.70 && p.x > -7.15 && p.x < -5.9) {
+      albedo = vec3(0.780, 0.765, 0.715);
+      float stripe = smoothstep(0.10, 0.02, abs(fract((p.x + 7.07) * 5.6) - 0.5) - 0.16);
+      albedo = mix(albedo, vec3(0.360, 0.425, 0.570), clamp(stripe, 0.0, 1.0) * 0.35);
+      albedo *= 0.86 + 0.20 * vnoise(vec2(p.x * 9.0, p.y * 16.0));
+    } else {
+      albedo = vec3(0.840, 0.830, 0.790) * (0.88 + 0.16 * vnoise(vec2(p.x * 30.0, p.y * 30.0)));
+    }
+    n = vec3(0.0, 0.0, 1.0);
+  } else if (id == 51) {
+    // THE POTTED SHRUBS. Terracotta below the rim line, a near-black soil disc on the top face,
+    // leaf-dark green above with sun speck caught on the crown's sun side.
+    if (p.y < 0.27) {
+      float rim = smoothstep(0.19, 0.22, p.y);
+      albedo = mix(vec3(0.475, 0.235, 0.135), vec3(0.335, 0.160, 0.090), rim);
+      albedo *= 0.82 + 0.28 * vnoise(vec2(p.x * 16.0, p.z * 16.0 + p.y * 30.0));
+      if (abs(p.y - 0.26) < 0.012) albedo = vec3(0.085, 0.065, 0.045);   // the soil
+      if (p.y > 0.235 && p.y < 0.26) albedo = mix(albedo, vec3(0.560, 0.300, 0.170), 0.5);   // rim catch
+    } else {
+      float leaf = vnoise(vec2(p.x * 23.0 + p.y * 14.0, p.y * 19.0 + p.z * 11.0));
+      albedo = mix(vec3(0.085, 0.125, 0.055), vec3(0.165, 0.215, 0.085), leaf);
+      albedo = mix(albedo, vec3(0.235, 0.265, 0.115), smoothstep(0.72, 0.95, leaf) * 0.7);   // sun-speck
+    }
+    n = vec3(0.0, 0.0, 1.0);
+  } else if (id == 52) {
+    // THE RED MAPLE at the street's end. A trunk the colour of soot-shadow, a crown of late-autumn
+    // crimsons gone rust and soot at the edges -- the one warm mass in the far field, placed where the
+    // reference puts its maple. The crown carries real normals (sphere about the nearest centre) so it
+    // falls off round instead of reading as a flat cut-out; the trunk takes its face normal. The colour
+    // is kept desaturated on purpose: a poster-red disc is what a maple looks like at noon in bad
+    // weather, and this is neither.
+    if (p.y < 2.30) {
+      albedo = vec3(0.150, 0.100, 0.065) * (0.80 + 0.35 * vnoise(vec2(p.x * 14.0, p.y * 5.0)));
+      float tdx = p.x + 10.60, tdz = p.z + 19.20;
+      n = abs(tdx) > abs(tdz) ? vec3(sign(tdx), 0.0, 0.0) : vec3(0.0, 0.0, sign(tdz));
+    } else {
+      vec3 c1 = vec3(-10.60, 3.00, -19.20);
+      vec3 c2 = vec3(-10.15, 3.75, -19.20);
+      n = normalize(p - (distance(p, c2) < distance(p, c1) ? c2 : c1));
+      float leaf = vnoise(vec2(p.x * 6.5 + p.y * 3.1, p.y * 5.4 + p.z * 4.2));
+      float leaf2 = vnoise(vec2(p.x * 13.0 - p.y * 5.0, p.y * 9.0));
+      vec3 deep = vec3(0.260, 0.075, 0.050);
+      vec3 rust = vec3(0.420, 0.165, 0.075);
+      albedo = mix(deep, rust, smoothstep(0.30, 0.78, leaf) * 0.70 + leaf2 * 0.25);
+      albedo *= 0.78 + 0.32 * vnoise(vec2(p.x * 2.2, p.y * 2.2));
+      albedo = mix(albedo, vec3(0.180, 0.070, 0.045), smoothstep(0.55, 1.0, leaf2) * 0.45);
+    }
   } else if (id == 18) {
     // A POLE: weathered timber, with the cross-arm's band painted just under the attachment height -- no arm
     // geometry, because that is another intersection for a 4 px feature.
     float px0 = p.x - uPoleOffset;
     float pole = floor(px0 / uStreetDim.x + 0.5);
     n = normalize(vec3(px0 - pole * uStreetDim.x, 0.0, 0.35));
-    albedo = vec3(0.20, 0.15, 0.11) * (0.86 + 0.14 * sin(p.y * 31.0 + p.x * 7.0));
+    // 2026-12-08 (the exterior pass): a weathered CONCRETE shaft -- Japanese distribution poles are cast,
+    // not sawn -- with the streaks of years of rain down it, a cross-arm shadow band, and the painted
+    // orange cap at the very top, the safety marker both reference photographs show. The timber brown
+    // scattered warm light onto facades that are already warm; grey separates, the way it does over there.
+    albedo = vec3(0.265, 0.255, 0.235) * (0.86 + 0.14 * sin(p.y * 29.0 + p.x * 7.0));
+    albedo *= 0.82 + 0.18 * vnoise(vec2(p.x * 34.0, p.y * 1.6));
     float arm = 1.0 - smoothstep(0.0, 0.16, abs(p.y - uStreetDim.y * 0.88));
-    albedo = mix(albedo, vec3(0.30, 0.26, 0.20), arm * 0.7);
+    albedo = mix(albedo, vec3(0.175, 0.170, 0.160), arm * 0.75);
+    float cap = smoothstep(uStreetDim.y - 0.16, uStreetDim.y - 0.02, p.y);
+    albedo = mix(albedo, vec3(0.760, 0.310, 0.075), cap);
   } else if (id == 19) {
     // THE WIRE must read as a WIRE at two pixels: dark against the sky, with a single bright edge where the
     // light catches it. A flat dark line reads as a scratch, and the highlight is what makes it round.
     albedo = vec3(0.045, 0.048, 0.055);
     n = normalize(vec3(0.0, 1.0, 0.25));
-  } else if (id == 13) {
-    // The desk: dark timber, a shade warmer and much lighter than the floor so it separates from it. The
-    // grain is a sine in the object's own coordinates, which is the zero-asset rule doing what it is for.
-    vec3 r13 = (p - propAt(13)) / propHalf(13);
-    // Darker than the first attempt: a desk under a window catches the direct beam, and 0.52 albedo times
-    // the 3.4x sun term clipped to white -- it read as a white slab rather than as timber.
-    albedo = vec3(0.30, 0.20, 0.125) * (0.92 + 0.08 * sin(p.x * 21.0) * sin(p.y * 33.0));
-    vec3 ar13 = abs(r13);
-    float deskTop = (ar13.y > 0.92) ? 1.0 : 0.0;
-    n = (ar13.y > 0.92) ? vec3(0.0, sign(r13.y), 0.0)
-      : (ar13.x > ar13.z) ? vec3(sign(r13.x), 0.0, 0.0)
-                          : vec3(0.0, 0.0, sign(r13.z));
-  } else if (id == 15) {
-    // THE LAMP, and it is the one object in the room whose state the player will change in the first
-    // minute -- because the curtain changes it. Its shade is pale and its body dark; its brightness is
-    // driven by uRoomLight, which is the thermal network's ratio of the two solar gains -- exactly 1.0 with
-    // the curtain open and one twelfth of that with it closed, because the glazing's transmission falls by
-    // that factor and nothing else did. When the curtain closes the room really does get darker, and this
-    // is the object that says so in the picture rather than only in the panel.
-    //
-    // No literal here, deliberately: tools/check-room.mjs scans the page for the SHGC values because the
-    // KERNEL owns them, and a comment is text like any other. The first version of this comment quoted both
-    // numbers to be helpful and failed the gate -- which is the gate being right.
-    vec3 r15 = (p - propAt(15)) / propHalf(15);
-    vec3 ar15 = abs(r15);
-    n = (ar15.y > ar15.x && ar15.y > ar15.z) ? vec3(0.0, sign(r15.y), 0.0)
-      : (ar15.x > ar15.z) ? vec3(sign(r15.x), 0.0, 0.0)
-                          : vec3(0.0, 0.0, sign(r15.z));
-    if (r15.y > 0.25 && ar15.y > 0.9) {
-      // the shade, seen from above
-      albedo = vec3(0.86, 0.82, 0.70);
-    } else {
-      albedo = vec3(0.09, 0.085, 0.08);
-      // a pale band just under the shade, so the object reads as a lamp and not as a post
-      if (r15.y > 0.15) albedo = vec3(0.78, 0.74, 0.62);
-      lampGlow = clamp((0.45 - r15.y) / 0.50, 0.0, 1.0) * 0.35;   // ramp from the shade down the stem
-    }
   } else if (id == 14) {
     // The fuse box. Its face darkens toward the bottom by breaker position -- read off the kernel's draw,
     // expressed as geometry nothing else in the room has: each live breaker is a bright horizontal bar, so
@@ -2443,7 +2627,11 @@ void main() {
     n = (ar14.z > ar14.x && ar14.z > ar14.y) ? vec3(0.0, 0.0, sign(r14.z))
       : (ar14.y > ar14.x) ? vec3(0.0, sign(r14.y), 0.0)
                           : vec3(sign(r14.x), 0.0, 0.0);
-    albedo = vec3(0.30, 0.31, 0.33);
+    // A green-grey powder coat, the colour of the breaker panel every Japanese workshop ships, not the
+    // generic grey it used to wear: it is the one object in the room built to be handled daily, and daily
+    // handling shines the paint at the corners. Corners catch the sun first, so the corner rivets sit
+    // there, catching the same light.
+    albedo = vec3(0.245, 0.265, 0.245) * (0.96 + 0.04 * sin(p.y * 140.0));
     // THE BREAKERS, and the first version of them failed for a measurable reason: an albedo change on a
     // surface in shadow is invisible. A 0.55-albedo bar inside a 1/9-light corner renders at 0.06 -- the
     // same dark grey as the panel around it. These are EMISSIVE instead, because a lit breaker is a lamp,
@@ -2464,6 +2652,13 @@ void main() {
       // ... and the emissive part, added to the colour after lighting, below.
       fuseGlow = lit * bar;
       albedo += vec3(0.02) * sin(p.y * 90.0);          // panel seam
+      // two rivets at the top corners of the face --- the interrupt the eye reads as "this is a service panel"
+      float rivet = step(0.82, abs(r14.x)) * step(0.78, r14.y);
+      albedo *= 1.0 - 0.45 * rivet;
+      // one amber tell-tale LED, top right: lit whenever any breaker is in (any load on the machine) ---
+      // the smallest honest signal that the panel is live, and the second cue after the bars themselves.
+      float led = smoothstep(0.055, 0.015, length(vec2(r14.x - 0.66, r14.y - 0.68)));
+      albedo = mix(albedo, vec3(0.92, 0.55, 0.13), led * step(0.02, uBusLoad));
     }
   } else if (id == 27) {
     // THE VISOR, lying on the desk beside the work — a second-hand Eidos Optical Visor, and the one
@@ -2487,252 +2682,103 @@ void main() {
     }
     // the strap's shadow side on the far cheek
     if (r27.z < -0.4) albedo *= 0.8;
-  } else if (id == 39) {
-    // THE AKASHI PULL — the archive's drawer pull, in brass. A tap files the Loop of Consequence as a
-    // downloadable entry. It is the artifact pipeline's one hand-scale door.
-    vec3 r39 = (p - propAt(39)) / propHalf(39);
-    vec3 ar39 = abs(r39);
-    n = (ar39.x > ar39.y && ar39.x > ar39.z) ? vec3(sign(r39.x), 0.0, 0.0)
-      : (ar39.y > ar39.z) ? vec3(0.0, sign(r39.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r39.z));
-    albedo = vec3(0.135, 0.135, 0.15);
-    if (ar39.x > 0.55) albedo = akashiFace(vec2(r39.z, r39.y));   // the pull is mounted on the bench's flank
-  } else if (id == 40) {
-    // THE TEST ARTICLE — the piece the pad proves itself on. Clean steel until the kernel says a fill is a
-    // wreck; then it chars, and stays charred, because a wreck that happened is not undone by a run that did not.
-    vec3 r40 = (p - propAt(40)) / propHalf(40);
-    vec3 ar40 = abs(r40);
-    n = (ar40.y > ar40.x && ar40.y > ar40.z) ? vec3(0.0, sign(r40.y), 0.0)
-      : (ar40.x > ar40.z) ? vec3(sign(r40.x), 0.0, 0.0)
-                          : vec3(0.0, 0.0, sign(r40.z));
-    vec3 steel = vec3(0.62, 0.63, 0.66) * (0.85 + 0.15 * vnoise(p.xz * 90.0 + p.y * 30.0));
-    vec3 charred = vec3(0.09, 0.075, 0.065) * (0.7 + 0.3 * vnoise(p.xy * 60.0 + p.z * 45.0));
-    albedo = uWrecks > 0.5 ? mix(steel, charred, 0.75 + 0.25 * vnoise(p.xz * 40.0)) : steel;
-    if (ar40.y > 0.55) albedo *= 1.15;                                // the top face catches the window
-  } else if (id == 28) {
-    // THE CLIPBOARD, lying flat on the desk with the work. Hardboard back, paper, ruled rows -- and once the
-    // player has read it, the validator's line carries the grease stroke. Unread, the paper is clean and the
-    // question is the player's; read, the picture shows the kernel's answer in red grease, which is the point
-    // of a checklist you can hold: the hand that reads it sees what the machine saw.
-    vec3 r28 = (p - propAt(28)) / propHalf(28);
-    vec3 ar28 = abs(r28);
-    n = (ar28.z > ar28.x && ar28.z > ar28.y) ? vec3(0.0, 0.0, sign(r28.z))
-      : (ar28.x > ar28.y) ? vec3(sign(r28.x), 0.0, 0.0)
-                          : vec3(0.0, sign(r28.y), 0.0);
-    albedo = vec3(0.135, 0.095, 0.050);                 // the hardboard back and its edges
-    if (ar28.z > 0.55) {                                // the paper faces the room
-      float u = r28.x * 0.5 + 0.5;
-      float v = r28.y * 0.5 + 0.5;                       // bottom of the paper at v = 0
-      albedo = vec3(0.74, 0.72, 0.65) * (0.93 + 0.07 * vnoise(vec2(p.x * 140.0, p.y * 140.0)));
-      if (v > 0.88 && abs(u - 0.5) < 0.16) albedo = vec3(0.50, 0.50, 0.52);   // the steel clip at the top
-      float rows = clamp(uClipItems, 1.0, 8.0);
-      float line = (1.0 - v) * rows;                      // lines read top to bottom, like the panel
-      float row = floor(line);
-      float frac = fract(line);
-      // the rules: thin lines near the foot of each line, the treatment a pad of paper gets
-      float rule = smoothstep(0.86, 0.90, frac);
-      albedo *= 1.0 - 0.38 * rule;
-      // the grease stroke across the validated line. Unread (uClipStrike < 0) there is no stroke -- the
-      // wrong line is not for the picture to give away.
-      if (uClipStrike >= 0.0 && row == uClipStrike) {
-        float ink = smoothstep(0.42, 0.12, abs(frac - 0.58));
-        albedo = mix(albedo, vec3(0.42, 0.13, 0.08), ink * 0.9);
-      }
-    }
-  } else if (id == 29) {
-    // THE BENCH — the work table the firing panel belongs to. Off the walk path, against the +x wall,
-    // at the height a person sets a line down at. Its verbs are its instruments'; the cabinet itself is
-    // a room, not a control.
-    vec3 r29 = (p - propAt(29)) / propHalf(29);
-    vec3 ar29 = abs(r29);
-    n = (ar29.y > ar29.x && ar29.y > ar29.z) ? vec3(0.0, sign(r29.y), 0.0)
-      : (ar29.x > ar29.z) ? vec3(sign(r29.x), 0.0, 0.0)
-                          : vec3(0.0, 0.0, sign(r29.z));
-    albedo = vec3(0.30, 0.21, 0.12);               // stained pine
-    if (ar29.y > 0.55) albedo = vec3(0.42, 0.30, 0.17) * (0.9 + 0.1 * vnoise(p.xz * 30.0));   // the top, worn
-    else if (ar29.x > 0.55) {                        // the face toward the room: two drawer fronts and a seam
-      albedo = vec3(0.33, 0.23, 0.13);
-      float seam = smoothstep(0.26, 0.30, abs(fract(r29.y * 2.0 + 0.5) - 0.5) / 0.5);
-      albedo *= 0.75 + 0.25 * seam;
-      float pull = smoothstep(0.05, 0.02, length(vec2(fract(r29.z * 2.0) - 0.5, fract(r29.y * 2.0) - 0.5)));
-      albedo *= 1.0 - 0.5 * pull;
-    }
-  } else if (id == 30) {
-    // THE VAPOUR GAUGE — 0..1 inlet vapour fraction, the quantity the whole pad loop is about. The amber
-    // hand is the player's grease mark; the steel needle is where the kernel says it settled.
-    vec3 r30 = (p - propAt(30)) / propHalf(30);
-    vec3 ar30 = abs(r30);
-    n = (ar30.x > ar30.y && ar30.x > ar30.z) ? vec3(sign(r30.x), 0.0, 0.0)
-      : (ar30.y > ar30.z) ? vec3(0.0, sign(r30.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r30.z));
-    albedo = vec3(0.118, 0.125, 0.138);
-    if (ar30.x > 0.55) albedo = gaugeFace(vec2(r30.z, r30.y), uVapMark, uVapActual, uVapMarkOn, uNeedleOn);
-  } else if (id == 31) {
-    // THE PRESSURE GAUGE — 0..500 kPa, the fire's second expectation. Same hands, same rule.
-    vec3 r31 = (p - propAt(31)) / propHalf(31);
-    vec3 ar31 = abs(r31);
-    n = (ar31.x > ar31.y && ar31.x > ar31.z) ? vec3(sign(r31.x), 0.0, 0.0)
-      : (ar31.y > ar31.z) ? vec3(0.0, sign(r31.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r31.z));
-    albedo = vec3(0.118, 0.125, 0.138);
-    if (ar31.x > 0.55) albedo = gaugeFace(vec2(r31.z, r31.y), uPreMark, uPreActual, uPreMarkOn, uNeedleOn);
-  } else if (id == 32) {
-    // THE CHILL DIAL — the input log's first number, detented. The checklist says 5; the kernel's remedy
-    // is 300, and both are detents. Rotate with the crank below it.
-    vec3 r32 = (p - propAt(32)) / propHalf(32);
-    vec3 ar32 = abs(r32);
-    n = (ar32.x > ar32.y && ar32.x > ar32.z) ? vec3(sign(r32.x), 0.0, 0.0)
-      : (ar32.y > ar32.z) ? vec3(0.0, sign(r32.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r32.z));
-    albedo = vec3(0.118, 0.125, 0.138);
-    if (ar32.x > 0.55) albedo = dialFace(vec2(r32.z, r32.y), uChillNorm, 13, vec3(0.145, 0.185, 0.225));
-  } else if (id == 33) {
-    // THE PURGE DIAL — the input log's second number, 0..9 cycles.
-    vec3 r33 = (p - propAt(33)) / propHalf(33);
-    vec3 ar33 = abs(r33);
-    n = (ar33.x > ar33.y && ar33.x > ar33.z) ? vec3(sign(r33.x), 0.0, 0.0)
-      : (ar33.y > ar33.z) ? vec3(0.0, sign(r33.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r33.z));
-    albedo = vec3(0.118, 0.125, 0.138);
-    if (ar33.x > 0.55) albedo = dialFace(vec2(r33.z, r33.y), uBleedNorm, 10, vec3(0.17, 0.17, 0.21));
-  } else if (id == 34) {
-    // THE VAPOUR CRANK — advance the grease hand one detent per turn of the wrist; wraps.
-    vec3 r34 = (p - propAt(34)) / propHalf(34);
-    vec3 ar34 = abs(r34);
-    n = (ar34.x > ar34.y && ar34.x > ar34.z) ? vec3(sign(r34.x), 0.0, 0.0)
-      : (ar34.y > ar34.z) ? vec3(0.0, sign(r34.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r34.z));
-    albedo = vec3(0.09, 0.085, 0.08);
-    if (ar34.x > 0.55) albedo = knobFace(vec2(r34.z, r34.y), uVapMark);
-  } else if (id == 35) {
-    // THE PRESSURE CRANK — same wrist, coarser travel: 25 kPa a detent, wraps at 500.
-    vec3 r35 = (p - propAt(35)) / propHalf(35);
-    vec3 ar35 = abs(r35);
-    n = (ar35.x > ar35.y && ar35.x > ar35.z) ? vec3(sign(r35.x), 0.0, 0.0)
-      : (ar35.y > ar35.z) ? vec3(0.0, sign(r35.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r35.z));
-    albedo = vec3(0.09, 0.085, 0.08);
-    if (ar35.x > 0.55) albedo = knobFace(vec2(r35.z, r35.y), uPreMark);
-  } else if (id == 36) {
-    // THE FIRING VALVE — the wheel that opens the cryo line. The fill runs the pad.
-    vec3 r36 = (p - propAt(36)) / propHalf(36);
-    vec3 ar36 = abs(r36);
-    n = (ar36.x > ar36.y && ar36.x > ar36.z) ? vec3(sign(r36.x), 0.0, 0.0)
-      : (ar36.y > ar36.z) ? vec3(0.0, sign(r36.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r36.z));
-    albedo = vec3(0.155, 0.095, 0.075);
-    if (ar36.x > 0.55) albedo = valveFace(vec2(r36.z, r36.y));
-  } else if (id == 37) {
-    // THE FIRE KEY — the red key. The lamp above the slot is the kernel's own verdict on the last run.
-    vec3 r37 = (p - propAt(37)) / propHalf(37);
-    vec3 ar37 = abs(r37);
-    n = (ar37.x > ar37.y && ar37.x > ar37.z) ? vec3(sign(r37.x), 0.0, 0.0)
-      : (ar37.y > ar37.z) ? vec3(0.0, sign(r37.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r37.z));
-    albedo = vec3(0.50, 0.125, 0.085);
-    if (ar37.x > 0.55) albedo = fireKeyFace(vec2(r37.z, r37.y), uRan);
-  } else if (id == 38) {
-    // THE CHECKLIST KEY — the ivory slot. It returns both dials to the checklist's own numbers and fills,
-    // which is the productive failure one touch away, on purpose.
-    vec3 r38 = (p - propAt(38)) / propHalf(38);
-    vec3 ar38 = abs(r38);
-    n = (ar38.x > ar38.y && ar38.x > ar38.z) ? vec3(sign(r38.x), 0.0, 0.0)
-      : (ar38.y > ar38.z) ? vec3(0.0, sign(r38.y), 0.0)
-                          : vec3(0.0, 0.0, sign(r38.z));
-    albedo = vec3(0.82, 0.80, 0.72);
-    if (ar38.x > 0.55) albedo = ivoryKeyFace(vec2(r38.z, r38.y));
-  } else if (id >= 21 && id <= 26) {
-    // THE ROOM AROUND THE DESK. Six boxes, and each one is painted as the thing it stands for. They share this
-    // branch because they share the arithmetic -- object coordinates from the table, a face normal, an albedo
-    // with one grain term -- and the differences between them are the four lines that make a mat read as cloth
-    // and a shelf read as boards. Nothing here invents state: the shelf and the crate are passive paint, and the
-    // one that has a verb of its own later will come with its own entry, as the fuse box did.
+  } else if (id >= 41 && id <= 47) {
+    // THE SKETCH'S FURNITURE: the futon, the pillow, the washiki and its cistern, the screen wall, the low
+    // table and the chair. OBJECT COORDS FROM THE TABLE: the shared rc below is the placement the painters
+    // use; each painter is the thing it stands for and nothing else. (An earlier nesting bug left these
+    // ids unreachable behind a 21..26 guard; the range is deliberately 41..47 now.)
     vec3 rc = (p - propAt(id)) / propHalf(id);
     vec3 arc = abs(rc);
     n = (arc.y > arc.x && arc.y > arc.z) ? vec3(0.0, sign(rc.y), 0.0)
       : (arc.x > arc.z) ? vec3(sign(rc.x), 0.0, 0.0)
                         : vec3(0.0, 0.0, sign(rc.z));
-    if (id == 21) {
-      // THE SHELF: three boards with a gap between them, and things standing on the boards. The boards are a
-      // sine on the object's own y so the gaps are exactly where the box is not: a shelf painted as a solid slab
-      // is a cupboard, and a cupboard is furniture that opens -- which this does not.
-      // A SHELF IS A SILHOUETTE, NOT A SLAB. The first version modulated a solid box's albedo by a board pattern,
-      // which on a 2.7 m long unit reads as a green-grey wall with stripes on it -- measured in the frame, it was
-      // the largest and least legible thing in the room. The gaps have to be DARK, not a different brown: a board
-      // with nothing behind it looks into the room's own shadow, and that is a near-black, not a tint.
-      float gap = step(0.62, fract(rc.y * 3.2 + 0.18));
-      albedo = mix(vec3(0.38, 0.26, 0.15) * (0.90 + 0.10 * sin(rc.z * 26.0)), vec3(0.055, 0.042, 0.036), gap);
-      // the things standing on the boards, only on the boards
-      float items = step(0.66, vnoise(vec2(rc.x * 9.0, rc.z * 7.0)));
-      albedo = mix(albedo, vec3(0.58, 0.50, 0.38), items * (1.0 - gap) * 0.8);
-    } else if (id == 22) {
-      // THE STOOL: a dark seat and a pale body, so it separates from the floor at a glance.
-      albedo = mix(vec3(0.55, 0.50, 0.42), vec3(0.18, 0.13, 0.10), step(0.72, rc.y));
-    } else if (id == 23) {
-      // THE MAT: woven, and darker at its border than its middle -- which is what a mat's own edge looks like.
-      float weave = 0.5 + 0.5 * sin(rc.x * 46.0) * sin(rc.z * 46.0);
-      albedo = mix(vec3(0.30, 0.22, 0.14), vec3(0.46, 0.36, 0.24), weave * 0.5 + 0.5);
-      albedo *= mix(0.72, 1.0, smoothstep(1.0, 0.75, max(arc.x, arc.z)));
-    } else if (id == 24) {
-      // THE PLANT: a terracotta pot for the bottom fifth and leaf colour above it, mottled so it is not a green
-      // cube. This is the one object in the room whose SILHOUETTE is wrong for a box, and it is worth saying so:
-      // a plant is the cheapest thing in an interior to draw and the hardest to fake with a primitive.
-      // A BOX IN THE CORNER READS AS A BOX UNLESS ITS TWO MATERIALS ARE LOUD. The first version used a terracotta
-      // 0.42,0.22,0.13 and a leaf 0.13..0.28,0.24..0.42,0.11..0.18 and measured, through the picker, a mean of
-      // RGB 89,89,67 across the whole plant: olive-grey, which is the colour of the WALL in that corner. A pot in
-      // shade cannot be lit, so its albedo has to carry the colour on its own -- these are the values a painted
-      // terracotta and a wet leaf need to survive the room's 1/9 fill, and the pot is a third of the height
-      // rather than a fifth, because at this distance a fifth is four pixels.
-      if (rc.y < -0.34) {
-        // THE RIM IS A LIGHT BAND, NOT A DARK ONE. The first version darkened the top of the pot, which put its
-        // brightest surface in shadow at exactly the place a rim catches the window. A pot's rim is the part that
-        // sky reaches, so it is the lightest line on the object.
-        albedo = vec3(0.70, 0.30, 0.15) * (1.0 + 0.55 * smoothstep(-0.34, -0.40, rc.y));
-        albedo *= 0.92 + 0.08 * sin(rc.y * 26.0);           // the pot's own throwing rings
-      } else {
-        // WHAT A BOX CAN HONESTLY BE IS BLADES, NOT A BUSH.
-        //
-        // Three attempts got measured against the frame. (1) two octaves of mottling: RGB 128,124,94, a flat pale
-        // green, because noise that varies the BRIGHTNESS of one colour still leaves one colour. (2) a thresholded
-        // cluster field: it read as camouflage, which is the specific insult a box deserves when you ask it to be a
-        // bush. The problem with both is the silhouette -- a cube's edge is a cube's edge whatever is painted on it.
-        //
-        // (3) is what shipped, and it works because it stops fighting the silhouette and uses it: upright blades
-        // standing in a pot. Blades are VERTICAL STRIPES, which a box's face can carry, and their tops are ragged,
-        // which is the one place the cube's own straight edge is broken -- by painting the top band of the box out
-        // to the room's own dark, so the silhouette ends in leaf tips rather than in a lid. This is a sansevieria,
-        // the plant that people who are never home actually own, and it is the only houseplant whose shape is a
-        // rectangle with a fringe.
-        float blade = vnoise(vec2(rc.x * 7.0, rc.z * 7.0));
-        float bladeEdge = smoothstep(0.30, 0.46, blade);
-        // the fringe: each column of the box stops at its own height, so the top edge is ragged, not flat
-        float tipTop = 0.55 + 0.45 * vnoise(vec2(rc.x * 5.1, rc.z * 5.3));
-        float belowTip = smoothstep(tipTop, tipTop - 0.10, rc.y);
-        albedo = mix(vec3(0.04, 0.07, 0.03), vec3(0.17, 0.36, 0.10), bladeEdge);
-        albedo = mix(vec3(0.24, 0.46, 0.13), albedo, belowTip);   // above a blade's tip is the room behind it
-        // each blade is its own width and its own light: a horizontal band across blades would read as a stripe
-        albedo *= 0.80 + 0.40 * fract(blade * 3.7);
-        albedo *= mix(0.90, 1.15, clamp(arc.y, 0.0, 1.0));
+    if (id == 41) {
+      // THE FUTON: indigo ticking, the narrow navy-and-cream stripe every rental bedding had. The stripe runs
+      // along the box's z (head to foot), which is how a futon is ticked -- and two cream bands bound it at the
+      // top and bottom of the ticking so it reads as cloth and not as corduroy.
+      float tick = step(0.44, fract(rc.x * 3.1));
+      albedo = mix(vec3(0.055, 0.075, 0.150), vec3(0.60, 0.57, 0.475), tick * 0.78);
+      albedo *= 0.88 + 0.12 * sin(rc.z * 7.0);               // the cloth's own loft and sag
+      // THE LONG SIDES ARE WHERE A FUTON IS READ FROM THE ROOM, and rc.x is constant on them -- the tick
+      // cannot show there. The cover wraps, so what a side face shows is the ticking's own edge: a cream
+      // middle bound top and bottom by the navy edge piping a futon cover is sewn with.
+      if (arc.x > 0.9) {
+        float piping = smoothstep(0.55, 0.80, arc.y);
+        albedo = mix(vec3(0.42, 0.40, 0.335), vec3(0.05, 0.065, 0.135), piping);
       }
-    } else if (id == 25) {
-      // THE COAT: a dark hanging shape with a collar band at the top. It is a box, and it is meant to read as
-      // cloth on a hook rather than as a box because of the band and the fall of its colour.
-      albedo = mix(vec3(0.16, 0.17, 0.21), vec3(0.30, 0.31, 0.36), step(rc.y, -0.55));
-      albedo *= 0.92 + 0.08 * sin(rc.y * 18.0);
-    } else if (id == 26) {
-      // THE CRATE: boards with a batten across them, the sort of thing under a workbench.
-      //
-      // THE SLATS FOLLOW THE FACE, and the first version did not: it keyed the board lines to the object's y on
-      // every face, so a side seen nearly end-on -- the crate is 0.68 wide and 0.60 tall and it was being viewed
-      // along its long axis -- showed VERTICAL stripes and read as a corrugated slab rather than as boards. Boards
-      // are horizontal on whichever face you are looking at, so the coordinate is chosen by which axis the normal
-      // is not: y for the sides, z for the lid and the ends.
-      float along = (arc.y > 0.9) ? rc.z : rc.y;
-      float slats = step(0.5, fract(along * 6.0));
-      albedo = mix(vec3(0.34, 0.25, 0.15), vec3(0.23, 0.16, 0.095), slats);
-      if (arc.y > 0.9) albedo *= 0.82;                       // the lid is in its own shade
-      albedo *= 0.94 + 0.06 * sin(rc.x * 40.0 + rc.z * 40.0);  // grain across the boards
+      if (arc.y > 0.9) albedo *= 1.10;                       // the top face catches what the sky gives it
+    } else if (id == 42) {
+      // THE PILLOW: undyed cotton, one thin stripe across it, flattened by the years it has been stood against.
+      albedo = vec3(0.78, 0.76, 0.68) * (0.94 + 0.06 * sin(rc.z * 31.0));
+      albedo *= mix(1.0, 0.72, step(0.78, abs(rc.z)));       // the end seams, in their own shade
+    } else if (id == 43) {
+      // THE SQUAT PAN: aged porcelain, and the only two features it has -- the foot pads either side of the
+      // drain, and the drain's own dark mouth. Everything else about it is that it is a floor you step onto,
+      // not a seat you sit on, and the geometry says so.
+      albedo = vec3(0.81, 0.79, 0.73) * (0.93 + 0.07 * vnoise(p.xz * 240.0));
+      if (arc.y > 0.9 && rc.y > 0.0) {
+        float drain = smoothstep(0.34, 0.20, length(vec2(rc.x * 1.6, rc.z * 0.9)));
+        albedo = mix(albedo, vec3(0.16, 0.15, 0.13), drain * 0.85);
+        float pad = smoothstep(0.16, 0.06, abs(abs(rc.x) - 0.52));
+        albedo = mix(albedo, vec3(0.66, 0.64, 0.59), pad * 0.8);
+      }
+    } else if (id == 44) {
+      // THE CISTERN: the high-level wooden tank of a washiki -- planked, capped, darker with the years of damp
+      // rising through it, and a round pull-boss on its face where the chain drops from.
+      albedo = vec3(0.36, 0.33, 0.27) * (0.92 + 0.08 * sin(rc.y * 21.0));
+      albedo *= 0.70 + 0.30 * smoothstep(-1.0, 0.6, rc.y);   // dark at the foot, where the damp lives
+      float boss = smoothstep(0.34, 0.22, length(vec2(rc.x, rc.y * 1.4)));
+      albedo = mix(albedo, vec3(0.13, 0.12, 0.10), boss * 0.8);
+    } else if (id == 46) {
+      // THE LOW TABLE: chabudai proportions -- a slab of hardwood, edge-banded, sitting on a single
+      // recessed panel base the way the rented rooms' tables did. The top is sun-darkened where hands rest;
+      // everything below the edge band is the base, painted as one recessed panel with a centre seam.
+      float band = smoothstep(0.52, 0.66, arc.y);              // the table's edge band
+      vec3 topWood = vec3(0.42, 0.30, 0.185) * (0.88 + 0.12 * hash21(vec2(rc.z * 9.0, rc.x * 9.0)));
+      vec3 baseWood = vec3(0.31, 0.225, 0.135);
+      albedo = mix(baseWood, topWood, band);
+      if (arc.y > 0.9) albedo = vec3(0.47, 0.335, 0.20) * (0.9 + 0.1 * sin(rc.x * 17.0 + rc.z * 5.0));   // the top catches the light
+      if (arc.y < -0.9) albedo *= 0.7;
+    } else if (id == 47) {
+      // THE CHAIR: a plain timber chair, rush seat. Legs darker, seat rush, back painted as the chair's own
+      // two rails -- the object-space paint is all this renderer has, and one box with three bands reads as
+      // a chair when the legs are dark and the seat is rush.
+      if (arc.y > 0.55) {
+        albedo = vec3(0.16, 0.155, 0.13) * (0.9 + 0.2 * sin(rc.x * 21.0) * sin(rc.z * 21.0));   // the rush seat
+      } else {
+        albedo = vec3(0.36, 0.27, 0.17) * (0.85 + 0.3 * hash21(vec2(floor(rc.x * 6.0), floor(rc.z * 6.0))));
+      }
+    } else if (id == 45) {
+      // THE SCREEN WALL: the machiya's answer to a doorway -- a plaster fragment with one timber post at its
+      // open end, so the edge where the room turns the corner is timber and not a raw plaster cut. Written in
+      // the object's own coordinates: the post is the face at rc.z = -1 (the end toward the window).
+      albedo = vec3(0.62, 0.59, 0.51) * (0.94 + 0.06 * vnoise(vec2(p.y * 90.0, p.z * 14.0)));
+      if (arc.z > 0.90 && rc.z < 0.0) albedo = vec3(0.23, 0.17, 0.11) * (0.90 + 0.10 * sin(p.y * 34.0));
     }
+  } else if (id == 15) {
+    // THE BARE BULB. Opal glass, brighter at the crown, a hairline of shadow where the dome meets
+    // its plate. lampGlow is the switch's share: when the verb flips it, the emissive term below
+    // lights the room's own light -- the only one that is not the sun's.
+    vec3 bp = ro + rd * t - vec3(0.0, uRoomHi.y - 0.030, 0.30);
+    float dome = clamp(length(bp) / 0.062, 0.0, 1.0);
+    albedo = mix(vec3(0.93, 0.895, 0.765), vec3(0.62, 0.585, 0.485), dome * dome);
+    n = normalize(bp);
+    lampGlow = 1.0;
+  } else if (id == 48) {
+    // THE SUDARE, course by course. Aged bamboo, darker at the slit's lip where the shadow of the
+    // course above falls, a grain along the reed, and a course-to-course tone so the blind is woven
+    // and not striped paint. It is classified with the inside population, so it takes the aperture's
+    // cool fill and the room's warm bounce -- the blind reads as the darkest band across the top of
+    // the window with the day bleeding through its slits, which is what a sudare is for.
+    float fromHead = (uWinC.y + uWinHalf.y) - p.y;
+    float course = floor(fromHead / BLIND_PITCH);
+    float cph = fract(fromHead / BLIND_PITCH);
+    vec3 reed = vec3(0.395, 0.29, 0.16);
+    reed *= 0.74 + 0.44 * hash21(vec2(course, 3.7));
+    reed *= 0.90 + 0.20 * vnoise(vec2(p.x * 13.0, fromHead * 85.0));
+    reed *= 0.66 + 0.34 * smoothstep(BLIND_GAP / BLIND_PITCH, 1.0, cph);
+    albedo = reed;
+    n = vec3(0.0, 0.0, 1.0);
   } else if (id == 5) {
     // THE CONDENSER, and it has to read as one from four metres away through a window.
     //
@@ -2747,11 +2793,11 @@ void main() {
     // "this machine is running", and its speed is the kernel's number rather than a page-side animation.
     // The angle comes from uFrame, the same frame clock the grain uses, so at zero load the blade stops --
     // which is the truth when the unit is off.
-    albedo = vec3(0.56, 0.55, 0.52);                       // the painted casing, off-white, as real ones are
+    albedo = vec3(0.56, 0.55, 0.52) * (0.92 + 0.08 * vnoise(p.xy * 210.0 + p.z * 130.0));   // off-white enamel with fifteen summers of grime worked into it
     // The same box the picker and the geometry test use -- see AC_BOX. It straddles the right jamb so that it
     // is in the frame from anywhere the corner of the glass can be seen, and so that a hand reaches it through
     // the opening rather than past the wall.
-    vec3 lo = vec3(1.62, 0.90, -3.80), hi = vec3(2.22, 1.45, -3.60);
+    vec3 lo = vec3(0.42, 0.90, -2.11), hi = vec3(1.02, 1.45, -1.91);
     vec3 halfExt = (hi - lo) * 0.5;
     vec3 rel = (p - (lo + hi) * 0.5) / halfExt;
     vec3 ar = abs(rel);
@@ -2766,6 +2812,11 @@ void main() {
       float rings  = step(0.55, fract(rr * 4.5));
       float spokes = step(0.62, fract(ang * 5.0 + rr * 0.15));
       float grille = max(rings * 0.75, spokes * 0.55) * step(rr, 0.86);
+      // The recess: the grille sits IN a pressed pan, not flat on the casing --- the pressed pan's rim
+      // catches the sky and the pan is in its own shade; this ring is what four-metre eyes read as depth.
+      float rim = smoothstep(0.028, 0.004, abs(rr - 0.885));
+      albedo *= 1.0 - 0.38 * rim;
+      albedo += vec3(0.05, 0.05, 0.045) * rim;
       // The casing around the grille is a flat plate; the grille is a dark recess with a mesh across it.
       albedo = mix(albedo, vec3(0.13, 0.13, 0.14), grille);
       // THE BLADE, behind the mesh: four blades, turning at a rate the kernel sets. sin of the angle minus
@@ -2843,8 +2894,8 @@ void main() {
   // EVERYTHING IN THE ROOM TAKES THE ROOM'S LIGHT. This listed the shell and the three original props by hand,
   // so a new piece of furniture added to the table would have been lit as though it were outside -- the props'
   // ids are data now, so the test is "is this one of the props" rather than a list that can fall behind.
-  bool inside = (id == 1 || id == 2 || id == 3 || id == 7);
-  for (int k = 0; k < 24; k++) {
+  bool inside = (id == 1 || id == 2 || id == 3 || id == 7 || id == 15 || id == 48);
+  for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     if (id == uPropId[k]) inside = true;
   }
@@ -2880,6 +2931,12 @@ void main() {
     // this is the warm half of the warm/cool split the aperture exists to deliver. Kept under the boards'
     // own value so it reads as bounce, not as a second sun.
     if (facadeBounce > 0.0) col += vec3(1.0, 0.66, 0.36) * facadeBounce * 0.16 * uExposure;
+    // PAINTER PROTOTYPE (?painter=1): ink the turning edge, tooth the fill. n and rd are in scope here.
+    if (uPainter > 0.5) {
+      float rimX = pow(1.0 - clamp(abs(dot(n, -rd)), 0.0, 1.0), 3.0);
+      col *= 1.0 - 0.55 * rimX;
+      col *= 0.86 + 0.26 * vnoise(gl_FragCoord.xy * vec2(0.045, 0.058) + vec2(7.3, 2.1));
+    }
     // Haze over distance: the outside is the far side of the depth cue.
     // THE HAZE SCALE IS A DISTANCE, AND THE STREET IS TWENTY-FOUR METRES OUT. At 0.020 per metre a surface at
     // 24 m is veiled at 38 % of a blue-grey horizon colour, which is enough to take a warm brick wall and paint
@@ -3044,12 +3101,10 @@ void main() {
   // aperture is already visible from this point -- otherwise three box tests run for every wall pixel to
   // find a shadow on a surface the sun never reaches.
   float shad = (beam > 0.001) ? sunShadow(p, uSunDir, 12.0) : 1.0;
-  // AND THE DESK IS THE ONE OBJECT IN THE BEAM, so it must not be lit as a neighbour of the beam. Measured:
-  // its shadowed face and the sunlit floor beside it differed by only 1.8:1, because 'skyFillRoom' is a
-  // function of distance from the aperture and the desk stands right under it -- the object closest to the
-  // window collected the most fill, which is backwards for something whose own front is turned away from
-  // the light. A body has to have a dark side.
-  float fillScale = (id == 13) ? 0.34 : 1.0;
+  // FILL FALLS OFF WITH DISTANCE FROM THE APERTURE, and with the exponent on the distance term it dies
+  // fast enough that nothing in the room collects a uniform wash. The desk-era special case is gone with
+  // the desk itself; the term is the room's now, not one object's.
+  float fillScale = 1.0;
   vec3 lit = vec3(1.00, 0.80, 0.52) * beam * ndl * 5.4 * shad;
 
   // THE FILL IS THE SKY. This is the term that should carry the cool cast, not the ambient: it comes
@@ -3263,6 +3318,14 @@ void main() {
   col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky) * uExposure
       + emissive;
 
+  // PAINTER PROTOTYPE (?painter=1): ink at the silhouette (the surface turns away from the eye),
+  // paper tooth multiplied through everything. Shadow-hatching needs the key's ndl, which this branch does
+  // not hold -- deferred until the effect is judged on sight.
+  if (uPainter > 0.5) {
+    float rim = pow(1.0 - clamp(abs(dot(n, -rd)), 0.0, 1.0), 3.0);
+    col *= 1.0 - 0.62 * rim;
+    col *= 0.86 + 0.26 * vnoise(gl_FragCoord.xy * vec2(0.045, 0.058) + vec2(7.3, 2.1));
+  }
   // The air in front of every surface, added last so it lies over the whole interior rather than being
   // another term on the surface colour: this is light that reaches the eye WITHOUT touching anything.
   col += shaftSample(ro, rd, t, dayLight);
@@ -3316,6 +3379,9 @@ if (!gl) {
 // would look exactly like a passing frame time. It also lets the decision be made on the device it
 // matters on: load the page twice, once with and once without, and compare.
 const FORCE_NO_BLIT = new URLSearchParams(location.search).get('blit') === '0';
+// PAINTER PROTOTYPE (?painter=1): the illustrated-look pass for the ?painter=1 flag. Off by default;
+// nothing changes for the gates until a decision is made on the art direction.
+const PAINTER = new URLSearchParams(location.search).get('painter') === '1' ? 1 : 0;
 const blitSupported = (() => {
   if (FORCE_NO_BLIT) return false;
   const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -3371,14 +3437,14 @@ function compile(type, src) {
 //   * the floor below the window is the surface the sun patch has to land on.
 // The previous version had these as a decorative rectangle on the *outside* of a wall 14 m away, which
 // is why the room read as a hole: nothing about it was a room.
-const ROOM_LO   = [-2.60, 0.00, -3.60];
-const ROOM_HI   = [ 2.60, 2.64,  2.40];
+const ROOM_LO   = [-1.43, 0.00, -1.91];    // Kyōma 6-jō: 2.86 m (3 mats) by 3.82 m (2 mat lengths)
+const ROOM_HI   = [ 1.43, 2.32,  1.91];    // second-floor ceiling, low the way a machiya's is
 // The room's own middle, so "which wall am I near" can be answered by asking which side of the room the
 // point is on rather than by naming a default. Derived from the corners, never a second copy of them.
 const ROOM_CENTRE_X = (ROOM_LO[0] + ROOM_HI[0]) / 2;
 // The window is in the -z wall, because that is the wall the sun is on the far side of.
-const WINDOW_CENTRE = [1.00, 1.72, -3.60];
-const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
+const WINDOW_CENTRE = [0.00, 1.46, -1.91];
+const WINDOW_HALF = [0.95, 0.62];           // 1.90 x 1.24 m -- the same window the facade carries
 
 // THE CONDENSER, on the OUTSIDE face of the window wall, right of the opening.
 //
@@ -3395,112 +3461,32 @@ const WINDOW_HALF = [1.15, 0.72];           // 2.30 x 1.44 m
 /// 5 of 20160 swept views, and invisible from the spawn. The box is 0.60 x 0.55 x 0.20 m -- a small split unit,
 /// which is what the reference image hangs there -- and its inner third is now inside the opening's own width,
 /// so a hand reaches it through the glass from anywhere that corner is visible.
-const AC_BOX = { centre: [1.92, 1.175, -3.70], half: [0.30, 0.275, 0.10] };
+const AC_BOX = { centre: [0.72, 1.175, -2.01], half: [0.30, 0.275, 0.10] };   // the condenser, straddling the aperture's right jamb
 
-// THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source: three props,
-// each a box with a centre and a half-extent, matching `uProp`/`uPropSize` in the shader and the entries in
-// `src/scene.json`. Positions are chosen against the sun's patch rather than for symmetry: the desk stands
-// where the mid-afternoon sun reaches it, so a player learns the sun's path from an object's shadow before
-// anyone tells them the sun moves.
-//
-//   desk       1.20 x 0.74 x 0.62, top at 0.74 m, its long side along the window wall
-//   fuse box   0.34 x 0.24 x 0.09, on the window wall beside the aperture, at eye height
-//   condenser  0.62 x 0.42 x 0.36, outside, on the ground, where the crate was
-// THE FURNITURE, AS DATA. Each row is one box in the room: where it stands, how big it is, and the id the
-// shader paints it with. The room's geometry is 5.2 x 3.7 m and before R9 it held three objects, one of them a
-// fuse box on the wall -- measured, furniture covered **1.01 %** of the frame from the spawn while the bare
-// shell (walls, floor, ceiling) covered **96.8 %**. That is the number this table exists to move, and it is the
-// difference between a room and a box with a desk in it.
-//
-// WHAT IS HERE AND WHY, in the reference's own terms. The image is an izakaya in daylight: a counter, lanterns,
-// a shelf of bottles, plants, a balcony. The things that make an interior read as LIVED IN are not large -- they
-// are the objects at the edges of the frame, at different heights, that say a person was here and will be back.
-// So: a low shelf along the left wall with a few things standing on it; a stool pushed back from the desk,
-// turned as somebody left it; a mat by the door; a plant in the corner where the light does not reach; a coat on
-// a hook. Every one is a box, because every one is a box in this renderer -- and the box is the honest primitive
-// when the alternative is inventing a mesh format the project does not have.
+// THE ROOM'S FURNITURE (INTERACTION.md, law 9). Fixed in the room, so fixed in the source. Each row is a
+// box: centre, half-extents, and the id the shader paints it with -- matched to `uProp`/`uPropSize` and to
+// `src/scene.json`. The 2026-12-08 redesign lays the room to the sketch (IMPORTANT-2's second-floor
+// machiya room): the futon on the floor along the right wall with its foot toward the window, the
+// washiki in the left-hand nook behind the screen wall, the low table under the window where the sun
+// patch lands, the chair pulled out on the room side. The work-rig props (bench, gauges, dials, cranks,
+// firing keys, test article, crate, clipboard, shelf, desk) are Block 2's and are deliberately absent.
+// Kept on purpose, as fixtures rather than furniture: the fuse box on the wall (the AC's part load made
+// visible), the bare bulb flush on the ceiling (the switch that is not the sun), and the visor lying on
+// the table where the player left it -- Block 1's flip verb needs a world object.
 const PROP_TABLE = [
   // centre (m)                  half-extents (m)        id                     what it is
-  { c: [-0.95, 0.33, -3.20], h: [0.58, 0.33, 0.20], id: 13 },  // the desk
-  { c: [-1.92, 1.50, -3.53], h: [0.16, 0.115, 0.045], id: 14 }, // the fuse box, on the wall
-  // ...and it STOOD 6 cm off the desktop (bottom 0.72 against a desktop at 0.66). The object-space
-  // paint cannot show contact, only the table can: centre is desk-top plus half-height now.
-  { c: [-0.58, 0.87, -3.30], h: [0.085, 0.21, 0.085], id: 15 }, // the lamp, standing ON the desk
-
-  // THE ROOM AROUND THEM. Six pieces, each against a wall or under the window, at the heights a person leaves
-  // things: a shelf low enough to reach, a stool pushed back and turned, a mat where you step in, a plant beside
-  // the aperture in the light, a coat on a hook, a crate of the sort a workshop keeps under a bench. They are
-  // boxes -- all of them -- because a box is what this renderer has, and a box at the right height with the right
-  // paint on it reads as the thing it is; the alternative is a mesh format invented for the occasion.
-  //
-  // POSITIONS ARE AGAINST THE WALLS ON PURPOSE. The middle of the floor is where a person walks, and the spawn is
-  // at (0.30, 1.90) looking at the window: filling the centre would put furniture in the first ten seconds of the
-  // game's only sightline. What a lived-in room has is edges -- the reference's counter, shelf and plants are all
-  // at the frame's rim, and that is what makes the middle feel like floor somebody crosses.
-  { c: [-2.24, 0.42, -1.10], h: [0.30, 0.42, 1.35], id: 21 }, // the shelf, along the left wall
-  { c: [-0.90, 0.22, -1.60], h: [0.22, 0.22, 0.22], id: 22 },  // the stool, pushed back past the mat's edge
-  // The mat is 8 mm thick, and 8 mm is invisible from a standing eye: swept, the picker named it in 14 of 20 160
-  // views, below the reach floor. A mat is FLAT -- that is what makes it a mat -- so the fix is not to stand it up.
-  // It is larger and it is where a foot would land in front of the desk rather than tucked under it, so it is a
-  // thing you look DOWN at and the frame's lower third is where a person's eye goes when they walk in.
-  { c: [-0.98, 0.008, -2.34], h: [0.82, 0.008, 0.52], id: 23 }, // the mat, in front of the desk
-  // THE PLANT WAS IN THE CORNER, AND THE CORNER IS THE ONE PLACE IN THIS ROOM WITH NO LIGHT. Measured: its whole
-  // surface averaged RGB 89,89,67 -- the colour of the plaster behind it -- because the window's fill does not
-  // reach there and a plant is a thing you look at. It now stands against the window wall, left of the aperture,
-  // where the beam crosses the floor and where a plant in a room like this would actually be put.
-  // AND THEN IT WAS IN THE SIGHTLINE. Placed by the window it measured clean -- 0.52 % of the swept views named
-  // it, well over the reach floor -- and the walk-path clause caught what the sweep could not: from the spawn it
-  // took 27 % of the centre column, because (1.55, -3.10) sits almost exactly on the line from the spawn's eye to
-  // the centre of the window. A thing can be reachable and still be in the way. It stands to the RIGHT of the
-  // aperture now, against the same wall and in the same light, where the sightline passes beside it.
-  { c: [ 2.22, 0.52, -3.14], h: [0.21, 0.52, 0.21], id: 24 },  // the plant, right of the window, in the light
-  // THE COAT HUNG 0.24 m OFF THE WALL, 1.6 m back from the corner it was meant to hang beside -- floating
-  // in the air beside a side wall, which is not where a hook is. It hangs flush on the +x wall beside the
-  // corner of the aperture now, at the height a hook goes at: back face 0.03 m off the plaster.
-  { c: [ 2.51, 1.60, -3.15], h: [0.06, 0.22, 0.16], id: 25 },  // the coat, on a hook beside the aperture
-  // THE VISOR, on the desk where a person leaves their headgear, in front of the work and clear of the
-  // sun's patch crossing the beam. It is the one object whose verb is a promise (§13.1): it lies there
-  // because the bible says the player flips it, and the bible is the doc the whole build answers to.
-  // Standing on its strap edge, lens facing the room -- the pose a person leaves their visor in after a
-  // shift. Upright it fills far more of the eye than a flat one, which is the difference between a thing
-  // in the room and a thing a sweep of views can actually name.
-  // Full-face and upright, and big enough to be seen from anywhere in the room: the reach gate's sweep
-  // strides half a metre at this distance, so anything small aliases under it. 0.44 x 0.30 m is an
-  // oversized Eidos, and an oversized optic is the one object in this room nobody questions.
-  { c: [-0.95, 0.81, -3.08], h: [0.22, 0.15, 0.06], id: 27 }, // the visor, standing on the desk
-  // THE CLIPBOARD stands beside the work. The one item of the checklist is
-  // wrong and the kernel is the only thing that knows which; the validator's answer goes on the paper in red.
-  // A board lying flat at this distance is a sliver below the reach floor (4 of 20160 swept views), like
-  // the visor before its upright pose: the sweep strides half a metre at the desk, and a sheet on the
-  // desk is nearer to edge-on than to seen. So it stands on its bottom edge at the desk's left back
-  // corner, propped against the wall behind the work -- the pose a board is left in beside a firing
-  // problem -- face to the room, grease still wet on the struck line.
-  { c: [-1.30, 0.87, -3.385], h: [0.145, 0.21, 0.012], id: 28 }, // the clipboard, propped at the desk's left end
-  // THE FIRING BENCH, against the +x wall below the coat hook's lower neighbours: the test stand came home.
-  // Everything Blocks 2-3 wire, reachable with both hands. The bench itself is passive (its instruments are
-  // the verbs); every instrument faces the room and is named by the picker.
-  { c: [ 2.26, 0.38, -1.55], h: [0.29, 0.38, 0.42], id: 29 }, // the firing bench
-  // THE REACH GATE SETS THE SIZES, AND ERGONOMICS SETS THE HEIGHTS. Two rules came out of the sweep:
-  // faces smaller than ~0.19 m alias under a 0.10 rad yaw step seen from the far side of the room, and
-  // anything below chest height is addressed from below the pitch the sweep reaches from near spots --
-  // controls on a real firing panel live between the ribs and the eyes anyway, so the low row moved up.
-  { c: [ 2.545, 1.58, -2.03], h: [0.032, 0.160, 0.160], id: 30 }, // the vapour gauge
-  { c: [ 2.545, 1.58, -1.01], h: [0.032, 0.160, 0.160], id: 31 }, // the pressure gauge
-  { c: [ 2.545, 1.58, -1.52], h: [0.032, 0.160, 0.160], id: 32 }, // the chill dial
-  { c: [ 2.545, 0.98, -2.03], h: [0.032, 0.150, 0.200], id: 33 }, // the purge dial
-  { c: [ 2.545, 1.28, -2.03], h: [0.034, 0.130, 0.130], id: 34 }, // the vapour crank
-  { c: [ 2.545, 1.28, -1.01], h: [0.034, 0.130, 0.130], id: 35 }, // the pressure crank
-  { c: [ 2.53, 1.28, -1.52], h: [0.060, 0.105, 0.125], id: 36 },  // the fill valve
-  { c: [ 2.53, 0.98, -1.52], h: [0.060, 0.150, 0.200], id: 37 },  // the fire key
-  { c: [ 2.545, 0.98, -1.01], h: [0.050, 0.150, 0.160], id: 38 }, // the checklist key
-  { c: [ 1.925, 0.6, -1.55], h: [0.045, 0.130, 0.420], id: 39 }, // the Akashi pull, a drawer-wide brass bar on the bench's flank
-  { c: [ 2.26, 0.890, -1.70], h: [0.115, 0.130, 0.095], id: 40 }, // the test article, on the bench
-  // THE CRATE WAS 0.30 m IN FRONT OF THE SPAWN EYE, and a 0.68 m box at that distance is the whole right edge of
-  // the frame -- the first thing you saw standing still, and it read as a striped slab because you were looking
-  // along its slats. It has moved down the same wall to where it is a thing at the edge of vision rather than a
-  // thing in the way, which is also where a crate goes in a room this size.
-  { c: [-2.16, 0.30, 0.86], h: [0.34, 0.30, 0.44], id: 26 },   // the crate, along the left wall
+  { c: [-1.405, 1.50, 0.95], h: [0.050, 0.165, 0.24], id: 14 }, // the fuse box, on the left wall at switch height
+  { c: [ 0.90, 0.075, -0.70], h: [0.48, 0.075, 1.10], id: 41 }, // the futon, along the right wall, foot toward the window
+  { c: [ 0.90, 0.235,  0.28], h: [0.32, 0.085, 0.19], id: 42 }, // the pillow, tangent on the futon's top board, as arranged
+  { c: [-1.08, 0.21,  -1.50], h: [0.27, 0.21, 0.36], id: 43 },  // the squat pan on its plinth, in the nook
+  { c: [-1.26, 1.55,  -1.62], h: [0.14, 0.19, 0.15], id: 44 },  // the high-level cistern, wooden, in the nook's corner
+  { c: [-0.72, 1.16,  -1.23], h: [0.055, 1.16, 0.68], id: 45 }, // the screen wall, plaster over lath, timber-framed
+  { c: [-0.28, 0.165, -1.10], h: [0.30, 0.165, 0.275], id: 46 }, // the low table, under the window's left half, clear of the door's sightline to the glass and of the screen wall's face (2026-12-08: -0.38 clipped it by 1.5 cm; check-reach's intersection clause caught it)
+  { c: [-0.28, 0.22,  -0.40], h: [0.21, 0.22, 0.21], id: 47 },   // the chair, pulled out on the room side, left under the table
+  { c: [-0.28, 0.36,  -1.12], h: [0.085, 0.028, 0.06], id: 27 }, // the visor, lying on the table where it was left
 ];
+
+
 
 const PROP_CENTRES = PROP_TABLE.map((p) => p.c);
 const PROP_HALVES = PROP_TABLE.map((p) => p.h);
@@ -3510,29 +3496,15 @@ const PROP_IDS = PROP_TABLE.map((p) => p.id);
 /// assigns numbers; this is the one place they meet, and it is derived from the same table the shader is given,
 /// so the two cannot drift.
 const PROP_NAME_BY_ID = new Map([
-  [13, 'desk'],
   [14, 'fuse-box'],
-  [15, 'lamp'],
-  [21, 'shelf'],
-  [22, 'stool'],
-  [23, 'mat'],
-  [24, 'plant'],
-  [25, 'coat'],
   [27, 'visor'],
-  [28, 'clipboard'],
-  [29, 'bench'],
-  [30, 'vapour-gauge'],
-  [31, 'pressure-gauge'],
-  [32, 'chill-dial'],
-  [33, 'purge-dial'],
-  [34, 'vapour-crank'],
-  [35, 'pressure-crank'],
-  [36, 'fill-valve'],
-  [37, 'fire-key'],
-  [38, 'checklist-key'],
-  [39, 'akashi-pull'],
-  [40, 'test-article'],
-  [26, 'crate'],
+  [41, 'bed'],
+  [42, 'pillow'],
+  [43, 'toilet'],
+  [44, 'toilet-tank'],
+  [45, 'partition'],
+  [46, 'low-table'],
+  [47, 'chair'],
 ]);
 
 // ---------------------------------------------------------------------------------------------
@@ -3588,6 +3560,7 @@ const U = {
   taps: gl.getUniformLocation(prog, 'uTaps'),
   simple: gl.getUniformLocation(prog, 'uSimple'),
   exposure: gl.getUniformLocation(prog, 'uExposure'),
+  painter: gl.getUniformLocation(prog, 'uPainter'),
   goldenHour: gl.getUniformLocation(prog, 'uGoldenHour'),
   roomLight: gl.getUniformLocation(prog, 'uRoomLight'),
   curtain: gl.getUniformLocation(prog, 'uCurtain'),
@@ -3697,13 +3670,13 @@ gl.bindVertexArray(vao);
 // First-order movement with no acceleration: this is an instrument panel, and a person crossing a small
 // room does not need momentum modelled. The bounds are the room's own walls inset by a shoulder width, so
 // walking into a wall stops you at the wall rather than at a number somebody guessed.
-const WALK_EYE_Y = 1.62;        // eye height, m. 1.62 is a person standing; the room is 2.64 m tall.
+const WALK_EYE_Y = 1.62;        // eye height, m. 1.62 is a person standing; the room is 2.32 m tall.
 const WALK_SPEED = 1.55;        // m/s. A relaxed walk; 1.4 is the textbook figure, 1.55 covers on-screen
 const WALK_MARGIN = 0.34;       // shoulder half-width, m: how close a body may get to a wall
-const WALK_SPAWN = { x: 0.30, z: 1.90, yaw: Math.PI - 0.255 };
+const WALK_SPAWN = { x: 0.25, z: 1.50, yaw: Math.PI };
 
 function walkerBounds() {
-  const lo = [-2.60, 0.00, -3.60], hi = [2.60, 2.64, 2.40];
+  const lo = [-1.43, 0.00, -1.91], hi = [1.43, 2.32, 1.91];
   return { lo, hi };
 }
 
@@ -3926,8 +3899,17 @@ function solarDeclination(msNow) {
 
 // Scene direction to the sun. The scene is a fixed view, so the point of interest is that the light
 // actually moves with the calendar: run this at the two solstices and the shadows differ.
+//
+// THE INTERIOR SUN IS AN ART SUN, CLAMPED AT THE EQUINOX, exactly like the street sun in ART-DIRECTION
+// §1 ("the elevation is clamped to 0.40–0.60" because a near-vertical sun puts everything in shade).
+// Measured 2026-12-08: at the solstice declination the unclamped formula put the June sun at el = 0.72 rad
+// (41°), and the beam through the window landed 0.98–2.65 m inside the room -- only 4.8 % of floor pixels
+// cleared luma 150, against 16 % at the equinox, and the room failed its own range clause (2.8–3.4:1 vs
+// the 6:1 the clause holds). The clause is the room's light side being visible, not a formality. At 0.55 rad
+// the June light is the equinox light, which passes; declination still deepens the winter sun below it
+// (el = 0.39 rad in late December), which is the raking-light look the room was built for.
 function sunDirection(declRad) {
-  const el = Math.max(0.08, 0.55 + 0.42 * Math.sin(declRad));   // elevation rises with declination
+  const el = Math.max(0.08, Math.min(0.55, 0.55 + 0.42 * Math.sin(declRad)));   // elevation rises with declination, clamped at equinox
   const az = Math.PI * 0.72;                                     // fixed azimuth for this view
   return [-Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)];
 }
@@ -4302,7 +4284,10 @@ const roomState = {
   // (uRoomLight) multiplied by this switch: the lamp is not a second, invented light source bolted onto a
   // physical room -- it adds a term the network does not model, and it says so, rather than pretending a
   // 6 W desk bulb changes a 120 kJ/K zone's trajectory.
-  lampOn: true,
+  // THE BULB SHIPS DARK. At noon the sun owns this room; a 60 W bulb left burning would only argue with it, and
+  // the tap's whole meaning is that it is the one light in here that is not the sun's. The first player to tap it
+  // gets the room's only warm pool; the frame this page opens on belongs to the day.
+  lampOn: false,
   breakersThrown: 0,     // how many of the fuse box's five switchable breakers a hand has pulled
   curtainChangedAt: 0,   // performance.now() ms, in the page's own clock
   elapsedS: 0,           // simulated seconds since the curtain last moved
@@ -10537,6 +10522,7 @@ function drawFrame(nowMs) {
     if (ghostPos) gl.uniform3fv(U.ghostPos, ghostPos);
     gl.uniform1i(U.taps, state.shadowTaps);
     gl.uniform1f(U.simple, state.simpleGeometry);
+    gl.uniform1f(U.painter, PAINTER);
 
     beginGpuTimer();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -11126,6 +11112,7 @@ async function measureFrame(samples = 12) {
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     gl.uniform1i(U.taps, state.shadowTaps);
     gl.uniform1f(U.simple, state.simpleGeometry);
+    gl.uniform1f(U.painter, PAINTER);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.finish();                                  // the deliberate stall, once per sample
     shadeTimes.push(performance.now() - a);
@@ -11647,6 +11634,7 @@ function clothCoversPoint(q) {
 /// offset, and so does the picker -- a cloth picked at the glass line and drawn 60 mm in front of it is an
 /// object you can aim at and miss.
 const CLOTH_PLANE_Z = ROOM_LO[2] + 0.06;
+const BLIND_PLANE_Z = ROOM_LO[2] + 0.032;
 /// The band at the head of the opening where the cloth bunches on its rail. 0.16 of the aperture is 23 cm of a
 /// 1.44 m opening: the depth of a gathered curtain at the head, and the thing a hand reaches for when the
 /// window is bare -- see the picker's cloth branch for the measurement that made this necessary.
@@ -11712,8 +11700,8 @@ function describeSurface(id, p) {
               : p.x < ROOM_CENTRE_X ? 'the left wall' : 'the right wall';
   if (id === 'floor') {
     return inSunPatch(p)
-      ? `bare boards, and this is in the sun's patch: the window is casting it ${sunElev.toFixed(0)} deg up; ${temp}`
-      : `bare boards, in the shade the window leaves; ${temp}`;
+      ? `tatami, and this is in the sun's patch: the window is casting it ${sunElev.toFixed(0)} deg up; ${temp}`
+      : `tatami, in the shade the window leaves; ${temp}`;
   }
   if (id === 'ceiling') return `lath and plaster over head, never in the sun; ${temp}`;
   if (id === 'walls') return `${where}, ${inSunPatch(p) ? 'and the sun is on it' : 'in the shade'}; ${temp}`;
@@ -11721,7 +11709,6 @@ function describeSurface(id, p) {
   // no hand can land here today; the sentence exists so the id is not a hole in the fall-through the day a
   // pick table starts producing it.
   if (id === 'back-wall') return `the wall at your back, plaster over lath, flat and never in the sun; ${temp}`;
-  if (id === 'desk') return `a work bench on its own legs${inSunPatch(p) ? ', its top in the beam' : ', its top in the shade'}; ${temp}`;
   // WHAT A HAND IS TOLD WHEN IT TOUCHES A THING, for every surface the picker can name.
   //
   // The fall-through below used to be `id; temp` -- and that is an internals leak a person sees: aimed out of
@@ -11749,6 +11736,10 @@ function describeSurface(id, p) {
   }
   if (id === 'street-poles') return `a distribution pole on the near verge, one of a line of them; ${temp}`;
   if (id === 'street-wire') return `the wire between two poles, hanging in its own catenary; ${temp}`;
+  if (id === 'bicycle') return `the bicycle against the far facade, leaned as somebody left it; ${temp}`;
+  if (id === 'laundry-rail') return `the laundry rail under the eave across the street, washing hung out to dry; ${temp}`;
+  if (id === 'potted-plant') return `a potted shrub at the shopfront across the road; ${temp}`;
+  if (id === 'red-maple') return `the red maple at the street's far end, late in its colour; ${temp}`;
   if (id === 'outside-ground') return `the ground past the opening, seen and never reached; ${temp}`;
   if (id === 'sky') {
     return `the sky above the street: pale at the horizon and deep at the zenith, with the cloud deck ` +
@@ -11757,24 +11748,19 @@ function describeSurface(id, p) {
   // THE ROOM'S FURNITURE, each answering with the thing it is and the state it is in. These are passive objects
   // and they say so by describing what they are rather than what a hand does -- the same rule the manifest's own
   // passive prose follows, and the same rule that failed check-scene when an entry tried to be both.
-  if (id === 'shelf') {
-    return `a low shelf along the left wall, three boards with a few things left standing on them; ` +
-      `${inSunPatch(p) ? 'the top board is in the sun' : 'and none of it is in the sun'}`;
-  }
-  if (id === 'stool') {
-    return `a stool pushed back from the desk and turned, as somebody left it; ` +
-      `the seat in ${inSunPatch(p) ? 'the light' : 'the shade'}`;
-  }
-  // ...IN FRONT of the desk, not under it: the mat's box spans z -2.86..-1.82 and the desk's sits at
-  // -3.40..-3.00, so the mat's back edge is 0.14 m clear of the desk's front face. The sentence says where it is.
-  if (id === 'mat') return `a woven mat on the boards in front of the desk, worn in the middle where a chair pulls out; ${temp}`;
+  // ...IN FRONT of the desk, not under it: the mat lies clear of the desk's front face, where a chair's
+  // front legs land. The sentence says where it is.
+  if (id === 'low-table') return `a low table under the window, chabudai-low; ${inSunPatch(p) ? 'its top is in the sun' : 'its top is in the shade'}; ${temp}`;
+  if (id === 'chair') return `the chair at the low table, pulled out on the room side, as somebody left it; ${temp}`;
   // ...in the LIGHT, not the corner: the corner is where it stood first and it read as plaster, so it moved
   // beside the aperture, then out of the sightline, and the sentence must describe where it stands NOW.
-  if (id === 'plant') return `a potted plant to the right of the window, ${inSunPatch(p) ? 'the beam is on it' : 'the beam is not on it'}; ${temp}`;
-  if (id === 'coat') return `a coat on a hook beside the window, at shoulder height; ${temp}`;
   // ...along the LEFT wall (PROP_TABLE), not the back wall it stood against before it moved down it after
   // crowding the spawn eye. The sunPatch question is asked rather than assumed, the way the stool and the shelf ask it.
-  if (id === 'crate') return `a crate along the left wall, boards and a batten, ${inSunPatch(p) ? 'in the light' : 'out of the light'}; ${temp}`;
+  if (id === 'bed') return `the futon on the floor, indigo ticking and a seam gone soft with washing; ${inSunPatch(p) ? 'in the sun' : 'out of it'}; ${temp}`;
+  if (id === 'pillow') return `a pillow on the futon's window end, cotton gone flat; ${temp}`;
+  if (id === 'toilet') return `the washiki, a squat pan set into the boards, feet either side of the drain; ${temp}`;
+  if (id === 'toilet-tank') return `the high-level cistern in the corner, planked and capped, the pull-boss on its face; ${temp}`;
+  if (id === 'partition') return `the screen wall, plaster and one timber post, the machiya's answer to a doorway; ${temp}`;
   if (id === 'fuse-box') {
     // THE BARS ARE THE LAMP -- there is no other light on the face. The first wording ("the lamp above
     // them") described a light above the breakers that the shader paints nowhere; the emissive bars ARE
@@ -11783,7 +11769,7 @@ function describeSurface(id, p) {
       `machine's part load -- a tap throws another, or puts them all back`;
   }
   if (id === 'lamp') {
-    return `the desk lamp, ${roomState.lampOn ? 'lit: the only light in here that is not the sun\'s' : 'off, catching the daylight from the side'}; a tap switches it`;
+    return `the bare bulb on the ceiling's porcelain plate, ${roomState.lampOn ? 'lit: the only light in here that is not the sun\'s' : 'off, dead glass'}; a tap switches it`;
   }
   if (id === 'curtain') {
     // THE TRUE FRACTION, asked of the one resolver -- `roomState.curtain` beside it is the derived BOOLEAN
@@ -11792,6 +11778,9 @@ function describeSurface(id, p) {
     const f = curtainDrawn();
     return `the cloth at the glazing, ${f < 0.02 ? 'drawn back to the top' : f > 0.98 ? 'drawn all the way down' : `${Math.round(f * 100)}% down`}; ` +
       `a pull takes it further, and the room's solar gain goes with it`;
+  }
+  if (id === 'sudare') {
+    return `the sudare over the head of the opening, reed courses with the day in their slits; fixed, and the cloth is the one that moves`;
   }
   if (id === 'ac-condenser') {
     // The unit is OUTSIDE the glass, so a hand reaches it through the window and not past the wall: what the
@@ -11823,61 +11812,8 @@ function describeSurface(id, p) {
       `${Math.round(draw)} W of draw, ${load === null ? 'capacity unknown' : `${Math.round(load * 100)}% of what it can do at that setting`}; ` +
       `reachable through this window, and a tap takes the dial colder`;
   }
-  if (id === 'bench') {
-    return `the firing bench, the line's owner left it here; its instruments are the verbs`;
-  }
-  if (id === 'vapour-gauge') {
-    return padState.vapMarkPlaced
-      ? `the vapour gauge, grease mark at ${padState.vapHand.toFixed(2)} of a unit${Number.isFinite(padState.lastActualV) ? `, needle at ${padState.lastActualV.toFixed(3)}` : ''}; a tap wipes the mark or re-greases it`
-      : `the vapour gauge, no grease on the glass; a tap inks the mark at the hand (${padState.vapHand.toFixed(2)})`;
-  }
-  if (id === 'pressure-gauge') {
-    return padState.preMarkPlaced
-      ? `the pressure gauge, grease mark at ${padState.preHand.toFixed(0)} kPa${Number.isFinite(padState.lastActualP) ? `, needle at ${padState.lastActualP.toFixed(0)}` : ''}; a tap wipes the mark or re-greases it`
-      : `the pressure gauge, no grease on the glass; a tap inks the mark at the hand (${padState.preHand.toFixed(0)} kPa)`;
-  }
-  if (id === 'chill-dial') {
-    return `the pre-chill, detent ${padState.chillS.toFixed(0)} s -- the checklist says 5, the kernel says 300; a turn advances the detent`;
-  }
-  if (id === 'purge-dial') {
-    return `the purge cycles, ${Math.floor(padState.bleeds)} -- the checklist says none; a turn advances one cycle, wraps at ten`;
-  }
-  if (id === 'vapour-crank') {
-    return `the vapour crank, grease hand at ${padState.vapHand.toFixed(2)}; each turn advances a tenth, wraps at full scale`;
-  }
-  if (id === 'pressure-crank') {
-    return `the pressure crank, grease hand at ${padState.preHand.toFixed(0)} kPa; each turn advances 25, wraps at 500`;
-  }
-  if (id === 'fill-valve') {
-    return padState.ran
-      ? `the fill valve; the last fill ${padState.failureTime >= 0 ? 'cavitated at ' + padState.failureTime.toFixed(1) + ' s' : 'ran clean'}. still live -- tap to fill again`
-      : `the fill valve; nothing has been filled yet. tap and the line fills`;
-  }
-  if (id === 'fire-key') {
-    return Number.isFinite(padState.fireVerdict)
-      ? `the fire key; the last fire ${padState.fireVerdict === 1 ? 'lit' : 'did not light'}. the lamp says so; the divergence is below`
-      : `the fire key; the red one. marks on both gauges, then tap`;
-  }
-  if (id === 'checklist-key') {
-    return `the checklist key. both dials back to the checklist's own numbers -- 5 s and no purges -- and the fill runs. the trap, on purpose, one touch away`;
-  }
-  if (id === 'akashi-pull') {
-    return padState.ran
-      ? `the Akashi pull; a tap files the last run as a self-contained entry (epoch ${padState.akashiEpoch + 1})`
-      : `the Akashi pull; it files a run that has not happened yet -- fill the line first`;
-  }
-  if (id === 'test-article') {
-    return padState.wrecks.length > 0
-      ? `the test article, charred -- ${padState.wrecks.length} wreck${padState.wrecks.length === 1 ? '' : 's'} on the stand. a tap walks through them`
-      : `the test article, clean steel; nothing has cavitated yet`;
-  }
-  if (id === 'clipboard') {
-    return clipState.wrongIndex >= 0
-      ? `the checklist, item ${clipState.wrongIndex + 1} struck in grease -- the kernel called it; a tap reads it again`
-      : `the checklist a tired person wrote, one item of it wrong; a tap reads it`;
-  }
   if (id === 'visor') {
-    return `the second-hand Eidos visor on the desk, ${visor.position === 0 ? 'down: the annotated lens, the glass holding a low amber glint' : 'up: raw instruments, the glass dark'}; ` +
+    return `the second-hand Eidos visor on the low table, ${visor.position === 0 ? 'down: the annotated lens, the glass holding a low amber glint' : 'up: raw instruments, the glass dark'}; ` +
       `a tap flips it`;
   }
   // AND NOTHING REACHES THIS WITHOUT A SENTENCE ANY MORE. If a new id is drawn and not described, the answer
@@ -12267,6 +12203,77 @@ window.addEventListener('blur', () => { walker.keys.clear(); walker.walking = fa
 // names. No second geometry model: if the shader and the picker disagreed about where the curtain is, the
 // manifest check would still pass and the player would be lied to.
 
+/// THE VISOR'S ID TAG -- the name of the thing under the pointer or the crosshair, or silence.
+///
+/// WHY THIS EXISTS. Measured 2026-12-08 in playtest: the player could not name a single object in the room,
+/// and named the five interactive ones least of all -- a world whose parts are anonymous is a picture, not
+/// a place. The Eidos visor is the in-fiction mechanism for exactly this (INTERACTION/INTERACTION.md §13):
+/// it identifies what the wearer looks at. It names; it does not advise, and it does not claim what cannot
+/// be read (an id this table does not know gets NO tag -- silence rather than a guess, the same rule
+/// describeSurface() holds to).
+///
+/// TWO HONEST MODES, because recognition has to mean it: with the pointer locked the aim is the screen's
+/// centre, so the tag sits under the crosshair; with the cursor visible the aim is the cursor, so the tag
+/// follows it. One timer serves both: the tag fades 2.4 s after the last motion of its own kind, so the
+/// frame at rest is the 2026-12-03 painting again, not a labelled diagram. Nothing here schedules a frame:
+/// the tag is DOM and CSS class flips only.
+const FOCUS_NAMES = {
+  floor: 'tatami', ceiling: 'lath and plaster', walls: 'plaster', 'back-wall': 'the back wall',
+  curtain: 'the cloth at the glazing', sudare: 'the sudare — the reed blind',
+  'fuse-box': 'the breaker panel', lamp: 'the bare bulb',
+  'ac-condenser': 'the condenser — outside',
+  bed: 'the futon', pillow: 'a pillow', toilet: 'the washiki', 'toilet-tank': 'the cistern',
+  partition: 'the screen wall', 'low-table': 'the low table', chair: 'the chair', visor: 'the visor — yours',
+  'street-ground': 'the road', terrace: 'the terrace', 'terrace-roof': 'the terrace roof',
+  'street-poles': 'a distribution pole', 'street-wire': 'the wire', 'outside-ground': 'the ground beyond',
+  sky: 'the sky',
+};
+{
+  const focusEl = document.getElementById('focus');
+  let focusTimer = 0;
+  const showTag = (name, x, y, underCrosshair) => {
+    focusEl.textContent = name;
+    if (underCrosshair) {
+      focusEl.style.left = '50%';
+      focusEl.style.top = 'calc(50% + 24px)';
+      focusEl.style.transform = 'translateX(-50%)';
+    } else {
+      focusEl.style.left = (x + 16) + 'px';
+      focusEl.style.top = (y + 18) + 'px';
+      focusEl.style.transform = 'none';
+    }
+    focusEl.classList.add('on');
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => focusEl.classList.remove('on'), 2400);
+  };
+  const hideTag = () => { focusEl.classList.remove('on'); clearTimeout(focusTimer); };
+  const tagAt = (cx, cy, underCrosshair) => {
+    const hit = pick(cx, cy, canvas.width, canvas.height);
+    const name = hit && FOCUS_NAMES[hit.id];
+    if (name) showTag(name, cx * (innerWidth / canvas.width), cy * (innerHeight / canvas.height), underCrosshair);
+    else hideTag();
+  };
+  // With the eye: the aim is the centre of the frame, so the crosshair is what is read.
+  const centreTick = () => tagAt(canvas.width / 2, canvas.height / 2, true);
+  // With the cursor: the aim is the arrow. Throttled to ~12 Hz -- the pick is one ray, but the tag does not
+  // need 60 Hz of DOM writes; the CSS transition carries the smoothness.
+  let lastHover = 0;
+  window.addEventListener('pointermove', (e) => {
+    if (look.locked) return;                          // the crosshair path owns the tag while locked
+    const t = e.timeStamp;
+    if (t - lastHover < 80) return;
+    lastHover = t;
+    const rect = canvas.getBoundingClientRect();
+    tagAt((e.clientX - rect.left) * (canvas.width / rect.width),
+          (e.clientY - rect.top) * (canvas.height / rect.height), false);
+  }, { passive: true });
+  // With the eye, after every look: re-read the centre, so the tag names what the head now faces.
+  window.addEventListener('pointermove', () => { if (look.locked) centreTick(); }, { passive: true });
+  canvas.addEventListener('wheel', () => { if (look.locked) centreTick(); }, { passive: true });
+  // A press always re-reads -- the hand's target is what it points at.
+  canvas.addEventListener('pointerdown', () => { if (look.locked) centreTick(); }, { passive: true });
+}
+
 const PICK_FOCAL = 0.82;      // must match the shader's 0.82, or the crosshair lies
 
 /// The pickable surfaces the picker knows, in the order the shader tests them. Each is a test function
@@ -12356,10 +12363,47 @@ function pickRay(px, py, w, h) {
   return { o: [walker.x, WALK_EYE_Y, walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
 }
 
+function raySphere(o, d, c, r) {
+  const oc = [o[0] - c[0], o[1] - c[1], o[2] - c[2]];
+  const b = oc[0] * d[0] + oc[1] * d[1] + oc[2] * d[2];
+  const cc = oc[0] * oc[0] + oc[1] * oc[1] + oc[2] * oc[2] - r * r;
+  const disc = b * b - cc;
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  return t > 0 ? t : null;
+}
 function rayPlaneY(o, d, y) {
   if (Math.abs(d[1]) < 1e-6) return null;
   const t = (y - o[1]) / d[1];
   return t > 0 ? t : null;
+}
+
+/// The bicycle's silhouette, in the bike's own metres -- the exact counterpart of the shader's
+/// bicycleMask(), kept beside the picker that shares it. A disagreement between the two would name a
+/// ray a pixel the shader painted as facade, and the other way round; one mask in two languages is the
+/// standing hazard of this codebase, so both are written from the same segment table.
+function bikeMaskJS(q) {
+  const lp = [q[0] - 6.80, q[1]];
+  const seg = (a, b) => {
+    const pa = [lp[0] - a[0], lp[1] - a[1]];
+    const ba = [b[0] - a[0], b[1] - a[1]];
+    const h = Math.max(0, Math.min(1, (pa[0] * ba[0] + pa[1] * ba[1]) / Math.max(ba[0] * ba[0] + ba[1] * ba[1], 1e-6)));
+    return Math.hypot(pa[0] - ba[0] * h, pa[1] - ba[1] * h);
+  };
+  const ring = (c) => Math.abs(Math.hypot(lp[0] - c[0], lp[1] - c[1]) - 0.28);
+  let d = Math.min(ring([-0.55, 0.30]), ring([0.55, 0.30])) - 0.045;
+  d = Math.min(d, seg([-0.02, 0.30], [-0.33, 0.64]) - 0.035);
+  d = Math.min(d, seg([-0.02, 0.30], [ 0.44, 0.46]) - 0.040);
+  d = Math.min(d, seg([-0.33, 0.64], [ 0.34, 0.66]) - 0.040);
+  d = Math.min(d, seg([ 0.44, 0.46], [ 0.55, 0.30]) - 0.035);
+  d = Math.min(d, seg([-0.02, 0.30], [-0.55, 0.30]) - 0.035);
+  d = Math.min(d, seg([-0.33, 0.64], [-0.55, 0.30]) - 0.032);
+  d = Math.min(d, seg([-0.38, 0.80], [-0.33, 0.64]) - 0.028);
+  d = Math.min(d, seg([-0.50, 0.80], [-0.27, 0.80]) - 0.026);
+  d = Math.min(d, seg([ 0.34, 0.66], [ 0.44, 0.90]) - 0.028);
+  d = Math.min(d, seg([ 0.32, 0.91], [ 0.56, 0.91]) - 0.024);
+  d = Math.min(d, seg([-0.10, 0.14], [ 0.06, 0.38]) - 0.028);
+  return 1 - Math.max(0, Math.min(1, d / 0.012));
 }
 
 function rayBox(o, d, centre, half) {
@@ -12438,6 +12482,27 @@ function pick(px, py, w, h) {
     }
   }
 
+  // THE SUDARE, behind the cloth: where the ray crosses the glazing inside the blind's band and lands on a
+  // reed course, the name is the sudare. The gaps are real gaps, so the picker tests the same stripes the
+  // shader draws and the same transmission the light passes -- one copy of the arithmetic would still be two
+  // chances to drift, and this is the third caller of the same geometry, stated in JS because the picker is JS.
+  if (throughHole) {
+    const tBlind = Math.abs(d[2]) < 1e-6 ? null : (BLIND_PLANE_Z - o[2]) / d[2];
+    if (tBlind != null && tBlind > 0) {
+      const qy = o[1] + d[1] * tBlind, qx = o[0] + d[0] * tBlind;
+      const fromHead = (WINDOW_CENTRE[1] + WINDOW_HALF[1]) - qy;
+      if (fromHead >= 0 && fromHead < 0.232 &&
+          Math.abs(qx - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
+          Math.abs(qy - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) {
+        const course = (fromHead / 0.058) % 1;
+        if (course > 0.020 / 0.058) take(tBlind, 'sudare');
+      }
+    }
+  }
+  // THE BARE BULB. The hand reaches the fixture, not the physics: the pick radius is the porcelain
+  // plate's (0.118 m), not the glass (0.062) -- a tap anywhere on the mount names the lamp, which is
+  // what a person aiming at a ceiling fixture means. The drawn sphere is untouched.
+  take(raySphere(o, d, [0.0, ROOM_HI[1] - 0.030, 0.30], 0.118), 'lamp');
   // The props, by the manifest's own names -- one table, so the picker cannot disagree with the shader about
   // which box is which. The names are looked up by ID rather than by position, and the shader is given the same
   // table: a prop added to PROP_TABLE is drawn, pickable and named in one edit.
@@ -12475,6 +12540,27 @@ function pick(px, py, w, h) {
       const px = i * st.poleSpan + st.poleOffset;
       take(rayBox(o, d, [px, st.poleHeight * 0.5, st.kerbNear], [0.09, st.poleHeight * 0.5, 0.09]), 'street-poles');
     }
+    // ---- THE BICYCLE (one thin slab, the same silhouette the shader's coverage test uses) ----
+    const bikeT = rayBox(o, d, [6.80, 0.55, -21.89], [0.86, 0.55, 0.10]);
+    if (bikeT != null) {
+      const hq = [o[0] + d[0] * bikeT, o[1] + d[1] * bikeT, o[2] + d[2] * bikeT];
+      if (bikeMaskJS(hq) > 0.5) take(bikeT, 'bicycle');
+    }
+    // ---- THE LAUNDRY RAIL: bar, two posts, two cloths ----
+    take(rayBox(o, d, [-6.40, 3.365, -21.85], [0.95, 0.045, 0.05]), 'laundry-rail');
+    take(rayBox(o, d, [-7.28, 3.13, -21.85], [0.03, 0.19, 0.05]), 'laundry-rail');
+    take(rayBox(o, d, [-5.52, 3.13, -21.85], [0.03, 0.19, 0.05]), 'laundry-rail');
+    take(rayBox(o, d, [-6.90, 3.03, -21.84], [0.17, 0.27, 0.02]), 'laundry-rail');
+    take(rayBox(o, d, [-6.15, 3.01, -21.84], [0.15, 0.29, 0.02]), 'laundry-rail');
+    // ---- THE POTTED PLANTS: two pots, two shrubs ----
+    take(rayBox(o, d, [3.55, 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
+    take(rayBox(o, d, [4.55, 0.13, -21.78], [0.17, 0.13, 0.17]), 'potted-plant');
+    take(raySphere(o, d, [3.55, 0.52, -21.78], 0.30), 'potted-plant');
+    take(raySphere(o, d, [4.55, 0.52, -21.78], 0.30), 'potted-plant');
+    // ---- THE RED MAPLE: trunk and two crowns ----
+    take(rayBox(o, d, [-10.60, 1.15, -19.20], [0.09, 1.15, 0.09]), 'red-maple');
+    take(raySphere(o, d, [-10.60, 3.00, -19.20], 1.00), 'red-maple');
+    take(raySphere(o, d, [-10.15, 3.75, -19.20], 0.65), 'red-maple');
     // THE WIRE, ON THE PLANE THE SHADER DRAWS IT ON. The shader puts the wire over the MIDDLE of the road
     // (`zw = (uStreet.x + uStreet.y) * 0.5`, which is where a line between poles on the kerb actually hangs
     // above) and this test was projecting onto the NEAR KERB -- 3.5 m in front of it. Two planes, one wire, and
@@ -12648,141 +12734,12 @@ function activate(mouseEvent, aim = false) {
       say(describeSurface('ac-condenser', hitPoint(hit)));
       return 'ac-condenser';
     }
-    case 'vapour-gauge':
-    case 'pressure-gauge': {
-      // THE GREASE, PLACED OR WIPED. The hand shows where the grease is; the tap is the sweep of the wrist
-      // that inks the glass or cleans it. The mark is explicit, always: a fire with no marks refuses loudly.
-      const vap = hit.id === 'vapour-gauge';
-      if (vap) {
-        if (padState.vapMarkPlaced) clearMark(); else placeMark();
-        $('m-pad-mark').textContent = padState.vapMarkPlaced ? padState.vapHand.toFixed(2) : '—';
-        say(padState.vapMarkPlaced
-          ? `grease on the glass at ${padState.vapHand.toFixed(2)} -- the mark is the purest kind of guess`
-          : 'the vapour glass is clean; no mark, no divergence');
-      } else {
-        padState.preMarkPlaced = !padState.preMarkPlaced;
-        say(padState.preMarkPlaced
-          ? `grease on the pressure glass at ${padState.preHand.toFixed(0)} kPa`
-          : 'the pressure glass is clean; the fire will refuse without a mark there');
-      }
-      cache.valid = false;
-      requestFrame();
-      return hit.id;
-    }
-    case 'vapour-crank':
-    case 'pressure-crank': {
-      // THE CRANK: a detent per turn of the wrist, wrap at the end of travel. The grease hand is the player's
-      // judgement; the chalk stays where it was wiped, but a placed mark follows the hand -- it is the anchor.
-      if (hit.id === 'vapour-crank') {
-        padState.vapHand = (Math.round(padState.vapHand * 10) + 1) % 11 / 10;
-        if (padState.vapMarkPlaced) {
-          padState.mark = { expected: padState.vapHand, chillS: padState.chillS, bleeds: padState.bleeds };
-          $('m-pad-mark').textContent = padState.vapHand.toFixed(2);
-          if (padState.ran) computeGhostTwin();
-        }
-        say(`the vapour hand stands at ${padState.vapHand.toFixed(2)}`);
-      } else {
-        padState.preHand = (Math.round(padState.preHand / 25) + 1) % 21 * 25;
-        say(`the pressure hand stands at ${padState.preHand.toFixed(0)} kPa`);
-      }
-      cache.valid = false;
-      requestFrame();
-      return hit.id;
-    }
-    case 'chill-dial': {
-      const idx = (chillDetentIndex(padState.chillS) + 1) % CHILL_DETENTS.length;
-      padState.chillS = CHILL_DETENTS[idx];
-      $('m-pad-chill').textContent = padState.chillS.toFixed(0);
-      say(`the pre-chill detent sits at ${padState.chillS.toFixed(0)} s${padState.chillS === PAD_CHECKLIST.chillS ? ' -- the checklist’s own wrong number' : ''}`);
-      cache.valid = false;
-      requestFrame();
-      return 'chill-dial';
-    }
-    case 'purge-dial': {
-      padState.bleeds = (Math.max(0, Math.floor(padState.bleeds)) + 1) % 10;
-      $('m-pad-bleeds').textContent = String(padState.bleeds);
-      say(`the purge detent sits at ${padState.bleeds} cycle${padState.bleeds === 1 ? '' : 's'}`);
-      cache.valid = false;
-      requestFrame();
-      return 'purge-dial';
-    }
-    case 'fill-valve': {
-      // THE WHEEL. The line fills with whatever the dials say -- the kernel decides what happens next.
-      runPad();
-      cache.valid = false;
-      const ft = padState.failureTime;
-      say(padState.ran
-        ? (Number.isFinite(ft) && ft >= 0
-            ? `cavitated at ${ft.toFixed(1)} s of fill -- the wreck is on the stand`
-            : 'the line ran clean; the pump held prime')
-        : 'the kernel is not built; the valve turned but nothing flowed');
-      requestFrame();
-      return 'fill-valve';
-    }
-    case 'fire-key': {
-      // THE RED KEY. The marks are on the glass; the kernel answers for the fire -- lit or not, and by how much.
-      runStaticFire();
-      cache.valid = false;
-      const v = clipState.fire;
-      say(v
-        ? (v.verdict === 1
-            ? `fire lit; the mark diverged by ${Number.isFinite(v.divergenceV) ? v.divergenceV.toFixed(3) : '—'} in vapour and ${Number.isFinite(v.divergenceP) ? v.divergenceP.toFixed(1) : '—'} kPa in pressure`
-            : 'the fire did not light; the chilldown was under-specified')
-        : 'place marks on both gauges before running the fire');
-      requestFrame();
-      return 'fire-key';
-    }
-    case 'checklist-key': {
-      // THE TRAP, ONE TOUCH AWAY, ON PURPOSE. The checklist is the under-specified first load; reset returns
-      // both dials to it and fills, so the productive failure is reproducible with a single touch.
-      padState.chillS = PAD_CHECKLIST.chillS;
-      padState.bleeds = PAD_CHECKLIST.bleeds;
-      $('m-pad-chill').textContent = String(PAD_CHECKLIST.chillS);
-      $('m-pad-bleeds').textContent = String(PAD_CHECKLIST.bleeds);
-      say('back to the checklist: 5 s, no purges -- the line will cavitate');
-      runPad();
-      cache.valid = false;
-      requestFrame();
-      return 'checklist-key';
-    }
-    case 'akashi-pull': {
-      // THE ARCHIVE'S DRAWER, IN BRASS. Files the last run as the Akashi entry; refuses out loud before any run.
-      if (!padState.ran) {
-        say('the pull will not file an entry for a run that never happened -- fill the line first');
-        return 'akashi-pull';
-      }
-      exportAkashi();
-      say(`the Akashi entry is filed: epoch ${padState.akashiEpoch}, the Loop of Consequence on paper`);
-      return 'akashi-pull';
-    }
-    case 'test-article': {
-      // THE WRECK THAT STAYS. Cycle through the stand's examinable records; the debrief follows.
-      const n = padState.wrecks.length;
-      if (n === 0) { say('the article is clean steel; nothing has cavitated yet'); return 'test-article'; }
-      padState.selectedWreck = ((padState.selectedWreck + 1) + n) % n;   // -1 -> 0 -> 1 ... -> n-1 -> 0
-      renderDebrief();
-      const w = padState.wrecks[padState.selectedWreck];
-      say(`wreck ${padState.selectedWreck + 1} of ${n}: chilled ${w.chillS} s, ${w.bleeds} purge${w.bleeds === 1 ? '' : 's'}, failed at ${Number.isFinite(w.failureTime) ? w.failureTime.toFixed(1) + ' s' : '—'}`);
-      cache.valid = false;
-      requestFrame();
-      return 'test-article';
-    }
-    case 'clipboard': {
-      // THE INPUT LOG, BY HAND. The same path the console's button takes (sessionClipboard -> renderClipboard
-      // -> the kernel), plus the mark the verb owes the picture: the validator's line goes onto the paper in
-      // grease, so the reading is visible from anywhere in the room, not only in the panel.
-      const k = kernelState.module;
-      if (!k) { say('the clipboard needs the wasm kernel -- the checklist is a gate the kernel carries'); return 'clipboard'; }
-      sessionClipboard();
-      refreshRoom();
-      cache.valid = false;
-      const wrong = clipState.wrongIndex;
-      say(wrong >= 0
-        ? `the checklist: item ${wrong + 1} is the wrong one -- the kernel called it, and it is struck in red`
-        : 'the checklist reads clean; no item is wrong');
-      requestFrame();
-      return 'clipboard';
-    }
+    // THE TEST-STAND RIG THAT USED TO LIVE HERE. The Machiya second-floor room does not carry the
+    // firing bench: the gauge, crank, dial, valve, key, Akashi pull, test article and clipboard
+    // cases used to answer a tap on their drawn bodies, but those props are gone from the place
+    // this room depicts, and the manifest no longer names them -- a verb with nothing to act on is
+    // a lie the sentence at the bottom would have to tell. The machinery behind them is untouched
+    // and still reached from its own console; only the tap-on-an-object is withdrawn.
     case 'visor':
       // THE OBJECT IN THE BIBLE, CLICKED. Flipping the visor changes the lens (annotated / raw), never the
       // physics: the page changes the position (a player input) and asks the kernel what the new position
@@ -12800,7 +12757,7 @@ function activate(mouseEvent, aim = false) {
       refreshRoom();                       // the bulb is part of the image, so the cache must go
       cache.valid = false;                 // ... and SAY SO. The predicate covers it now, but a verb that
                                            // depends on a list elsewhere to be visible is how this broke.
-      say(roomState.lampOn ? 'the desk lamp is on' : 'the desk lamp is off');
+      say(roomState.lampOn ? 'the bare bulb is on — first light that is not the sun' : 'the bare bulb is off');
       requestFrame();
       return 'lamp';
     default:

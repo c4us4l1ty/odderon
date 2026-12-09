@@ -208,7 +208,16 @@ try {
   });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${port}/?sun=2026-12-03T12:00:00Z`, { waitUntil: "networkidle0", timeout: 90000 });
-  await new Promise((r) => setTimeout(r, 2500));
+  // THE BOOT SETTLE IS A SIGNAL, NOT A SLEEP. Wait for the two things the assertions below actually
+  // need -- at least one drawn frame, and a kernel row that carries a wattage -- with a bound, so a
+  // wedged boot proceeds to the assertions (which name what is missing) instead of a blind 2.5 s wait
+  // that was only ever long enough on an unloaded machine.
+  await page.waitForFunction(() => {
+    const H = window.__helicity;
+    return !!H && !!H.bench && H.bench.framesDrawn > 0 &&
+      /W/.test(document.getElementById("m-solar")?.textContent || "");
+  }, { timeout: 45000, polling: 100 }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 250));   // one beat for the kernel row to paint
 
   const open = await page.evaluate(() => ({
     solar: document.getElementById("m-solar").textContent,
@@ -256,8 +265,16 @@ try {
   // Toggling must change the picture, not just the text.
   const shot = () => page.screenshot({ encoding: "base64" });
   const before = await shot();
+  const drewBeforeClick = await page.evaluate(() => window.__helicity?.bench?.framesDrawn ?? null);
   await page.evaluate(() => document.getElementById("curtain").click());
-  await new Promise((r) => setTimeout(r, 1200));
+  // THE CLICK'S FRAME LANDS WHEN THE PAGE SAYS A FRAME COMPLETED, NOT AFTER A GUESSED DELAY. A fixed
+  // 1200 ms read the counter mid-shade on a loaded machine and screenshot the old frame; the assertion
+  // below compares "the curtain changed the picture", and a stale screenshot measured the wrong thing.
+  if (drewBeforeClick !== null) {
+    await page.waitForFunction((n) => (window.__helicity?.bench?.framesDrawn ?? 0) > n,
+      { timeout: 15000, polling: 60 }, drewBeforeClick);
+    await new Promise((r) => setTimeout(r, 100));
+  }
   const after = await shot();
 
   const closed = await page.evaluate(() => ({
@@ -584,14 +601,28 @@ try {
   // curtain and diffing the picture, which is what this does, and it is the only way it could be found.
   const bands = await page.evaluate(async () => {
     const o = window.__helicity, c = o.cache, gl = o.gl;
+    // In-page twin of the harness's frame settle: resolve when the page signals a completed frame.
+    // Throws, loudly and by name, rather than returning a stale buffer as if it were current.
+    const waitFrame = (base, n, budgetMs) => new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const tick = () => {
+        if ((o.bench?.framesDrawn ?? 0) >= base + n) return resolve();
+        if (performance.now() - t0 > budgetMs) {
+          return reject(new Error(`the page did not draw a frame within ${budgetMs} ms -- the renderer is wedged or the frame never landed`));
+        }
+        setTimeout(tick, 25);
+      };
+      tick();
+    });
     const buf = new Uint8Array(c.w * c.h * 4);
-    // Stand back from the fuse box so it is in frame; it hangs on the window wall.
-    o.walker.x = -1.0; o.walker.z = -0.6; o.walker.yaw = Math.PI - 0.42; o.walker.pitch = 0.02;
+    // Stand back from the fuse box so it is in frame; it hangs on the left wall above the desk, face to the room.
+    o.walker.x = -0.5; o.walker.z = 0.95; o.walker.yaw = Math.PI / 2 + Math.PI; o.walker.pitch = -0.12;
     const countLit = async (curtain) => {
       o.setCurtain(curtain);
       o.cache.valid = false;
+      const frameBase = o.bench.framesDrawn;
       o.requestFrame(); o.requestFrame();
-      await new Promise((r) => setTimeout(r, 900));
+      await waitFrame(frameBase, 1, 10000);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
       gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
@@ -673,7 +704,7 @@ try {
     const out = {};
     for (const id of [...ids].sort()) {
       let aim = null;
-      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -0.6; pitch <= 0.6; pitch += 0.05) {
+      outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -1.2; pitch <= 0.6; pitch += 0.05) {
         o.walker.yaw = yaw; o.walker.pitch = pitch;
         const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
         if (h && h.id === id) { aim = { yaw, pitch }; break outer; }
@@ -733,15 +764,27 @@ try {
     // branch it exists to check. A gate that passes on zero samples is worse than no gate.
     o.setCurtain(false);
     o.invalidate(); o.requestFrame();
+    // In-page twin of the harness's frame settle (see the bands block above).
+    const waitFrame = (base, n, budgetMs) => new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const tick = () => {
+        if ((o.bench?.framesDrawn ?? 0) >= base + n) return resolve();
+        if (performance.now() - t0 > budgetMs) {
+          return reject(new Error(`the page did not draw a frame within ${budgetMs} ms -- the renderer is wedged or the frame never landed`));
+        }
+        setTimeout(tick, 25);
+      };
+      tick();
+    });
     // The poses are chosen to CONTAIN the patch, not just to look at the floor. `spawn` sees a glancing
     // sliver; `beam` stands in the shaft, where the sun's footprint is a third of the floor samples.
-    const poses = [["spawn", 0.3, 1.9, 2.487, -0.42], ["near", 0.6, 0.2, 2.487, -0.55],
-                   ["left", -1.4, -0.4, 2.2, -0.5], ["beam", -1.4, 0.8, 2.487, -0.6]];
+    const poses = [["spawn", 0.25, 1.5, Math.PI - 0.105, -0.42], ["near", 0.2, 0.5, Math.PI - 0.105, -0.55],
+                   ["left", -0.9, 0.2, 2.6, -0.5], ["beam", -0.9, 1.1, Math.PI - 0.105, -0.6]];
     const rows = [];
     for (const [nm, x, z, yaw, pitch] of poses) {
       o.walker.x = x; o.walker.z = z; o.walker.yaw = yaw; o.walker.pitch = pitch;
-      o.invalidate(); o.requestFrame(); o.requestFrame();
-      await new Promise((r) => setTimeout(r, 700));
+      o.invalidate(); const poseBase = o.bench.framesDrawn; o.requestFrame(); o.requestFrame();
+      await waitFrame(poseBase, 1, 10000);
       const buf = new Uint8Array(c.w * c.h * 4);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
       gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
@@ -753,7 +796,7 @@ try {
         const pt = o.worldPointAt(gx, gy);
         if (!pt) continue;
         // a hit past the wall is the yard seen through the window, not this room's floor
-        if (pt[0] < -2.59 || pt[0] > 2.59 || pt[2] < -3.59 || pt[2] > 2.39) continue;
+        if (pt[0] < -1.42 || pt[0] > 1.42 || pt[2] < -1.90 || pt[2] > 1.90) continue;
         const i = ((c.h - 1 - gy) * c.w + gx) * 4;
         const luma = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
         if (o.inSunPatch(pt)) { pl += luma; pn++; } else { sl += luma; sn++; }
@@ -787,7 +830,7 @@ try {
   const words = await page.evaluate(() => {
     const o = window.__helicity, cv = document.getElementById("gl");
     o.setCurtain(false);
-    o.walker.x = -1.4; o.walker.z = 0.8; o.walker.yaw = 2.487; o.walker.pitch = -0.6;
+    o.walker.x = 0.2; o.walker.z = 1.2; o.walker.yaw = Math.PI - 0.105; o.walker.pitch = -0.6;
     const a = { lit: null, shade: null };
     for (let gy = 40; gy < cv.height - 40 && !(a.lit && a.shade); gy += 20)
       for (let gx = 40; gx < cv.width - 40 && !(a.lit && a.shade); gx += 20) {
@@ -795,7 +838,7 @@ try {
         if (!h || h.id !== "floor") continue;
         const pt = o.worldPointAt(gx, gy);
         if (!pt) continue;
-        if (pt[0] < -2.59 || pt[0] > 2.59 || pt[2] < -3.59 || pt[2] > 2.39) continue;
+        if (pt[0] < -1.42 || pt[0] > 1.42 || pt[2] < -1.90 || pt[2] > 1.90) continue;
         const said = o.describeSurface(h.id, pt);
         if (o.inSunPatch(pt) && !a.lit) a.lit = said;
         if (!o.inSunPatch(pt) && !a.shade) a.shade = said;
@@ -844,7 +887,7 @@ try {
     o.setCurtain(false); out.openStart = read();
     o.setCurtain(true);  out.closed = read();
     // now open it the OTHER way: by clicking the cloth
-    o.walker.x = 0.3; o.walker.z = 1.9;
+    o.walker.x = 0.25; o.walker.z = 1.5;
     outer: for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.3; pitch <= 0.5; pitch += 0.03) {
       o.walker.yaw = yaw; o.walker.pitch = pitch;
       const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
@@ -874,10 +917,22 @@ try {
   // file keeps finding.
   const verbs = await page.evaluate(async () => {
     const o = window.__helicity, c = o.cache, gl = o.gl;
+    // In-page twin of the harness's frame settle (see the bands block above).
+    const waitFrame = (base, n, budgetMs) => new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const tick = () => {
+        if ((o.bench?.framesDrawn ?? 0) >= base + n) return resolve();
+        if (performance.now() - t0 > budgetMs) {
+          return reject(new Error(`the page did not draw a frame within ${budgetMs} ms -- the renderer is wedged or the frame never landed`));
+        }
+        setTimeout(tick, 25);
+      };
+      tick();
+    });
     const buf = new Uint8Array(c.w * c.h * 4);
     const aim = (id) => {
-      for (const [x, z] of [[-1, -0.6], [-1.2, -1.0], [-1.5, -1.6]]) {
-        for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.5; pitch <= 0.6; pitch += 0.04) {
+      for (const [x, z] of [[-0.5, 0.95], [-0.2, 0.5], [-0.3, 1.4]]) {
+        for (let yaw = 1.8; yaw < 5.8; yaw += 0.02) for (let pitch = -1.2; pitch <= 0.6; pitch += 0.04) {
           o.walker.x = x; o.walker.z = z; o.walker.yaw = yaw; o.walker.pitch = pitch;
           const h = o.pick(c.w / 2, c.h / 2, c.w, c.h);
           if (h && h.id === id) return true;
@@ -888,8 +943,9 @@ try {
     // NO INVALIDATION HERE. The harness asks the renderer for a frame and reads what comes back; if the
     // picture is stale, that is the finding.
     const frame = async () => {
+      const frameBase = o.bench.framesDrawn;
       o.requestFrame();
-      await new Promise((r) => setTimeout(r, 700));
+      await waitFrame(frameBase, 1, 10000);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.fbo);
       gl.readPixels(0, 0, c.w, c.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
@@ -903,18 +959,26 @@ try {
     // flipped `lampOn` true -> false, forced zero re-shades and changed zero pixels.
     //
     // So: pose once, aim at the lamp, settle, then CLICK and wait. Nothing here clears the cache.
-    o.walker.x = -1.05; o.walker.z = -2.1;
+    // 2026-12-08, machiya redesign: the stand point moved from (-0.5, 0.95) to (0.0, 1.55). From the old spot
+    // the bulb's bearing is 0.685 rad -- above PITCH_MAX (0.62), so the aim scan could never rest on the lamp
+    // and the click toggled whatever else the crosshair sat on: measured 0 pixels changed, a healthy verb
+    // looking broken. From the new spot the bearing is 0.49 rad, inside the clamp a player is actually held
+    // to, which is the only aim a gate may claim is reachable.
+    o.walker.x = 0.0; o.walker.z = 1.55;
     o.roomState.lampOn = true;
+    const onImageBase = o.bench.framesDrawn;
     o.cache.valid = false; o.requestFrame();               // one forced shade to get a KNOWN on-image
-    await new Promise((r) => setTimeout(r, 700));
+    await waitFrame(onImageBase, 1, 10000);
     let aimedLamp = false;
-    outer: for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.5; pitch <= 0.6; pitch += 0.04) {
+    // the pitch scan stops at the page's own PITCH_MAX (0.62), not above it: an aim a player cannot hold is not a reachable verb.
+    outer: for (let yaw = 1.8; yaw < 5.8; yaw += 0.02) for (let pitch = -1.2; pitch <= 0.62; pitch += 0.04) {
       o.walker.yaw = yaw; o.walker.pitch = pitch;
       const h = o.pick(c.w / 2, c.h / 2, c.w, c.h);
       if (h && h.id === "lamp") { aimedLamp = true; break outer; }
     }
+    const aimBase = o.bench.framesDrawn;
     o.cache.valid = false; o.requestFrame();               // settle at the aimed pose
-    await new Promise((r) => setTimeout(r, 700));
+    await waitFrame(aimBase, 1, 10000);
     const on = await frame();
     const shadesBeforeClick = o.cache.fullShades;
     const lampRet = o.activate(null, true);                // THE PLAYER'S CLICK
@@ -942,8 +1006,9 @@ try {
     o.roomState.lampOn = !stateBefore;
     o.cache.valid = true;
     const shadesBeforeDirect = o.cache.fullShades;
+    const directBase = o.bench.framesDrawn;
     o.requestFrame(); o.requestFrame();
-    await new Promise((r) => setTimeout(r, 600));
+    await waitFrame(directBase, 1, 10000);
     const shadesFromThePredicate = o.cache.fullShades - shadesBeforeDirect;
     // ...and once a shade HAS happened, the cache must record what it drew. A stale `lastLampOn` is the
     // other half of the bug: it makes the next comparison disagree with a frame that is actually current.

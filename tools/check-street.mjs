@@ -107,6 +107,10 @@ try {
     u.wireY = Array.from(u.wireY);
     return {
       u,
+      // The wall the street hangs off, read the same way the page reads it -- NOT referenced from the
+      // node scope below, where `o` does not exist. This gate used to crash on its first comparison with
+      // `o is not defined` and never reported a number.
+      wall: o.ROOM_LO[2],
       k: {
         depth: k.street_depth_m(),
         verge: k.street_verge_m(),
@@ -150,7 +154,7 @@ try {
         `${k.ridge.toFixed(3)}, span ${k.span}, houses ${k.houses})`);
     }
     // The street is hung off the wall: near kerb = wall − verge, frontage = wall − depth.
-    const wall = -3.60;
+    const wall = dims.wall;
     const hung = Math.abs(u.kerbNear - (wall - k.verge)) < 1e-9 && Math.abs(u.frontage - (wall - k.depth)) < 1e-9;
     if (!hung) {
       fail(`the street is not hung off the window wall: near kerb ${u.kerbNear} (want ${wall - k.verge}), ` +
@@ -259,7 +263,14 @@ try {
     // this measurement found "the aperture never names wire" for exactly that reason -- the gate was looking
     // at the road. Looking up a quarter of a radian is what a person does to see the tops of the houses and
     // the lines over them, and it is the view the rung is about.
-    o.walker.x = 1.0; o.walker.z = -3.2; o.walker.yaw = Math.PI; o.walker.pitch = 0.28;
+    // IN THE ROOM NEAR THE GLASS, facing out and up, the pose this rung measures. The gate used to stand at
+    // z = -3.2, which was inside the pre-rescale room (whose window wall stood at -3.0 m); the room is now
+    // 2.86 m wide, so z = -3.2 is out behind the wall and every aperture ray came back nothing.
+    // At the glass, looking out and UP AND ALONG THE STREET: the poles stand on the near kerb five metres off
+    // the window's centre line, so a straight-ahead stare stands 29 degrees short of them and names the wire
+    // alone (measured: 1018 wire hits, 0 pole hits). Turning the head toward the pole line is where a person
+    // actually stands to read poles and wire; it keeps the whole sky and terrace in frame.
+    o.walker.x = 0.30; o.walker.z = -1.60; o.walker.yaw = Math.PI - 0.50; o.walker.pitch = 0.55;
     // ...AND WHERE THE APERTURE IS, IN PIXELS. `pick` is fed the CACHE's coordinates, not the canvas's: the
     // page renders at `state.scale` and the two are the same size only at 1.00x. The gate swept the cache's
     // 1200x800 grid while the page's attempt to re-shade it had not happened yet, so the frame under the
@@ -409,7 +420,9 @@ try {
   const far = await page.evaluate(async () => {
     const o = window.__helicity, gl = o.gl, c = o.cache;
     o.setCurtainFraction(0);
-    Object.assign(o.walker, { x: -2.3, z: 1.9, yaw: Math.PI - 0.255 - 0.35, pitch: -0.10 });
+    // Same grazing side-angle as the original, rebased from the pre-rescale room (x = -2.3 was inside a
+    // 5.2 m footprint; the 6-jo room ends at x = -1.43): stand at the left wall and look out past the houses.
+    Object.assign(o.walker, { x: -1.05, z: 1.70, yaw: Math.PI - 0.255 - 0.35, pitch: -0.10 });
     o.invalidate(); o.requestFrame(); o.requestFrame();
     await new Promise((r) => setTimeout(r, 700));
     const st = o.streetUniforms();

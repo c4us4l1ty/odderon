@@ -22,6 +22,12 @@
  *       file that was renamed three commits ago
  *   R5  the generated table in `docs/CLASSES.md` matches the list — a documentation table that can drift
  *       is a document that will
+ *   R6  an OPEN record that is present must be redistributable — a `present` record with
+ *       commercial_ok needs-authorisation is a build shipping bytes whose terms nobody read
+ *   R7  attribution is mandatory — the licence's obligations are not discharged by a terms page
+ *       nobody quotes, so every record must carry one
+ *   R8  yes-with-indemnity is not a bare yes — the indemnity obligation must be named in the
+ *       record's notes, or the qualifier is decoration
  *
  * ## What it cannot do
  *
@@ -115,6 +121,35 @@ for (const r of records) {
   // R4 — a claim of implementation is a claim about a file that exists.
   for (const p of r.implements || []) {
     if (!existsSync(resolve(root, p))) fail("R4", `${where}: implements ${p}, which does not exist`);
+  }
+
+  // R6 — a record that is compiled in must be redistributable. OPEN + present + a verdict of
+  // needs-authorisation (or "no", should the vocabulary grow it) is a contradiction in the strongest
+  // sense: the bytes ship inside the binary while the terms nobody read say no. GATED + present behind
+  // a seam is the legal shape (the player supplies the rows, we ship the mechanism), so this scopes to
+  // OPEN. "yes-with-indemnity" is allowed: it ships with a stated obligation (R8), which is the DE440
+  // pattern, and the row says so in prose.
+  if (r.class === "OPEN" && r.state === "present" &&
+      r.commercial_ok !== "yes" && r.commercial_ok !== "yes-with-indemnity") {
+    fail(
+      "R6",
+      `${where}: OPEN and present with commercial_ok ${JSON.stringify(r.commercial_ok)} -- ` +
+        `a build would ship bytes whose terms have not been read. Absent or seam_only until a named person upgrades the verdict.`,
+    );
+  }
+
+  // R7 — attribution is the third leg of the licence, beside the id and the url. Every record in the
+  // list already carries one, so this is a rule about not losing it, not a rule about adding one.
+  if (!r.attribution || !String(r.attribution).trim()) {
+    fail("R7", `${where}: attribution is required -- obligations a licence imposes are not discharged by a terms page nobody quotes`);
+  }
+
+  // R8 — "yes-with-indemnity" is not a bare yes: the indemnity is a legal obligation with a name and a
+  // date attached (NAIF: the recipient indemnifies Caltech and NASA), and before a paid release somebody
+  // has to read it. If the notes do not name the indemnity, the qualifier is decoration, and the next
+  // reader cannot tell the difference between "shipped after care" and "shipped after hope".
+  if (r.commercial_ok === "yes-with-indemnity" && !/indemn/i.test(r.notes || "")) {
+    fail("R8", `${where}: commercial_ok is yes-with-indemnity but notes do not name the indemnity obligation -- the qualifier must be traceable, not implied`);
   }
 }
 
