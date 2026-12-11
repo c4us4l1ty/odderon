@@ -192,7 +192,7 @@ try {
     const W = c.width, H = c.height;
     const w = window.__helicity.walker;
     const out = {};
-    const look = (yaw, pitch, x = 0.0, z = 1.45) => {
+    const look = (yaw, pitch, x = 0.0, z = 1.0) => {
       w.yaw = yaw;
       w.pitch = pitch;
       w.x = x;
@@ -239,7 +239,7 @@ try {
     const c = document.getElementById("gl");
     const W = c.width, H = c.height;
     const w = window.__helicity.walker;
-    w.x = 0.9; w.z = 1.4;
+    w.x = 0.9; w.z = 1.0;
     w.yaw = Math.PI; w.pitch = 0.0;          // straight at the window wall
     const open = window.__helicity.pick(W / 2, H / 2, W, H);
     window.__helicity.setCurtain(true);
@@ -480,7 +480,7 @@ try {
     // fault and not the camera's. It is kept for the HORIZONTAL axis, where it is unambiguous, and the
     // vertical axis is measured by what the camera is aimed at (below), which has no convention in it.
     const pose = async (yaw, pitch) => {
-      w.x = 0.30; w.z = 1.90; w.yaw = yaw; w.pitch = pitch;
+      w.x = 0.30; w.z = 1.00; w.yaw = yaw; w.pitch = pitch;
       o.invalidate();
       o.requestFrame();
       o.requestFrame();
@@ -517,7 +517,7 @@ try {
     // NOTE `c.w`, NOT `c.width`. `cache` has no `width`; passing undefined made `pick()` return null, and
     // the three aim samples all came back "wall" -- a gate reporting a camera fault that was its own.
     const aim = async (pitch) => {
-      w.x = 0.30; w.z = 1.90; w.yaw = Y0; w.pitch = pitch;
+      w.x = 0.30; w.z = 1.00; w.yaw = Y0; w.pitch = pitch;
       o.invalidate(); o.requestFrame(); o.requestFrame();
       await new Promise((r) => setTimeout(r, 550));
       const hit = o.pick(c.w / 2, c.h / 2, c.w, c.h);

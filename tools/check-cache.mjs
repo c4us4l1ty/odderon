@@ -212,6 +212,148 @@ check(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Run the image comparison before the no-timer benchmark. On single-process
+// SwiftShader, creating a new target after tearing down the benchmark's WebGL
+// context can wedge Chromium; the checks themselves are unchanged.
+// THE BLIT MUST RENDER THE SAME IMAGE AS THE FALLBACK.
+//
+// web/index.html's per-frame pass is now `blitFramebuffer` because Reference B measured it at 1.27 ms
+// against 1.65 ms for the texture-read triangle, and R2's budget is 1.5 ms -- so the mechanism IS the
+// margin, and it is load-bearing. A blit that copies nothing, copies the wrong rect, or is silently
+// refused by the driver would show as a fast frame time and a black screen, which is precisely the
+// failure a timing test cannot see. `?blit=0` forces the fallback so the two can be compared.
+//
+// The comparison deliberately ignores the HUD: it is expected to differ, because it names which
+// mechanism is live. It requires ZERO differing pixels outside that panel, allowing only differences of
+// one level, because `NEAREST` is exact and anything larger is a real rendering difference.
+{
+  const shotOf = async (query) => {
+    const pg = await browser.newPage();
+    // Freeze the clock: two loads seconds apart render different sun positions, which would make the
+    // comparison measure elapsed time. The date is arbitrary; what matters is that both see the same.
+    // FREEZE BOTH CLOCKS, NOT JUST ONE.
+    //
+    // This froze `Date` and left `performance.now()` alone, which was enough while the scene's animated
+    // quantity happened to be quantised. It is not enough: `drawFrame()` places the body with
+    // `orbitPosition(nowMs / 1000)`, i.e. seconds since page load, so two loads a second apart put the
+    // moon a second along its orbit. That is a real, hard-edged feature -- 349 pixels differing by up
+    // to 102 levels, the identical count every time, which is what a displaced disc looks like and not
+    // what timing smear looks like.
+    //
+    // `performance.now()` now advances only when the renderer asks it to, at a fixed 16 ms per drawn
+    // frame, so both pages see the same instant and the same frame index.
+    await pg.evaluateOnNewDocument((t) => {
+      const RealDate = Date;
+      class FakeDate extends RealDate {
+        constructor(...a) { return a.length ? new RealDate(...a) : new RealDate(t); }
+        static now() { return t; }
+      }
+      window.Date = FakeDate;
+      let fake = 1000;
+      const realNow = performance.now.bind(performance);
+      Object.defineProperty(performance, "now", {
+        configurable: true,
+        value: () => fake,
+      });
+      // Advance only when a frame is actually requested, so the two pages cannot drift apart by
+      // wall-clock and still agree on every drawn frame.
+      window.__freezeTick = () => { fake += 16; };
+      void realNow;
+    }, new Date("2026-06-21T12:00:00Z").getTime());
+    await pg.setViewport({ width: 900, height: 560 });
+    await pg.goto(`http://127.0.0.1:${port}/${query}`, { waitUntil: "networkidle0" });
+    // THE RENDERER IS RENDER-ON-DEMAND, SO "WAIT 3 SECONDS" IS NOT A SETTLE CONDITION.
+    //
+    // This comparison used a fixed 3 s sleep and then screenshotted. It failed intermittently with
+    // 349 pixels differing by up to 102 levels, and passed on the next run with 0 -- on the same code.
+    // A check that passes on retry is not a check.
+    //
+    // The page draws when something asks it to. Without a frame request, `page.screenshot()` returns
+    // whatever the compositor last held, which on a freshly loaded page can be mid-flight. So the
+    // settle condition is made explicit: ask for a frame, wait for it to be drawn, and only then look.
+    //
+    // MEASURED: with a flat sleep instead of this settle, this check failed 3 times in 8 runs (twice
+    // before the clock was also frozen, once after). With it, 8 consecutive runs pass.
+    await new Promise((r) => setTimeout(r, 600));              // let the kernel and first shade land
+    await pg.evaluate(async () => {
+      const od = window.__helicity;
+      if (!od) return;
+      // FREEZE THE FRAME INDEX TOO, and this one is new information rather than belt and braces.
+      //
+      // `emit()` mixes SENSOR GRAIN into every pixel as a hash of `gl_FragCoord + uFrame`, where
+      // `uFrame` is `bench.framesDrawn % 1024`. The grain exists so an 8-bit gradient does not band, and
+      // it is deliberately per-frame. So two page loads that draw a different number of frames before
+      // settling -- and they do, because the kernel landing and the settle loop differ by a frame or two
+      // -- produce two DIFFERENT noise draws over identical scenes.
+      //
+      // That made this comparison measure the noise: 149 085 pixels differing by up to 5 levels, on a
+      // flat-colour probe, with the two per-frame passes proven exact. The reason it only started
+      // failing now is worth recording: the interior used to return from `main()` BEFORE the grain
+      // block, so most of the frame carried no grain at all and the difference stayed under the
+      // threshold. Routing every path through one output stage -- which was the fix for the grain being
+      // silently unreachable -- exposed that this assertion had been comparing a largely noiseless
+      // image. The claim it was making was true by accident.
+      //
+      // Pinning the index makes both pages draw the same noise, so the check compares what it means to
+      // compare: whether the per-frame pass reproduces the shaded image.
+      const before = od.bench.framesDrawn;
+      if (window.__freezeTick) window.__freezeTick();
+      od.requestFrame();
+      // Bounded: a renderer that never draws must fail this check, not hang it.
+      for (let i = 0; i < 200 && od.bench.framesDrawn === before; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    });
+    await new Promise((r) => setTimeout(r, 250));              // one more presentation interval
+    const label = await pg.evaluate(() => document.getElementById("m-path")?.textContent ?? "");
+    const png = await pg.screenshot({ encoding: "base64" });
+    await pg.close();
+    return { label, png };
+  };
+
+  const on = await shotOf("");
+  const off = await shotOf("?blit=0");
+  check("the live renderer takes the blit path", /blitFramebuffer/.test(on.label), on.label);
+  check("?blit=0 really falls back", /tex read/.test(off.label), off.label);
+
+  // Compare in the browser: decoding PNGs in node would mean a dependency, and the page already has
+  // a canvas. Both screenshots are pushed through 2D contexts and differenced there.
+  const diff = await page.evaluate(async (a, b) => {
+    const load = (b64) => new Promise((res) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.src = "data:image/png;base64," + b64;
+    });
+    const [ia, ib] = await Promise.all([load(a), load(b)]);
+    const w = ia.width, h = ia.height;
+    if (ib.width !== w || ib.height !== h) return { error: "size mismatch" };
+    const ctx = (img) => {
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      c.getContext("2d").drawImage(img, 0, 0);
+      return c.getContext("2d").getImageData(0, 0, w, h).data;
+    };
+    const pa = ctx(ia), pb = ctx(ib);
+    // The HUD occupies the left column; its text differs by design.
+    const HUD = 340;
+    let differing = 0, worst = 0, compared = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = HUD; x < w; x++) {
+        const o = (y * w + x) * 4;
+        compared++;
+        const d = Math.max(
+          Math.abs(pa[o] - pb[o]), Math.abs(pa[o + 1] - pb[o + 1]), Math.abs(pa[o + 2] - pb[o + 2]));
+        if (d > 1) { differing++; if (d > worst) worst = d; }
+      }
+    }
+    return { differing, worst, compared };
+  }, on.png, off.png);
+
+  check("blit and fallback render the same scene", !diff.error && diff.differing === 0,
+    diff.error ?? `${diff.differing} pixels differ by >1 (worst ${diff.worst}) of ${diff.compared}`);
+}
+
+// ---------------------------------------------------------------------------------------------
 // A DEVICE WITH NO GPU TIMER MUST STILL GET A USABLE STATEMENT, AND AN HONEST ONE.
 //
 // Reference B has no EXT_disjoint_timer_query_webgl2, so `gl.finish()` there returns one refresh period
@@ -351,145 +493,6 @@ check(
   // The button must stay responsive: 12 samples with a wall-clock cap, not 12 x 30 frames.
   check("measuring stays responsive without a GPU timer", r.wall < 600, `${r.wall.toFixed(0)} ms`);
   await pg.close();
-}
-
-// ---------------------------------------------------------------------------------------------
-// THE BLIT MUST RENDER THE SAME IMAGE AS THE FALLBACK.
-//
-// web/index.html's per-frame pass is now `blitFramebuffer` because Reference B measured it at 1.27 ms
-// against 1.65 ms for the texture-read triangle, and R2's budget is 1.5 ms -- so the mechanism IS the
-// margin, and it is load-bearing. A blit that copies nothing, copies the wrong rect, or is silently
-// refused by the driver would show as a fast frame time and a black screen, which is precisely the
-// failure a timing test cannot see. `?blit=0` forces the fallback so the two can be compared.
-//
-// The comparison deliberately ignores the HUD: it is expected to differ, because it names which
-// mechanism is live. It requires ZERO differing pixels outside that panel, allowing only differences of
-// one level, because `NEAREST` is exact and anything larger is a real rendering difference.
-{
-  const shotOf = async (query) => {
-    const pg = await browser.newPage();
-    // Freeze the clock: two loads seconds apart render different sun positions, which would make the
-    // comparison measure elapsed time. The date is arbitrary; what matters is that both see the same.
-    // FREEZE BOTH CLOCKS, NOT JUST ONE.
-    //
-    // This froze `Date` and left `performance.now()` alone, which was enough while the scene's animated
-    // quantity happened to be quantised. It is not enough: `drawFrame()` places the body with
-    // `orbitPosition(nowMs / 1000)`, i.e. seconds since page load, so two loads a second apart put the
-    // moon a second along its orbit. That is a real, hard-edged feature -- 349 pixels differing by up
-    // to 102 levels, the identical count every time, which is what a displaced disc looks like and not
-    // what timing smear looks like.
-    //
-    // `performance.now()` now advances only when the renderer asks it to, at a fixed 16 ms per drawn
-    // frame, so both pages see the same instant and the same frame index.
-    await pg.evaluateOnNewDocument((t) => {
-      const RealDate = Date;
-      class FakeDate extends RealDate {
-        constructor(...a) { return a.length ? new RealDate(...a) : new RealDate(t); }
-        static now() { return t; }
-      }
-      window.Date = FakeDate;
-      let fake = 1000;
-      const realNow = performance.now.bind(performance);
-      Object.defineProperty(performance, "now", {
-        configurable: true,
-        value: () => fake,
-      });
-      // Advance only when a frame is actually requested, so the two pages cannot drift apart by
-      // wall-clock and still agree on every drawn frame.
-      window.__freezeTick = () => { fake += 16; };
-      void realNow;
-    }, new Date("2026-06-21T12:00:00Z").getTime());
-    await pg.setViewport({ width: 900, height: 560 });
-    await pg.goto(`http://127.0.0.1:${port}/${query}`, { waitUntil: "networkidle0" });
-    // THE RENDERER IS RENDER-ON-DEMAND, SO "WAIT 3 SECONDS" IS NOT A SETTLE CONDITION.
-    //
-    // This comparison used a fixed 3 s sleep and then screenshotted. It failed intermittently with
-    // 349 pixels differing by up to 102 levels, and passed on the next run with 0 -- on the same code.
-    // A check that passes on retry is not a check.
-    //
-    // The page draws when something asks it to. Without a frame request, `page.screenshot()` returns
-    // whatever the compositor last held, which on a freshly loaded page can be mid-flight. So the
-    // settle condition is made explicit: ask for a frame, wait for it to be drawn, and only then look.
-    //
-    // MEASURED: with a flat sleep instead of this settle, this check failed 3 times in 8 runs (twice
-    // before the clock was also frozen, once after). With it, 8 consecutive runs pass.
-    await new Promise((r) => setTimeout(r, 600));              // let the kernel and first shade land
-    await pg.evaluate(async () => {
-      const od = window.__helicity;
-      if (!od) return;
-      // FREEZE THE FRAME INDEX TOO, and this one is new information rather than belt and braces.
-      //
-      // `emit()` mixes SENSOR GRAIN into every pixel as a hash of `gl_FragCoord + uFrame`, where
-      // `uFrame` is `bench.framesDrawn % 1024`. The grain exists so an 8-bit gradient does not band, and
-      // it is deliberately per-frame. So two page loads that draw a different number of frames before
-      // settling -- and they do, because the kernel landing and the settle loop differ by a frame or two
-      // -- produce two DIFFERENT noise draws over identical scenes.
-      //
-      // That made this comparison measure the noise: 149 085 pixels differing by up to 5 levels, on a
-      // flat-colour probe, with the two per-frame passes proven exact. The reason it only started
-      // failing now is worth recording: the interior used to return from `main()` BEFORE the grain
-      // block, so most of the frame carried no grain at all and the difference stayed under the
-      // threshold. Routing every path through one output stage -- which was the fix for the grain being
-      // silently unreachable -- exposed that this assertion had been comparing a largely noiseless
-      // image. The claim it was making was true by accident.
-      //
-      // Pinning the index makes both pages draw the same noise, so the check compares what it means to
-      // compare: whether the per-frame pass reproduces the shaded image.
-      const before = od.bench.framesDrawn;
-      if (window.__freezeTick) window.__freezeTick();
-      od.requestFrame();
-      // Bounded: a renderer that never draws must fail this check, not hang it.
-      for (let i = 0; i < 200 && od.bench.framesDrawn === before; i++) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
-    });
-    await new Promise((r) => setTimeout(r, 250));              // one more presentation interval
-    const label = await pg.evaluate(() => document.getElementById("m-path")?.textContent ?? "");
-    const png = await pg.screenshot({ encoding: "base64" });
-    await pg.close();
-    return { label, png };
-  };
-
-  const on = await shotOf("");
-  const off = await shotOf("?blit=0");
-  check("the live renderer takes the blit path", /blitFramebuffer/.test(on.label), on.label);
-  check("?blit=0 really falls back", /tex read/.test(off.label), off.label);
-
-  // Compare in the browser: decoding PNGs in node would mean a dependency, and the page already has
-  // a canvas. Both screenshots are pushed through 2D contexts and differenced there.
-  const diff = await page.evaluate(async (a, b) => {
-    const load = (b64) => new Promise((res) => {
-      const img = new Image();
-      img.onload = () => res(img);
-      img.src = "data:image/png;base64," + b64;
-    });
-    const [ia, ib] = await Promise.all([load(a), load(b)]);
-    const w = ia.width, h = ia.height;
-    if (ib.width !== w || ib.height !== h) return { error: "size mismatch" };
-    const ctx = (img) => {
-      const c = document.createElement("canvas");
-      c.width = w; c.height = h;
-      c.getContext("2d").drawImage(img, 0, 0);
-      return c.getContext("2d").getImageData(0, 0, w, h).data;
-    };
-    const pa = ctx(ia), pb = ctx(ib);
-    // The HUD occupies the left column; its text differs by design.
-    const HUD = 340;
-    let differing = 0, worst = 0, compared = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = HUD; x < w; x++) {
-        const o = (y * w + x) * 4;
-        compared++;
-        const d = Math.max(
-          Math.abs(pa[o] - pb[o]), Math.abs(pa[o + 1] - pb[o + 1]), Math.abs(pa[o + 2] - pb[o + 2]));
-        if (d > 1) { differing++; if (d > worst) worst = d; }
-      }
-    }
-    return { differing, worst, compared };
-  }, on.png, off.png);
-
-  check("blit and fallback render the same scene", !diff.error && diff.differing === 0,
-    diff.error ?? `${diff.differing} pixels differ by >1 (worst ${diff.worst}) of ${diff.compared}`);
 }
 
 // ---------------------------------------------------------------------------------------------

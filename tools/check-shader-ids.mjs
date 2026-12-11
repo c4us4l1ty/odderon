@@ -83,7 +83,9 @@ if (!tableMatch) {
   console.log("  FAIL const PROP_TABLE = [...] not found in web/index.html");
   process.exit(1);
 }
-for (const m of tableMatch[1].matchAll(/\bid: (\d+)\b/g)) {
+const hallMatch = /const HALL_TABLE = \[([\s\S]*?)\];/.exec(html);
+if (!hallMatch) { console.log("  FAIL HALL_TABLE not found"); process.exit(1); }
+for (const m of (tableMatch[1] + hallMatch[1]).matchAll(/\bid: (\d+)\b/g)) {
   const n = Number(m[1]);
   const branch = new RegExp(`id == ${n}(?![0-9])`);
   if (!branch.test(ALBEDO)) {
@@ -103,4 +105,4 @@ if (failures.length) {
 }
 
 console.log(`  ok   every assigned surface id has a shading branch (${[...assigned].sort((a, b) => a - b).join(", ")})`);
-console.log("  ok   every PROP_TABLE id is painted by the shader, not by a catch-all else");
+console.log("  ok   every room and hall prop id is painted by the shader, not by a catch-all else");

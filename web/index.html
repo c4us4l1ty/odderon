@@ -218,6 +218,10 @@
     color: #f0f3f5; background: rgba(10, 13, 17, .88); font: 13px/1.4 system-ui, sans-serif;
     opacity: 0; transition: opacity .2s; }
   #game-message.on { opacity: 1; }
+  #futon-carry { position: fixed; z-index: 35; left: 50%; bottom: 65px; transform: translateX(-50%);
+    color: #f2eee1; background: rgba(20, 17, 14, .85); padding: 5px 10px;
+    font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
+  @media (pointer: coarse) { #futon-carry { bottom: 205px; } }
   #touch-controls { display: none; }
   @media (pointer: coarse) {
     #touch-controls { display: block; position: fixed; inset: 0; z-index: 25; pointer-events: none; }
@@ -825,6 +829,7 @@
      attribute is a claim that goes stale the first time the panel is opened. -->
 <button id="toggle" type="button" aria-controls="hud" aria-expanded="false" aria-label="Open instrument">instrument</button>
 <div id="game-message" role="status" aria-live="polite"></div>
+<div id="futon-carry" hidden>Carrying futon · point at clear tatami to place it</div>
 <div id="touch-controls" aria-label="Touch game controls">
   <div id="touch-hint">Drag to look · tap or use to interact</div>
   <div id="touch-pad" role="group" aria-label="Move">
@@ -911,6 +916,36 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+// The room opposite the passage. This single set of boxes generates both the
+// shader intersections and picker tests; unlike a second uniform array it does
+// not raise the fragment-uniform budget on mobile devices.
+const OTHER_ROOM_BOXES = [
+  { c: [-4.05, -0.06, 0.0], h: [1.33, 0.06, 1.90] },
+  { c: [-4.05, 2.36, 0.0], h: [1.33, 0.06, 1.90] },
+  { c: [-5.40, 1.15, 0.0], h: [0.04, 1.15, 1.90] },
+  { c: [-4.05, 1.15, -1.94], h: [1.33, 1.15, 0.04] },
+  { c: [-4.05, 1.15, 1.94], h: [1.33, 1.15, 0.04] },
+];
+// Ground-floor enclosure and landing at the foot of the staircase.
+const GROUND_ROOM_BOXES = [
+  { c: [0, -4.26, 2.41], h: [1.43, 0.05, 0.51] },
+  { c: [-1.47, -2.105, 0.50], h: [0.04, 2.105, 2.42] },
+  { c: [1.47, -2.105, 0.50], h: [0.04, 2.105, 2.42] },
+  { c: [0, -2.105, 2.96], h: [1.43, 2.105, 0.04] },
+];
+const glslNumber = n => Number(n).toFixed(4);
+const glslVec = v => `vec3(${v.map(glslNumber).join(',')})`;
+const OTHER_ROOM_GLSL = OTHER_ROOM_BOXES.map(({ c, h }) => {
+  const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+  return `{ vec3 a = ${glslVec(lo)}, b = ${glslVec(hi)}; float hit = iBox(ro, rd, a, b);
+    if (hit > 0.0 && hit < t) { t = hit; id = 87; n = boxNormal(ro + rd * hit, a, b); } }`;
+}).join('\n');
+const GROUND_ROOM_GLSL = GROUND_ROOM_BOXES.map(({ c, h }) => {
+  const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+  return `{ vec3 a = ${glslVec(lo)}, b = ${glslVec(hi)}; float hit = iBox(ro, rd, a, b);
+    if (hit > 0.0 && hit < t) { t = hit; id = 88; n = boxNormal(ro + rd * hit, a, b); } }`;
+}).join('\n');
+
 const FRAG = `#version 300 es
 precision highp float;
 
@@ -930,6 +965,7 @@ uniform float uExposure;    // stops: the setting every real camera exposes by h
 uniform float uPainter;     // ?painter=1: the illustrated-look pass (ink at the silhouette, paper, a warm halo) — prototype, off by default
 uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
 uniform float uRoomLight;   // how much sun is in the room, 0..1, from the thermal network
+uniform float uToiletFlush; // 0 at rest, otherwise the phase of the flush cycle
 uniform float uCurtain;     // how far the cloth is DRAWN, 0 = open, 1 = closed; the geometry the light travels through
 uniform vec3  uWinC;        // window centre in scene units: the HOLE in the outside wall
 uniform vec2  uWinHalf;     // window half-extent
@@ -1258,6 +1294,8 @@ float sunShadow(vec3 p, vec3 sd, float tMax) {
   for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     vec3 lo = uProp[k] - uPropSize[k], hi = uProp[k] + uPropSize[k];
+    // A sash is open timberwork, not the solid bounding box around it.
+    if (uPropId[k] == 70 || uPropId[k] == 76 || uPropId[k] == 82 || uPropId[k] == 84 || uPropId[k] == 85 || uPropId[k] == 86) continue;
     float tk = iBox(p, sd, lo, hi);
     if (uPropId[k] == 47) {
       // The empty space above the floor chair's seat must not cast a solid-box shadow.
@@ -1614,9 +1652,11 @@ void main() {
   // Floor and ceiling.
   float tFloor = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
   // The reference plan is one uninterrupted upper-floor room; there is no stair opening in it.
-  if (tFloor > 0.0 && tFloor < t) { t = tFloor; id = 1; }
+  vec3 floorQ = ro + rd * tFloor;
+  if (tFloor > 0.0 && tFloor < t && floorQ.x >= uRoomLo.x && floorQ.x <= uRoomHi.x && floorQ.z >= uRoomLo.z && floorQ.z <= uRoomHi.z) { t = tFloor; id = 1; }
   float tCeil = iPlane(ro, rd, vec3(0.0, uRoomHi.y, 0.0), vec3(0.0, -1.0, 0.0));
-  if (tCeil > 0.0 && tCeil < t) { t = tCeil; id = 3; }
+  vec3 ceilQ = ro + rd * tCeil;
+  if (tCeil > 0.0 && tCeil < t && ceilQ.x >= uRoomLo.x && ceilQ.x <= uRoomHi.x && ceilQ.z >= uRoomLo.z && ceilQ.z <= uRoomHi.z) { t = tCeil; id = 3; }
 
   // The four walls. The wall the camera faces (z = far) is the only one with the hole in it, so it is
   // the only one tested against the window rectangle.
@@ -1633,10 +1673,13 @@ void main() {
   float tLeft  = iPlane(ro, rd, vec3(uRoomLo.x, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
   float tRight = iPlane(ro, rd, vec3(uRoomHi.x, 0.0, 0.0), vec3(-1.0, 0.0, 0.0));
   float tBehind = iPlane(ro, rd, vec3(0.0, 0.0, uRoomHi.z), vec3(0.0, 0.0, -1.0));
-  if (tWindowWall > 0.0 && tWindowWall < t) { t = tWindowWall; id = 2; }
-  if (tLeft  > 0.0 && tLeft  < t) { t = tLeft;  id = 2; }
-  if (tRight > 0.0 && tRight < t) { t = tRight; id = 2; }
-  if (tBehind > 0.0 && tBehind < t) { t = tBehind; id = 7; }
+  vec3 qw = ro + rd * tWindowWall, ql = ro + rd * tLeft;
+  vec3 qr = ro + rd * tRight, qb = ro + rd * tBehind;
+  if (tWindowWall > 0.0 && tWindowWall < t && qw.x >= uRoomLo.x && qw.x <= uRoomHi.x && qw.y <= uRoomHi.y) { t = tWindowWall; id = 2; }
+  bool inDoor = ql.y >= 0.0 && ql.y < 1.90 && ql.z > -0.23 && ql.z < 0.53;
+  if (tLeft > 0.0 && tLeft < t && ql.z >= uRoomLo.z && ql.z <= uRoomHi.z && ql.y >= 0.0 && ql.y <= uRoomHi.y && !inDoor) { t = tLeft; id = 2; }
+  if (tRight > 0.0 && tRight < t && qr.z >= uRoomLo.z && qr.z <= uRoomHi.z && qr.y >= 0.0 && qr.y <= uRoomHi.y) { t = tRight; id = 2; }
+  if (tBehind > 0.0 && tBehind < t && qb.x >= uRoomLo.x && qb.x <= uRoomHi.x && qb.y >= 0.0 && qb.y <= uRoomHi.y) { t = tBehind; id = 7; }
 
   // ---- the window: a HOLE in the far wall ----
   bool throughWindow = false;
@@ -2032,25 +2075,8 @@ void main() {
     float roadY = uRoomLo.y - uStoreyDrop;
     // An intact floor blocks these interior surfaces from the upstairs player. Exterior cameras can still see them.
     if (ro.y < uRoomLo.y || ro.z < uRoomLo.z) {
-    // THE STAIR. Riser 252.9 mm, tread 166 mm, 16 risers up to the floor (the floor is the 17th).
-    float tStairBox = iBox(ro, rd, vec3(-1.435, roadY, -1.06), vec3(-0.805, uRoomLo.y + 0.01, 1.77));
-    if (tStairBox > 0.0) {
-      const float RISER = 4.3 / 17.0;
-      const float TREAD = 2.82 / 17.0;
-      float tStep = 1e9;
-      float tRiser = 1e9;
-      vec3 stepP = vec3(0.0);
-      vec3 stepLo = vec3(0.0), stepHi = vec3(0.0);
-      for (int k = 0; k < 16; k++) {
-        float topY = roadY + float(k + 1) * RISER;
-        float z1 = 1.77 - float(k) * TREAD;
-        float z0 = z1 - TREAD;
-        vec3 slo = vec3(-1.435, roadY, z0), shi = vec3(-0.805, topY, z1);
-        float ts = iBox(ro, rd, slo, shi);
-        if (ts > 0.0 && ts < tStep) { tStep = ts; stepLo = slo; stepHi = shi; }
-      }
-      if (tStep < t) { t = tStep; id = 61; vec3 sp2 = ro + rd * tStep; n = boxNormal(sp2, stepLo, stepHi); }
-    }
+    // The staircase is now the connected hall flight (id 82), rather than a second,
+    // unreachable flight under the room.
     // THE TATAKI, 9 cm over the street's datum: the shop's packed-earth floor.
     float tTataki = iPlane(ro, rd, vec3(0.0, roadY + 0.09, 0.0), vec3(0.0, 1.0, 0.0));
     if (tTataki > 0.0 && tTataki < t) {
@@ -2115,7 +2141,78 @@ void main() {
     for (int k = 0; k < 32; k++) {
       if (k >= uPropCount) break;
       vec3 lo = uProp[k] - uPropSize[k], hi = uProp[k] + uPropSize[k];
-      if (uPropId[k] == 47) {
+      if (uPropId[k] == 70) {
+        // The sliding sash is a timber frame, not an opaque rectangle over the view.
+        for (int j = 0; j < 5; j++) {
+          vec3 a = lo, b = hi;
+          if (j == 0) b.x = lo.x + 0.035;
+          else if (j == 1) a.x = hi.x - 0.035;
+          else if (j == 2) b.y = lo.y + 0.035;
+          else if (j == 3) a.y = hi.y - 0.035;
+          else { a.y = uProp[k].y - 0.015; b.y = uProp[k].y + 0.015; }
+          float sash = iBox(ro, rd, a, b);
+          if (sash > 0.0 && sash < fp) { fp = sash; fid = 70; propNormal = boxNormal(ro + rd * sash, a, b); }
+        }
+      } else if (uPropId[k] == 76) {
+        // Hall partition with an openable doorway to the opposite room.
+        for (int j = 0; j < 3; j++) {
+          vec3 a = lo, b = hi;
+          if (j == 0) b.z = -0.23;
+          else if (j == 1) a.z = 0.53;
+          else { a.z = -0.23; b.z = 0.53; a.y = 1.92; }
+          float wallHit = iBox(ro, rd, a, b);
+          if (wallHit > 0.0 && wallHit < fp) { fp = wallHit; fid = 76; propNormal = boxNormal(ro + rd * wallHit, a, b); }
+        }
+      } else if (uPropId[k] == 84) {
+        // Side wall gives way to the flight at the back of the upstairs room.
+        for (int j = 0; j < 2; j++) {
+          vec3 a = lo, b = hi;
+          if (j == 0) b.z = 2.20;
+          else { a.z = 2.20; a.y = 1.92; }
+          float hit = iBox(ro, rd, a, b);
+          if (hit > 0.0 && hit < fp) { fp = hit; fid = 84; propNormal = boxNormal(ro + rd * hit, a, b); }
+        }
+      } else if (uPropId[k] == 86) {
+        // The front has two openings: one at the upper landing, one at the foot.
+        // The picker uses these same boxes; a solid wall here used to be walk-through.
+        for (int j = 0; j < 7; j++) {
+          vec3 a = lo, b = hi;
+          if (j == 0) a.z = hi.z - 0.08;                       // back
+          else if (j == 1) { b.z = lo.z + 0.08; a.x = -2.05; b.x = 0.70; }
+          else if (j == 2) a.y = hi.y - 0.08;                 // ceiling
+          else if (j == 3) a.x = hi.x - 0.07;                 // far end
+          else if (j == 4) { b.z = lo.z + 0.08; b.x = -2.05; b.y = 0.0; }
+          else if (j == 5) { b.z = lo.z + 0.08; b.x = -2.05; a.y = 1.92; }
+          else { b.z = lo.z + 0.08; a.x = 0.70; a.y = -2.29; }
+          float hit = iBox(ro, rd, a, b);
+          if (hit > 0.0 && hit < fp) { fp = hit; fid = 86; propNormal = boxNormal(ro + rd * hit, a, b); }
+        }
+      } else if (uPropId[k] == 85) {
+        // A partition with an actual doorway, not a door floating in the corridor.
+        for (int j = 0; j < 3; j++) {
+          vec3 a = lo, b = hi;
+          if (j == 0) b.x = uProp[k].x - 0.37;
+          else if (j == 1) a.x = uProp[k].x + 0.37;
+          else a.y = 1.92;
+          float wallHit = iBox(ro, rd, a, b);
+          if (wallHit > 0.0 && wallHit < fp) { fp = wallHit; fid = 85; propNormal = boxNormal(ro + rd * wallHit, a, b); }
+        }
+      } else if (uPropId[k] == 82) {
+        // A bounding test keeps the fifteen treads out of rays that cannot see the stairs.
+        if (iBox(ro, rd, lo, hi) > 0.0) {
+        // The last tread extends into a wider lower landing.
+        vec3 la = vec3(lo.x, -0.10, lo.z), lb = vec3(-2.05, 0.0, hi.z);
+        float landing = iBox(ro, rd, la, lb);
+        if (landing > 0.0 && landing < fp) { fp = landing; fid = 82; propNormal = boxNormal(ro + rd * landing, la, lb); }
+        for (int j = 0; j < 15; j++) {
+          float fi = float(j);
+          vec3 a = vec3(-2.05 + 0.20 * fi, lo.y, lo.z);
+          vec3 b = vec3(j == 14 ? hi.x : -2.05 + 0.20 * (fi + 1.0), -(fi + 1.0) * 4.21 / 15.0, hi.z);
+          float hit = iBox(ro, rd, a, b);
+          if (hit > 0.0 && hit < fp) { fp = hit; fid = 82; propNormal = boxNormal(ro + rd * hit, a, b); }
+        }
+        }
+      } else if (uPropId[k] == 47) {
         // The chair is an open L, not a solid cube: cushion and back are separate intersections.
         vec3 seatHi = vec3(hi.x, lo.y + 0.11, hi.z);
         vec3 backLo = vec3(lo.x, lo.y + 0.10, hi.z - 0.06);
@@ -2128,14 +2225,15 @@ void main() {
         if (fk > 0.0 && fk < fp) { fp = fk; fid = uPropId[k]; }
       }
     }
-    // A prop only exists where a prop can stand: inside the room's footprint. Without this, the desk is
-    // visible through the window as a floating box out in the yard.
-    if (fid != 0) {
-      vec3 q = ro + rd * fp;
-      if (q.x < uRoomLo.x || q.x > uRoomHi.x || q.z < uRoomLo.z || q.z > uRoomHi.z ||
-          q.y < uRoomLo.y || q.y > uRoomHi.y) { fp = 1e9; fid = 0; }
-    }
-    if (fid != 0 && fp < t) { t = fp; id = fid; if (fid == 47) n = propNormal; }
+    if (fid != 0 && fp < t) { t = fp; id = fid; if (fid == 47 || fid == 70 || fid == 76 || fid == 82 || fid == 84 || fid == 85 || fid == 86) n = propNormal; }
+  }
+
+  // Shared analytical boxes for the opposite room.
+  if (iBox(ro, rd, vec3(-5.45, -0.13, -1.99), vec3(-2.70, 2.43, 1.99)) > 0.0) {
+    ${OTHER_ROOM_GLSL}
+  }
+  if (iBox(ro, rd, vec3(-1.52, -4.32, -1.92), vec3(1.52, 0.01, 3.01)) > 0.0) {
+    ${GROUND_ROOM_GLSL}
   }
 
   // The scene has no infinite surfaces left, so a ray that hit nothing really is looking at nothing.
@@ -2533,6 +2631,8 @@ void main() {
     // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
     for (int k = 0; k < 32; k++) {
       if (k >= uPropCount) break;
+      if (uPropId[k] >= 74 || uPropId[k] == 43 || uPropId[k] == 44) continue;
+      if (uProp[k].y - uPropSize[k].y > 0.18) continue;
       vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
       float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
       albedo *= mix(1.0, 0.55, exp(-max(outside, 0.0) * 6.0));
@@ -3420,7 +3520,12 @@ void main() {
         float drain = smoothstep(0.36, 0.19, length(vec2(rc.x * 1.6, rc.z * 0.9)));
         albedo = mix(albedo, vec3(0.095, 0.080, 0.070), drain * 0.92);
         float ring = smoothstep(0.045, 0.012, abs(length(vec2(rc.x * 1.6, rc.z * 0.9)) - 0.42));
-        albedo = mix(albedo, vec3(0.230, 0.205, 0.165), ring * 0.75);   // the ring years of water leaves
+        albedo = mix(albedo, vec3(0.230, 0.205, 0.165), ring * 0.75);
+        if (uToiletFlush > 0.0) {
+          float swirl = 0.55 + 0.45 * sin(atan(rc.z, rc.x) + length(rc.xz) * 12.0 - uToiletFlush * 24.0);
+          float wet = (1.0 - smoothstep(0.70, 0.95, uToiletFlush)) * (1.0 - smoothstep(0.35, 0.65, length(rc.xz)));
+          albedo = mix(albedo, mix(vec3(0.16, 0.30, 0.35), vec3(0.52, 0.67, 0.66), swirl), wet * 0.80);
+        }
         float pad = smoothstep(0.17, 0.055, abs(abs(rc.x) - 0.52));
         albedo = mix(albedo, vec3(0.400, 0.375, 0.340), pad * 0.9);
       }
@@ -3458,6 +3563,74 @@ void main() {
       // the object's own coordinates: the post is the face at rc.z = -1 (the end toward the window).
       albedo = vec3(0.62, 0.59, 0.51) * (0.94 + 0.06 * vnoise(vec2(p.y * 90.0, p.z * 14.0)));
       if (arc.z > 0.90 && rc.z < 0.0) albedo = vec3(0.23, 0.17, 0.11) * (0.90 + 0.10 * sin(p.y * 34.0));
+    }
+  } else if (id == 64 || id == 65 || id == 66 || id == 67 || id == 68 ||
+             id == 69 || id == 70 || id == 71 || id == 72 || id == 73 ||
+             id == 74 || id == 75 || id == 76 || id == 77 || id == 78 || id == 79 ||
+             id == 80 || id == 81 || id == 82 || id == 83 || id == 84 || id == 85 || id == 86) {
+    vec3 rc = (p - propAt(id)) / propHalf(id);
+    vec3 ar = abs(rc);
+    if (id != 70 && id != 76 && id != 82 && id != 84 && id != 85 && id != 86) n = (ar.y > ar.x && ar.y > ar.z) ? vec3(0.0, sign(rc.y), 0.0)
+      : (ar.x > ar.z) ? vec3(sign(rc.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(rc.z));
+    if (id == 74) {
+      float seams = smoothstep(0.46, 0.50, abs(fract(p.z * 5.0) - 0.5));
+      albedo = vec3(0.35, 0.245, 0.15) * (0.86 + 0.12 * vnoise(p.xz * vec2(8.0, 32.0)) - 0.22 * seams);
+    } else if (id == 75) {
+      albedo = vec3(0.31, 0.25, 0.18) * (0.9 + 0.1 * sin(p.z * 23.0));
+    } else if (id == 76 || id == 77 || id == 78 || id == 79 || id == 84 || id == 85 || id == 86) {
+      float timber = step(0.96, abs(rc.y)) + step(0.96, abs(rc.z));
+      albedo = mix(vec3(0.55, 0.50, 0.40) * (0.95 + 0.05 * vnoise(p.yz * 18.0)), vec3(0.24, 0.16, 0.09), clamp(timber, 0.0, 1.0));
+    } else if (id == 80 || id == 81) {
+      float edge = max(step(0.90, ar.x), max(step(0.90, ar.y), step(0.90, ar.z)));
+      albedo = mix(vec3(0.38, 0.27, 0.16), vec3(0.24, 0.16, 0.09), edge * 0.6) * (0.94 + 0.06 * sin(p.y * 46.0));
+      float pull = 1.0 - smoothstep(0.05, 0.09, length(vec2((id == 80 ? rc.x : rc.z) + 0.64, rc.y)));
+      albedo = mix(albedo, vec3(0.06, 0.045, 0.03), pull);
+    } else if (id == 82 || id == 83) {
+      albedo = vec3(0.28, 0.18, 0.10) * (0.88 + 0.12 * sin(p.z * 50.0));
+    } else if (id == 64) {
+      // Cupboard case: dark recess, shelf and timber surround behind the sliding leaves.
+      albedo = vec3(0.24, 0.15, 0.09) * (0.9 + 0.1 * vnoise(p.xy * 12.0));
+      float frame = step(0.96, abs(rc.x)) + step(0.94, abs(rc.y));
+      float shelf = 1.0 - smoothstep(0.015, 0.035, abs(rc.y + 0.08));
+      albedo = mix(albedo, vec3(0.42, 0.29, 0.16), clamp(frame + shelf, 0.0, 1.0));
+    } else if (id == 65 || id == 66 || id == 69) {
+      // Rails, recessed wooden panels, grain and a recessed finger pull; no UI button.
+      float edge = step(0.90, ar.x) + step(0.91, ar.y);
+      vec3 wood = vec3(0.39, 0.26, 0.14) * (0.91 + 0.09 * sin(p.y * 48.0 + vnoise(p.xy * 5.0)));
+      albedo = mix(wood * 0.78, wood * 1.15, clamp(edge, 0.0, 1.0));
+      float pull = 1.0 - smoothstep(0.045, 0.075, length(vec2(rc.x + 0.68, rc.y * 1.4)));
+      albedo = mix(albedo, vec3(0.075, 0.055, 0.035), pull);
+    } else if (id == 67) {
+      // Folded bedding visible on the cupboard shelf.
+      float tick = step(0.58, fract(p.x * 23.0));
+      albedo = mix(vec3(0.075, 0.10, 0.18), vec3(0.69, 0.66, 0.56), tick * 0.75);
+      albedo *= 0.85 + 0.15 * sin(p.y * 50.0);
+    } else if (id == 68) {
+      albedo = vec3(0.34, 0.27, 0.18) * (0.85 + 0.15 * sin(p.y * 75.0));
+      if (rc.y > 0.85) {
+        float hollow = 1.0 - smoothstep(0.62, 0.78, length(rc.xz));
+        albedo = mix(albedo * 0.7, vec3(0.055, 0.045, 0.035), hollow);
+      }
+    } else if (id == 70) {
+      albedo = vec3(0.34, 0.23, 0.12) * (0.92 + 0.08 * sin(p.y * 50.0));
+    } else if (id == 71 || id == 72 || id == 73) {
+      albedo = vec3(0.32, 0.21, 0.12) * (0.90 + 0.10 * sin(p.y * 45.0));
+    }
+  } else if (id == 88) {
+    // Packed-earth landing and plaster below the upstairs room.
+    if (n.y > 0.5) albedo = vec3(0.30, 0.27, 0.22) * (0.92 + 0.08 * vnoise(p.xz * 36.0));
+    else albedo = vec3(0.45, 0.41, 0.34) * (0.94 + 0.06 * vnoise(p.xy * 18.0));
+  } else if (id == 87) {
+    // Tatami and plaster in the other upstairs room; the shell is not furniture.
+    if (n.y > 0.5) {
+      float weave = 0.94 + 0.06 * sin(p.z * 170.0);
+      float seam = smoothstep(0.47, 0.50, abs(fract((p.x + 5.38) / 0.89) - 0.5));
+      albedo = mix(vec3(0.34, 0.36, 0.23) * weave, vec3(0.12, 0.15, 0.19), seam);
+    } else if (n.y < -0.5) {
+      albedo = vec3(0.29, 0.24, 0.18) * (0.94 + 0.06 * sin(p.z * 24.0));
+    } else {
+      float rail = step(p.y, 0.10) + step(2.15, p.y);
+      albedo = mix(vec3(0.55, 0.50, 0.40) * (0.96 + 0.04 * vnoise(p.xz * 12.0)), vec3(0.25, 0.17, 0.10), clamp(rail, 0.0, 1.0));
     }
   } else if (id == 54) {
     // THE TANSU: its own top-level branch, not a child of the 41..47 block (nested here it was
@@ -3704,23 +3877,6 @@ void main() {
     float ring = (1.0 - smoothstep(0.026, 0.030, abs(length(dc) - 0.028)));
     albedo = mix(albedo, vec3(0.030, 0.028, 0.027), ring * 0.9);
     n = vec3(0.0, 0.0, 1.0);
-  } else if (id == 61) {
-    // THE STAIRS. Solid kaidan: treads worn to the foot, nosings bright where the edge turns, risers in
-    // the shadow the tread above throws, and the long flank facing the doma oiled dark.
-    if (n.y > 0.5) {
-      albedo = vec3(0.235, 0.165, 0.098) * (0.82 + 0.36 * vnoise(p.xz * 6.0 + 8.0));
-      // the nosing, the lip where years of climbing polished the edge: bright along each tread's front
-      float nose = (1.0 - smoothstep(0.006, 0.020, abs(fract((1.77 - p.z) / (2.82 / 17.0)) - 0.10) * (2.82 / 17.0) - 0.008));
-      albedo = mix(albedo, albedo * 1.5 + vec3(0.030, 0.022, 0.012), nose * 0.7);
-    } else if (abs(n.z) > 0.5) {
-      albedo = vec3(0.105, 0.075, 0.045) * (0.8 + 0.4 * vnoise(p.xy * 9.0 + 3.0));   // the riser faces the dark under the next tread
-    } else {
-      // the flank, oiled to black by eighty years of shoulders: the kageiri of a working stair
-      albedo = vec3(0.088, 0.062, 0.037) * (0.85 + 0.3 * vnoise(vec2(p.y * 3.0, p.z * 1.5)));
-      // the diagonal stringer line painted down it, one confident brush stroke of soot-black
-      float diag = abs((p.y + 4.21) - (1.77 - p.z) * 1.493);
-      albedo *= 1.0 - 0.55 * (1.0 - smoothstep(0.02, 0.10, diag));
-    }
   } else if (id == 58) {
     // OUR OWN FACADE, seen from the street: the shop's face, boards oiled to near-black, an open
     // upper window, the parapet course with the
@@ -3790,7 +3946,7 @@ void main() {
   // ids are data now, so the test is "is this one of the props" rather than a list that can fall behind.
   bool inside = (id == 1 || id == 2 || id == 3 || id == 7 || id == 15 || id == 48);
   // the ground floor's own faces take the room's light: tataki, noren, the open door and the stair
-  if (id == 55 || id == 57 || id == 60 || id == 61) inside = true;
+  if (id == 55 || id == 57 || id == 60 || id == 87 || id == 88) inside = true;
   for (int k = 0; k < 32; k++) {
     if (k >= uPropCount) break;
     if (id == uPropId[k]) inside = true;
@@ -4273,6 +4429,10 @@ void main() {
   // sun as its only source and the tokonoma stays a silhouette; one tap on the pendant reveals it.
   float pDist = distance(p, vec3(0.0, 1.99, 0.30));
   vec3 pendantLit = inShop ? vec3(0.0) : vec3(1.00, 0.80, 0.55) * (uLampOn * 0.55) / (1.0 + 1.15 * pDist);
+  // The room's sun patch cannot shine through the closed wall into the passage.
+  if (ro.x < uRoomLo.x - 0.01 && p.x <= uRoomLo.x + 0.01) {
+    patchLit = vec3(0.0); beamLit = vec3(0.0); amb *= 1.25;
+  }
   col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit) * uExposure
       + emissive;
 
@@ -4434,40 +4594,105 @@ const AC_BOX = { centre: [0.90, 1.89, -2.01], half: [0.24, 0.15, 0.10] };   // t
 // Kept on purpose, as fixtures rather than furniture: the fuse box on the wall (the AC's part load made
 // visible), the bare bulb flush on the ceiling (the switch that is not the sun), and the visor lying on
 // the table where the player left it -- Block 1's flip verb needs a world object.
+// The window is the -z wall; the cupboard is opposite it (+z). The futon starts
+// inside the cupboard, not on the tatami. Geometry and picking use the same live list.
 const PROP_TABLE = [
-  // centre (m)                  half-extents (m)        id                     what it is
-  { c: [-1.405, 1.50, 0.95], h: [0.050, 0.165, 0.24], id: 14 }, // the fuse box, on the left wall at switch height
-  { c: [ 0.90, 0.075, -0.70], h: [0.48, 0.075, 1.10], id: 41 }, // the futon, along the right wall, foot toward the window
-  { c: [ 0.90, 0.235,  0.28], h: [0.32, 0.085, 0.19], id: 42 }, // the pillow, tangent on the futon's top board, as arranged
-  { c: [-1.08, 0.21,  -1.50], h: [0.27, 0.21, 0.36], id: 43 },  // the squat pan on its plinth, in the nook
-  { c: [-1.26, 1.55,  -1.62], h: [0.14, 0.19, 0.15], id: 44 },  // the high-level cistern, wooden, in the nook's corner
-  { c: [-0.72, 1.16,  -1.23], h: [0.055, 1.16, 0.68], id: 45 }, // the screen wall, plaster over lath, timber-framed
-  { c: [-0.28, 0.165, -1.10], h: [0.30, 0.165, 0.275], id: 46 }, // the low table, under the window's left half, clear of the door's sightline to the glass and of the screen wall's face (2026-12-08: -0.38 clipped it by 1.5 cm; check-reach's intersection clause caught it)
-  { c: [-0.28, 0.275, -0.40], h: [0.235, 0.275, 0.26], id: 47 },  // low floor chair facing the table, with cushion and upright back
-  { c: [-0.28, 0.36,  -1.12], h: [0.085, 0.028, 0.06], id: 27 }, // the visor, lying on the table where it was left
-  { c: [ 1.245, 0.46,  1.05], h: [0.185, 0.46, 0.40], id: 54 },  // the tansu, the storage a machiya 2F ran on -- chestnut drawers against the right wall, added 2026-12-09
+  { c: [-1.405, 1.50, 0.95], h: [0.050, 0.165, 0.24], id: 14 },
+  { c: [0.35, 0.075, 0.50], h: [0.48, 0.075, 0.80], id: 41 },
+  { c: [0.35, 0.235, 1.09], h: [0.32, 0.085, 0.19], id: 42 },
+  { c: [0.00, 0.165, -1.33], h: [0.36, 0.165, 0.26], id: 46 },
+  { c: [0.00, 0.275, -0.63], h: [0.235, 0.275, 0.20], id: 47 },
+  { c: [0.00, 0.36, -1.34], h: [0.085, 0.028, 0.06], id: 27 },
+  { c: [1.245, 0.46, 0.86], h: [0.185, 0.46, 0.40], id: 54 },
+  { c: [0.00, 1.05, 1.72], h: [1.37, 1.05, 0.19], id: 64 },
+  { c: [-0.91, 1.06, 1.46], h: [0.42, 0.90, 0.025], id: 65 },
+  { c: [0.46, 1.06, 1.42], h: [0.88, 0.90, 0.025], id: 66 },
+  { c: [0.45, 0.72, 1.495], h: [0.54, 0.18, 0.025], id: 67 },
+  { c: [-1.12, 0.16, -1.53], h: [0.16, 0.16, 0.16], id: 68 },
+  { c: [-1.39, 0.95, 0.15], h: [0.025, 0.95, 0.38], id: 69 },
+  { c: [-0.475, 1.46, -1.865], h: [0.475, 0.62, 0.018], id: 70 },
+  { c: [0.00, 0.13, -0.98], h: [0.20, 0.08, 0.09], id: 71 },
+  { c: [0.97, 0.6, 0.86], h: [0.09, 0.10, 0.27], id: 72 },
+  { c: [-1.12, 0.345, -1.53], h: [0.165, 0.025, 0.165], id: 73 },
 ];
 
+// Beyond the room's left door: hall, toilet at the window end, and stair
+// landing at the cupboard end. Shared by renderer and picker like PROP_TABLE.
+const HALL_TABLE = [
+  { c: [-2.07, -0.055, -0.68], h: [0.64, 0.06, 2.92], id: 74 },
+  { c: [-2.07, 2.35, -0.35], h: [0.64, 0.05, 3.25], id: 75 },
+  { c: [-2.73, 1.15, -0.35], h: [0.05, 1.15, 3.25], id: 76 },
+  { c: [-1.39, 1.15, -2.65], h: [0.05, 1.15, 1.0], id: 77 },
+  { c: [-1.39, 1.15, 2.40], h: [0.05, 1.15, 0.52], id: 84 },
+  { c: [-2.07, 1.15, -3.64], h: [0.66, 1.15, 0.05], id: 78 },
+  { c: [-2.07, 1.15, 2.90], h: [0.66, 1.15, 0.05], id: 79 },
+  { c: [-2.07, 0.96, -2.20], h: [0.37, 0.96, 0.035], id: 80 },
+  { c: [-2.07, 1.15, -2.20], h: [0.64, 1.15, 0.045], id: 85 },
+  { c: [-2.66, 0.96, 0.15], h: [0.03, 0.96, 0.38], id: 81 },
+  { c: [-2.07, 0.045, -3.00], h: [0.27, 0.045, 0.48], id: 43 },
+  { c: [-2.07, 1.20, -3.55], h: [0.25, 0.25, 0.07], id: 44 },
+  { c: [-0.62, -2.105, 2.56], h: [1.77, 2.105, 0.36], id: 82 },
+  { c: [-0.62, -0.955, 2.56], h: [1.77, 3.255, 0.40], id: 86 },
+  { c: [-1.74, 0.85, 2.89], h: [0.40, 0.04, 0.04], id: 83 },
+];
 
+function visibleHallProps() {
+  return HALL_TABLE.map(p => {
+    const c = p.c.slice();
+    if (p.id === 80 && roomObjects.toiletDoorOpen) c[0] += 0.72;
+    if (p.id === 81 && roomObjects.otherDoorOpen) c[2] += 0.78;
+    return { ...p, c };
+  });
+}
 
-const PROP_CENTRES = PROP_TABLE.map((p) => p.c);
-const PROP_HALVES = PROP_TABLE.map((p) => p.h);
-const PROP_IDS = PROP_TABLE.map((p) => p.id);
+const roomObjects = {
+  cabinetOpen: false, storageOpen: false, futon: 'stored', futonX: 0.35, futonZ: 0.50,
+  windowSlide: 0, doorOpen: false, trashOpen: false, chairPulled: false,
+  tableDrawer: false, tansuDrawer: false, toiletDoorOpen: false, otherDoorOpen: false, toiletFlushing: false, toiletFlushPhase: 0, toiletTankLitres: 6,
+};
+
+function visibleRoomProps() {
+  const out = [];
+  for (const prop of PROP_TABLE) {
+    const { id } = prop;
+    if ((id === 41 || id === 42) && roomObjects.futon !== 'placed') continue;
+    if (id === 67 && (!roomObjects.cabinetOpen || roomObjects.futon !== 'stored')) continue;
+    if (id === 71 && !roomObjects.tableDrawer) continue;
+    if (id === 72 && !roomObjects.tansuDrawer) continue;
+    const c = prop.c.slice();
+    if (id === 41 || id === 42) { c[0] += roomObjects.futonX - 0.35; c[2] += roomObjects.futonZ - 0.50; }
+    if (id === 65 && roomObjects.storageOpen) c[0] += 0.62;
+    if (id === 66 && roomObjects.cabinetOpen) c[0] -= 0.83;
+    if (id === 69 && roomObjects.doorOpen) c[2] += 0.78;
+    if (id === 70) c[0] += roomObjects.windowSlide * 0.90;
+    if (id === 47 && roomObjects.chairPulled) c[2] += 0.22;
+    if (id === 73 && roomObjects.trashOpen) { c[0] += 0.14; c[1] += 0.18; }
+    out.push({ ...prop, c });
+  }
+  return out;
+}
+
+function roomObjectsChanged() {
+  const carry = document.getElementById('futon-carry');
+  if (carry) carry.hidden = roomObjects.futon !== 'carried';
+  cache.valid = false;
+  requestFrame();
+}
 
 /// The manifest's name for each id the shader paints a prop with. The picker returns names and the shader
 /// assigns numbers; this is the one place they meet, and it is derived from the same table the shader is given,
 /// so the two cannot drift.
 const PROP_NAME_BY_ID = new Map([
-  [14, 'fuse-box'],
-  [27, 'visor'],
-  [41, 'bed'],
-  [42, 'pillow'],
-  [43, 'toilet'],
-  [44, 'toilet-tank'],
-  [45, 'partition'],
-  [46, 'low-table'],
-  [47, 'chair'],
-  [54, 'tansu'],
+  [14, 'fuse-box'], [27, 'visor'], [41, 'bed'], [42, 'pillow'],
+  [46, 'low-table'], [47, 'chair'], [54, 'tansu'],
+  [64, 'cabinet-frame'], [65, 'storage'], [66, 'futon-cabinet'],
+  [67, 'folded-futon'], [68, 'trash'], [69, 'room-door'], [70, 'window-sash'],
+  [71, 'table-drawer'], [72, 'tansu-drawer'], [73, 'trash-lid'],
+]);
+const HALL_NAME_BY_ID = new Map([
+  [43, 'toilet'], [44, 'toilet-tank'], [74, 'hall-floor'], [75, 'hall-ceiling'],
+  [76, 'hall-wall'], [77, 'toilet-wall'], [78, 'toilet-back-wall'], [79, 'hall-end-wall'],
+  [80, 'toilet-door'], [81, 'other-room-door'], [82, 'hall-stair'], [83, 'stair-rail'], [84, 'hall-stair-wall'], [85, 'toilet-partition'], [86, 'stairwell-wall'],
 ]);
 
 // ---------------------------------------------------------------------------------------------
@@ -4527,6 +4752,7 @@ const U = {
   goldenHour: gl.getUniformLocation(prog, 'uGoldenHour'),
   roomLight: gl.getUniformLocation(prog, 'uRoomLight'),
   curtain: gl.getUniformLocation(prog, 'uCurtain'),
+  toiletFlush: gl.getUniformLocation(prog, 'uToiletFlush'),
   winC: gl.getUniformLocation(prog, 'uWinC'),
   winHalf: gl.getUniformLocation(prog, 'uWinHalf'),
   eye: gl.getUniformLocation(prog, 'uEye'),
@@ -4637,21 +4863,78 @@ gl.bindVertexArray(vao);
 const WALK_EYE_Y = 1.62;       // eye height above the upper floor
 const WALK_SPEED = 1.55;        // m/s. A relaxed walk; 1.4 is the textbook figure, 1.55 covers on-screen
 const WALK_MARGIN = 0.34;       // shoulder half-width, m: how close a body may get to a wall
-const WALK_SPAWN = { x: 0.25, z: 1.50, yaw: Math.PI };
+const WALK_SPAWN = { x: 0.25, z: 1.00, yaw: Math.PI };
 
 function walkerBounds() {
   const lo = [-1.43, 0.00, -1.91], hi = [1.43, 2.32, 1.91];
   return { lo, hi };
 }
 
-function clampWalker() {
-  const { lo, hi } = walkerBounds();
+// Collision follows the rendered treads. The eye interpolates across the flight
+// rather than jumping a full riser at each edge; it stays above the tread surface.
+function walkerFloorY() {
+  if (walker.level === 'ground') return -4.21;
+  if (walker.level !== 'stairs' || walker.x <= -2.05) return 0;
+  const step = Math.max(1, Math.min(15, Math.ceil((walker.x + 2.05) / 0.20)));
+  return -4.21 * step / 15;
+}
+function walkerEyeY() {
+  if (walker.level !== 'stairs') return WALK_EYE_Y + walkerFloorY();
+  return WALK_EYE_Y - 4.21 * Math.max(0, Math.min(1, (walker.x + 2.05) / 2.80));
+}
+
+function clampWalker(oldX = walker.x, oldZ = walker.z) {
   const m = WALK_MARGIN;
-  walker.x = Math.min(hi[0] - m, Math.max(lo[0] + m, walker.x));
-  walker.z = Math.min(hi[2] - m, Math.max(lo[2] + m, walker.z));
+  const atDoor = z => z > -0.23 + 0.18 && z < 0.53 - 0.18;
+  if (walker.level === 'stairs') {
+    walker.x = Math.max(-2.36, Math.min(1.08, walker.x));
+    walker.z = Math.max(2.08, Math.min(2.82, walker.z));
+    if (walker.z < 2.20) {
+      if (walker.x <= -2.05) { walker.level = 'upper'; return; }
+      if (walker.x >= 0.75) { walker.level = 'ground'; return; }
+      walker.z = 2.24;
+    } else if (walker.x > -2.05 && walker.x < 0.75) {
+      walker.z = Math.max(2.24, walker.z);
+    }
+    return;
+  }
+  if (walker.level === 'ground') {
+    walker.x = Math.max(-1.09, Math.min(1.08, walker.x));
+    walker.z = Math.max(-1.57, Math.min(2.56, walker.z));
+    if (walker.z > 2.20) {
+      if (walker.x >= 0.75) { walker.level = 'stairs'; return; }
+      walker.z = 2.20;
+    }
+    return;
+  }
+  const inOtherRoom = oldX < -2.73;
+  const inHall = oldX < ROOM_LO[0];
+  if (inOtherRoom) {
+    walker.z = Math.max(-1.56, Math.min(1.56, walker.z));
+    const mayCross = roomObjects.otherDoorOpen && atDoor(walker.z) && atDoor(oldZ);
+    walker.x = Math.max(-5.06, Math.min(mayCross ? -2.36 : -2.93, walker.x));
+  } else if (inHall) {
+    walker.z = Math.max(-3.30, Math.min(2.56, walker.z));
+    const otherOpen = roomObjects.otherDoorOpen && atDoor(walker.z) && atDoor(oldZ);
+    walker.x = Math.max(otherOpen ? -3.08 : -2.39, Math.min(-1.05, walker.x));
+    if (!roomObjects.doorOpen || !atDoor(walker.z) || !atDoor(oldZ)) walker.x = Math.min(-1.43 - 0.20, walker.x);
+    if (!roomObjects.toiletDoorOpen) {
+      if (oldZ >= -2.20) walker.z = Math.max(-1.98, walker.z);
+      else walker.z = Math.min(-2.42, walker.z);
+    }
+    if (walker.z > 2.20) {
+      if (walker.x <= -2.05) { walker.level = 'stairs'; return; }
+      walker.z = 2.20;
+    }
+  } else {
+    walker.z = Math.max(ROOM_LO[2] + m, Math.min(ROOM_HI[2] - m - 0.45, walker.z));
+    const mayCross = roomObjects.doorOpen && atDoor(walker.z) && atDoor(oldZ);
+    walker.x = Math.max(mayCross ? -1.75 : ROOM_LO[0] + m, Math.min(ROOM_HI[0] - m, walker.x));
+  }
 }
 
 const walker = {
+  level: 'upper',
   x: WALK_SPAWN.x,
   z: WALK_SPAWN.z,
   yaw: WALK_SPAWN.yaw,
@@ -11146,7 +11429,7 @@ function cacheInvalidated(sun, rocketPos, ghostPos, ghostPathKey, bodyPass, body
   if (!cache.valid) return true;
   // THE CAMERA MOVES THE PICTURE. Checked first because it is the cheapest test and the most certain one:
   // if the eye or the head changed by any amount, the frame is a different frame.
-  const eye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch;
+  const eye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch + ',' + walker.level;
   if (cache.lastEye !== eye) return true;
   // THE GRAIN IS PART OF THE IMAGE, SO THE FRAME INDEX INVALIDATES THE CACHE.
   //
@@ -11496,19 +11779,21 @@ function drawFrame(nowMs) {
     // nothing else did. The two SHGC values are the kernel's; this page never names them (check-room.mjs).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
     gl.uniform1f(U.curtain, curtainDrawn());
+    gl.uniform1f(U.toiletFlush, roomObjects.toiletFlushPhase);
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     // THE BODY. Walking is changing a uniform: a ray-marched renderer has no geometry to move.
-    gl.uniform3f(U.eye, walker.x, WALK_EYE_Y, walker.z);
+    gl.uniform3f(U.eye, walker.x, walkerEyeY(), walker.z);
     gl.uniform1f(U.yaw, walker.yaw);
     gl.uniform1f(U.pitch, walker.pitch);
     gl.uniform3fv(U.roomLo, ROOM_LO);
     gl.uniform3fv(U.roomHi, ROOM_HI);
     // THE FURNITURE. Static, uploaded per shade (not per frame) because the room does not move.
-    gl.uniform3fv(U.prop, PROP_CENTRES.flat());
-    gl.uniform3fv(U.propSize, PROP_HALVES.flat());
-    gl.uniform1iv(U.propId, PROP_IDS);
-    gl.uniform1i(U.propCount, PROP_TABLE.length);
+    const props = [...visibleRoomProps(), ...visibleHallProps()];
+    gl.uniform3fv(U.prop, props.flatMap(p => p.c));
+    gl.uniform3fv(U.propSize, props.flatMap(p => p.h));
+    gl.uniform1iv(U.propId, props.map(p => p.id));
+    gl.uniform1i(U.propCount, props.length);
     // THE BUS LOAD, as a fraction of the condenser's own maximum draw. The kernel owns the watts; this is
     // the ratio the picture colours. Where the kernel is silent the ratio is 0 and the machine reads OFF.
     // THE BREAKERS READ PART LOAD, AND THEY USED TO READ IT WRONG.
@@ -11629,7 +11914,7 @@ function drawFrame(nowMs) {
     // re-blits the cached texture and nothing had told the cache the camera moved. Passing every layer of
     // testing I had -- `check-walk.mjs` measured the body and never compared the picture -- which is why
     // the check now compares two screenshots taken from two positions.
-    cache.lastEye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch;
+    cache.lastEye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch + ',' + walker.level;
     cache.fullShades++;
     cache.lastFullShadeMs = performance.now() - a;
     path = 'shade';
@@ -12174,6 +12459,7 @@ async function measureFrame(samples = 12) {
     // The SHGC values themselves are the kernel's and are never named here (check-room.mjs scans the text).
     gl.uniform1f(U.roomLight, Number.isFinite(roomState.lightFraction) ? roomState.lightFraction : 0.0);
     gl.uniform1f(U.curtain, curtainDrawn());
+    gl.uniform1f(U.toiletFlush, roomObjects.toiletFlushPhase);
     gl.uniform3fv(U.winC, WINDOW_CENTRE);
     gl.uniform2fv(U.winHalf, WINDOW_HALF);
     gl.uniform1i(U.taps, state.shadowTaps);
@@ -12824,23 +13110,27 @@ function describeSurface(id, p) {
     return `the sky above the street: pale at the horizon and deep at the zenith, with the cloud deck ` +
       `across it; the one thing in this room a hand can never reach`;
   }
-  // THE ROOM'S FURNITURE, each answering with the thing it is and the state it is in. These are passive objects
-  // and they say so by describing what they are rather than what a hand does -- the same rule the manifest's own
-  // passive prose follows, and the same rule that failed check-scene when an entry tried to be both.
-  // ...IN FRONT of the desk, not under it: the mat lies clear of the desk's front face, where a chair's
-  // front legs land. The sentence says where it is.
+  // Furniture descriptions accompany the physical verbs in activate().
+  if (id === 'cabinet-frame') return 'The timber cupboard and its sliding tracks, built into the wall opposite the window.';
+  if (id === 'storage') return `The storage cupboard is ${roomObjects.storageOpen ? 'open' : 'closed'}; touch the sliding panel to move it.`;
+  if (id === 'futon-cabinet') return `The futon cupboard is ${roomObjects.cabinetOpen ? 'open' : 'closed'}; slide the panel to reach the bedding.`;
+  if (id === 'folded-futon') return 'The futon is folded in the cupboard; touch it to carry it to the tatami.';
+  if (id === 'trash' || id === 'trash-lid') return `The wastebasket is ${roomObjects.trashOpen ? 'open' : 'closed'}.`;
+  if (id === 'room-door') return `The sliding room door is ${roomObjects.doorOpen ? 'open' : 'closed'}; it leads to the hall.`;
+  if (id === 'toilet-door') return 'The sliding door to the old toilet.';
+  if (id === 'other-room-door') return 'The sliding door to the room across the passage.';
+  if (id === 'ground-room-shell') return 'The walls and landing of the ground-floor room.';
+  if (id === 'other-room-shell') return 'Tatami, plaster and timber in the other upstairs room.';
+  if (id === 'toilet') return 'An old Japanese squat toilet, set low in the floor.';
+  if (id === 'toilet-tank') return 'The wooden cistern above the toilet.';
+  if (id.startsWith('hall-') || id === 'toilet-wall' || id === 'toilet-back-wall' || id === 'toilet-partition' || id === 'stairwell-wall' || id === 'stair-rail') return 'The timber and plaster of the upstairs passage.';
+  if (id === 'window-sash') return `The timber window sash is ${roomObjects.windowSlide > 0.5 ? 'open' : 'closed'}; slide the frame by hand.`;
+  if (id === 'table-drawer' || id === 'tansu-drawer') return 'An open wooden drawer; touch it to close it.';
   if (id === 'low-table') return `a low table under the window, chabudai-low; ${inSunPatch(p) ? 'its top is in the sun' : 'its top is in the shade'}; ${temp}`;
   if (id === 'chair') return `a low floor chair facing the table, with an indigo cushion and a timber back; ${temp}`;
   if (id === 'tansu') return `the tansu against the right wall: chestnut drawers, iron-strapped corners, two deep over one small -- the storage a machiya's second floor ran on; ${temp}`;
-  // ...in the LIGHT, not the corner: the corner is where it stood first and it read as plaster, so it moved
-  // beside the aperture, then out of the sightline, and the sentence must describe where it stands NOW.
-  // ...along the LEFT wall (PROP_TABLE), not the back wall it stood against before it moved down it after
-  // crowding the spawn eye. The sunPatch question is asked rather than assumed, the way the stool and the shelf ask it.
   if (id === 'bed') return `the futon on the floor, indigo ticking and a seam gone soft with washing; ${inSunPatch(p) ? 'in the sun' : 'out of it'}; ${temp}`;
   if (id === 'pillow') return `a pillow on the futon's window end, cotton gone flat; ${temp}`;
-  if (id === 'toilet') return `the washiki, a squat pan set into the boards, feet either side of the drain; ${temp}`;
-  if (id === 'toilet-tank') return `the high-level cistern in the corner, planked and capped, the pull-boss on its face; ${temp}`;
-  if (id === 'partition') return `the screen wall, plaster and one timber post, the machiya's answer to a doorway; ${temp}`;
   if (id === 'fuse-box') {
     // THE BARS ARE THE LAMP -- there is no other light on the face. The first wording ("the lamp above
     // them") described a light above the breakers that the shader paints nowhere; the emissive bars ARE
@@ -12949,6 +13239,7 @@ const look = {
   // CLOTH_TRAVEL_PX. Null means "the press did not land on the cloth", which is every press almost always.
   grab: null,
   grabY: 0,
+  sash: null,
   lastX: 0, lastY: 0,
   pressX: 0, pressY: 0,
   pressT: 0,
@@ -13080,7 +13371,7 @@ document.addEventListener('pointerlockerror', () => {
 /// browser") is a silence, not a crash.
 const SFX = (() => {
   const CUES = ['curtainGrab', 'curtainToggle', 'fuseClack', 'lampClick', 'visorTick',
-    'condenserDetent', 'buttonTick', 'footStep'];
+    'condenserDetent', 'buttonTick', 'footStep', 'toiletFlush'];
   let ctx = null, master = null, noiseBuffer = null;
   const log = [];                       // the gate reads this; capped, timestamped by performance.now()
   const LOG_CAP = 64;
@@ -13158,6 +13449,11 @@ const SFX = (() => {
     // the condenser dial's detent is mechanical; one degree is one click, never a slide
     condenserDetent() { burst('bandpass', 3100, 3.0, 0.018, 0.28); },
     buttonTick() { burst('bandpass', 1500, 1.6, 0.03, 0.16); },
+    toiletFlush() {
+      burst('bandpass', 440, 0.8, 0.35, 0.25);
+      burst('bandpass', 760, 0.7, 0.38, 0.18, 0.30);
+      burst('lowpass', 420, 0.8, 0.35, 0.12, 0.65);
+    },
     // a bare foot on the boards: felt, not heel -- low, dull, and easy to stop hearing
     footStep() {
       burst('lowpass', 420, 0.9, 0.09, 0.22);
@@ -13212,7 +13508,16 @@ function clothUnderPointer(e) {
 
 // One finger on the scene looks; a short stationary tap acts where the finger landed.
 // Movement controls use other pointer ids, so a second finger can move at the same time.
-const touchLook = { id: null, x: 0, y: 0, startX: 0, startY: 0, startT: 0, moved: false };
+const touchLook = { id: null, x: 0, y: 0, startX: 0, startY: 0, startT: 0, moved: false, sash: null };
+function hitAtPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  return pick((e.clientX - rect.left) * canvas.width / rect.width,
+              (e.clientY - rect.top) * canvas.height / rect.height, canvas.width, canvas.height);
+}
+function dragSash(start, dx) {
+  // Looking out of the room, the right-hand rail moves left on screen when it opens.
+  setWindowSlide(start - dx / Math.max(100, canvas.getBoundingClientRect().width * 0.38));
+}
 canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') {
     if (touchLook.id !== null) return;
@@ -13220,6 +13525,7 @@ canvas.addEventListener('pointerdown', (e) => {
     touchLook.x = touchLook.startX = e.clientX;
     touchLook.y = touchLook.startY = e.clientY;
     touchLook.startT = performance.now(); touchLook.moved = false;
+    touchLook.sash = touchMoves.size === 0 && hitAtPointer(e)?.id === 'window-sash' ? roomObjects.windowSlide : null;
     canvas.setPointerCapture?.(e.pointerId);
     return;
   }
@@ -13239,6 +13545,11 @@ canvas.addEventListener('pointerdown', (e) => {
   // would find the cloth grabbed and then pulled by their next look -- a click would move the curtain by
   // however far they turned their head. So a locked press still toggles (the existing verb), and the pull is
   // the visible-cursor gesture, which is where a drag already means something.
+  if (!look.locked && hitAtPointer(e)?.id === 'window-sash') {
+    look.sash = { x: e.clientX, start: roomObjects.windowSlide, moved: false };
+    canvas.setPointerCapture?.(e.pointerId);
+    return;
+  }
   if (!look.locked && clothUnderPointer(e)) {
     look.grab = curtainDrawn();
     look.grabY = e.clientY;
@@ -13267,9 +13578,16 @@ canvas.addEventListener('pointerup', (e) => {
   if (e.pointerType === 'touch') {
     if (touchLook.id !== e.pointerId) return;
     const tap = !touchLook.moved && performance.now() - touchLook.startT < 500;
-    touchLook.id = null;
+    touchLook.id = null; touchLook.sash = null;
     if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     if (tap) activate(e);
+    return;
+  }
+  if (look.sash) {
+    const moved = look.sash.moved;
+    look.sash = null;
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    if (!moved) activate(e);
     return;
   }
   // LETTING GO OF THE CLOTH IS NOT A CLICK ON IT. The press that grabbed the cloth returns here with
@@ -13316,7 +13634,14 @@ canvas.addEventListener('pointermove', (e) => {
     if (Math.hypot(e.clientX - touchLook.startX, e.clientY - touchLook.startY) > 6) touchLook.moved = true;
     const dx = e.clientX - touchLook.x, dy = e.clientY - touchLook.y;
     touchLook.x = e.clientX; touchLook.y = e.clientY;
-    if (touchLook.moved && (dx || dy)) { turnBy(dx, dy); requestFrame(); }
+    if (touchLook.sash !== null) {
+      if (touchLook.moved) dragSash(touchLook.sash, e.clientX - touchLook.startX);
+    } else if (touchLook.moved && (dx || dy)) { turnBy(dx, dy); requestFrame(); }
+    return;
+  }
+  if (look.sash) {
+    const dx = e.clientX - look.sash.x;
+    if (Math.abs(dx) > 4) { look.sash.moved = true; dragSash(look.sash.start, dx); }
     return;
   }
   // The browser can update pointerLockElement before delivering pointerlockchange. In that gap
@@ -13347,7 +13672,8 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointercancel', (e) => {
   if (touchLook.id === e.pointerId) touchLook.id = null;
-  if (e.pointerType !== 'touch') { look.drag = false; look.grab = null; }
+  if (e.pointerType !== 'touch') { look.drag = false; look.grab = null; look.sash = null; }
+  else touchLook.sash = null;
 });
 canvas.addEventListener('lostpointercapture', e => {
   if (touchLook.id === e.pointerId) touchLook.id = null;
@@ -13438,7 +13764,7 @@ window.addEventListener('keyup', (e) => {
 // A tab switch or a lost focus must not leave a key held down: the browser never delivers the keyup, and
 // the body walks into a wall forever. Measured the hard way.
 function clearMovementInput() {
-  walker.keys.clear(); touchMoves.clear(); touchLook.id = null; walker.walking = false;
+  walker.keys.clear(); touchMoves.clear(); touchLook.id = null; touchLook.sash = null; look.sash = null; walker.walking = false;
 }
 window.addEventListener('blur', clearMovementInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearMovementInput(); });
@@ -13473,8 +13799,12 @@ const FOCUS_NAMES = {
   curtain: 'the cloth at the glazing', sudare: 'the sudare — the reed blind',
   'fuse-box': 'the breaker panel', lamp: 'the bare bulb',
   'ac-condenser': 'the condenser — outside',
-  bed: 'the futon', pillow: 'a pillow', toilet: 'the washiki', 'toilet-tank': 'the cistern',
-  partition: 'the screen wall', 'low-table': 'the low table', chair: 'the floor chair', tansu: 'the tansu', visor: 'the visor — yours',
+  'cabinet-frame': 'cupboard', storage: 'storage', 'futon-cabinet': 'futon cupboard',
+  'folded-futon': 'folded futon', trash: 'wastebasket', 'trash-lid': 'wastebasket lid',
+  'other-room-shell': 'the other room', 'ground-room-shell': 'ground-floor room',
+  'room-door': 'sliding door', 'toilet-door': 'toilet door', 'other-room-door': 'other room door',
+  toilet: 'squat toilet', 'toilet-tank': 'cistern', 'hall-stair': 'stairs down', 'stair-rail': 'stair rail', 'window-sash': 'window sash', 'table-drawer': 'table drawer', 'tansu-drawer': 'tansu drawer',
+  bed: 'the futon', pillow: 'a pillow', 'low-table': 'the low table', chair: 'the floor chair', tansu: 'the tansu', visor: 'the visor — yours',
   'street-ground': 'the road', terrace: 'the terrace', 'terrace-roof': 'the terrace roof',
   sea: 'the sea',
   'street-poles': 'a distribution pole', 'street-wire': 'the wire', 'outside-ground': 'the ground beyond',
@@ -13605,7 +13935,7 @@ function pickRay(px, py, w, h) {
     fw[2] + rf[2] * ux + cu[2] * uy,
   ];
   const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
-  return { o: [walker.x, WALK_EYE_Y, walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
+  return { o: [walker.x, walkerEyeY(), walker.z], d: [dir[0] / len, dir[1] / len, dir[2] / len] };
 }
 
 function raySphere(o, d, c, r) {
@@ -13751,13 +14081,66 @@ function pick(px, py, w, h) {
   // The props, by the manifest's own names -- one table, so the picker cannot disagree with the shader about
   // which box is which. The names are looked up by ID rather than by position, and the shader is given the same
   // table: a prop added to PROP_TABLE is drawn, pickable and named in one edit.
-  for (const { c, h, id } of PROP_TABLE) {
-    if (id === 47) {
+  for (const { c, h, id } of [...visibleRoomProps(), ...visibleHallProps()]) {
+    if (id === 70) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      const box = (a, b) => rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2));
+      for (const [a, b] of [
+        [lo, [lo[0] + 0.035, hi[1], hi[2]]],
+        [[hi[0] - 0.035, lo[1], lo[2]], hi],
+        [lo, [hi[0], lo[1] + 0.035, hi[2]]],
+        [[lo[0], hi[1] - 0.035, lo[2]], hi],
+        [[lo[0], c[1] - 0.015, lo[2]], [hi[0], c[1] + 0.015, hi[2]]],
+      ]) take(box(a, b), 'window-sash');
+    } else if (id === 76) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      for (const [a, b] of [
+        [lo, [hi[0], hi[1], -0.23]],
+        [[lo[0], lo[1], 0.53], hi],
+        [[lo[0], 1.92, -0.23], [hi[0], hi[1], 0.53]],
+      ]) take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'hall-wall');
+    } else if (id === 84) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      for (const [a, b] of [[lo, [hi[0], hi[1], 2.20]], [[lo[0], 1.92, 2.20], hi]])
+        take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'hall-stair-wall');
+    } else if (id === 86) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      for (const [a, b] of [
+        [[lo[0], lo[1], hi[2] - 0.08], hi],
+        [[-2.05, lo[1], lo[2]], [0.70, hi[1], lo[2] + 0.08]],
+        [[lo[0], hi[1] - 0.08, lo[2]], hi],
+        [[hi[0] - 0.07, lo[1], lo[2]], hi],
+        [lo, [-2.05, 0, lo[2] + 0.08]],
+        [[lo[0], 1.92, lo[2]], [-2.05, hi[1], lo[2] + 0.08]],
+        [[0.70, -2.29, lo[2]], [hi[0], hi[1], lo[2] + 0.08]],
+      ]) take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'stairwell-wall');
+    } else if (id === 85) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      for (const [a, b] of [
+        [lo, [c[0] - 0.37, hi[1], hi[2]]],
+        [[c[0] + 0.37, lo[1], lo[2]], hi],
+        [[lo[0], 1.92, lo[2]], hi],
+      ]) take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'toilet-partition');
+    } else if (id === 82) {
+      const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
+      const box = (a, b) => take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'hall-stair');
+      box([lo[0], -0.10, lo[2]], [-2.05, 0, hi[2]]);
+      for (let j = 0; j < 15; j++) box([-2.05 + 0.20 * j, lo[1], lo[2]],
+        [j === 14 ? hi[0] : -2.05 + 0.20 * (j + 1), -(j + 1) * 4.21 / 15, hi[2]]);
+    } else if (id === 47) {
       const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
       const box = (a, b) => rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2));
       take(box(lo, [hi[0], lo[1] + 0.11, hi[2]]), 'chair');
       take(box([lo[0], lo[1] + 0.10, hi[2] - 0.06], hi), 'chair');
-    } else take(rayBox(o, d, c, h), PROP_NAME_BY_ID.get(id));
+    } else take(rayBox(o, d, c, h), PROP_NAME_BY_ID.get(id) ?? HALL_NAME_BY_ID.get(id));
+  }
+
+  for (const { c, h } of OTHER_ROOM_BOXES) take(rayBox(o, d, c, h), 'other-room-shell');
+  for (const { c, h } of GROUND_ROOM_BOXES) take(rayBox(o, d, c, h), 'ground-room-shell');
+  if (walker.level === 'ground') {
+    const floorT = rayPlaneY(o, d, -4.21);
+    if (floorT != null) { const q = [o[0] + d[0] * floorT, o[2] + d[2] * floorT];
+      if (q[0] >= -1.43 && q[0] <= 1.43 && q[1] >= -1.91 && q[1] <= 1.91) take(floorT, 'shop-tataki'); }
   }
 
   // THE CONDENSER, which hangs OUTSIDE on the window wall and is therefore the one object the aperture
@@ -13894,6 +14277,7 @@ function pick(px, py, w, h) {
     // but a hole with a cloth over part of it is not a hole either, so the wall is filled back in wherever
     // the cloth hangs. Measured before this: with the cloth 25 % drawn the picker called the covered part of
     // the opening empty and the wall behind it absent, so a hand aimed at visible cloth got nothing.
+    if (Math.abs(q[0] - lo[0]) < 1e-6 && q[1] < 1.90 && q[2] > -0.23 && q[2] < 0.53) return;
     if (Math.abs(q[2] - lo[2]) < 1e-6 && throughHole && !clothCoversPoint([q[0], q[1], CLOTH_PLANE_Z])) return;
     take(t, 'walls');
   };
@@ -13942,6 +14326,23 @@ function pick(px, py, w, h) {
   return { t: chosen.t, id: chosen.name, point };
 }
 
+function futonFitsAt(x, z) {
+  const bed = PROP_TABLE.find(p => p.id === 41);
+  const half = bed.h;
+  if (x - half[0] < ROOM_LO[0] || x + half[0] > ROOM_HI[0] ||
+      z - half[2] < ROOM_LO[2] || z + half[2] > ROOM_HI[2]) return false;
+  return !visibleRoomProps().some(p => {
+    if ([41, 42, 67, 70].includes(p.id) || p.c[1] - p.h[1] >= half[1] * 2) return false;
+    return Math.abs(x - p.c[0]) < half[0] + p.h[0] &&
+           Math.abs(z - p.c[2]) < half[2] + p.h[2];
+  });
+}
+
+function setWindowSlide(value) {
+  roomObjects.windowSlide = Math.max(0, Math.min(1, value));
+  roomObjectsChanged();
+}
+
 /// What a primary click does with the thing under the pointer. This is the whole verb table for the room:
 /// two entries, and each one is a function that already existed. Nothing here invents a behaviour -- the
 /// curtain calls `setCurtain()`, which calls the kernel, which is the same path the button takes.
@@ -13981,6 +14382,84 @@ function activate(mouseEvent, aim = false) {
   const hit = pick(px, py, canvas.width, canvas.height);
   if (!hit) return null;
   switch (hit.id) {
+    case 'floor':
+      if (roomObjects.futon === 'carried') {
+        const [x, , z] = hit.point;
+        if (!futonFitsAt(x, z)) { say('There is not enough clear tatami here for the futon.'); return 'floor'; }
+        roomObjects.futonX = x; roomObjects.futonZ = z; roomObjects.futon = 'placed';
+        roomObjectsChanged(); say('You lay the futon on the tatami.');
+      } else say(describeSurface('floor', hitPoint(hit)));
+      return 'floor';
+    case 'storage':
+      roomObjects.storageOpen = !roomObjects.storageOpen;
+      if (roomObjects.storageOpen) roomObjects.cabinetOpen = false;
+      roomObjectsChanged(); say(roomObjects.storageOpen ? 'The storage panel slides open.' : 'The storage panel slides closed.');
+      return 'storage';
+    case 'futon-cabinet':
+      if (roomObjects.futon === 'carried' && roomObjects.cabinetOpen) {
+        roomObjects.futon = 'stored'; roomObjectsChanged(); say('You put the folded futon back in the cupboard.');
+      } else {
+        roomObjects.cabinetOpen = !roomObjects.cabinetOpen;
+        if (roomObjects.cabinetOpen) roomObjects.storageOpen = false;
+        roomObjectsChanged(); say(roomObjects.cabinetOpen ? 'The futon cupboard slides open.' : 'The futon cupboard slides closed.');
+      }
+      return 'futon-cabinet';
+    case 'folded-futon':
+      if (roomObjects.futon === 'stored' && roomObjects.cabinetOpen) {
+        roomObjects.futon = 'carried'; roomObjectsChanged(); say('You take the folded futon. Point at clear tatami to lay it out.');
+      }
+      return 'folded-futon';
+    case 'bed':
+    case 'pillow':
+      if (roomObjects.futon === 'placed') {
+        roomObjects.futon = 'carried'; roomObjectsChanged(); say('You fold and pick up the futon.');
+      }
+      return hit.id;
+    case 'low-table':
+    case 'table-drawer':
+      roomObjects.tableDrawer = !roomObjects.tableDrawer; roomObjectsChanged();
+      say(roomObjects.tableDrawer ? 'The table drawer opens.' : 'The table drawer closes.'); return hit.id;
+    case 'chair':
+      roomObjects.chairPulled = !roomObjects.chairPulled; roomObjectsChanged();
+      say(roomObjects.chairPulled ? 'You pull the chair back from the table.' : 'You return the chair to the table.'); return 'chair';
+    case 'tansu':
+    case 'tansu-drawer':
+      roomObjects.tansuDrawer = !roomObjects.tansuDrawer; roomObjectsChanged();
+      say(roomObjects.tansuDrawer ? 'The tansu drawer opens.' : 'The tansu drawer closes.'); return hit.id;
+    case 'trash':
+    case 'trash-lid':
+      roomObjects.trashOpen = !roomObjects.trashOpen; roomObjectsChanged();
+      say(roomObjects.trashOpen ? 'The wastebasket lid opens.' : 'The wastebasket lid closes.'); return hit.id;
+    case 'room-door':
+      roomObjects.doorOpen = !roomObjects.doorOpen; roomObjectsChanged();
+      say(roomObjects.doorOpen ? 'The door slides aside, opening onto the hall.' : 'The room door slides closed.'); return 'room-door';
+    case 'toilet':
+    case 'toilet-tank': {
+      if (roomObjects.toiletFlushing) { say('The cistern is still refilling.'); return hit.id; }
+      roomObjects.toiletFlushing = true;
+      const began = performance.now(), duration = 2400;
+      SFX.play('toiletFlush');
+      const advanceFlush = () => {
+        const t = Math.min(1, (performance.now() - began) / duration);
+        roomObjects.toiletFlushPhase = t >= 1 ? 0 : Math.max(0.001, t);
+        // A simple tank-and-refill state for the interaction, not a water-network measurement.
+        roomObjects.toiletTankLitres = t < 0.3 ? 6 * (1 - t / 0.3) : 6 * (t - 0.3) / 0.7;
+        roomObjects.toiletFlushing = t < 1;
+        roomObjectsChanged();
+        if (t < 1) roomObjects.flushTimer = setTimeout(advanceFlush, 120);
+      };
+      advanceFlush();
+      say('You pull the cistern; it empties and refills.'); return hit.id;
+    }
+    case 'toilet-door':
+      roomObjects.toiletDoorOpen = !roomObjects.toiletDoorOpen; roomObjectsChanged();
+      say(roomObjects.toiletDoorOpen ? 'The toilet door slides open.' : 'The toilet door slides closed.'); return 'toilet-door';
+    case 'other-room-door':
+      roomObjects.otherDoorOpen = !roomObjects.otherDoorOpen; roomObjectsChanged();
+      say(roomObjects.otherDoorOpen ? 'The panel slides aside, opening the other room.' : 'The other room door slides closed.'); return 'other-room-door';
+    case 'window-sash':
+      setWindowSlide(roomObjects.windowSlide > 0.5 ? 0 : 1);
+      say(roomObjects.windowSlide ? 'The wooden window slides open.' : 'The wooden window slides closed.'); return 'window-sash';
     case 'curtain':
       setCurtain(!roomState.curtain);
       say(roomState.curtain ? 'The curtain is closed.' : 'The curtain is open.');
@@ -14130,7 +14609,7 @@ function moveBody(now) {
   const oldX = walker.x, oldZ = walker.z;
   walker.x += (sy * fwd + cy * strafe) * v;
   walker.z += (cy * fwd - sy * strafe) * v;
-  clampWalker();
+  clampWalker(oldX, oldZ);
   const distance = Math.hypot(walker.x - oldX, walker.z - oldZ);
   // No footsteps or redraws for pushing against an immovable wall.
   if (distance < 1e-9) return false;
@@ -14166,6 +14645,7 @@ $('touch-act').addEventListener('click', () => { SFX.unlock(); activate(null, tr
 // Reset is available on touch as well as the keyboard, and cannot fire while editing a field.
 function resetWalker() {
   clearMovementInput();
+  walker.level = 'upper';
   walker.x = WALK_SPAWN.x;
   walker.z = WALK_SPAWN.z;
   walker.yaw = WALK_SPAWN.yaw;
@@ -15076,7 +15556,7 @@ window.__helicity = {
   // THE BODY, exposed so a test can ask where the player is and what is under the pointer. A movement
   // claim that can only be checked by eye is not a claim: `tools/check-walk.mjs` reads these, pushes a
   // key, and measures the distance walked.
-  walker, pick, activate, pickRay,
+  walker, pick, activate, pickRay, roomObjects, visibleRoomProps, visibleHallProps, clampWalker, walkerFloorY, walkerEyeY,
   // THE SURFACE VOCABULARY, exposed so a gate can compare what a hand is TOLD against what is DRAWN.
   // `hitPoint` reconstructs the world point; `inSunPatch` is the same arithmetic the shader uses; and
   // `describeSurface` is the sentence itself. A read-out that nothing can check is a read-out nobody has
