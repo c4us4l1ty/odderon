@@ -7,14 +7,20 @@
       "id": "floor",
       "drawn_by": "shader:id-1",
       "state": [
-        "surface"
+        "position",
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "a surface the body stands on; contact mechanics are not modelled yet, so walking is not addressable",
+      "affordances": [
+        "place"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "futon-position"
+      ]
     },
     {
       "id": "walls",
@@ -430,108 +436,96 @@
       "id": "bed",
       "drawn_by": "shader:id-41",
       "state": [
-        "surface"
+        "position",
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "a futon and pillow on the floor in a rented second-floor room; sleeping and making-the-bed are not in the interaction set, so there is no verb to model and no state to keep -- it is passive because the manifest has no 'sleep', by the same rule that makes the shelf passive",
+      "affordances": [
+        "take"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "futon-carried"
+      ]
     },
     {
       "id": "pillow",
       "drawn_by": "shader:id-42",
       "state": [
-        "surface"
+        "position",
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "the pillow on the futon; the same reason the futon is passive -- no verb exists for it, and inventing a 'fluff' verb to make the object addressable would be a gesture nobody asked for",
+      "affordances": [
+        "take"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
-    },
-    {
-      "id": "toilet",
-      "drawn_by": "shader:id-43",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "a Japanese squat pan in the left-hand nook; no plumbing, water or waste model exists in this room's kernel yet, so the fixture has no state to keep and no verb to answer with -- it is the one object in the nook that is honest about having nothing to do",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "toilet-tank",
-      "drawn_by": "shader:id-44",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "the high-level cistern above the pan; same absence as the pan -- the manifest models no water and no flush, so the tank is drawn, reachable and passive, and says so instead of pretending to a verb",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
-    },
-    {
-      "id": "partition",
-      "drawn_by": "shader:id-45",
-      "state": [
-        "surface"
-      ],
-      "affordances": [],
-      "passive": "the machiya's screen wall between the living area and the wash nook; it occludes, it is plaster and timber, and it carries a room's thermal mass -- but it has no verb and no state of its own, and a wall fragment is not secretly a door",
-      "laws": [
-        "graphics/analytical-surface"
-      ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "futon-carried"
+      ]
     },
     {
       "id": "low-table",
       "drawn_by": "shader:id-46",
       "state": [
         "position",
-        "extent"
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "the low table under the window, chabudai-low, hardwood with a rush-brown edge band; it is passive because the interaction set has no 'eat' and no 'set the table', and a table with no verb and no state is furniture, not a prop with a secret",
+      "affordances": [
+        "open"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "table-drawer"
+      ]
     },
     {
       "id": "chair",
       "drawn_by": "shader:id-47",
       "state": [
         "position",
-        "extent"
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "A low floor chair with a cushion and timber back, placed on the room side of the table; sitting is not implemented.",
+      "affordances": [
+        "move"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "chair-position"
+      ]
     },
     {
       "id": "tansu",
       "drawn_by": "shader:id-54",
       "state": [
         "position",
-        "extent"
+        "interaction"
       ],
-      "affordances": [],
-      "passive": "the tansu against the right wall: chestnut drawers, iron-strapped corners, round pulls -- the storage a machiya's second floor actually ran on; what is inside it is the household's and not this game's to open, so it is passive by design and not for want of verbs",
+      "affordances": [
+        "open"
+      ],
       "laws": [
         "graphics/analytical-surface"
       ],
-      "replayable": false
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "tansu-drawer"
+      ]
     },
     {
       "id": "bicycle",
@@ -638,13 +632,426 @@
       "replayable": false
     },
     {
-      "id": "shop-stairs",
-      "drawn_by": "shader:id-61",
+      "id": "cabinet-frame",
+      "drawn_by": "shader:id-64",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The fixed cupboard case supports its independently sliding doors and shelf."
+    },
+    {
+      "id": "storage",
+      "drawn_by": "shader:id-65",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "storage-open"
+      ]
+    },
+    {
+      "id": "futon-cabinet",
+      "drawn_by": "shader:id-66",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "futon-cabinet-open"
+      ]
+    },
+    {
+      "id": "folded-futon",
+      "drawn_by": "shader:id-67",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "take"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "futon-carried"
+      ]
+    },
+    {
+      "id": "trash",
+      "drawn_by": "shader:id-68",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "open"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "trash-lid-position"
+      ]
+    },
+    {
+      "id": "room-door",
+      "drawn_by": "shader:id-69",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "door-panel-position"
+      ]
+    },
+    {
+      "id": "window-sash",
+      "drawn_by": "shader:id-70",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "sash-position"
+      ]
+    },
+    {
+      "id": "table-drawer",
+      "drawn_by": "shader:id-71",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "close"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "table-drawer"
+      ]
+    },
+    {
+      "id": "tansu-drawer",
+      "drawn_by": "shader:id-72",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "close"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "tansu-drawer"
+      ]
+    },
+    {
+      "id": "trash-lid",
+      "drawn_by": "shader:id-73",
+      "state": [
+        "position",
+        "interaction"
+      ],
+      "affordances": [
+        "close"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "trash-lid-position"
+      ]
+    },
+    {
+      "id": "toilet",
+      "drawn_by": "shader:id-43",
+      "state": [
+        "position"
+      ],
+      "affordances": [
+        "flush"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "visual-flush"
+      ]
+    },
+    {
+      "id": "toilet-tank",
+      "drawn_by": "shader:id-44",
+      "state": [
+        "position"
+      ],
+      "affordances": [
+        "flush"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "visual-flush"
+      ]
+    },
+    {
+      "id": "hall-floor",
+      "drawn_by": "shader:id-74",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The corridor floor is fixed timber boards."
+    },
+    {
+      "id": "hall-ceiling",
+      "drawn_by": "shader:id-75",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The timber ceiling encloses the passage."
+    },
+    {
+      "id": "hall-wall",
+      "drawn_by": "shader:id-76",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The opposite wall surrounds the other room door."
+    },
+    {
+      "id": "toilet-wall",
+      "drawn_by": "shader:id-77",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The side wall encloses the toilet."
+    },
+    {
+      "id": "toilet-back-wall",
+      "drawn_by": "shader:id-78",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The back wall stands behind the cistern."
+    },
+    {
+      "id": "hall-end-wall",
+      "drawn_by": "shader:id-79",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The end wall encloses the stair landing."
+    },
+    {
+      "id": "toilet-door",
+      "drawn_by": "shader:id-80",
+      "state": [
+        "position"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "panel-position"
+      ]
+    },
+    {
+      "id": "other-room-door",
+      "drawn_by": "shader:id-81",
+      "state": [
+        "position"
+      ],
+      "affordances": [
+        "slide"
+      ],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "gesture": "the-tap",
+      "consequence": [
+        "panel-position"
+      ]
+    },
+    {
+      "id": "hall-stair",
+      "drawn_by": "shader:id-82",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "Fixed wooden treads connect the upper landing to the ground floor."
+    },
+    {
+      "id": "stair-rail",
+      "drawn_by": "shader:id-83",
+      "state": [
+        "position"
+      ],
+      "affordances": [],
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false,
+      "passive": "The rail borders the stair landing."
+    },
+    {
+      "id": "hall-stair-wall",
+      "drawn_by": "shader:id-84",
       "state": [
         "surface"
       ],
       "affordances": [],
-      "passive": "The staircase is fixed architecture; navigation between floors is not yet implemented.",
+      "passive": "The plaster wall beside the stair landing closes the hall envelope.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "toilet-partition",
+      "drawn_by": "shader:id-85",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The partition frames the sliding entrance to the toilet.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "stairwell-wall",
+      "drawn_by": "shader:id-86",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The walls enclose the descending stairwell.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "other-room-shell",
+      "drawn_by": "shader:id-87",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The floor, walls and ceiling form the room across the passage.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "ground-room-shell",
+      "drawn_by": "shader:id-88",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The walls, ceiling and landing enclose the ground-floor room.",
       "laws": [
         "graphics/analytical-surface"
       ],

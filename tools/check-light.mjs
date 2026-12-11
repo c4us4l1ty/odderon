@@ -197,6 +197,12 @@ try {
   });
   await new Promise((r) => setTimeout(r, 300));
 
+  // View the side walls from the rear of the reachable floor, outside the cupboard.
+  await page.evaluate(() => {
+    const o = window.__helicity;
+    o.walker.z = 1.10; o.walker.yaw = Math.PI + 0.25; o.invalidate(); o.requestFrame();
+  });
+  await new Promise(r => setTimeout(r, 1000));
   const reads = await page.evaluate(() => {
     const k = (window.__helicity.kernel && window.__helicity.kernel.module) || null;
     const row = (id) => document.getElementById(id)?.textContent?.trim() ?? "";

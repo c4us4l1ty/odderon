@@ -92,10 +92,14 @@ const POSES = [
   // face (centre of frame at z=-1.91 landed at x = 0.6, the condenser's middle) and put the futon's 68
   // sampled rows in the centre column, which measured 47.3 % obstructed. Straight on, the walking band is
   // the open glass and the tatami beyond it: the window is the sightline, which is the point of the room.
-  { name: "spawn", x: 0.25, z: 1.5, yaw: Math.PI, pitch: -0.133 },
+  { name: "spawn", x: 0.25, z: 1.0, yaw: Math.PI, pitch: -0.133 },
   { name: "at the window", x: 0.0, z: -0.6, yaw: Math.PI, pitch: 0.02 },
   { name: "at the desk", x: -0.15, z: 0.55, yaw: Math.PI + 1.35, pitch: -0.45 },
   { name: "facing the shelf", x: -0.35, z: 0.35, yaw: 0.15, pitch: -0.48 },
+  { name: "open cupboard", x: 0, z: -0.5, yaw: 0, pitch: -0.2, state: { cabinetOpen: true } },
+  { name: "laid futon", x: -0.8, z: 0.9, yaw: 1.5, pitch: -0.85, state: { futon: 'placed' } },
+  { name: "open table drawer", x: 0, z: 0.4, yaw: Math.PI, pitch: -0.8, state: { tableDrawer: true } },
+  { name: "open tansu drawer", x: 0, z: -0.3, yaw: 1.0, pitch: -0.4, state: { tansuDrawer: true } },
 ];
 
 const browser = await puppeteer.launch({
@@ -113,7 +117,8 @@ for (const pose of POSES) {
   await page.evaluate((p) => {
     const o = window.__helicity;
     Object.assign(o.walker, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch });
-    o.requestFrame();
+    Object.assign(o.roomObjects, { cabinetOpen: false, futon: 'stored', tableDrawer: false, tansuDrawer: false }, p.state || {});
+    o.invalidate(); o.requestFrame();
   }, pose);
   await new Promise((r) => setTimeout(r, 1400));
   views.push({
@@ -187,25 +192,14 @@ for (const v of views) for (const [id, n] of v.ids) if (n > 20) seen.add(id);
   }
 }
 
-// --- E. NO PROP IS IN THE WALK PATH ------------------------------------------------------------
-//
-// The centre column, below the horizon. The window is straight ahead from the spawn and the beam crosses the
-// floor there; an object in this strip stands between a person and the only thing the room looks at.
+// The table and chair deliberately occupy the window end. Test the unobstructed
+// central futon footprint in world space instead of banning furniture from a screen column.
 {
-  const spawn = views.find((v) => v.pose.name === "spawn");
-  const propIds = new Set(boxes.map((b) => b.name));
-  const inPath = spawn.centre.filter((id) => propIds.has(id));
-  const share = inPath.length / Math.max(1, spawn.centre.length);
-  if (share > 0.25) {
-    fail(`${(100 * share).toFixed(1)} % of the walk path's centre column is blocked by props (limit 25 %). The ` +
-      `spawn looks along this strip at the window; furniture in it stands between a person and the only sightline ` +
-      `the room has`);
-  } else {
-    const tally = {};
-    for (const id of inPath) tally[id] = (tally[id] ?? 0) + 1;
-    ok(`the walk path is clear: props take ${(100 * share).toFixed(1)} % of the centre column below the horizon` +
-      (inPath.length ? ` (${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""));
-  }
+  const obstructions = boxes.filter(b => ![41, 42, 67, 71, 72].includes(b.id) &&
+    b.c[1] - b.h[1] < 0.15 &&
+    Math.abs(b.c[0]) < b.h[0] + 0.48 && Math.abs(b.c[2] - 0.5) < b.h[2] + 0.8);
+  if (obstructions.length) fail(`central futon area blocked by: ${obstructions.map(x => x.name).join(', ')}`);
+  else ok('central tatami is clear for a 0.96 x 1.60 m futon');
 }
 
 // --- D. THE LIGHT STILL LANDS ON THE FLOOR -----------------------------------------------------

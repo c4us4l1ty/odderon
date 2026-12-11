@@ -525,6 +525,16 @@ jobs:
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
         run: node tools/check-mobile.mjs
+      - name: room layout and physical interactions
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-room-layout.mjs
+      - name: upstairs hall and door traversal
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-hall.mjs
       - name: camera projection and picking
         if: always()
         env:

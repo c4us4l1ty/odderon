@@ -70,6 +70,23 @@ try {
   check(result.ghostChanged >= 28, `editing ghost recomputes path (${result.ghostChanged} X propagations)`);
   check(result.clockOK, 'rocket clock depends on elapsed wall time, not number of frames');
   check(result.missing, 'missing kernel does not reuse cached flight readings');
+  // A requested frame must not remain frozen if a visible tab's compositor
+  // delays RAF indefinitely. The fallback should draw once and then idle.
+  const fallback = await page.evaluate(async () => {
+    await new Promise(r => setTimeout(r, 250));
+    const o = __helicity, original = window.requestAnimationFrame;
+    const before = o.bench.framesDrawn;
+    window.requestAnimationFrame = () => 2147483647;
+    try {
+      o.requestFrame();
+      await new Promise(r => setTimeout(r, 800));
+      const after = o.bench.framesDrawn;
+      await new Promise(r => setTimeout(r, 500));
+      return { before, after, settled: o.bench.framesDrawn, pending: o.state.needsFrame };
+    } finally { window.requestAnimationFrame = original; }
+  });
+  check(fallback.after===fallback.before+1 && fallback.settled===fallback.after && !fallback.pending,
+    `stalled RAF falls back to one frame and idles (${fallback.before} -> ${fallback.after} -> ${fallback.settled})`);
   // The transition must advance, but should not spin at RAF speed when left alone.
   await page.evaluate(() => { __helicity.setCurtain(1); });
   await new Promise(r => setTimeout(r, 250));

@@ -104,6 +104,8 @@ function drawnIds(src) {
   if (table) {
     for (const m of matchAllIn(table[1], /\bid:\s*(\d+)/g)) ids.add(Number(m[1]));
   }
+  const hall = src.match(/const HALL_TABLE = \[([\s\S]*?)\n\];/);
+  if (hall) for (const m of matchAllIn(hall[1], /\bid:\s*(\d+)/g)) ids.add(Number(m[1]));
   return ids;
 }
 

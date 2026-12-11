@@ -87,7 +87,9 @@ const forbidden = [
 ];
 for (const [re, lit, what] of forbidden) {
   // Only the shipped page's JavaScript; comments are allowed to discuss the numbers they explain.
-  const code = stripTemplate(src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
+  // Literal scene box coordinates are geometry, not thermal arithmetic.
+  const code = stripTemplate(src.replace(/const (?:(?:PROP|HALL)_TABLE|(?:OTHER_ROOM|GROUND_ROOM)_BOXES) = \[[\s\S]*?\n\];/g, "")
+    .replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
   if (re.test(code)) fail(`web/index.html computes ${what} itself (literal ${lit}) -- the kernel owns it`);
 }
 if (checks.every(([t]) => t === "ok  ")) ok("the page holds no thermal constant of its own");
@@ -262,6 +264,13 @@ try {
   }
   if (open.curtain !== "open") fail(`the curtain row reads "${open.curtain}" before anything was clicked`);
 
+  // Frame the floor beam as well as the aperture from a reachable standing pose.
+  await page.evaluate(() => {
+    const o = window.__helicity;
+    Object.assign(o.walker, { x: 0.25, z: 1.0, yaw: Math.PI - 0.105, pitch: -0.35 });
+    o.invalidate(); o.requestFrame();
+  });
+  await new Promise(r => setTimeout(r, 1000));
   // Toggling must change the picture, not just the text.
   const shot = () => page.screenshot({ encoding: "base64" });
   const before = await shot();
@@ -702,7 +711,10 @@ try {
       if (h) ids.add(h.id);
     }
     const out = {};
+    const savedDoor = o.roomObjects.doorOpen;
     for (const id of [...ids].sort()) {
+      // An earlier activation may have closed the door onto visible hallway surfaces.
+      o.roomObjects.doorOpen = true;
       let aim = null;
       outer: for (let yaw = 0; yaw < 6.283; yaw += 0.05) for (let pitch = -1.2; pitch <= 0.6; pitch += 0.05) {
         o.walker.yaw = yaw; o.walker.pitch = pitch;
@@ -724,6 +736,7 @@ try {
       const said = raw.startsWith("a surface this room has not found words for") ? null : (raw || null);
       out[id] = { said, stateChange, aimable: true };
     }
+    o.roomObjects.doorOpen = savedDoor;
     return out;
   });
   // PUT THE ROOM BACK: the verbs moved it, and the sections after this one measure the room as they find
@@ -887,7 +900,7 @@ try {
     o.setCurtain(false); out.openStart = read();
     o.setCurtain(true);  out.closed = read();
     // now open it the OTHER way: by clicking the cloth
-    o.walker.x = 0.25; o.walker.z = 1.5;
+    o.walker.x = 0.25; o.walker.z = 1.0;
     outer: for (let yaw = 1.8; yaw < 4.6; yaw += 0.02) for (let pitch = -0.3; pitch <= 0.5; pitch += 0.03) {
       o.walker.yaw = yaw; o.walker.pitch = pitch;
       const h = o.pick(cv.width / 2, cv.height / 2, cv.width, cv.height);
@@ -964,7 +977,7 @@ try {
     // and the click toggled whatever else the crosshair sat on: measured 0 pixels changed, a healthy verb
     // looking broken. From the new spot the bearing is 0.49 rad, inside the clamp a player is actually held
     // to, which is the only aim a gate may claim is reachable.
-    o.walker.x = 0.0; o.walker.z = 1.55;
+    o.walker.x = 0.0; o.walker.z = 1.0;
     o.roomState.lampOn = true;
     const onImageBase = o.bench.framesDrawn;
     o.cache.valid = false; o.requestFrame();               // one forced shade to get a KNOWN on-image

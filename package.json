@@ -14,7 +14,7 @@
     "install:chromium": "node -e \"require('@sparticuz/chromium').executablePath().then(p=>console.log('chromium:',p))\"",
     "serve": "node tools/serve.mjs",
     "check:audio": "node tools/check-audio.mjs",
-"check:shell": "node tools/check-shell.mjs",
+    "check:shell": "node tools/check-shell.mjs",
     "check:paths": "node tools/check-static-path.mjs",
     "check:workflows": "node tools/check-workflows.mjs",
     "capture:page": "node tools/capture-page.mjs",
@@ -51,7 +51,9 @@
     "check:mobile": "node tools/check-mobile.mjs",
     "check:performance": "node tools/check-performance.mjs",
     "check:camera": "node tools/check-camera.mjs",
-    "check:scene": "node tools/check-scene.mjs"
+    "check:scene": "node tools/check-scene.mjs",
+    "check:room-layout": "node tools/check-room-layout.mjs",
+    "check:hall": "node tools/check-hall.mjs"
   },
   "devDependencies": {
     "@sparticuz/chromium": "131.0.0",

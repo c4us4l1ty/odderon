@@ -118,14 +118,23 @@ try {
     // A grid of standing positions inside the walkable box, corners included: an object visible only from
     // one corner is still reachable, and the report says which.
     const spots = [];
-    for (let x = -1.15; x <= 1.2; x += 0.78) for (let z = -1.5; z <= 1.6; z += 0.78) spots.push([x, z]);
+    for (let x = -1.15; x <= 1.2; x += 0.78) for (let z = -1.5; z <= 1.12; z += 0.65) spots.push([x, z]);
+    // Reachable hall and toilet standing positions; the appropriate panels are opened below.
+    spots.push([-2.07, -3.05], [-2.07, -1.35], [-2.07, 0.15], [-2.07, 1.6]);
     const counts = Object.fromEntries(ids.map((id) => [id, { hits: 0, from: 0 }]));
     let looks = 0;
     // BOTH CURTAIN STATES. The cloth only exists as a surface when it is down -- with the window open a
     // ray leaves through the hole and there is nothing to name, which is correct -- so a sweep in one state
     // would call the curtain unreachable for half its life.
-    for (const closed of [false, true]) {
-      o.setCurtain(closed);
+    const states = [
+      { curtain: false, cabinetOpen: false, futon: 'stored', tableDrawer: false, tansuDrawer: false },
+      { curtain: true, cabinetOpen: false, futon: 'stored', tableDrawer: false, tansuDrawer: false },
+      { curtain: false, cabinetOpen: true, futon: 'stored', tableDrawer: true, tansuDrawer: true },
+      { curtain: false, cabinetOpen: false, futon: 'placed', tableDrawer: false, tansuDrawer: false },
+    ];
+    for (const state of states) {
+      o.setCurtain(state.curtain);
+      Object.assign(o.roomObjects, state, { doorOpen: true, toiletDoorOpen: true });
       for (const [x, z] of spots) {
         o.walker.x = x; o.walker.z = z;
         // THE PITCH FLOOR IS HUMANS, NOT THE HORIZON. A −0.45 rad floor (26° down) cannot name anything
@@ -145,6 +154,7 @@ try {
       }
     }
     o.setCurtain(false);
+    Object.assign(o.roomObjects, { cabinetOpen: false, futon: 'stored', tableDrawer: false, tansuDrawer: false, doorOpen: false, toiletDoorOpen: false });
     return { counts, looks };
   }, addressable);
 
@@ -189,6 +199,8 @@ try {
     for (let i = 0; i < rows.length; i++) {
       for (let j = i + 1; j < rows.length; j++) {
         const a = rows[i], b = rows[j];
+        // Drawers and folded bedding are not simultaneously present with their closed-state boxes.
+        if ([67, 71, 72].includes(a.id) || [67, 71, 72].includes(b.id)) continue;
         let overlap = true, depth = 0;
         for (let k = 0; k < 3; k++) {
           const d = Math.min(a.c[k] + a.h[k], b.c[k] + b.h[k]) - Math.max(a.c[k] - a.h[k], b.c[k] - b.h[k]);

@@ -452,7 +452,7 @@ try {
     // 2026-12-08: the probe pose re-seated into the far corner (the December pin framed only the near patch,
     // where the half-drawn cloth cannot take anything; both poses see the same room, this one sees the patch's
     // far end, which is the end the cloth owns).
-    o.walker.x = 0.0; o.walker.z = 1.6; o.walker.yaw = Math.PI + 0.6; o.walker.pitch = -0.28;
+    o.walker.x = 0.0; o.walker.z = 1.1; o.walker.yaw = Math.PI + 0.6; o.walker.pitch = -0.28;
     const lit = (f) => {
       o.setCurtainFraction(f);
       const s = new Set();

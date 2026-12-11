@@ -85,7 +85,7 @@ try {
   // Aim at the lamp using the same picker the USE button calls.
   const aim = await page.evaluate(() => {
     const o = __helicity, w = o.walker;
-    w.x = 0; w.z = 1.5; w.yaw = Math.PI;
+    w.x = 0; w.z = 1.0; w.yaw = Math.PI;
     for (let pitch = -0.6; pitch <= 0.6; pitch += 0.02) {
       w.pitch = pitch;
       if (o.pick(gl.width / 2, gl.height / 2, gl.width, gl.height)?.id === 'lamp') return pitch;
@@ -133,7 +133,7 @@ try {
   await page.touchscreen.tap(...Object.values(await center('#hud-close')));
   check(await page.$eval('#touch-controls', el => getComputedStyle(el).display !== 'none'), 'closing the instrument restores the controls');
   await page.touchscreen.tap(...Object.values(await center('#touch-reset')));
-  check(await page.evaluate(() => __helicity.walker.x === 0.25 && __helicity.walker.z === 1.5 && !__helicity.walker.walking),
+  check(await page.evaluate(() => __helicity.walker.x === 0.25 && __helicity.walker.z === 1.0 && !__helicity.walker.walking),
     'RESET returns the player to spawn and stops movement');
 
   await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
