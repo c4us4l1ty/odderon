@@ -123,7 +123,14 @@ const measure = () => {
       // ones with a distance to walk, so they are the ones measured along it.
       if (h.id === "walls") {
         const onSide = Math.abs(p[0] - o.ROOM_LO[0]) < 1e-3 ? "L" : Math.abs(p[0] - o.ROOM_HI[0]) < 1e-3 ? "R" : null;
-        if (onSide) push(`wall${onSide}:${Math.min(5, Math.floor(p[2] - wallZ))}`, v);
+        // A direct sun patch is expected to be brighter away from the window. Measure the
+        // ambient gradient outside it, and retain the full wall separately for the cloth test.
+        push("walls", v);
+        if (onSide) {
+          const bin = Math.min(5, Math.floor(p[2] - wallZ));
+          push(`wall${onSide}:${bin}`, v);
+          if (!o.inSunPatch(p)) push(`ambient${onSide}:${bin}`, v);
+        }
       }
       else if (h.id === "ceiling") push("ceiling", v);
       else if (h.id === "floor") {
@@ -149,15 +156,16 @@ const measure = () => {
     const s = [...a].sort((x, y) => x - y);
     return +s[Math.floor(f * (s.length - 1))].toFixed(1);
   };
-  const out = { wall: {}, wallL: {}, wallR: {}, floorPeak: +floorPeak.toFixed(1) };
+  const out = { wallL: {}, wallR: {}, ambientL: {}, ambientR: {}, floorPeak: +floorPeak.toFixed(1) };
   for (const k in rows) {
     const s = stat(rows[k]);
     if (!s) continue;
     if (k.startsWith("wallL:")) out.wallL[+k.slice(6)] = s;
     else if (k.startsWith("wallR:")) out.wallR[+k.slice(6)] = s;
+    else if (k.startsWith("ambientL:")) out.ambientL[+k.slice(9)] = s;
+    else if (k.startsWith("ambientR:")) out.ambientR[+k.slice(9)] = s;
     else out[k] = s;
   }
-  out.wall = { ...out.wallL, ...out.wallR };
   // The darkest large surface, for the range clause: the room's range is what the *brightest thing in it* is
   // against what the dimmest large plane is, not against a single dark pixel.
   const largeKeys = ["floor", "ceiling", "walls"];
@@ -253,9 +261,11 @@ try {
   // THE SIDE WALL WITH THE LONGEST RUN is the one the camera can actually see fall away, and it is the one
   // this clause is about.
   const sideOf = (w) => Object.keys(w).map(Number).sort((a, b) => a - b).map((b) => ({ d: b, ...w[b] }));
-  const cands = [sideOf(open.wallL), sideOf(open.wallR)].sort((a, b) => b.length - a.length);
-  const series = cands[0];
-  const otherWall = cands[1];
+  const cands = ["L", "R"].map(side => ({ side, bins: sideOf(open[`ambient${side}`]) }))
+    .sort((a, b) => b.bins.length - a.bins.length);
+  const side = cands[0].side;
+  const series = cands[0].bins;
+  const otherWall = cands[1].bins;
   const near = series[0];
   const far = series[series.length - 1];
   const ratio = near && far ? near.mean / far.mean : 0;
@@ -300,7 +310,7 @@ try {
   // Close the cloth halfway and re-measure. The floor's patch shrinking is a picture change and every gate
   // since R3 can see it; what this asks is whether the WALL'S light moved too. A hand-placed bright quad on
   // the floor would leave the walls exactly where they were.
-  const beforeWalls = series.map((s) => s.mean);
+  const beforeWalls = sideOf(open[`wall${side}`]).map((s) => s.mean);
   await page.evaluate(async () => {
     const o = window.__helicity;
     o.setCurtain(0.55);
@@ -312,7 +322,7 @@ try {
   });
   await new Promise((r) => setTimeout(r, 250));
   const shut = await page.evaluate(measure);
-  const afterWalls = Object.keys(shut.wall).map(Number).sort((a, b) => a - b).map((b) => shut.wall[b].mean);
+  const afterWalls = sideOf(shut[`wall${side}`]).map((s) => s.mean);
   const wallDrop = beforeWalls.length && afterWalls.length
     ? +((beforeWalls[0] - afterWalls[0]) / beforeWalls[0]).toFixed(3)
     : 0;

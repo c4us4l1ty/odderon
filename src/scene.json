@@ -506,14 +506,14 @@
       "replayable": false
     },
     {
-      "id": "zabuton",
+      "id": "chair",
       "drawn_by": "shader:id-47",
       "state": [
         "position",
         "extent"
       ],
       "affordances": [],
-      "passive": "the zabuton at the low table, indigo gone soft with years of sitting, flat on the tatami where a body goes when it sits in this room; sitting is not in the interaction set, so it is passive for the same reason the chair was -- a cushion nobody can sit on is still the cushion the table is used with",
+      "passive": "A low floor chair with a cushion and timber back, placed on the room side of the table; sitting is not implemented.",
       "laws": [
         "graphics/analytical-surface"
       ],
@@ -580,6 +580,71 @@
       ],
       "affordances": [],
       "passive": "the red maple at the street's far end, late in its colour -- the one warm mass in the far field, where the photographs put it; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-tataki",
+      "drawn_by": "shader:id-55",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The ground-floor packed-earth floor is fixed architecture; it has no independent interaction or simulated state.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-noren",
+      "drawn_by": "shader:id-57",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop entrance curtain is currently fixed in place; cloth movement and a shop-opening interaction are not modelled.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-facade",
+      "drawn_by": "shader:id-58",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop facade and its doorway are fixed building surfaces, not a separately operated object.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-door-panel",
+      "drawn_by": "shader:id-60",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop door panel is depicted open and fixed in place; opening and closing it are not implemented.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-stairs",
+      "drawn_by": "shader:id-61",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The staircase is fixed architecture; navigation between floors is not yet implemented.",
       "laws": [
         "graphics/analytical-surface"
       ],

@@ -341,6 +341,7 @@ async function selftest() {
     "const PROTEGE_DEPTH_NAMES = ['verdict', 'parameter', 'margin', 'counterfactual'];",
     "const PROTEGE_NOTICE_NAMES = ['nothing', 'mismatched record', 'stale record', 'tampered record'];",
     "const PROTEGE_DISTRACTORS = [];",
+    extract(src, "surveyWriteStars"),
     extract(src, "surveyConeSearch"),
     extract(src, "surveyAdmits"),
     extract(src, "k_surveyHash"),

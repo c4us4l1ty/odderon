@@ -208,8 +208,8 @@ try {
     // to overshoot it. The old comment's pitch was a steep look down at the desk and cannot aim at a
     // panel at shoulder height.
     out.desk = (look(Math.PI + 1.45, -0.02, -0.35, 0.95) || { id: null }).id;
-    // A ray that leaves through the window and hits nothing must be null, never a surface behind the eye.
-    out.throughWindow = (look(Math.PI - 0.24, 0.06) || { id: null }).id;
+    // Retain the distance as well as the name: a named hit must actually be in front of the eye.
+    out.throughWindow = look(Math.PI - 0.24, 0.06);
     return out;
   });
 
@@ -225,14 +225,13 @@ try {
   // The one that matters: nothing behind the eye. The ceiling plane used to return t = -7.7 for a
   // downward ray, so the nearest hit under a floor-facing crosshair was a ceiling over the player's head.
   //
-  // "NOT AN INTERIOR SURFACE" IS THE ASSERTION, and since R5 the street is what is out there: a ray through the
-  // open window names the terrace or the road, which is correct and is the whole point of the rung. This line
-  // used to insist on null or 'outside-ground' and called a working street a pick behind the eye.
-  const OUTSIDE = ["outside-ground", "street-ground", "terrace", "terrace-roof", "street-poles", "street-wire"];
-  if (aims.throughWindow === null || OUTSIDE.includes(aims.throughWindow)) {
-    ok(`a ray leaving through the window names ${JSON.stringify(aims.throughWindow)}, not an interior surface`);
+  // Sky and the condenser mounted on the outside of the window wall are valid forward hits too.
+  const OUTSIDE = ["outside-ground", "street-ground", "terrace", "terrace-roof", "street-poles", "street-wire", "sky", "ac-condenser"];
+  const hit = aims.throughWindow;
+  if (hit === null || (OUTSIDE.includes(hit.id) && Number.isFinite(hit.t) && hit.t > 0)) {
+    ok(`a ray leaving through the window names ${JSON.stringify(hit?.id ?? null)} with positive distance`);
   } else {
-    fail(`a ray leaving through the window named ${JSON.stringify(aims.throughWindow)} -- a pick behind the eye`);
+    fail(`a ray leaving through the window returned ${JSON.stringify(hit)} instead of a forward exterior hit`);
   }
 
   // --- 4. the picker agrees with the shader about where the curtain is ---
@@ -352,6 +351,26 @@ try {
   });
   await dragPage.goto(baseUrl, { waitUntil: "networkidle0" });
   await new Promise((r) => setTimeout(r, 1600));
+  // The lock element may change before pointerlockchange is delivered, particularly when the
+  // renderer stalls. Locked client coordinates must not be mistaken for a fallback drag.
+  const pendingLockJump = await dragPage.evaluate(() => {
+    const cv = document.getElementById("gl"), w = window.__helicity.walker;
+    const before = { yaw: w.yaw, pitch: w.pitch };
+    const options = { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true };
+    cv.dispatchEvent(new PointerEvent("pointerdown", { ...options, clientX: 500, clientY: 350 }));
+    // A zero-delta warp can also precede the element becoming observable.
+    cv.dispatchEvent(new PointerEvent("pointermove", { ...options, clientX: 0, clientY: 0 }));
+    Object.defineProperty(document, "pointerLockElement", { configurable: true, value: cv });
+    try {
+      cv.dispatchEvent(new PointerEvent("pointermove", { ...options, clientX: 0, clientY: 0 }));
+      return Math.hypot(w.yaw - before.yaw, w.pitch - before.pitch);
+    } finally {
+      delete document.pointerLockElement;
+      cv.dispatchEvent(new PointerEvent("pointerup", { ...options, clientX: 500, clientY: 350 }));
+    }
+  });
+  if (pendingLockJump < 1e-9) ok("zero-delta warp and locked coordinates before pointerlockchange do not turn the head");
+  else fail(`pending pointer lock caused a ${pendingLockJump.toFixed(3)} rad jump`);
   const dragLook = await dragPage.evaluate(async () => {
     const o = window.__helicity, cv = document.getElementById("gl");
     const out = { locked: !!document.pointerLockElement };

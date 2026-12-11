@@ -48,6 +48,9 @@
     "check:anomaly": "node tools/check-anomaly.mjs",
     "check:survey": "node tools/check-survey.mjs",
     "check:walk": "node tools/check-walk.mjs",
+    "check:mobile": "node tools/check-mobile.mjs",
+    "check:performance": "node tools/check-performance.mjs",
+    "check:camera": "node tools/check-camera.mjs",
     "check:scene": "node tools/check-scene.mjs"
   },
   "devDependencies": {

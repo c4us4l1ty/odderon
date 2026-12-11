@@ -520,6 +520,21 @@ jobs:
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
         run: node tools/check-walk.mjs
+      - name: touch controls and mobile frame scheduling
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-mobile.mjs
+      - name: camera projection and picking
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-camera.mjs
+      - name: performance work-count gate
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-performance.mjs
       - name: reach gate
         # Law 9's first question, and the one no static check can ask: is every object the manifest places
         # in the room actually FINDABLE from inside it? Measured 2026-12-03: the AC condenser was 8.2 m
