@@ -1051,7 +1051,7 @@
         "surface"
       ],
       "affordances": [],
-      "passive": "The walls and landing enclose the ground-floor room.",
+      "passive": "The walls, ceiling and landing enclose the ground-floor room.",
       "laws": [
         "graphics/analytical-surface"
       ],

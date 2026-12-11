@@ -932,6 +932,9 @@ const GROUND_ROOM_BOXES = [
   { c: [-1.47, -2.105, 0.50], h: [0.04, 2.105, 2.42] },
   { c: [1.47, -2.105, 0.50], h: [0.04, 2.105, 2.42] },
   { c: [0, -2.105, 2.96], h: [1.43, 2.105, 0.04] },
+  // Ceiling beneath the upstairs floor, stopping at the stair opening.
+  { c: [0, -0.055, 0.14], h: [1.51, 0.045, 2.06] },
+  { c: [1.33, -0.055, 2.58], h: [0.18, 0.045, 0.38] },
 ];
 const glslNumber = n => Number(n).toFixed(4);
 const glslVec = v => `vec3(${v.map(glslNumber).join(',')})`;
@@ -1684,6 +1687,7 @@ void main() {
   // ---- the window: a HOLE in the far wall ----
   bool throughWindow = false;
   bool throughDoor = false;
+  bool outsideCamera = ro.y < uRoomLo.y && ro.z < uRoomLo.z;
   if (id == 2) {    vec3 wp = ro + rd * t;
     if (all(lessThan(abs(wp.xy - uWinC.xy), uWinHalf))) {
       throughWindow = true;
@@ -1822,7 +1826,9 @@ void main() {
   float tStreet = 1e9;
   int sid = 0;
   float roofFace = 0.0;   // 0 = none, 1 = front slope, 2+ = a gable end (units digit: which end, tens: which wing)
-  if (throughWindow || throughDoor) {
+  // The street's layout exists only when supplied by the kernel. Keep the
+  // upstairs window's original fallback; don't invent street props outside.
+  if (throughWindow || ((throughDoor || outsideCamera) && uStreetDim2.w > 0.5)) {
     // THE SECOND FLOOR. The world's datum (y = 0) is the room's floor, not the road; the road lies
     // uStoreyDrop metres below it. Every exterior height hangs off this one line so the street and the
     // sea end up in one world rather than two stacked pictures.
@@ -2025,6 +2031,12 @@ void main() {
   // whatever the street drew is the world; the yard is only for the page with no kernel at all.
   if (sid != 0 && id == 4) { id = 0; t = 1e9; }
   if (sid != 0 && tStreet <= t) { t = tStreet; id = sid; }
+  // Without the street kernel, the outside doorway still needs a ground plane
+  // at street height (the upstairs window's fallback yard is at a different height).
+  if ((throughDoor || outsideCamera) && uStreetDim2.w < 0.5) {
+    float fallback = iPlane(ro, rd, vec3(0.0, uRoomLo.y - uStoreyDrop, 0.0), vec3(0.0, 1.0, 0.0));
+    if (fallback > 0.0 && fallback < t && (ro + rd * fallback).z <= uRoomLo.z) { t = fallback; id = 4; }
+  }
 
   // Anything outside the room's x/z span is not the room. This is what keeps a plane infinite in one
   // direction from standing in for a wall: hit the floor, but past the right-hand wall, and it is the
@@ -2178,11 +2190,11 @@ void main() {
         for (int j = 0; j < 7; j++) {
           vec3 a = lo, b = hi;
           if (j == 0) a.z = hi.z - 0.08;                       // back
-          else if (j == 1) { b.z = lo.z + 0.08; a.x = -2.05; b.x = 0.70; }
+          else if (j == 1) { b.z = lo.z + 0.08; a.x = -1.43; b.x = 0.70; }
           else if (j == 2) a.y = hi.y - 0.08;                 // ceiling
           else if (j == 3) a.x = hi.x - 0.07;                 // far end
-          else if (j == 4) { b.z = lo.z + 0.08; b.x = -2.05; b.y = 0.0; }
-          else if (j == 5) { b.z = lo.z + 0.08; b.x = -2.05; a.y = 1.92; }
+          else if (j == 4) { b.z = lo.z + 0.08; b.x = -1.43; b.y = 0.0; }
+          else if (j == 5) { b.z = lo.z + 0.08; b.x = -1.43; a.y = 1.92; }
           else { b.z = lo.z + 0.08; a.x = 0.70; a.y = -2.29; }
           float hit = iBox(ro, rd, a, b);
           if (hit > 0.0 && hit < fp) { fp = hit; fid = 86; propNormal = boxNormal(ro + rd * hit, a, b); }
@@ -2201,13 +2213,13 @@ void main() {
         // A bounding test keeps the fifteen treads out of rays that cannot see the stairs.
         if (iBox(ro, rd, lo, hi) > 0.0) {
         // The last tread extends into a wider lower landing.
-        vec3 la = vec3(lo.x, -0.10, lo.z), lb = vec3(-2.05, 0.0, hi.z);
+        vec3 la = vec3(lo.x, -0.10, lo.z), lb = vec3(-1.43, 0.0, hi.z);
         float landing = iBox(ro, rd, la, lb);
         if (landing > 0.0 && landing < fp) { fp = landing; fid = 82; propNormal = boxNormal(ro + rd * landing, la, lb); }
         for (int j = 0; j < 15; j++) {
           float fi = float(j);
-          vec3 a = vec3(-2.05 + 0.20 * fi, lo.y, lo.z);
-          vec3 b = vec3(j == 14 ? hi.x : -2.05 + 0.20 * (fi + 1.0), -(fi + 1.0) * 4.21 / 15.0, hi.z);
+          vec3 a = vec3(-1.43 + (2.18 / 14.0) * fi, lo.y, lo.z);
+          vec3 b = vec3(j == 14 ? hi.x : -1.43 + (2.18 / 14.0) * (fi + 1.0), -(fi + 1.0) * 4.21 / 15.0, hi.z);
           float hit = iBox(ro, rd, a, b);
           if (hit > 0.0 && hit < fp) { fp = hit; fid = 82; propNormal = boxNormal(ro + rd * hit, a, b); }
         }
@@ -4264,6 +4276,10 @@ void main() {
   // floor actually receives. A box whose corners are a third as bright as its middles reads as a box with a
   // gradient across it; a room's corners are where the light runs out.
   float occ = mix(0.13, 1.0, pow(ocf, 0.42));
+  // The room-corner proxy above is measured against the bedroom's bounds;
+  // outside those bounds it incorrectly treats the entire stairwell as a corner.
+  // Keep the stairs dim, but let their surfaces receive indirect light.
+  if (id == 82 || id == 86) occ = max(occ, 0.40);
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
   // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
@@ -4619,7 +4635,7 @@ const PROP_TABLE = [
 // Beyond the room's left door: hall, toilet at the window end, and stair
 // landing at the cupboard end. Shared by renderer and picker like PROP_TABLE.
 const HALL_TABLE = [
-  { c: [-2.07, -0.055, -0.68], h: [0.64, 0.06, 2.92], id: 74 },
+  { c: [-2.07, -0.055, -0.375], h: [0.64, 0.06, 3.225], id: 74 },
   { c: [-2.07, 2.35, -0.35], h: [0.64, 0.05, 3.25], id: 75 },
   { c: [-2.73, 1.15, -0.35], h: [0.05, 1.15, 3.25], id: 76 },
   { c: [-1.39, 1.15, -2.65], h: [0.05, 1.15, 1.0], id: 77 },
@@ -4873,14 +4889,15 @@ function walkerBounds() {
 // Collision follows the rendered treads. The eye interpolates across the flight
 // rather than jumping a full riser at each edge; it stays above the tread surface.
 function walkerFloorY() {
+  if (walker.level === 'outside') return -STOREY_M;
   if (walker.level === 'ground') return -4.21;
-  if (walker.level !== 'stairs' || walker.x <= -2.05) return 0;
-  const step = Math.max(1, Math.min(15, Math.ceil((walker.x + 2.05) / 0.20)));
+  if (walker.level !== 'stairs' || walker.x <= -1.43) return 0;
+  const step = Math.max(1, Math.min(15, Math.ceil((walker.x + 1.43) / (2.18 / 14))));
   return -4.21 * step / 15;
 }
 function walkerEyeY() {
   if (walker.level !== 'stairs') return WALK_EYE_Y + walkerFloorY();
-  return WALK_EYE_Y - 4.21 * Math.max(0, Math.min(1, (walker.x + 2.05) / 2.80));
+  return WALK_EYE_Y - 4.21 * Math.max(0, Math.min(1, (walker.x + 1.43) / 2.18));
 }
 
 function clampWalker(oldX = walker.x, oldZ = walker.z) {
@@ -4890,17 +4907,36 @@ function clampWalker(oldX = walker.x, oldZ = walker.z) {
     walker.x = Math.max(-2.36, Math.min(1.08, walker.x));
     walker.z = Math.max(2.08, Math.min(2.82, walker.z));
     if (walker.z < 2.20) {
-      if (walker.x <= -2.05) { walker.level = 'upper'; return; }
+      if (walker.x <= -1.43) { walker.level = 'upper'; return; }
       if (walker.x >= 0.75) { walker.level = 'ground'; return; }
       walker.z = 2.24;
-    } else if (walker.x > -2.05 && walker.x < 0.75) {
+    } else if (walker.x > -1.43 && walker.x < 0.75) {
       walker.z = Math.max(2.24, walker.z);
+    }
+    return;
+  }
+  const doorLeft = -0.02, doorRight = 0.92;
+  const atShopDoor = x => x >= doorLeft && x <= doorRight;
+  if (walker.level === 'outside') {
+    walker.x = Math.max(-4.0, Math.min(4.0, walker.x));
+    // Keep the player's centre within the opening while they are next to the
+    // facade. Otherwise sideways motion can put the camera inside the jamb.
+    if (oldZ > -2.24 && atShopDoor(oldX)) walker.x = Math.max(doorLeft, Math.min(doorRight, walker.x));
+    walker.z = Math.max(-8.0, Math.min(-1.75, walker.z));
+    if (!atShopDoor(walker.x) || !atShopDoor(oldX)) walker.z = Math.min(-2.24, walker.z);
+    if (walker.z > -1.91) {
+      if (atShopDoor(walker.x) && atShopDoor(oldX)) { walker.level = 'ground'; return; }
+      walker.z = -1.91;
     }
     return;
   }
   if (walker.level === 'ground') {
     walker.x = Math.max(-1.09, Math.min(1.08, walker.x));
-    walker.z = Math.max(-1.57, Math.min(2.56, walker.z));
+    // Slide along the jamb instead of teleporting away from it when strafing.
+    if (oldZ < -1.57 && atShopDoor(oldX)) walker.x = Math.max(doorLeft, Math.min(doorRight, walker.x));
+    const mayLeave = atShopDoor(walker.x) && atShopDoor(oldX);
+    walker.z = Math.max(mayLeave ? -2.06 : -1.57, Math.min(2.56, walker.z));
+    if (walker.z < -1.91 && mayLeave) { walker.level = 'outside'; return; }
     if (walker.z > 2.20) {
       if (walker.x >= 0.75) { walker.level = 'stairs'; return; }
       walker.z = 2.20;
@@ -4923,7 +4959,7 @@ function clampWalker(oldX = walker.x, oldZ = walker.z) {
       else walker.z = Math.min(-2.42, walker.z);
     }
     if (walker.z > 2.20) {
-      if (walker.x <= -2.05) { walker.level = 'stairs'; return; }
+      if (walker.x <= -1.43) { walker.level = 'stairs'; return; }
       walker.z = 2.20;
     }
   } else {
@@ -12016,8 +12052,13 @@ function drawFrame(nowMs) {
 }
 
 let renderPending = false;
+let renderHandle = null;
+let renderWatchdog = null;
 let roomTickTimer = null;
 function renderLoop(nowMs) {
+  if (renderWatchdog !== null) clearTimeout(renderWatchdog);
+  renderWatchdog = null;
+  renderHandle = null;
   renderPending = false;
   // THE CLOCK IS READ HERE, ONCE PER DRAWN FRAME, AND NOWHERE ELSE THAT MATTERS.
   //
@@ -12123,7 +12164,16 @@ function requestFrame() {
   state.needsFrame = true;
   if (renderPending) return;
   renderPending = true;
-  requestAnimationFrame(renderLoop);
+  renderHandle = requestAnimationFrame(renderLoop);
+  // Some compositors can stall a requested RAF for seconds after becoming idle.
+  // One bounded fallback handles that case; it is cancelled by a normal frame,
+  // never runs continuously, and does not render a background tab.
+  renderWatchdog = setTimeout(() => {
+    renderWatchdog = null;
+    if (!renderPending || document.hidden) return;
+    cancelAnimationFrame(renderHandle);
+    renderLoop(performance.now());
+  }, 300);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -14030,6 +14080,20 @@ function pick(px, py, w, h) {
     if (Math.abs(hx - WINDOW_CENTRE[0]) < WINDOW_HALF[0] &&
         Math.abs(hy - WINDOW_CENTRE[1]) < WINDOW_HALF[1]) throughHole = true;
   }
+  // The open ground-floor doorway and the exterior view use the same street
+  // candidates as the upstairs window; the hanging noren is not a collider.
+  let throughShopDoor = false;
+  if (tGlass != null && tGlass > 0) {
+    const x = o[0] + d[0] * tGlass, y = o[1] + d[1] * tGlass;
+    throughShopDoor = x > -0.2 && x < 1.1 && y > -STOREY_M && y < -STOREY_M + 2.02;
+  }
+  const seeStreet = throughHole || throughShopDoor || walker.level === 'outside';
+  // The same window-wall plane extends down the front of the shop. A view
+  // from the stairs must hit that plaster instead of picking through it.
+  if (tGlass != null && tGlass > 0 && !throughShopDoor) {
+    const x = o[0] + d[0] * tGlass, y = o[1] + d[1] * tGlass;
+    if (x >= lo[0] && x <= hi[0] && y >= -STOREY_M && y < lo[1]) take(tGlass, 'walls');
+  }
   // The cloth, where it actually hangs. `throughHole` is still "this ray crosses the aperture rectangle",
   // which is the window-wall exception below; whether the CLOTH is in the way is a second, geometric
   // question that a boolean could answer only while the cloth had two positions.
@@ -14107,11 +14171,11 @@ function pick(px, py, w, h) {
       const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
       for (const [a, b] of [
         [[lo[0], lo[1], hi[2] - 0.08], hi],
-        [[-2.05, lo[1], lo[2]], [0.70, hi[1], lo[2] + 0.08]],
+        [[-1.43, lo[1], lo[2]], [0.70, hi[1], lo[2] + 0.08]],
         [[lo[0], hi[1] - 0.08, lo[2]], hi],
         [[hi[0] - 0.07, lo[1], lo[2]], hi],
-        [lo, [-2.05, 0, lo[2] + 0.08]],
-        [[lo[0], 1.92, lo[2]], [-2.05, hi[1], lo[2] + 0.08]],
+        [lo, [-1.43, 0, lo[2] + 0.08]],
+        [[lo[0], 1.92, lo[2]], [-1.43, hi[1], lo[2] + 0.08]],
         [[0.70, -2.29, lo[2]], [hi[0], hi[1], lo[2] + 0.08]],
       ]) take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'stairwell-wall');
     } else if (id === 85) {
@@ -14124,9 +14188,9 @@ function pick(px, py, w, h) {
     } else if (id === 82) {
       const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
       const box = (a, b) => take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), 'hall-stair');
-      box([lo[0], -0.10, lo[2]], [-2.05, 0, hi[2]]);
-      for (let j = 0; j < 15; j++) box([-2.05 + 0.20 * j, lo[1], lo[2]],
-        [j === 14 ? hi[0] : -2.05 + 0.20 * (j + 1), -(j + 1) * 4.21 / 15, hi[2]]);
+      box([lo[0], -0.10, lo[2]], [-1.43, 0, hi[2]]);
+      for (let j = 0; j < 15; j++) box([-1.43 + (2.18 / 14) * j, lo[1], lo[2]],
+        [j === 14 ? hi[0] : -1.43 + (2.18 / 14) * (j + 1), -(j + 1) * 4.21 / 15, hi[2]]);
     } else if (id === 47) {
       const lo = c.map((v, i) => v - h[i]), hi = c.map((v, i) => v + h[i]);
       const box = (a, b) => rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2));
@@ -14137,7 +14201,26 @@ function pick(px, py, w, h) {
 
   for (const { c, h } of OTHER_ROOM_BOXES) take(rayBox(o, d, c, h), 'other-room-shell');
   for (const { c, h } of GROUND_ROOM_BOXES) take(rayBox(o, d, c, h), 'ground-room-shell');
-  if (walker.level === 'ground') {
+  if (o[1] < ROOM_LO[1] || o[2] < ROOM_LO[2]) {
+    // Match the fixed open shopfront and hanging cloth, without making either a movement barrier.
+    const boxes = [
+      [[-0.19, -STOREY_M + 1.68, -1.905], [0.415, -STOREY_M + 2.02, -1.845], 'shop-noren'],
+      [[0.505, -STOREY_M + 1.68, -1.905], [1.09, -STOREY_M + 2.02, -1.845], 'shop-noren'],
+      [[-0.315, -STOREY_M, -1.900], [-0.215, -STOREY_M + 2.02, -1.800], 'shop-door-panel'],
+    ];
+    for (const [a, b, name] of boxes)
+      take(rayBox(o, d, a.map((v, i) => (v + b[i]) / 2), a.map((v, i) => (b[i] - v) / 2)), name);
+    const tf = rayBox(o, d, [0, (-STOREY_M + 2.62) / 2, -1.9875], [1.55, (STOREY_M + 2.62) / 2, 0.0725]);
+    if (tf != null) {
+      const q = o.map((v, i) => v + d[i] * tf);
+      const inDoor = q[0] > -0.2 && q[0] < 1.1 && q[1] > -STOREY_M && q[1] < -STOREY_M + 2.02;
+      const inWindow = Math.abs(q[0] - WINDOW_CENTRE[0]) < WINDOW_HALF[0] && Math.abs(q[1] - WINDOW_CENTRE[1]) < WINDOW_HALF[1];
+      if (!inDoor && !inWindow) take(tf, 'shop-facade');
+    }
+  }
+  // The shader draws the tataki from the stairwell and the shopfront as well
+  // as from inside the ground floor. The picker must not let rays through it.
+  if (o[1] < ROOM_LO[1] || o[2] < ROOM_LO[2]) {
     const floorT = rayPlaneY(o, d, -4.21);
     if (floorT != null) { const q = [o[0] + d[0] * floorT, o[2] + d[2] * floorT];
       if (q[0] >= -1.43 && q[0] <= 1.43 && q[1] >= -1.91 && q[1] <= 1.91) take(floorT, 'shop-tataki'); }
@@ -14153,7 +14236,7 @@ function pick(px, py, w, h) {
   // left through the aperture can reach it. Without this the window's whole content -- the terrace that fills
   // most of the opening, the road, the poles and the wire -- picked nothing at all, which is the exact defect
   // `check-reach` exists to catch: 0 of 10 000 sampled rays in the aperture returned any street id.
-  if (throughHole) {
+  if (seeStreet) {
     const st = streetUniforms();
     if (st.source === 'unavailable') {
       // NO MODULE, NO STREET -- and the picker must not name one either. With the kernel absent the shader
@@ -14161,7 +14244,7 @@ function pick(px, py, w, h) {
       // boxes (kerbNear/frontage at -1e9), so a hand aimed at the fallback frame was told it was looking at
       // "the road beyond the glass: the verge, the carriageway and the far pavement" -- a sentence about a
       // place the frame does not contain. The manifest's own name for what IS drawn (id 4) is this one.
-      const tYard = rayPlaneY(o, d, ROOM_LO[1]);
+      const tYard = rayPlaneY(o, d, (throughShopDoor || walker.level === 'outside') ? -STOREY_M : ROOM_LO[1]);
       if (tYard != null && tYard > 0) take(tYard, 'outside-ground');
     } else {
     // the terrace and its roof, as the shader draws them: two wings either side of the centre gap, on the
@@ -14247,9 +14330,8 @@ function pick(px, py, w, h) {
     const tgr = rayPlaneY(o, d, ROOM_LO[1] - STOREY_M);
     if (tgr != null && tgr > 0) {
       const q = [o[0] + d[0] * tgr, o[1] + d[1] * tgr, o[2] + d[2] * tgr];
-      if (q[2] <= st.frontage && q[2] > st.frontage - 55.0) take(tgr, 'street-ground');   // sid 16: kerb to coast
+      if (q[2] <= ROOM_LO[2] && q[2] > st.frontage - 55.0) take(tgr, 'street-ground'); // sid 16: wall to coast
       else if (q[2] < st.frontage - 55.0) take(tgr, 'sea');                              // sid 53: the bay
-      else take(tgr, 'outside-ground');                                                   // id 4: the near verge
     }
     }
   }
@@ -14306,7 +14388,7 @@ function pick(px, py, w, h) {
   // between the pole and the terrace. The room draws it as id 7 and the manifest names it, so the picker names
   // it too: if the ray went through the hole and hit nothing beyond, what it hit is the sky.
   if (!chosen) {
-    if (!throughHole) return null;
+    if (!seeStreet) return null;
     const tSky = 1e6;
     const point = [o[0] + d[0] * tSky, o[1] + d[1] * tSky, o[2] + d[2] * tSky];
     if (idByName && !idByName.has('sky')) return null;

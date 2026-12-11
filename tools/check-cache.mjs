@@ -142,7 +142,9 @@ check("unchanged again  -> blit only", r.shades === 0 && r.blits === 1, JSON.str
 r = await paths(() => turn('#exposures button[data-ev="1.6"]'), 8000, "exposure change");
 check("exposure change  -> full shade", r.shades === 1, JSON.stringify(r));
 
-r = await paths(() => page.setViewport({ width: 820, height: 520 }), 8000, "resize");
+// Chromium can defer dispatching the resize event itself while SwiftShader's
+// compositor is busy; this measures the resulting frame, not an 8 s latency SLA.
+r = await paths(() => page.setViewport({ width: 820, height: 520 }), 25000, "resize");
 check("resize           -> full shade", r.shades >= 1, JSON.stringify(r));
 
 const dims = await page.evaluate(() => ({
