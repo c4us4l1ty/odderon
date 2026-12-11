@@ -520,6 +520,21 @@ jobs:
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
         run: node tools/check-walk.mjs
+      - name: touch controls and mobile frame scheduling
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-mobile.mjs
+      - name: camera projection and picking
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-camera.mjs
+      - name: performance work-count gate
+        if: always()
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+        run: node tools/check-performance.mjs
       - name: reach gate
         # Law 9's first question, and the one no static check can ask: is every object the manifest places
         # in the room actually FINDABLE from inside it? Measured 2026-12-03: the AC condenser was 8.2 m
@@ -583,6 +598,11 @@ jobs:
       # it (the count stays even); asking Node to parse the script does.
       - name: the page's module script parses
         run: node tools/check-script-syntax.mjs
+      # I3: audio carries temporal resolution. This gate proves the page synthesizes its sound
+      # (no asset files), creates the AudioContext lazily on a gesture, never rides the frame
+      # path, and that every defined cue is called and every called cue defined.
+      - name: the ear exists, is event-driven, and plays only what exists
+        run: node tools/check-audio.mjs
       # EVERY SURFACE THE SHADER CAN ASSIGN HAS A SHADER BRANCH. The albedo ladder fell open once
       # already: id 7, the back wall, was assigned by the wall tests and painted by the ladder's final
       # `else` -- the orbiting body -- while the picker reported walls. Static on purpose, next to the

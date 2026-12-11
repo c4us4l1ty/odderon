@@ -17,7 +17,7 @@ of estimating. Nothing here is a forecast. Sizing language is used only for orde
 | --- | --- |
 | Rust kernel (`helicity-dmath`, `helicity-astro`, `helicity-dmath-wasm`) | ~20,700 lines of Rust, **no external dependencies**, `no_std` discipline on the math |
 | Tests | 766 `#[test]` sites by grep; docs cite **749 passing natively** (1.85.0 sandbox); `clippy -D warnings` and `cargo fmt --check` clean; native-vs-wasm32 golden hash armed (`0xde40c5c2bd62aadb`) |
-| Gates | **63 `tools/check-*.mjs`** plus 7 armed CI jobs (native test + golden hash, wasm32 build, kernel-policy lint, class-certification lint, shell claims, clippy, rustfmt) |
+| Gates | **64 `tools/check-*.mjs`** plus 7 armed CI jobs (check-audio added to `shell-claims`) (native test + golden hash, wasm32 build, kernel-policy lint, class-certification lint, shell claims, clippy, rustfmt) |
 | The world renderer | `web/index.html` (~13,970 lines): the Block 1 room — a kyo-ma machiya second floor, exterior street (kawara roofs, kōshi, cloths, spans, maple, bicycle, laundry rail, pots; PR #180, merged 2026-12-09), picking path, visor/curtain/lamp/fuse-box verbs, in-page thermal kernel read-outs, localStorage archive |
 | Orbit math | two-body + elements, J2 secular (ISS-class nodal regression reproduced), J2/J3/J4 through DP5(4), Lambert ~1e-9, Hohmann, Schwarzschild periapsis (Mercury 43.0″/c < 1%), UTC 1972–2026 + leap seconds (typed refusal past 2026-12-31), frame ladder at 4,000/8,000 ly, light-cone/light-time, thermal network |
 | Session era | Blocks 20–27 kernel-wired and gated (session, orbital mission, ghost run, protégé, survey/museum/mail, clipboard, ending, anomaly) |
@@ -47,7 +47,13 @@ runs, one of them on SwiftShader, timings meaningless there.
   performance — the exact inversion `IMPORTANT-1.md` forbids.
 - **LAW-4 materials: ZERO.** No tables, no failure criteria; the invention system cannot be
   *calculable* yet.
-- LAW-5 exists and runs in the room; 1-D cryo fill/chill loop (Block 2's failure mode) not built.
+- LAW-5 exists and runs in the room (the AC's thermal network). **The 1-D cryo network is also built**
+  (`crates/helicity-astro/src/cryo.rs`: ChillPlan → residual heat → flash fraction → cavitation; 901
+  lines, a pure function of the input log) and gated (`tools/check-pad.mjs`, 20 checks, static half
+  green; the wasm boundary re-runs in CI). What is missing for Block 2 is not the kernel — it is
+  **the stand itself**: the physical place the player fills, bleeds and chills, and the hand-on loop in
+  the page. The firing bench was deliberately stripped from the room, so today the failure exists only
+  as numbers behind a session button.
 - LAW-6 narrow band only; `atmosphere-1976` not acquired (telescope photometry and sky colour blocked).
 - Permanently refused (recorded in D12): frame-dragging, geodesic GR, enumerated reactions, quantum
   chemistry. Time systems refuse dates past the IERS horizon — an ops duty, not a one-time task.
@@ -72,9 +78,11 @@ The brief (bible §17) is *wake up, walk, close the curtain, watch the room cool
 fall, the sky through the window*. Measured state:
 
 - The room exists visually and thermally-coupled (breakers, bulb, curtain — measured).
-- "Wake up, walk" — walk exists; **no door, no schedule, no sleeping/waking ritual, no day cycle**;
-  no audio at all (**zero** `AudioContext` lines against `PERFORMANCE.md` I3 "audio carries temporal
-  resolution" — an entire pillar of the platform doctrine is unbuilt).
+- "Wake up, walk" — walk exists; **no door, no schedule, no sleeping/waking ritual, no day cycle**.
+- Audio: the ear now **exists** as of 2026-12-09 — a synthesized, event-driven `SFX` (eight cues, zero
+  asset files, lazily created AudioContext, never on the frame path, `check-audio.mjs` + one CI step);
+  still unbuilt: room tone, the AC's hum, failure sounds, designed audio content, and any human judgment
+  that it sounds good. I3 is *started*, not satisfied.
 - The apartment-as-spacecraft framing (bible §6.7) has no code.
 - **Never run on Reference A** (HD 520) — the machine the brief names. Reference B: R2-only evidence.
 - The mobile/touch story: untested; bible's own pre-mortem says if touch fails on a phone, mobile
@@ -137,9 +145,10 @@ honestly hold itself to is:
    frame claim the entire renderer doctrine stakes itself on.
 2. **`thermo-cea` acquisition + class referencing** (LAWS-3 prerequisite; also the last
    no-code-needed step before any chemistry claim).
-3. **Audio pillar** (violates I3 today — cheapest real gap: events exist, nothing plays).
-4. **Block 2 pad: the 1-D cryo fill/chill network** — the first "you can watch a rocket die of your
-   own checklist" loop, the game's reason to exist.
+3. ~~Audio pillar~~ **done 2026-12-09** (events drive synthesized cues; `check-audio.mjs`; headless proof: button presses log `buttonTick`).
+4. **The Block 2 stand, wired into the page** — the kernel for the failure exists (cryo.rs,
+   check-pad green); the missing rung is the physical stand the player acts on by hand, where
+   "you can watch a rocket die of your own checklist" happens as play, not as a panel readout.
 5. **D7 debt sweep**: move verbs off buttons onto the picking path block-by-block (starting with the
    session verbs), one gate per block.
 6. **The first star field** — Tier-0 backend before any data ships: `ir-stars-2mass` / `optical-stars-tycho2-adc` (both
@@ -155,7 +164,7 @@ The bible's own pre-mortem lists *"this is a decade of work"* as a fatal risk an
 the block ladder and per-block kill criteria — which is the only honest answer available. This
 document will not invent person-months. It will say: **what exists is a strong, gate-covered kernel
 and one room. What is missing is the universe it was written for, the chemistry that makes invention
-calculable, the audio, the second player, and the organisation.** The branch ladder remains the
+calculable, the designed audio, the second player, and the organisation.** The branch ladder remains the
 route; nothing here should be read as "near done", and nothing here should be read as "impossible."
 
 ## 6. Maintenance of this file

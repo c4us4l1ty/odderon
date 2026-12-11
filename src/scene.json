@@ -118,6 +118,19 @@
       "replayable": false
     },
     {
+      "id": "sea",
+      "drawn_by": "shader:id-53",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "the water at the bottom of the sightline from the 2F machiya: a depth cue and the direction of the company. It is not a place the player can stand, and no verb reaches it yet -- walking onto a beach is a later block",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
       "id": "terrace",
       "drawn_by": "shader:id-17",
       "state": [
@@ -500,7 +513,21 @@
         "extent"
       ],
       "affordances": [],
-      "passive": "the chair at the low table, pulled out on the room side the way somebody left it; sitting is not in the interaction set, so it is passive for the same reason the stool is -- a chair nobody can sit in is still the chair the table is used with",
+      "passive": "A low floor chair with a cushion and timber back, placed on the room side of the table; sitting is not implemented.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "tansu",
+      "drawn_by": "shader:id-54",
+      "state": [
+        "position",
+        "extent"
+      ],
+      "affordances": [],
+      "passive": "the tansu against the right wall: chestnut drawers, iron-strapped corners, round pulls -- the storage a machiya's second floor actually ran on; what is inside it is the household's and not this game's to open, so it is passive by design and not for want of verbs",
       "laws": [
         "graphics/analytical-surface"
       ],
@@ -553,6 +580,71 @@
       ],
       "affordances": [],
       "passive": "the red maple at the street's far end, late in its colour -- the one warm mass in the far field, where the photographs put it; no verb, no state, passive by the same rule as the futon",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-tataki",
+      "drawn_by": "shader:id-55",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The ground-floor packed-earth floor is fixed architecture; it has no independent interaction or simulated state.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-noren",
+      "drawn_by": "shader:id-57",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop entrance curtain is currently fixed in place; cloth movement and a shop-opening interaction are not modelled.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-facade",
+      "drawn_by": "shader:id-58",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop facade and its doorway are fixed building surfaces, not a separately operated object.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-door-panel",
+      "drawn_by": "shader:id-60",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The shop door panel is depicted open and fixed in place; opening and closing it are not implemented.",
+      "laws": [
+        "graphics/analytical-surface"
+      ],
+      "replayable": false
+    },
+    {
+      "id": "shop-stairs",
+      "drawn_by": "shader:id-61",
+      "state": [
+        "surface"
+      ],
+      "affordances": [],
+      "passive": "The staircase is fixed architecture; navigation between floors is not yet implemented.",
       "laws": [
         "graphics/analytical-surface"
       ],

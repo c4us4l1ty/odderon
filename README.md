@@ -36,6 +36,17 @@ the game is still a DOM button. That debt is recorded as **D7** in
 **Start here: [`docs/README.md`](docs/README.md)** — the documentation index, in reading order, with an
 authority table for which document decides what.
 
+## Playing on a phone
+
+Use the arrow pad to walk, and drag the scene with another finger to look around. Tap an object
+or aim at it and press **USE** to interact. **RESET** returns you to the starting position.
+The **instrument** tab opens the settings and game
+consoles; its close button stays at the top while you scroll.
+
+Touch-primary devices start at 0.5× render scale to reduce rendering work. If the scene is still slow, the instrument also offers a 0.35× scale and a simple-detail setting; both trade visual detail for less GPU work. The legacy shadow-taps setting does not affect the current scene shader.
+You can raise or lower the scale and shadow quality in the instrument. Actual performance depends
+on the device. Run `npm run check:mobile` for the automated touch and scheduling checks.
+
 ## The argument in four lines
 
 ```
