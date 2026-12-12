@@ -128,7 +128,7 @@ function compactText(r){
   const series=(r.staticSeries || []).filter(x=>Number.isFinite(x.meanAbsolute8bit));
   if(series.length)lines.push(`Stationary repeat: ${series.length} adjacent comparisons · largest mean RGB difference ${number(Math.max(...series.map(x=>x.meanAbsolute8bit)),4)}/255 · max channel ${Math.max(...series.map(x=>x.max8bit || 0))}/255`);
   if(r.error)lines.push(`Error: ${r.error}`);
-  lines.push('Pixel differences are not perceptual quality or motion-shimmer scores. Neither experiment is a complete region renderer.');
+  lines.push('Pixel differences are not perceptual quality or motion-shimmer scores. No tested experiment is a complete region renderer.');
   return lines.join('\n');
 }
 function showReport(){
