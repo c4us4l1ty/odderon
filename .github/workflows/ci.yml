@@ -391,6 +391,14 @@ jobs:
         run: node tools/check-room-benchmark.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      - name: floor regions agree with the real renderer
+        run: node tools/check-floor-regions.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+      - name: floor-region benchmark report
+        run: node tools/check-room-benchmark.mjs --floor
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - name: experimental window lighting agrees with the real renderer
         run: node tools/check-radiance-window.mjs
         env:

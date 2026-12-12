@@ -1,6 +1,6 @@
 # Radiance topology: falsifiable first experiment
 
-**Status: CPU proof of concept plus a limited opt-in game integration; no performance claim.**
+**Status: CPU proof of concept plus two limited opt-in game experiments; no performance claim.**
 
 The question is whether compiling stable image structure can remove expensive
 visibility and lighting work, rather than merely make a per-pixel shader more
@@ -47,6 +47,59 @@ SwiftShader captures, no channel differed by more than 1/255. It also tests the
 diagnostic, curtain response and invalidation. This is a narrow equivalence
 check on one software renderer, not a perceptual-quality or device-speed test.
 The 30-view CPU tests below exercise a different, simplified proxy.
+
+## Actual floor-region experiment
+
+The separate **try floor regions** control (or `?floorregions=1`) partitions the
+actual upper-room floor, using the same room and window bounds, sun and camera
+as the game. The standard renderer remains the default. These controls are
+independent of the earlier experimental window path; turn that one off for an
+isolated comparison. **Show floor regions** is false-colour: blue is a region
+proved outside the conservative window penumbra; orange is a candidate region
+requiring the full window/cloth/blind calculation, not necessarily a lit area.
+The banner returns to the normal view.
+
+The CPU clips the floor into convex polygons along conservative projected
+window boundaries. Camera and curtain changes reuse this partition; a change in
+sun recompiles it. Polygons slightly overlap to prevent cracks; candidate
+polygons expand further and draw last, so a potentially lit pixel receives the
+complete window calculation. The pass clears its target, preventing old cached
+pixels from hiding missed coverage. Invalid optical inputs, or a camera below
+the floor, fall back to the ordinary renderer.
+
+The full-screen pass still traces scene visibility but defers shading visible
+upper-floor hits. The GPU then rasterizes the real floor polygons, retracing
+visibility for each covered fragment to preserve furniture and other occluders.
+For a blue polygon the shader sets the direct window beam to zero instead of
+calling the aperture calculation. Candidate polygons still use the full existing
+lighting, material and shadow calculations. This eliminates a particular
+calculation for those floor fragments at the *shader* level, but does not prove
+fewer GPU instructions or faster frames: the clear, CPU compilation, uploads,
+extra draws, overdraw and repeated visibility can outweigh it, and GPU SIMD
+execution matters. It is not a whole-scene region renderer, higher-quality art,
+antialiasing, or a DLSS comparison.
+
+`npm run check:floor-regions` checks the real shader against the standard path
+at twelve camera poses and six additional floor, wall, grazing, downstairs and
+stairs poses. It also checks the CPU partition on sampled optical conditions,
+invalid-input fallback, camera/curtain reuse, sun invalidation and diagnostic
+exit. One local 400×250 SwiftShader run produced 0/255 maximum channel
+difference in those sampled views. In one diagnostic pose, the output contained
+16,100 blue and 1,515 orange pixels; these are visible colour-coded pixels, not
+GPU instruction counts or all fragment invocations. The results do not cover
+all cameras or hardware and are not a performance or perceptual-quality result.
+
+In the room benchmark, choose **Floor regions** in the Experiment menu to
+compare standard A / floor-region / standard B using the same scripted poses.
+Choose **Compiled window lighting** for the previous experiment; the selected
+path is recorded in the report, including compact exports. The floor report also
+records per-frame draw calls, region triangles and uploaded vertex bytes; those
+are not GPU instruction counts or a count of executed fragments. GPU queries, when
+available, bracket the full shade including region draws, but not presentation
+or blit; buffer uploads and scheduling gaps may contribute. CPU submission
+includes CPU-side preparation, but is not GPU completion. Old full reports
+remain loadable. Run both experiments separately if you want to compare their
+reports; this is not a simultaneous three-way quality-controlled benchmark.
 
 ## The subproblem
 
@@ -174,9 +227,9 @@ frame. Playback is a preview, not measured FPS.
 
 The report separates a repeated standard baseline from the experimental window
 path, records per-step CPU submission/wait timings, and uses non-blocking GPU
-queries around the real full-shade draw when available. It records sample
+queries around the real full-shade work when available. It records sample
 counts and rejects disjoint queries; GPU time is unavailable if the browser
-cannot supply it. GPU draw time excludes CPU work, blit and presentation.
+cannot supply it. GPU query time excludes blit and presentation; queued buffer uploads and scheduling gaps may contribute.
 Observed submission intervals include browser scheduling and do not measure
 presented FPS. Image readback happens in a separate pass. The report includes a
 stationary sequence of repeated-image differences and paired raw pixel differences, not a
@@ -188,8 +241,8 @@ allocations and may include browser-reported JS heap; neither is total GPU or
 system memory use. Close or rotate the tab during the run and it aborts rather
 than reporting incomparable timings.
 
-The experimental path still tests only one compiled window projection, not the
-full region-based floor renderer, and the standard/experimental images should
-look almost identical. **This benchmark does not claim a visual upgrade, a
+Both experimental paths are partial implementations rather than a complete
+region renderer, and the standard/experimental images are intended to look
+almost identical. **This benchmark does not claim a visual upgrade, a
 DLSS comparison, or a GPU speedup.** `?quick=1` is only for automated smoke tests
 and is not a valid target-hardware measurement.

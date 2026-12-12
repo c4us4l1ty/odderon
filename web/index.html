@@ -214,19 +214,19 @@
 
   /* Diagnostic views must identify themselves and offer an exit on the glass.
      Ordinary play has no banner; the instrument already contains the same exit. */
-  #rtr-banner[hidden], #hud:not(.hidden) ~ #rtr-banner { display: none; }
-  #rtr-banner {
+  #rtr-banner[hidden], #hud:not(.hidden) ~ #rtr-banner, #floor-banner[hidden], #hud:not(.hidden) ~ #floor-banner { display: none; }
+  #rtr-banner, #floor-banner {
     position: fixed; z-index: 42; top: max(10px, env(safe-area-inset-top)); left: 50%;
     transform: translateX(-50%); width: min(540px, calc(100vw - 24px)); box-sizing: border-box;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 8px 10px; color: #f3eee4; background: rgba(18, 22, 28, .94);
     border: 1px solid #a88942; border-radius: 7px; font: 12px/1.35 system-ui, sans-serif;
   }
-  #rtr-banner button {
+  #rtr-banner button, #floor-banner button {
     flex: none; min-height: 40px; padding: 6px 10px; cursor: pointer; color: #15191c;
     background: #f0ce83; border: 0; border-radius: 5px; font: 600 12px/1.2 system-ui, sans-serif;
   }
-  @media (max-width: 440px) { #rtr-banner { font-size: 11px; } }
+  @media (max-width: 440px) { #rtr-banner, #floor-banner { font-size: 11px; } }
 
   /* Touch controls are separate from the scene and the instrument. They do not schedule frames. */
   #game-message { position: fixed; z-index: 36; left: 50%; bottom: 24px; transform: translateX(-50%);
@@ -389,6 +389,9 @@
   <div class="row"><span>radiance window experiment</span><span id="m-rtr">off</span></div>
   <div class="scales"><button id="rtr-toggle" aria-pressed="false">try experimental window lighting</button><button id="rtr-debug" aria-pressed="false" disabled>show light regions</button></div>
   <div class="muted">Experimental equivalent lighting, not a graphics-quality or speed claim. The diagnostic shows window transmission, not object shadows.</div>
+  <div class="row"><span>floor-region prototype</span><span id="m-floor">off</span></div>
+  <div class="scales"><button id="floor-toggle" aria-pressed="false">try floor regions</button><button id="floor-debug" aria-pressed="false" disabled>show floor regions</button></div>
+  <div class="muted">Experimental same-image floor rendering; extra draws and visibility work may cost more. Blue = guaranteed no window beam; orange = full beam calculation, not necessarily lit.</div>
   <div class="row"><span>detail</span><span id="m-simple">full</span></div>
   <div class="scales" id="simple">
     <button data-simple="0" class="on">full</button>
@@ -851,6 +854,10 @@
   <span><strong>Diagnostic view</strong> · Orange shows window light; blue shows no window light. Press Esc to release the mouse.</span>
   <button id="rtr-exit" type="button">Return to normal view</button>
 </aside>
+<aside id="floor-banner" hidden aria-label="Floor region diagnostic">
+  <span><strong>Floor-region diagnostic</strong> · Blue: no window beam. Orange: requires the full lighting test. Press Esc to release the mouse.</span>
+  <button id="floor-exit" type="button">Return to normal view</button>
+</aside>
 <div id="game-message" role="status" aria-live="polite"></div>
 <div id="futon-carry" hidden>Carrying futon · point at clear tatami to place it</div>
 <div id="touch-controls" aria-label="Touch game controls">
@@ -876,6 +883,7 @@
      for about 200 ms. This one sits over the canvas and clears itself on the first key press. -->
 
 <script type="module">
+import { compileFloorRegions, floorRegionTriangles } from "./floor-regions.mjs";
 // =============================================================================================
 // Helicity — Block 1 rendering instrument
 // =============================================================================================
@@ -932,9 +940,24 @@ const sunDir = [
 // GLSL
 // ---------------------------------------------------------------------------------------------
 const VERT = `#version 300 es
-// A single full-screen triangle, generated from gl_VertexID. No vertex buffer, no attribute state,
-// no VAO switching — one draw call per frame, three vertices, zero bytes read.
+precision highp float;
+uniform highp int uFloorPass;
+uniform vec3 uEye;
+uniform float uYaw, uPitch;
+uniform vec2 uRes;
+layout(location=0) in vec3 aFloorVertex;
+// Normally a full-screen triangle from gl_VertexID; the opt-in floor experiment
+// additionally draws projected world-space polygons using a vertex buffer.
 void main() {
+  if (uFloorPass >= 2) {
+    vec3 fw = vec3(sin(uYaw)*cos(uPitch), sin(uPitch), cos(uYaw)*cos(uPitch));
+    vec3 rf = normalize(cross(vec3(0.0,1.0,0.0), fw));
+    vec3 cu = normalize(cross(fw, rf));
+    vec3 d = aFloorVertex - uEye;
+    float w = dot(d, fw);
+    gl_Position = vec4(dot(d,rf) / (0.82*uRes.x/uRes.y), dot(d,cu)/0.82, 0.0, w);
+    return;
+  }
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
@@ -980,6 +1003,8 @@ uniform vec2  uRes;         // render-target size in pixels
 uniform float uTime;        // seconds; drives only declared-moving surfaces
 uniform vec3  uSunDir;
 uniform float uSunHalfAngle;
+uniform highp int uFloorPass; // 0 ordinary, 1 defer floor, 2 dark region, 3 candidate region
+uniform int uFloorDebug;
 uniform int uRadianceWindow; // opt-in: compile the upper window projection on the CPU
 uniform int uRadianceDebug;  // opt-in false-colour window-transmission diagnostic
 uniform vec4 uRadianceRay;  // dx/dz, dy/dz, 1/dz, tan(solar half-angle)
@@ -2301,6 +2326,15 @@ void main() {
   if (t >= 1e9) id = 0;
 
   vec3 p = ro + rd * t;
+  // The full-screen pass resolves visibility as before but defers visible upper
+  // floor shading to the projected polygons. Region fragments trace visibility
+  // again, so props and all other scene geometry remain authoritative.
+  bool upperFloor = id == 1 && rd.y < 0.0;
+  if ((uFloorPass == 1 && upperFloor) || (uFloorPass >= 2 && !upperFloor)) discard;
+  if (uFloorPass >= 2 && uFloorDebug == 1) {
+    outColor = uFloorPass == 2 ? vec4(0.0, 20.0/255.0, 245.0/255.0, 1.0) : vec4(1.0, 96.0/255.0, 0.0, 1.0);
+    return;
+  }
 
   if (id == 0) {
     // THE SKY, and it is the emotional centre of this frame: through a 2.3 x 1.44 m opening it is all a
@@ -4108,7 +4142,7 @@ void main() {
     vec3 doorHi = vec3( 1.1, roadY2 + 2.02, uRoomLo.z);
     beamSun = doorSun;
   }
-  float beam = (!inShop && uRadianceWindow == 1)
+  float beam = uFloorPass == 2 ? 0.0 : (!inShop && uRadianceWindow == 1)
     ? radianceWindowVis(p) * dayLight
     : apertureVis(p, beamSun, inShop ? vec3(-0.2, roadY2, uRoomLo.z) : wLo,
                               inShop ? vec3( 1.1, roadY2 + 2.02, uRoomLo.z) : wHi, uRoomLo.z) * dayLight;
@@ -4812,6 +4846,8 @@ const U = {
   time: gl.getUniformLocation(prog, 'uTime'),
   sunDir: gl.getUniformLocation(prog, 'uSunDir'),
   sunHalfAngle: gl.getUniformLocation(prog, 'uSunHalfAngle'),
+  floorPass: gl.getUniformLocation(prog, 'uFloorPass'),
+  floorDebug: gl.getUniformLocation(prog, 'uFloorDebug'),
   radianceWindow: gl.getUniformLocation(prog, 'uRadianceWindow'),
   radianceDebug: gl.getUniformLocation(prog, 'uRadianceDebug'),
   radianceRay: gl.getUniformLocation(prog, 'uRadianceRay'),
@@ -11518,6 +11554,87 @@ const cache = {
   blits: 0,
 };
 
+// Separate, deliberately experimental GPU floor-region path. It adds draw calls
+// and repeats intersection work; neither its polygon count nor dark area is a
+// hardware speed measurement. The default renderer remains unchanged in purpose.
+const floorRegions = {
+  enabled: new URLSearchParams(location.search).get('floorregions') === '1',
+  debug: false, key: '', regions: null, compilations: 0, draws: 0, buffer: null, lastFrame: null,
+};
+function paintFloorControls() {
+  $('floor-toggle').setAttribute('aria-pressed', String(floorRegions.enabled));
+  $('floor-toggle').textContent = floorRegions.enabled ? 'use standard floor' : 'try floor regions';
+  $('floor-debug').disabled = !floorRegions.enabled;
+  $('floor-debug').setAttribute('aria-pressed', String(floorRegions.debug));
+  $('floor-debug').textContent = floorRegions.debug ? 'hide floor regions' : 'show floor regions';
+  $('m-floor').textContent = floorRegions.enabled ? (floorRegions.debug ? 'diagnostic' : 'on · experimental') : 'off';
+  $('floor-banner').hidden = !floorRegions.debug;
+}
+function setFloorRegions(enabled) {
+  floorRegions.enabled = !!enabled;
+  if (!floorRegions.enabled) floorRegions.debug = false;
+  paintFloorControls();
+  cache.valid = false;
+  requestFrame();
+}
+function setFloorDebug(enabled) {
+  floorRegions.debug = floorRegions.enabled && !!enabled;
+  if (floorRegions.debug && radianceWindow.debug) setRadianceDebug(false);
+  paintFloorControls();
+  cache.valid = false;
+  requestFrame();
+}
+$('floor-toggle').addEventListener('click', () => setFloorRegions(!floorRegions.enabled));
+$('floor-debug').addEventListener('click', () => setFloorDebug(!floorRegions.debug));
+$('floor-exit').addEventListener('click', () => setFloorDebug(false));
+paintFloorControls();
+function getFloorRegions(sun) {
+  const key = [...ROOM_LO, ...ROOM_HI, ...WINDOW_CENTRE, ...WINDOW_HALF, ...sun, SUN_HALF_ANGLE].join(',');
+  if (key !== floorRegions.key) {
+    floorRegions.key = key;
+    floorRegions.regions = compileFloorRegions({roomLo:ROOM_LO, roomHi:ROOM_HI,
+      winC:WINDOW_CENTRE, winHalf:WINDOW_HALF, sun, sunHalfAngle:SUN_HALF_ANGLE});
+    if (floorRegions.regions) for (const r of floorRegions.regions) r.vertices = floorRegionTriangles(r, ROOM_LO[1]);
+    floorRegions.compilations++;
+  }
+  return floorRegions.regions;
+}
+function drawFloorRegionFrame(sun) {
+  const regions = floorRegions.enabled && walkerEyeY() > ROOM_LO[1] + 0.001 ? getFloorRegions(sun) : null;
+  if (!regions || !regions.length) {
+    floorRegions.lastFrame = null;
+    gl.uniform1i(U.floorPass, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return;
+  }
+  // Clear because the first pass discards visible floor; relying on the old
+  // cached pixels would conceal raster cracks and leave stale images in motion.
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform1i(U.floorDebug, floorRegions.debug ? 1 : 0);
+  gl.uniform1i(U.floorPass, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (!floorRegions.buffer) floorRegions.buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, floorRegions.buffer);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const work = {drawCalls:1, darkRegions:0, candidateRegions:0, triangles:0, uploadedBytes:0, compilations:floorRegions.compilations};
+  for (const region of regions) {
+    const triangles = region.vertices;
+    if (!triangles.length) continue;
+    gl.bufferData(gl.ARRAY_BUFFER, triangles, gl.DYNAMIC_DRAW);
+    gl.uniform1i(U.floorPass, region.kind === 'dark' ? 2 : 3);
+    gl.drawArrays(gl.TRIANGLES, 0, triangles.length / 3);
+    work.drawCalls++; work.triangles += triangles.length / 9; work.uploadedBytes += triangles.byteLength;
+    if (region.kind === 'dark') work.darkRegions++; else work.candidateRegions++;
+    floorRegions.draws++;
+  }
+  floorRegions.lastFrame = work;
+  gl.disableVertexAttribArray(0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.uniform1i(U.floorPass, 0);
+}
+
 // This is a tiny, opt-in partial evaluator for one real optical dependency,
 // not a screen-space region graph. Camera and curtain do not change this ray
 // transform; a new solar direction does. Curtain position is still uploaded by
@@ -11562,6 +11679,7 @@ function setRadianceWindow(enabled) {
 }
 function setRadianceDebug(enabled) {
   radianceWindow.debug = radianceWindow.enabled && !!enabled;
+  if (radianceWindow.debug && floorRegions.debug) setFloorDebug(false);
   paintRadianceControls();
   cache.valid = false;
   requestFrame();
@@ -12067,7 +12185,7 @@ function drawFrame(nowMs) {
 
     const roomBenchmarkQuery = beginRoomBenchmarkGpu();
     beginGpuTimer();
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drawFloorRegionFrame(sun);
     endGpuTimer();
     endRoomBenchmarkGpu(roomBenchmarkQuery);
 
@@ -15855,6 +15973,7 @@ window.__helicity = {
   }),
   U, prog,                                   // so a check can ask what the GPU was actually told
   radianceWindow, setRadianceWindow, setRadianceDebug, compileRadianceWindow,
+  floorRegions, setFloorRegions, setFloorDebug, getFloorRegions,
   roomBenchmarkGpu, startRoomBenchmarkGpu, pollRoomBenchmarkGpu, stopRoomBenchmarkGpu,
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
