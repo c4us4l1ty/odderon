@@ -64,6 +64,23 @@ try {
    await page.click('#download-pair');
    let png=null;for(let i=0;i<100;i++){try{png=await readFile(join(dir,`helicity-walk-${r.references[0].index}-comparison.png`));break;}catch{await new Promise(r=>setTimeout(r,100));}}
    check(!!png && png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && png.readUInt32BE(16)===r.references[0].width*3,'matching frame exports all three images as PNG');
+   if(png){
+     const integrity=await page.evaluate(async encoded=>{
+       const r=__roomBenchmark.result,ref=r.references.find(x=>x.phase==='walk'&&x.png),i=ref.index;
+       const a=r.captures.find(x=>x.phase==='walk'&&x.mode==='standard'&&x.index===i);
+       const b=r.captures.find(x=>x.phase==='walk'&&x.mode==='experimental'&&x.index===i);
+       const get=async src=>{const im=new Image();im.src=src;await im.decode();const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(im,0,0);return ctx;};
+       const [pair,ac,bc,rc]=await Promise.all([get('data:image/png;base64,'+encoded),get(a.png),get(b.png),get(ref.png)]);
+       const w=a.width,h=a.height,bytes=ctx=>ctx.getImageData(0,0,w,h).data;
+       const diff=(a,b)=>{let sum=0,max=0,over=0,n=0;for(let j=0;j<a.length;j++){if(j%4===3)continue;const d=Math.abs(a[j]-b[j]);sum+=d;max=Math.max(max,d);over+=Number(d>1);n++;}return {mean:sum/n,max,over,n};};
+       const ap=bytes(ac),bp=bytes(bc),rp=bytes(rc);
+       const panels=[ap,bp,rp].map((p,j)=>diff(p,pair.getImageData(j*w,36,w,h).data));
+       const comparison=diff(ap,bp),reported=r.imageComparisons.find(x=>x.phase==='walk'&&x.index===i);
+       return {panels,comparison,reported};
+     },png.toString('base64'));
+     check(integrity.panels.every(x=>x.max===0),'exported three-panel PNG matches the captured PNG pixels exactly');
+     check(integrity.comparison.max===integrity.reported.max8bit && integrity.comparison.over===integrity.reported.channelsOverOne && Math.abs(integrity.comparison.mean-integrity.reported.meanAbsolute8bit)<1e-10,'decoded original PNG comparison matches benchmark pixel metrics');
+   }
    const recent=join(dir,'recent-report.json');await writeFile(recent,content);
    const recentInput=await page.$('#load-report');await recentInput.uploadFile(recent);
    await page.waitForFunction(()=>document.querySelector('#progress').textContent.includes('Existing report loaded'),{timeout:30000});

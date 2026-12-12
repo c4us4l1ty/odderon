@@ -197,6 +197,98 @@ fixed solely by changing the unit of computation. A credible result also needs
 better art direction, geometry, measured/calibrated appearance, soft lighting
 and stable sub-pixel detail. A flat proxy matching itself is not that result.
 
+## Art direction: a high-end look without a bigger codebase
+
+The target is the perceived quality of games like *Ghost of Yōtei*, reached
+procedurally. Two clarifications first. DLSS 5 (NVIDIA, 2026) is a neural
+rendering filter that *generates* photoreal lighting and material detail on
+top of an already-rendered frame; it enhances existing content, creates no
+art, is RTX 50-only, and *Ghost of Yōtei* does not use it (PS5: PSSR upscaling
+plus ray-traced GI). What makes *Yōtei* look expensive is not a filter: it is
+art-direction discipline (a "living painting" — bold colour, dramatic light,
+a deliberately limited palette, denoising), density produced by GPU
+instancing and procedural-assisted authoring rather than hand-placed assets,
+volumetric atmosphere, and constant motion. None of those require a larger
+codebase, because content is *generated from parameters* instead of written
+as code. The transferable strategy, in order of visual payoff:
+
+1. **Art-direction discipline.** A limited palette and dramatic light are
+   choices, not code. Restraint reads as expensive.
+2. **A few parametric generators, not per-object code.** One building
+   generator, one vegetation generator, one prop generator — each a few
+   hundred lines, each producing endless variety from a seed. New content is
+   new parameters, not new functions.
+3. **Procedural materials instead of textures.** Value noise plus palette
+   plus masks generates wood grain, tatami weave, plaster and fabric at
+   runtime. No texture assets, no per-object texture code.
+4. **Detail in shaders, not meshes.** Procedural normal perturbation and
+   roughness variation add surface richness without a single extra vertex —
+   where code-drawn games beat asset-based ones.
+5. **Lighting as the multiplier.** Soft penumbra, bounce, ambient occlusion
+   and fog are small shader code and the biggest visual lever. DLSS 5's
+   entire existence proves the point: NVIDIA built an AI to fake what good
+   lighting does.
+6. **A small post chain.** Tone mapping, colour grade, grain, vignette — a
+   few dozen lines that turn a flat render cinematic.
+7. **Cheap life.** Dust, drifting particles, subtle motion. Stillness reads
+   as cheap; motion reads as expensive.
+
+Audit against this codebase: items 2–6 are already implemented. The exterior
+buildings are parametric; tatami, plaster, timber and ceiling boards are
+procedural materials with noise, seams and per-piece tone variation; surface
+detail lives in the shader; the sun patch is an analytic aperture projection
+with a physical penumbra, plus facade bounce, a deliberately high ambient, a
+raymarched light shaft and fog; and the output stage is Reinhard tonemapping
+with a split-tone/vibrance/black-lift grade and sensor grain (ACES was tried
+and rejected on measurement). The shader values are measured, not eyeballed,
+so they are not to be retuned casually.
+
+**2026-12-03, the material-response pass.** The audit above had one honest
+weakness: every procedural material answered the light with *albedo only*, so
+"individual textures still looked bad" — painted noise on flat surfaces. The
+fix is not a better picture of a texture; it is the question this project asks
+of everything: *what becomes possible when the generators already paid for,
+the hardware already present, and the single-pass architecture are combined
+unconventionally?* A texture stops being a picture on a surface and becomes a
+**response field** — per-pixel relief, roughness, sheen and anisotropic grain,
+the thing a baked atlas exists to fake, synthesized with zero texture memory
+and no second pass (`docs/ART-DIRECTION.md` §7 records the design). In this
+shader that is: the tatami weave and rush fibre written as closed-form relief
+slopes (the weave now glistens along its slats in the sun patch), a shared
+microfacet lobe per directional light (sun through the beam, the aperture as
+an area, the pendant), anisotropic highlights stretched along board and slat
+grain, cloth/paper sheen at grazing, analytic veiling glare toward the
+aperture, and interleaved-gradient-noise grain (blue-noise-like: film grain
+instead of white static).
+
+The pass also produced a determinism rule the hard way. The first
+implementation read relief from screen-space derivatives (`dFdx` of a height
+field) — measured to be **draw-route dependent**: at clipped quads (the floor
+partition tiles rasterize real triangles) the derivative spikes with whichever
+lanes the driver kept, so the same pixel shaded differently under different
+draw coverage — up to 11/255 between the tiled and whole-frame renders of one
+state (`check-floor-regions` "diagnostic exit restores normal image"), plus
+camouflage-scale blotches where the spikes landed. Gradients are now written
+out from the generators themselves (the derivative of the same `sin()` that
+painted the weave) and the pixel footprint is computed (distance × pixel
+angle ÷ foreshortening) rather than `fwidth`-measured. Every parity clause in
+`check-floor-regions` now measures **max 0/255 bit-exact** across draw routes,
+resizes and kernel states. Rule: *anything that shades from a derivative can
+see the draw; a surface property must be a pure function of the pixel's own
+position.* The luma gates moved the right way with the pass (check-light:
+walls gradient 1.77:1, ceiling spread 15.3, room range 6.2:1 — floors are
+1.4 / 12 / 3.0), and every gate in the room suite passes on the final shader.
+
+The honest remaining gaps are narrower still: the sun patch's penumbra is
+physically correct but visually hard at some angles, the screen-space grain is
+not stable across resolutions, noise-field materials (plaster mottle, prop
+grain) carry no relief by the determinism rule above and lean on sheen and
+light instead, and ambient motion (dust in the beam, cloth and lantern
+movement) is minimal — the last deliberately, since a visible beam would read
+as a smoky room. The codebase stays small precisely because content is
+generated from parameters; the work is in the generators and the light, not
+in more hand-written geometry.
+
 ## What would establish or falsify the hypothesis
 
 1. Extract **the actual room** into one shared representation of planes, boxes,
@@ -272,6 +364,37 @@ Actual render, target, and exported dimensions are recorded. Insufficient GPU
 limits or allocation failures are reported as unavailable, not a reference;
 the regular measurements remain available. The larger buffers can be slow and
 require substantially more temporary memory. Uncheck the option to skip them.
+
+If exported pixels do not agree with the report, open the separate
+`/room-export-diagnostic.html` page in the same browser. It exercises synthetic
+captures through the same canvas, PNG and composite steps without running the
+room benchmark. Share its small text result and synthetic PNG for independent
+inspection. Browser readback may itself be modified, so neither the text nor the
+PNG alone can locate a discrepancy in every environment. Nothing uploads
+unless you choose to share it.
+
+On one localhost browser (Helium, a Chromium fork), this synthetic check
+found a deterministic, position-dependent alteration at canvas readback:
+known input vs source readback differed by mean ~0.94/255 (max 2/255, ~31%
+of channels >1), reproducible in an Incognito window, while the same checks
+were zero at the preview origin. Helium's built-in "Helium Noise"
+fingerprinting protection adds deterministic, origin-bound noise to 2D canvas
+readbacks (`getImageData`/`toDataURL`/`toBlob`): sparse on smooth regions
+(~25% of a flat header changed by 1/255), denser on complex regions, stable
+across repeated reads, and independent of extensions — matching every
+observed property. Disabling the `helium-noise-canvas` flag and rerunning
+the same diagnostic on localhost produced all-zero differences, confirming
+the cause. The benchmark's captures originate from WebGL `readPixels`, but
+its stored PNGs (`toDataURL`), in-page comparisons (`getImageData`) and
+exported composites (`toBlob`) all pass through the noised 2D-canvas
+readbacks. Same-position in-page comparisons largely cancel the noise
+(identical pixels stay identical), which is why the report showed
+standard-vs-mask zero while exported three-panel PNGs differed by mean
+~0.83/255. GPU timer measurements are unaffected. For clean pixel
+comparisons, keep the flag disabled or use another browser; exported-PNG
+differences near ±1–2/255 on Helium with the flag enabled should not be
+over-interpreted. The clean preview-origin result is consistent with the
+preview having been opened in a different browser (unconfirmed).
 
 This reference is a sampling aid, **not physical ground truth**, a perceptual
 score, a motion-stability measurement, or a practical low-end mode. The shader's
