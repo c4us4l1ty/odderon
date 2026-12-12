@@ -352,7 +352,7 @@ try {
       const p = resolveStaticPath(req.url.split("?")[0]);
       const body = await readFile(p);
       const ext = extname(p);
-      const type = ext === ".html" ? "text/html" : ext === ".wasm" ? "application/wasm" : "text/plain";
+      const type = ext === ".html" ? "text/html" : ext === ".wasm" ? "application/wasm" : ext === ".mjs" || ext === ".js" ? "text/javascript" : "text/plain";
       res.writeHead(200, { "content-type": type });
       res.end(body);
     } catch {
