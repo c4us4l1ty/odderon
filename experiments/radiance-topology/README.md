@@ -89,17 +89,53 @@ difference in those sampled views. In one diagnostic pose, the output contained
 GPU instruction counts or all fragment invocations. The results do not cover
 all cameras or hardware and are not a performance or perceptual-quality result.
 
-In the room benchmark, choose **Floor regions** in the Experiment menu to
-compare standard A / floor-region / standard B using the same scripted poses.
-Choose **Compiled window lighting** for the previous experiment; the selected
+### Visibility-mask variant
+
+The floor experiment also offers **use visibility mask**, or `?floormask=1`.
+The full-screen pass resolves scene visibility once and writes a one-channel
+floor/non-floor mask. Region fragments well inside a visible floor area reuse
+that decision and reconstruct just the floor-plane hit, skipping the second
+full scene-intersection loop. To preserve the baseline's derivative behaviour,
+fragments next to a floor/non-floor boundary retrace visibility. Non-floor
+interior fragments are discarded. As before, polygon overlap and the existing
+material, light and shadow calculations remain in effect. The visibility mask
+is rebuilt each full shade, so moving furniture and the camera change it.
+
+A direct stencil-only attempt retraced no boundaries, but differed by up to
+9/255 around occlusion edges in the local test; it was not retained. The
+boundary fallback in this version matched the standard output within 1/255 in
+sampled SwiftShader views, including moving furniture and missing-kernel cases.
+In a 400×250 diagnostic pose, 17,138 unique floor pixels were classified as
+interior and 477 as boundary. These counts come from an **untimed mask
+readback**, not from GPU shader invocation or instruction counters; overlaps,
+helper lanes and SIMD mean they do not establish how much work the GPU saved.
+
+The mask is an additional render-size R8 texture: **nominally one byte per
+pixel** (1,067,754 bytes at 1418×753), not a measurement of actual driver
+allocation or traffic. It adds an MRT write, up to ten texel reads per region
+fragment, extra draws, CPU setup and boundary retraces. These may cost more than
+the work avoided. A failed mask framebuffer falls back to the standard renderer,
+and the benchmark aborts rather than label that fallback an experiment. No
+hardware speedup, total memory figure, visual upgrade, or motion-stability
+result is established. The standard and original retrace modes remain available.
+
+`npm run check:floor-mask` exercises the real renderer, mask readback, moving
+props, diagnostic, the fallback and the same sampled views. Other devices,
+cameras, near-plane clipping, motion, drivers and memory costs need testing.
+
+In the room benchmark, choose **Floor regions (retrace)** or **Floor regions
+(visibility mask)** in the Experiment menu to compare standard A / selected
+experiment / standard B using the same scripted poses. Choose **Compiled window
+lighting** for the earlier window experiment; the selected
 path is recorded in the report, including compact exports. The floor report also
-records per-frame draw calls, region triangles and uploaded vertex bytes; those
-are not GPU instruction counts or a count of executed fragments. GPU queries, when
+records per-frame draw calls, region triangles and uploaded vertex bytes; the
+mask report includes the nominal R8 allocation and untimed unique-pixel mask
+samples, or says when readback is unavailable. These are not GPU instruction
+counts or a count of executed fragments. GPU queries, when
 available, bracket the full shade including region draws, but not presentation
 or blit; buffer uploads and scheduling gaps may contribute. CPU submission
 includes CPU-side preparation, but is not GPU completion. Old full reports
-remain loadable. Run both experiments separately if you want to compare their
-reports; this is not a simultaneous three-way quality-controlled benchmark.
+remain loadable. Run experiments separately if you want to compare their reports; this is not a simultaneous three-way quality-controlled benchmark.
 
 ## The subproblem
 
@@ -241,7 +277,7 @@ allocations and may include browser-reported JS heap; neither is total GPU or
 system memory use. Close or rotate the tab during the run and it aborts rather
 than reporting incomparable timings.
 
-Both experimental paths are partial implementations rather than a complete
+All experimental paths are partial implementations rather than a complete
 region renderer, and the standard/experimental images are intended to look
 almost identical. **This benchmark does not claim a visual upgrade, a
 DLSS comparison, or a GPU speedup.** `?quick=1` is only for automated smoke tests

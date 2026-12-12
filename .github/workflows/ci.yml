@@ -399,6 +399,14 @@ jobs:
         run: node tools/check-room-benchmark.mjs --floor
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      - name: floor visibility mask agrees with the real renderer
+        run: node tools/check-floor-regions.mjs --mask
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+      - name: floor visibility-mask benchmark report
+        run: node tools/check-room-benchmark.mjs --mask
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - name: experimental window lighting agrees with the real renderer
         run: node tools/check-radiance-window.mjs
         env:

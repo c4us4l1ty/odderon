@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import chromium from '@sparticuz/chromium';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const full=process.argv.includes('--full'), floor=process.argv.includes('--floor'), steps=full?12:3, captures=full?12:2;
+const full=process.argv.includes('--full'), floor=process.argv.includes('--floor'), mask=process.argv.includes('--mask'), steps=full?12:3, captures=full?12:2;
 const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
 const server=spawn(process.execPath,[resolve(root,'tools/serve.mjs'),String(port)],{stdio:'ignore'});
 const dir=await mkdtemp(join(tmpdir(),'helicity-report-'));const errors=[];
@@ -25,16 +25,19 @@ try {
  await page.goto(`http://127.0.0.1:${port}/room-benchmark.html${full?'':'?quick=1'}`,{waitUntil:'networkidle0',timeout:60000});
  await page.waitForFunction(()=>window.__roomBenchmark && !document.querySelector('#run').disabled && document.querySelector('iframe').contentWindow.__helicity?.kernel?.module,{timeout:60000});
  check(full || (await page.$eval('#progress',e=>e.textContent)).includes('not a device benchmark'),'quick mode is clearly labelled');
- if(floor) await page.select('#experiment','floor');
+ if(floor || mask) await page.select('#experiment',mask?'mask':'floor');
  await page.click('#run');
  await page.waitForFunction(()=>window.__roomBenchmark.result && !window.__roomBenchmark.running,{timeout:600000,polling:300});
- const r=await page.evaluate(()=>{const r=__roomBenchmark.result;return {complete:r.complete,error:r.error,path:r.method.experimentalPath,quick:r.method.quickMode,passes:r.passes.map(p=>({phase:p.phase,pass:p.pass,n:p.measurements.length,work:p.measurements.map(m=>m.floorRegionWork)})),captures:r.captures.map(c=>({phase:c.phase,mode:c.mode,png:c.png.slice(0,22)})),comparisons:r.imageComparisons,repeat:r.staticRepeat,staticSeries:r.staticSeries,gpu:r.gpu,canvas:r.metadata.canvas};});
+ const r=await page.evaluate(()=>{const r=__roomBenchmark.result;return {complete:r.complete,error:r.error,path:r.method.experimentalPath,quick:r.method.quickMode,maskSamples:r.maskSamples,passes:r.passes.map(p=>({phase:p.phase,pass:p.pass,n:p.measurements.length,work:p.measurements.map(m=>m.floorRegionWork)})),captures:r.captures.map(c=>({phase:c.phase,mode:c.mode,png:c.png.slice(0,22)})),comparisons:r.imageComparisons,repeat:r.staticRepeat,staticSeries:r.staticSeries,gpu:r.gpu,canvas:r.metadata.canvas};});
  check(r.complete,`run completes (${r.error||'no error'})`);
- check(r.path===(floor?'floor':'window'),'selected experimental path is recorded in report');
+ check(r.path===(mask?'mask':floor?'floor':'window'),'selected experimental path is recorded in report');
  check(r.quick===!full && r.passes.length===9 && r.passes.every(p=>p.n===steps),'three scenarios and repeated baseline plus experiment have real samples');
- if(floor) check(r.passes.filter(p=>p.pass==='experimental').every(p=>p.work.every(w=>w && w.drawCalls>1 && w.triangles>0 && w.uploadedBytes>0)),'floor benchmark records extra draws, triangles and upload bytes');
+ if(floor || mask) check(r.passes.filter(p=>p.pass==='experimental').every(p=>p.work.every(w=>w && w.drawCalls>1 && w.triangles>0 && w.uploadedBytes>0)),'floor benchmark records extra draws, triangles and upload bytes');
+ if(mask) check(r.passes.filter(p=>p.pass==='experimental').every(p=>p.work.every(w=>w.strategy==='mask' && w.maskNominalBytes===r.canvas.width*r.canvas.height)),'experimental frames use the mask and report its nominal R8 bytes');
+ if(mask) check(r.maskSamples.length===3 && r.maskSamples.every(m=>m.interiorFloorPixels>0 && m.boundaryFloorPixels>0),'untimed mask samples count interior and boundary pixels');
  check(r.captures.length===6*captures && r.captures.every(c=>c.png==='data:image/png;base64,'),'all three scenarios capture both renderers as PNGs');
  check(r.comparisons.length===3*captures && r.comparisons.every(c=>Number.isFinite(c.meanAbsolute8bit)),'paired visual differences are recorded');
+ if(floor || mask) check(r.comparisons.every(c=>c.channelsOverOne===0),'sampled standard and floor captures differ by at most 1/255');
  check(r.repeat && Number.isFinite(r.repeat.meanAbsolute8bit) && r.staticSeries.length===(full?7:1),'stationary repeatability result is recorded');
  check(r.gpu && typeof r.gpu.supported==='boolean' && Array.isArray(r.gpu.samples) && r.gpu.byPass.length===9,'GPU samples or unavailable status are recorded honestly');
  check(r.canvas.width>0 && r.canvas.height>0,'actual game resolution is recorded');
@@ -73,6 +76,18 @@ try {
    finally {delete document.hidden;}
  });
  check(!hidden.complete && hidden.error.includes('hidden') && !hidden.active,'hidden-tab run aborts and releases GPU timing');
+ if(mask) {
+   await page.waitForFunction(()=>!document.querySelector('#run').disabled && document.querySelector('iframe').contentWindow.__helicity?.kernel?.module,{timeout:60000});
+   await page.select('#experiment','mask');
+   const failure=await page.evaluate(async()=>{
+     const o=document.querySelector('iframe').contentWindow.__helicity;
+     o.floorRegions.maskFailedKey=o.cache.w+'x'+o.cache.h;
+     try {await __roomBenchmark.run();return {complete:__roomBenchmark.result.complete,error:__roomBenchmark.result.error,active:o.roomBenchmarkGpu.active};}
+     finally {o.floorRegions.maskFailedKey='';}
+   });
+   check(!failure.complete && failure.error?.includes('framebuffer unavailable') && !failure.active,'unavailable mask aborts benchmark instead of reporting fallback as a result');
+ }
+
  // Exercise the query lifecycle even on SwiftShader, which often exposes no
  // timer extension. These are deliberately fake numbers, never a performance result.
  const mock=await browser.newPage();await mock.setViewport({width:200,height:150});
