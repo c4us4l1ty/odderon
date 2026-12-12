@@ -385,6 +385,16 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: chromium (SwiftShader)
         run: node tools/unpack-chromium.mjs
+      - name: radiance topology CPU prototype
+        run: node experiments/radiance-topology/test.mjs
+      - name: room benchmark captures and downloads a report
+        run: node tools/check-room-benchmark.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
+      - name: experimental window lighting agrees with the real renderer
+        run: node tools/check-radiance-window.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - name: the room's light comes from the thermal kernel
         run: node tools/check-room.mjs
         env:

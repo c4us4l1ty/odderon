@@ -212,6 +212,22 @@
   .scales button.on { background: #1d2733; border-color: #3d5570; color: #d6e8f8; }
   .hidden { display: none !important; }
 
+  /* Diagnostic views must identify themselves and offer an exit on the glass.
+     Ordinary play has no banner; the instrument already contains the same exit. */
+  #rtr-banner[hidden], #hud:not(.hidden) ~ #rtr-banner { display: none; }
+  #rtr-banner {
+    position: fixed; z-index: 42; top: max(10px, env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); width: min(540px, calc(100vw - 24px)); box-sizing: border-box;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 10px; color: #f3eee4; background: rgba(18, 22, 28, .94);
+    border: 1px solid #a88942; border-radius: 7px; font: 12px/1.35 system-ui, sans-serif;
+  }
+  #rtr-banner button {
+    flex: none; min-height: 40px; padding: 6px 10px; cursor: pointer; color: #15191c;
+    background: #f0ce83; border: 0; border-radius: 5px; font: 600 12px/1.2 system-ui, sans-serif;
+  }
+  @media (max-width: 440px) { #rtr-banner { font-size: 11px; } }
+
   /* Touch controls are separate from the scene and the instrument. They do not schedule frames. */
   #game-message { position: fixed; z-index: 36; left: 50%; bottom: 24px; transform: translateX(-50%);
     max-width: min(90vw, 560px); padding: 7px 12px; border-radius: 6px; pointer-events: none;
@@ -370,6 +386,9 @@
     <button data-taps="8" class="on">8</button>
     <button data-taps="4">4</button>
   </div>
+  <div class="row"><span>radiance window experiment</span><span id="m-rtr">off</span></div>
+  <div class="scales"><button id="rtr-toggle" aria-pressed="false">try experimental window lighting</button><button id="rtr-debug" aria-pressed="false" disabled>show light regions</button></div>
+  <div class="muted">Experimental equivalent lighting, not a graphics-quality or speed claim. The diagnostic shows window transmission, not object shadows.</div>
   <div class="row"><span>detail</span><span id="m-simple">full</span></div>
   <div class="scales" id="simple">
     <button data-simple="0" class="on">full</button>
@@ -828,6 +847,10 @@
      not. `aria-expanded` is kept honest by `setInstrument()` rather than written here, because a static
      attribute is a claim that goes stale the first time the panel is opened. -->
 <button id="toggle" type="button" aria-controls="hud" aria-expanded="false" aria-label="Open instrument">instrument</button>
+<aside id="rtr-banner" hidden aria-label="Light region diagnostic">
+  <span><strong>Diagnostic view</strong> · Orange shows window light; blue shows no window light. Press Esc to release the mouse.</span>
+  <button id="rtr-exit" type="button">Return to normal view</button>
+</aside>
 <div id="game-message" role="status" aria-live="polite"></div>
 <div id="futon-carry" hidden>Carrying futon · point at clear tatami to place it</div>
 <div id="touch-controls" aria-label="Touch game controls">
@@ -957,6 +980,9 @@ uniform vec2  uRes;         // render-target size in pixels
 uniform float uTime;        // seconds; drives only declared-moving surfaces
 uniform vec3  uSunDir;
 uniform float uSunHalfAngle;
+uniform int uRadianceWindow; // opt-in: compile the upper window projection on the CPU
+uniform int uRadianceDebug;  // opt-in false-colour window-transmission diagnostic
+uniform vec4 uRadianceRay;  // dx/dz, dy/dz, 1/dz, tan(solar half-angle)
 uniform vec3  uSkyFill;
 uniform vec3  uGroundFill;
 uniform float uQuality;     // 1.0 = native; the deterministic fallback is 0.5
@@ -1470,6 +1496,29 @@ float apertureVis(vec3 p, vec3 sd, vec3 wLo, vec3 wHi, float wallZ) {
         - 2.0 * uWinHalf.y * uCurtain)) : 0.0;
   // THE SUDARE, AT THE POINT THIS SUNWARD RAY CROSSES THE GLAZING. Same test the cloth gets: the light
   // only exists where a hand could stand in front of the opening and see the sun between the reeds.
+  return mx * my * (1.0 - covered) * blindLight(q);
+}
+
+// Experimental region boundary on the *real upper-room aperture*. The CPU
+// partially evaluates the sun projection, while the fragment still handles the
+// soft edge, cloth and blind. It introduces no intended new approximation
+// to the existing geometry, shading or occlusion.
+// This does not implement a general region renderer or guarantee a speedup.
+float radianceWindowVis(vec3 p) {
+  if (uSunDir.z >= -1e-4) return 0.0;
+  float dz = uRoomLo.z - p.z;
+  float k = dz * uRadianceRay.z;
+  if (k <= 0.0) return 0.0;
+  vec3 q = vec3(p.xy + dz * uRadianceRay.xy, uRoomLo.z);
+  vec2 d = abs(q.xy - uWinC.xy) - uWinHalf;
+  float pen = max(k * uRadianceRay.w, 1e-4);
+  // Outside this conservative penumbra boundary the original apertureVis is
+  // exactly zero, so no blind/cloth evaluation is needed for this fragment.
+  if (d.x >= pen || d.y >= pen) return 0.0;
+  float mx = 1.0 - smoothstep(-pen, pen, d.x);
+  float my = 1.0 - smoothstep(-pen, pen, d.y);
+  float covered = clothCovers(q) ? (1.0 - smoothstep(-pen, pen, (uWinC.y + uWinHalf.y) - q.y
+        - 2.0 * uWinHalf.y * uCurtain)) : 0.0;
   return mx * my * (1.0 - covered) * blindLight(q);
 }
 
@@ -4059,8 +4108,15 @@ void main() {
     vec3 doorHi = vec3( 1.1, roadY2 + 2.02, uRoomLo.z);
     beamSun = doorSun;
   }
-  float beam = apertureVis(p, beamSun, inShop ? vec3(-0.2, roadY2, uRoomLo.z) : wLo,
-                                       inShop ? vec3( 1.1, roadY2 + 2.02, uRoomLo.z) : wHi, uRoomLo.z) * dayLight;
+  float beam = (!inShop && uRadianceWindow == 1)
+    ? radianceWindowVis(p) * dayLight
+    : apertureVis(p, beamSun, inShop ? vec3(-0.2, roadY2, uRoomLo.z) : wLo,
+                              inShop ? vec3( 1.1, roadY2 + 2.02, uRoomLo.z) : wHi, uRoomLo.z) * dayLight;
+  if (!inShop && uRadianceWindow == 1 && uRadianceDebug == 1) {
+    // Diagnostic only: window transmission on surfaces, before object shadows.
+    emit(mix(vec3(0.02, 0.035, 0.10), vec3(1.0, 0.43, 0.02), clamp(beam, 0.0, 1.0)));
+    return;
+  }
   // THE DOOR AS AN AREA SOURCE. Below the slab the window is four metres away behind opaque boards, so
   // the opening that lights this floor is the door: 2.63 m^2 of road-bright air. Same form factor the
   // window uses (A / (PI d^2 + A), squared for the falloff) -- this floor
@@ -4756,6 +4812,9 @@ const U = {
   time: gl.getUniformLocation(prog, 'uTime'),
   sunDir: gl.getUniformLocation(prog, 'uSunDir'),
   sunHalfAngle: gl.getUniformLocation(prog, 'uSunHalfAngle'),
+  radianceWindow: gl.getUniformLocation(prog, 'uRadianceWindow'),
+  radianceDebug: gl.getUniformLocation(prog, 'uRadianceDebug'),
+  radianceRay: gl.getUniformLocation(prog, 'uRadianceRay'),
   skyFill: gl.getUniformLocation(prog, 'uSkyFill'),
   groundFill: gl.getUniformLocation(prog, 'uGroundFill'),
   quality: gl.getUniformLocation(prog, 'uQuality'),
@@ -5138,7 +5197,7 @@ let gpuMs = NaN;
 // *outstanding* (waiting for its result) is not a query that is *active* (begun and not ended), so
 // `endQuery` on the former is INVALID_OPERATION and poisons the GL error state for everything after.
 function beginGpuTimer() {
-  if (!disjointExt || pendingQuery || queryActive) return;
+  if (roomBenchmarkGpu.active || !disjointExt || pendingQuery || queryActive) return;
   pendingQuery = gl2.createQuery();
   gl2.beginQuery(disjointExt.TIME_ELAPSED_EXT, pendingQuery);
   queryActive = true;
@@ -5161,6 +5220,59 @@ function pollGpuTimer(steady) {
     if (bench.gpuSamples.length > 120) bench.gpuSamples.shift();
   }
   if (done) { gl2.deleteQuery(pendingQuery); pendingQuery = null; }
+}
+
+// Optional benchmark-only non-blocking timer around the actual full shade.
+// Queries are tagged by the harness and are never nested with the HUD timer.
+// Missing, disjoint, dropped and unready queries remain explicit in the report.
+const roomBenchmarkGpu = { active: false, tag: '', pending: [], samples: [], disjoint: 0, dropped: 0 };
+function pollRoomBenchmarkGpu() {
+  if (!roomBenchmarkGpu.active || !disjointExt) return;
+  if (gl.getParameter(disjointExt.GPU_DISJOINT_EXT)) {
+    roomBenchmarkGpu.disjoint++;
+    for (const entry of roomBenchmarkGpu.pending) gl.deleteQuery(entry.q);
+    roomBenchmarkGpu.pending = [];
+    return;
+  }
+  const remaining = [];
+  for (const entry of roomBenchmarkGpu.pending) {
+    if (gl.getQueryParameter(entry.q, gl.QUERY_RESULT_AVAILABLE)) {
+      roomBenchmarkGpu.samples.push({ tag: entry.tag, ms: gl.getQueryParameter(entry.q, gl.QUERY_RESULT) / 1e6 });
+      gl.deleteQuery(entry.q);
+    } else remaining.push(entry);
+  }
+  roomBenchmarkGpu.pending = remaining;
+}
+function startRoomBenchmarkGpu() {
+  if (roomBenchmarkGpu.active) throw new Error('GPU benchmark is already active');
+  if (queryActive) throw new Error('HUD GPU query is active');
+  if (pendingQuery) { gl.deleteQuery(pendingQuery); pendingQuery = null; }
+  roomBenchmarkGpu.active = true; roomBenchmarkGpu.tag = '';
+  roomBenchmarkGpu.pending = []; roomBenchmarkGpu.samples = []; roomBenchmarkGpu.disjoint = 0; roomBenchmarkGpu.dropped = 0;
+  if (disjointExt) gl.getParameter(disjointExt.GPU_DISJOINT_EXT); // discard pre-run status
+  return !!disjointExt;
+}
+function beginRoomBenchmarkGpu() {
+  if (!roomBenchmarkGpu.active || !disjointExt) return null;
+  pollRoomBenchmarkGpu();
+  if (roomBenchmarkGpu.pending.length >= 64) { roomBenchmarkGpu.dropped++; return null; }
+  const q = gl.createQuery();
+  if (!q) { roomBenchmarkGpu.dropped++; return null; }
+  gl.beginQuery(disjointExt.TIME_ELAPSED_EXT, q);
+  return { q, tag: roomBenchmarkGpu.tag };
+}
+function endRoomBenchmarkGpu(entry) {
+  if (!entry) return;
+  gl.endQuery(disjointExt.TIME_ELAPSED_EXT);
+  roomBenchmarkGpu.pending.push(entry);
+}
+function stopRoomBenchmarkGpu() {
+  pollRoomBenchmarkGpu();
+  const report = { supported: !!disjointExt, samples: roomBenchmarkGpu.samples.slice(),
+    disjoint: roomBenchmarkGpu.disjoint, dropped: roomBenchmarkGpu.dropped, unready: roomBenchmarkGpu.pending.length };
+  for (const entry of roomBenchmarkGpu.pending) gl.deleteQuery(entry.q);
+  roomBenchmarkGpu.pending = []; roomBenchmarkGpu.active = false;
+  return report;
 }
 
 // The orbit itself is no longer computed here -- see the kernel boundary further down, which calls
@@ -11406,6 +11518,60 @@ const cache = {
   blits: 0,
 };
 
+// This is a tiny, opt-in partial evaluator for one real optical dependency,
+// not a screen-space region graph. Camera and curtain do not change this ray
+// transform; a new solar direction does. Curtain position is still uploaded by
+// the existing renderer, and still changes the same penumbra and blind tests.
+const radianceWindow = {
+  enabled: new URLSearchParams(location.search).get('rtr') === '1',
+  debug: false, key: '', ray: [0, 0, 0, Math.tan(SUN_HALF_ANGLE)], compilations: 0,
+};
+function compileRadianceWindow(sun) {
+  const key = sun.join(',') + ',' + SUN_HALF_ANGLE;
+  if (key !== radianceWindow.key) {
+    radianceWindow.key = key;
+    const z = sun[2];
+    radianceWindow.ray = z < -1e-4
+      ? [sun[0] / z, sun[1] / z, 1 / z, Math.tan(SUN_HALF_ANGLE)]
+      : [0, 0, 0, Math.tan(SUN_HALF_ANGLE)];
+    radianceWindow.compilations++;
+  }
+  return radianceWindow.ray;
+}
+function uploadRadianceWindow(sun) {
+  gl.uniform1i(U.radianceWindow, radianceWindow.enabled ? 1 : 0);
+  gl.uniform1i(U.radianceDebug, radianceWindow.enabled && radianceWindow.debug ? 1 : 0);
+  if (radianceWindow.enabled) gl.uniform4fv(U.radianceRay, compileRadianceWindow(sun));
+}
+function paintRadianceControls() {
+  const button = $('rtr-toggle'), debug = $('rtr-debug');
+  button.setAttribute('aria-pressed', String(radianceWindow.enabled));
+  button.textContent = radianceWindow.enabled ? 'use standard window lighting' : 'try experimental window lighting';
+  debug.disabled = !radianceWindow.enabled;
+  debug.setAttribute('aria-pressed', String(radianceWindow.debug));
+  debug.textContent = radianceWindow.debug ? 'hide light regions' : 'show light regions';
+  $('m-rtr').textContent = radianceWindow.enabled ? (radianceWindow.debug ? 'diagnostic' : 'on · experimental') : 'off';
+  $('rtr-banner').hidden = !radianceWindow.debug;
+}
+function setRadianceWindow(enabled) {
+  radianceWindow.enabled = !!enabled;
+  if (!radianceWindow.enabled) radianceWindow.debug = false;
+  paintRadianceControls();
+  cache.valid = false;
+  requestFrame();
+}
+function setRadianceDebug(enabled) {
+  radianceWindow.debug = radianceWindow.enabled && !!enabled;
+  paintRadianceControls();
+  cache.valid = false;
+  requestFrame();
+}
+$('rtr-toggle').addEventListener('click', () => setRadianceWindow(!radianceWindow.enabled));
+$('rtr-debug').addEventListener('click', () => setRadianceDebug(!radianceWindow.debug));
+$('rtr-exit').addEventListener('click', () => setRadianceDebug(false));
+// Initialise labels without scheduling an extra frame during page startup.
+paintRadianceControls();
+
 function cacheResize(w, h) {
   if (cache.w === w && cache.h === h && cache.tex) return;
   if (cache.tex) gl.deleteTexture(cache.tex);
@@ -11786,6 +11952,7 @@ function drawFrame(nowMs) {
     gl.uniform1f(U.quality, state.scale);
     gl.uniform3fv(U.orbitPos, satPos);
     gl.uniform3fv(U.sunDir, sun);
+    uploadRadianceWindow(sun);
     // Frozen at zero, deliberately. See `cacheInvalidated()`: a per-frame grain makes the cached image
     // wrong the moment the index moves, and re-shading to fix that would cost the whole saving.
     gl.uniform1f(U.frame, 0.0);
@@ -11898,9 +12065,11 @@ function drawFrame(nowMs) {
     gl.uniform1f(U.simple, state.simpleGeometry);
     gl.uniform1f(U.painter, PAINTER);
 
+    const roomBenchmarkQuery = beginRoomBenchmarkGpu();
     beginGpuTimer();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     endGpuTimer();
+    endRoomBenchmarkGpu(roomBenchmarkQuery);
 
     // Both, for the same reason as in `blitFrame()`: a split READ/DRAW binding left behind here makes
     // the next `readPixels` read the cache rather than the screen.
@@ -12499,6 +12668,7 @@ async function measureFrame(samples = 12) {
     gl.uniform1f(U.time, t + i * 0.016);
     gl.uniform3fv(U.orbitPos, orbitPosition(t + i * 0.016));
     gl.uniform3fv(U.sunDir, sun);
+    uploadRadianceWindow(sun);
     gl.uniform1f(U.frame, i);
     gl.uniform1f(U.exposure, state.exposure);
     // THE GOLDEN HOUR (§9.5): same flag as the full-shade path.
@@ -15684,6 +15854,8 @@ window.__helicity = {
     dir: sunDirection(solarDeclination(sunNowMs())),
   }),
   U, prog,                                   // so a check can ask what the GPU was actually told
+  radianceWindow, setRadianceWindow, setRadianceDebug, compileRadianceWindow,
+  roomBenchmarkGpu, startRoomBenchmarkGpu, pollRoomBenchmarkGpu, stopRoomBenchmarkGpu,
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.

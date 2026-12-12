@@ -53,7 +53,10 @@
     "check:camera": "node tools/check-camera.mjs",
     "check:scene": "node tools/check-scene.mjs",
     "check:room-layout": "node tools/check-room-layout.mjs",
-    "check:hall": "node tools/check-hall.mjs"
+    "check:hall": "node tools/check-hall.mjs",
+    "check:radiance-topology": "node experiments/radiance-topology/test.mjs",
+    "check:radiance-window": "node tools/check-radiance-window.mjs",
+    "check:room-benchmark": "node tools/check-room-benchmark.mjs"
   },
   "devDependencies": {
     "@sparticuz/chromium": "131.0.0",
