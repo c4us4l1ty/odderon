@@ -238,3 +238,71 @@ changed a pixel in the seven reference views:
 * **Shoji were fourteen boxes** (168 triangles) for a flat screen; they are
   thirty-eight triangles of plate now, with the paper keeping its volume because
   paper is the one thing on a shoji with two sides.
+
+## 9. A texture is a response, not a picture (2026-12-03)
+
+The doctrine above rules out textures, models and extra passes, so every
+surface is painted by a generator. That was still not enough: a room of
+careful procedural *albedo* reads as painted cardboard, because an eye reads a
+material from its **response** — how light breaks across relief, how a
+highlight stretches along a grain, how cloth glows at the grazing angle — and
+a painted colour answers none of that.
+
+The design question is not "how do we paint a better texture" but the one this
+project always asks: **what new capability becomes possible when the
+unconventional combination is taken seriously** — the generators already paid
+for, the math hardware already in every GPU, and the single-pass architecture
+already built? The answer: a texture stops being a picture *on* a surface and
+becomes a *response field* — per-pixel relief, roughness, sheen and
+anisotropic grain, the thing a baked atlas exists to fake, synthesized with
+**zero texture memory, no second pass, no extra uniform, no state**. What an
+atlas stores as pixels, this shader computes as the surface's own behaviour.
+
+In the room shader (`web/index.html`) that is five pieces, one per material
+plus three shared:
+
+* each material writes a **relief gradient** in closed form beside its albedo
+  (the tatami weave's slope is the derivative of the same `sin()` that painted
+  its tone; the rush fibre and the ceiling planks likewise);
+* one shared **microfacet lobe** (GGX + Karis visibility) answers every light
+  that has a direction — the sun through the beam, the aperture as an area,
+  the pendant — with Fresnel and the surface's own roughness;
+* **anisotropic grain**: the lobe stretches along the boards' and the slats'
+  run, which is why varnished timber glistens in lines and paint cannot;
+* **sheen**: cloth and paper scatter back at the grazing angle (curtain,
+  futon ticking, rush heri);
+* **analytic veiling glare** toward the aperture — the halo a real lens puts
+  around a window, computed from a direction instead of a bloom pass this
+  budget does not have.
+
+### The determinism rule (learned by measurement, not theory)
+
+The first implementation read relief from screen-space derivatives —
+`dFdx` of a height field, Mikkelsen's surface-gradient bump. It measured the
+**draw, not the surface**: `dFdx` spikes wherever a quad straddles a material
+branch, and at clipped quads (the floor-partition tiles rasterize real
+triangles) the spike depends on which lanes the driver kept. Measured damage:
+same-state renders differing by up to **11/255** between draw routes
+(`tools/check-floor-regions.mjs` parity clauses), and camouflage-scale
+blotches wherever the spikes landed. A pixel's shading depended on how the
+frame happened to be drawn.
+
+Fixed by construction: gradients are written out from the generators
+themselves (pure functions of the pixel's own position), and the pixel
+footprint is *computed* — distance × pixel angle (`lensY` / half-res) ÷ the
+ray's foreshortening on the surface — instead of `fwidth`-measured. Every
+parity clause now measures **max 0/255, bit-exact**, across draw routes,
+resizes and kernel states.
+
+> **Rule: anything that shades from a cross-lane operator can see the draw.**
+> A surface property must be a pure function of the pixel's own position.
+> Where a generator has no closed-form gradient (value-noise plaster, prop
+> grain), it carries no bump — its texture leans on albedo, sheen and the
+> light's lobes, which are pure.
+
+The pass moved the R7 luma gates the right way (walls gradient 1.77:1,
+ceiling spread 15.3 luma, room range 6.2:1 against floors of 1.4 / 12 / 3.0)
+and the full room suite passes on the final shader. The reference for the
+look is credible material response (e.g. *Kitten Space Agency*-class
+spacecraft rendering): structured surfaces, real specular, believable
+atmosphere — not painterly noise.

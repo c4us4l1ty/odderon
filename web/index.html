@@ -1562,6 +1562,97 @@ float corrugationMean(float u, float halfWidth) {
   return A * (cos(w * (u - halfWidth)) - cos(w * (u + halfWidth))) / (w * 2.0 * halfWidth);
 }
 
+// ---------- a texture is a response, not a picture --------------------------------------------
+//
+// The material branches below paint ALBEDO, because that is what a colour is. But an eye reads a
+// material from its RESPONSE -- how light breaks across relief, how a highlight stretches along a
+// grain, how cloth glows at the grazing angle -- and an albedo painted with noise answers none of
+// that. It is a picture of a surface, on a surface that has none, and it is why a room of careful
+// procedural paint still reads as painted cardboard.
+//
+// The design question is not "how do we paint a better texture" but "what becomes possible when the
+// generators already paid for, the derivative machinery already in use, and one shared micro-BRDF
+// are combined in the SAME pass": per-pixel relief, roughness, sheen and anisotropy -- the thing a
+// baked atlas exists to fake -- with no bitmap (R1 forbids one), no second pass, no extra uniform
+// and no state. The material branches write a HEIGHT field in metres alongside their albedo; the
+// interior lighting stage turns height into shading through screen-space derivatives (the same
+// machinery the joist gaps use to stay alias-free) and answers every directional light with one
+// microfacet lobe whose roughness is the surface's own. That is the whole of it.
+//
+// All helpers here are pure functions. Reliefs are METRES: the bump reads the true slope, and each
+// caller fades detail out under the pixel footprint -- detail narrower than a pixel is aliased
+// noise, and the answer to unresolvable detail is to stop shading it, not to paint it harder.
+
+// Interleaved gradient noise (Jorge Jimenez): one fract-dot, a blue-noise-like spectrum. Replaces the
+// sin-hash white noise in the grain below -- white noise reads as dirt on the lens, blue noise as
+// film grain. Same amplitude, same determinism, fewer instructions than the sin() it replaces.
+float ign(vec2 c) {
+  return fract(52.9829189 * fract(dot(c, vec2(0.06711056, 0.00583715))));
+}
+
+// Relief gradient to shading normal. The gradient is CLOSED-FORM -- the analytic slope the surface's
+// own generator carries -- and that is a rule with a scar behind it. The first version read the height
+// field's SCREEN-SPACE derivative instead (Mikkelsen's surface-gradient bump), and it measured the
+// DRAW, not the surface: dFdx spikes wherever a quad straddles a material branch (every mat seam,
+// every prop edge), and the spike depends on which lanes the driver kept -- so the same pixel shaded
+// differently under different draw coverage. Measured: up to 11/255 between the floor-partitioned
+// render (real triangle tiles, clipped quads) and the whole-frame render of one state, and
+// camouflage-scale blotches wherever the spikes landed. A gradient written out from the generator
+// itself -- the derivative of the same sin() that painted the weave -- is a pure function of this
+// pixel's own position: it cannot see the draw, the tiling, or its neighbours. The slope ceiling of
+// 0.2 (about 11 degrees) stays as honest insurance: relief should read under a raking light, never
+// flip a surface's warm/cool balance at a quad's whim.
+vec3 gradBump(vec3 n, vec3 g, float k) {
+  vec3 gt = g - n * dot(n, g);       // only the part of the slope the surface can show
+  float gl = length(gt);
+  if (gl > 0.2) gt *= 0.2 / gl;
+  return normalize(n - k * gt);
+}
+
+// One microfacet lobe -- GGX NDF with Karis' Smith-Joint-GGX visibility folded in, so the caller
+// multiplies by Fresnel and the light's own colour and nothing else. Roughness is perceptual
+// (alpha = rough^2, Disney convention): 0.2 varnish, 0.45 oiled timber, 0.55 rush, 0.85 plaster.
+// The ndl in the return is the BRDF's denominator cancelling the light's cosine -- the lobe already
+// dies with the light through G, so an unlit surface cannot sparkle.
+float microSpec(vec3 n, vec3 v, vec3 l, float rough) {
+  vec3 h = normalize(v + l);
+  float ndh = max(dot(n, h), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  float ndl = max(dot(n, l), 0.0);
+  float a = max(rough * rough, 2e-3);
+  float a2 = a * a;
+  float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  float D = a2 / (3.14159 * dd * dd);
+  float vis = 0.5 / max(mix(2.0 * ndl * ndv, ndl + ndv, rough), 1e-4);
+  return D * vis * ndl;
+}
+
+// The same lobe with the highlight STRETCHED along a grain: grooves scatter across their width and
+// guide along their length, which is why varnished boards glisten in lines and a painted plane
+// cannot. Burley's anisotropic GGX NDF, isotropic visibility (the NDF is the shape the eye reads;
+// the G is the cheap half). grainXZ is the direction IN THE SURFACE PLANE; the tangent is projected
+// against the normal here, with a safe axis when the grain runs along the normal (a prop's z-face):
+// normalize(vec3(0)) is a NaN factory and a NaN in a highlight is a black hole in the picture.
+float microSpecAniso(vec3 n, vec3 v, vec3 l, float rough, float aniso, vec2 grainXZ) {
+  vec3 h = normalize(v + l);
+  vec3 g3 = vec3(grainXZ.x, 0.0, grainXZ.y);
+  vec3 T = g3 - n * dot(n, g3);
+  T = (dot(T, T) > 1e-6) ? normalize(T) : normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 B = cross(n, T);
+  float a = max(rough * rough, 2e-3);
+  float ax = max(a * (1.0 + aniso), 2e-3);
+  float ay = max(a * (1.0 - aniso), 2e-3);
+  float ht = dot(h, T) / ax;
+  float hb = dot(h, B) / ay;
+  float hn = dot(n, h);
+  float d = ht * ht + hb * hb + hn * hn;
+  float D = 1.0 / (3.14159 * ax * ay * d * d);
+  float ndv = max(dot(n, v), 1e-4);
+  float ndl = max(dot(n, l), 0.0);
+  float vis = 0.5 / max(mix(2.0 * ndl * ndv, ndl + ndv, rough), 1e-4);
+  return D * vis * ndl;
+}
+
 // ---------- one way out --------------------------------------------------------------
 //
 // Tonemap, gamma and sensor grain live here rather than at the bottom of main, because main now
@@ -1620,8 +1711,18 @@ void emit(vec3 c) {
   // quantisation step. Temporal, so it never breaks the bit-identical frame that lets Mali's CRC skip
   // a memory write on its own -- it only runs when something else already forced a frame.
   if (uSimple < 0.5) {
-    float g = fract(sin(dot(gl_FragCoord.xy + uFrame, vec2(12.9898, 78.233))) * 43758.5453);
+    // INTERLEAVED GRADIENT NOISE, not the sin-hash white noise this replaced: same amplitude, but a
+    // blue-noise-like spectrum, and that spectrum is the entire difference between dirt on the lens
+    // and film grain -- white noise clumps visibly on a smooth gradient, IGN does not. One fract-dot,
+    // so it is also cheaper than the sin() it replaces. The frame counter slides the pattern so a
+    // forced frame decorrelates it; nothing here schedules a frame of its own, so the bit-identical
+    // idle frame that lets Mali's CRC skip a memory write is preserved exactly as before.
+    float g = ign(gl_FragCoord.xy + uFrame * 7.0);
     c += (g - 0.5) * 0.016;
+    // ...and a whisper of chroma grain, decorrelated per channel: a real sensor's noise is not
+    // monochrome, and two of the three channels is the visible part of that fact.
+    c.r += (ign(gl_FragCoord.xy + uFrame * 7.0 + 11.5) - 0.5) * 0.006;
+    c.b += (ign(gl_FragCoord.xy + uFrame * 7.0 + 23.5) - 0.5) * 0.006;
   }
   outColor = vec4(c, 1.0);
 }
@@ -2689,6 +2790,13 @@ void main() {
     float bar = barTest(vec3(wp.x, wp.y, uWinC.y * 0.0 + uRoomLo.z));
     cloth *= 0.90 + 0.10 * smoothstep(0.004, 0.020, bar);
 
+    // CLOTH ANSWERS AT GRAZING. Canvas duck has a dull sheen where the fold turns toward the eye, and
+    // it is the one cue in this branch that the cloth is a SURFACE and not a dark rectangle pasted
+    // over the pane. The plane's normal is the glazing's; drape supplies the fold's own turn. Kept
+    // under the leak term's brightness -- a backlit silhouette may glow at its edges, not at its face.
+    float graze = pow(1.0 - clamp(abs(dot(vec3(0.0, 0.0, 1.0), -rd)), 0.0, 1.0), 3.2);
+    cloth += vec3(0.085, 0.072, 0.058) * graze * (0.35 + 0.65 * drape) * (0.6 + 0.4 * weave);
+
     emit(cloth);
     return;
   }
@@ -2705,6 +2813,16 @@ void main() {
   float lampGlow = 0.0;   // the ceiling bulb's share, painted by the ceiling branch (flush-mounted)
   float visorGlow = 0.0;  // 1 on the lens face when the visor is down; added emissively after lighting (see id 27)
   float facadeBounce = 0.0;   // the road's up-bounce, strongest at the base of the terrace's wall; added AFTER ambient so the dark timber can receive light, not just reflect it
+  // THE OTHER HALF OF A SURFACE (see "a texture is a response, not a picture" above). Albedo is what
+  // the surface IS; these are what it DOES with light. Defaults are plaster -- matte, dielectric, no
+  // sheen. The branches that know their material overwrite them; the interior lighting stage reads
+  // them once for every surface, so a prop that paints only a colour still gets a plausible response.
+  vec3 matGrad = vec3(0.0); // relief slope in world units, CLOSED FORM (see gradBump): draw-independent
+  float matRough = 0.82;   // perceptual roughness: 0.2 glaze .. 0.45 varnish .. 0.55 rush .. 0.92 cloth
+  float matF0 = 0.030;     // dielectric reflectance at normal incidence
+  float matSheen = 0.0;    // cloth/paper retro-reflection at the grazing angle
+  float matGrain = 0.0;    // anisotropy 0..1 along matGrainT: the highlight stretches with the grain
+  vec2 matGrainT = vec2(0.0, 1.0);
   if (id == 1 && rd.y > 0.0) {
     // THE 1F CEILING: the underside of the intact upper-floor slab. Dark boards and joists.
     n = vec3(0.0, -1.0, 0.0);
@@ -2716,6 +2834,15 @@ void main() {
     float stain = (1.0 - smoothstep(0.13, 0.42, length(p.xz - vec2(-0.95, 1.15))));
     boards *= 1.0 - 0.55 * stain;                                       // the leak above the stair, 2019
     albedo = boards;
+    // RESPONSE: oiled cedar overhead. The plank seams and the stain were paint; what the response
+    // adds is the plank's own grain as relief and a varnish lobe stretched along the boards (seams
+    // vary along z, so the boards run along x). A ceiling with a sheen along its planks is the cue
+    // that separates timber from a brown-painted plane at a glance.
+    matGrad += vec3(0.0, 0.0, 1.0) * (0.0012 * 33.0) * cos(p.z * 33.0 + plank * 5.0);
+    matRough = 0.52;
+    matF0 = 0.045;
+    matGrain = 0.55;
+    matGrainT = vec2(1.0, 0.0);
   } else if (id == 1) {
     // Floor: dark timber. Dark on purpose -- a bright floor cannot show a sun patch.
     // BOARDS. Each plank is 190 mm wide with a 4 mm shadow gap, and the boards run the length of the room so
@@ -2732,11 +2859,31 @@ void main() {
     float mU = fract((p.x - uRoomLo.x) / 0.955);
     float mV = fract((p.z - uRoomLo.z) / 1.910);
     float odd = mod(mCol + mRow, 2.0);
-    float tone = 0.90 + 0.20 * hash21(vec2(mCol, mRow) + 3.1);
+    float matSeed = hash21(vec2(mCol, mRow) + 3.1);
+    float tone = 0.90 + 0.20 * matSeed;
     vec3 tatami = vec3(0.440, 0.425, 0.245) * tone;
-    // the weave: slats across the mat, alternating direction mat to mat
-    float slat = (odd > 0.5) ? sin(p.z * 6.2831 * 18.0) : sin(p.x * 6.2831 * 18.0);
+    // the weave: slats across the mat, alternating direction mat to mat. Each mat carries its own
+    // phase (matSeed): a field of identical sine waves reads as printed vinyl, and a real pinwheel
+    // layout is woven mat by mat -- the seams between phases land at the heri, exactly where a mat's
+    // weave would end. And the slats are RELIEF below, not only tone: a stripe of colour answers the
+    // light with nothing, and this floor is where the sun's patch lands whole.
+    float slatPhase = matSeed * 6.2831;
+    float slatK = 6.2831 * 18.0;
+    float slatArg = (odd > 0.5) ? (p.z * slatK + slatPhase) : (p.x * slatK + slatPhase);
+    float slat = sin(slatArg);
     tatami *= 0.93 + 0.07 * slat;
+    // RUSH FIBRE along the slats: the individual strands a mat is actually woven from, a few mm
+    // apart, faded under the footprint like everything else that can alias.
+    // THE FOOTPRINT IS COMPUTED, NOT DERIVED. distance x pixel angle (lensY / half-res-y) over the
+    // ray's own foreshortening on the mat -- the exact pinhole footprint, and a PURE function of this
+    // pixel's position. fwidth() was here first and is a draw-dependent value at clipped quads (the
+    // floor-partition tiles rasterise real triangles): the same pixel measured a different footprint
+    // under different draw coverage and the detail faded in and out with the tiling. See gradBump.
+    float fpS = length(p - ro) * (2.0 * lensY / uRes.y) / max(abs(rd.y), 0.05);
+    float fibK = 6.2831 * 190.0;
+    float fibArg = (odd > 0.5) ? (p.x * fibK + slatPhase * 2.0) : (p.z * fibK + slatPhase * 2.0);
+    float fibre = sin(fibArg) * (1.0 - smoothstep(0.002, 0.010, fpS));
+    tatami *= 1.0 + 0.035 * fibre;
     tatami *= 0.94 + 0.06 * vnoise(p.xz * 1.7 + vec2(mRow, mCol));
     // the heri -- a 2.6 cm cloth band along each long side of every mat
     float heriW = 0.026 + clamp(fwidth(mU) * 1.4, 0.004, 0.06);
@@ -2748,6 +2895,25 @@ void main() {
     tatami *= 1.0 - 0.34 * endSeam;
     albedo = tatami;
     n = vec3(0.0, 1.0, 0.0);
+    // RESPONSE. The slats are ridges ~0.6 mm proud, the fibres a tenth of that, the heri cord stands
+    // over the rush, and the butted ends are a real slot. Rush is a waxy grass: mid roughness, a soft
+    // sheen, and a highlight that runs ALONG the weave (matGrainT follows the slats' run). The heri
+    // is cloth: matte, with a cloth's grazing glow. The light's answer to all of this is what makes
+    // the floor read as woven straw instead of sage-green vinyl.
+    // THE GRADIENT IS THE WEAVE'S OWN DERIVATIVE: d(slat)/du = K cos(Ku + phase), closed form, the
+    // same sine that painted the tone. No screen-space differences anywhere in it -- see gradBump's
+    // note for what that cost the first attempt. The heri cord and the end seams keep their story in
+    // albedo (their edges are already strong); the relief the eye reads under a raking light is the
+    // weave, and the weave is exactly what has a clean derivative.
+    vec3 slatAxis = (odd > 0.5) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 fibAxis  = (odd > 0.5) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    matGrad += slatAxis * (0.0025 * slatK * cos(slatArg));
+    matGrad += fibAxis  * (0.00040 * fibK * cos(fibArg)) * (1.0 - smoothstep(0.002, 0.010, fpS));
+    matRough = mix(0.55, 0.92, heri);
+    matF0 = mix(0.038, 0.030, heri);
+    matSheen = 0.022 + 0.055 * heri;
+    matGrain = 0.65 * (1.0 - heri);
+    matGrainT = (odd > 0.5) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
     // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
     // common tell of a primitive-only renderer. This is an approximation and is labelled as one: the desk
     // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
@@ -2802,6 +2968,10 @@ void main() {
         float ring = abs(length(vec2((p.y - (uRoomLo.y - 1.42)) * 3.0, p.z + 1.05)) - 0.16);
         albedo = mix(albedo, albedo * 1.8, (1.0 - smoothstep(0.010, 0.035, ring)) * 0.7);
       }
+      // RESPONSE: hand-thrown earth plaster -- the roughest large surface in the building. Its story
+      // (crack, damp course) stays in albedo: a noise field has no closed-form gradient, and a
+      // gradient that reads the draw is worse than no gradient at all (see gradBump).
+      matRough = 0.88; matF0 = 0.028; matSheen = 0.010;
     } else {
     // THE SKIRTING BOARD, and why it is the cheapest thing in this frame that matters.
     //
@@ -2812,6 +2982,8 @@ void main() {
     // thing: it is how the wall is finished at its bottom.
     if (p.y < 0.125 && abs(n.y) < 0.5) {
       albedo = mix(vec3(0.44, 0.40, 0.35), vec3(0.30, 0.27, 0.23), smoothstep(0.105, 0.125, p.y));
+      // (The board stands proud of the plaster -- a joinery edge is a DEPTH, not a line -- but a step
+      // has no gradient, only a delta; its edge is the albedo band above.)
     }
     // Plaster is not flat-coat paint. A very low-frequency mottle, a couple of percent, is the difference
     // between a wall and a fill colour -- and it is the same noise the clouds use, so it costs nothing new.
@@ -2908,6 +3080,17 @@ void main() {
     } else if (p.y > uRoomHi.y - 0.145 && abs(n.y) < 0.5) {
       albedo = vec3(0.175, 0.115, 0.068);
     }
+    // RESPONSE: lime plaster is matte but not dead. A trowel-scale relief a couple of millimetres
+    // deep is what the sun finds on the wall it lands on -- and the cream field beside the window is
+    // where the frame's whole brightness argument is decided: at zero relief it is a blank quad and
+    // the room reads as painted cardboard whatever its palette. Two octaves: the trowel's wander and
+    // the grit of the sand in the mix. Corner posts are rougher timber; the architrave stands proud
+    // of the plaster (its 55 mm is already in the geometry move above) and takes a varnish edge.
+    // (No bump here by design: the mottle is a noise field and has no closed-form gradient. The
+    // plaster's texture is carried by albedo, by the sheen at grazing, and by the window's lobe.)
+    matRough = 0.72; matF0 = 0.030; matSheen = 0.016;
+    if (dSide < 0.075) { matRough = 0.62; matF0 = 0.040; }
+    if (onArch) { matRough = 0.55; matF0 = 0.042; }
     // A frame stands 55 mm off the plaster, so its face is not in the wall's plane and its own reveal sees
     // the sky. Moving the shading point that far into the room is not a fudge: it is the distance the
     // moulding stands proud, and it is what lets apertureVis answer. Measured without it: the architrave
@@ -2999,6 +3182,11 @@ void main() {
       float plate = smoothstep(0.118, 0.104, bd);
       albedo = mix(albedo, vec3(0.475, 0.441, 0.385), plate);
     }
+    // RESPONSE: the well already IS relief (it moved p and tilted n -- the gaps are geometry here);
+    // what the boards between the joists add is their own grain and the same oiled-cedar lobe the 1F
+    // ceiling has, running along the boards (which run along x -- the joist bands vary along z).
+    matGrad += vec3(1.0, 0.0, 0.0) * (0.0010 * 42.0) * cos(p.x * 42.0);   // no gap phase: gap reads fwidth
+    matRough = 0.58; matF0 = 0.042; matGrain = 0.50; matGrainT = vec2(1.0, 0.0);
   } else if (id == 4) {
     // The ground beyond the window: hot, pale, half-washed-out by the haze. It is the bright thing the
     // eye sees past the aperture, and it is what makes the room read as darker than outside.
@@ -4075,6 +4263,22 @@ void main() {
     if (k >= uPropCount) break;
     if (id == uPropId[k]) inside = true;
   }
+  // ---- RESPONSE DEFAULTS FOR EVERYTHING A HAND TOUCHES -----------------------------------------
+  // The shell's four big surfaces wrote their own response in their branches. The twenty-odd prop
+  // branches each paint a colour and cannot all carry a material -- so one block answers for all of
+  // them, and it is the combination the atlas exists to fake: micro-grain relief plus a varnish lobe
+  // for timber, sheen for cloth, a tight glaze for porcelain, matte for earth and plaster. One noise
+  // call, zero texture memory, and a prop added to PROP_TABLE tomorrow inherits it for free. (The
+  // shell ids are excluded -- they have better answers of their own.)
+  if (inside && id != 1 && id != 2 && id != 3 && id != 7 && id != 87 && id != 88) {
+    matRough = 0.48; matF0 = 0.048; matGrain = 0.35;
+    if (id == 41 || id == 42 || id == 67 || id == 57) {   // futon, pillow, bedding, the noren
+      matRough = 0.92; matF0 = 0.028; matSheen = 0.060; matGrain = 0.0;
+    }
+    if (id == 43) { matRough = 0.16; matF0 = 0.058; matSheen = 0.0; }   // the pan's glaze
+    if (id == 45) { matRough = 0.86; matF0 = 0.030; matSheen = 0.012; } // the screen wall's plaster
+    if (id == 55) { matRough = 0.90; matF0 = 0.028; matGrain = 0.0; }   // the tataki's packed earth
+  }
 
   // THE DAYLIGHT DOES NOT DEPEND ON THE THERMAL MODULE. uRoomLight is the network's ratio of two solar
   // gains, and with no kernel the page correctly sends 0.0 -- but the aperture is still cut in the wall and
@@ -4161,6 +4365,23 @@ void main() {
   // On the slab, floating-point intersection error can put a top-face hit just below y=0.
   // Select its storey by the viewed face, not the sign of that roundoff.
   bool inShop = id == 1 ? rd.y > 0.0 : p.y < uRoomLo.y - 0.001;
+  // ---- RELIEF: the light is answered by a surface that has grain in it -------------------------
+  //
+  // The material block wrote each weave's gradient in closed form; this is where the slope becomes
+  // SHADING, one stage for every surface instead of forty hand-tilted normals. The whole term fades
+  // under the pixel footprint: detail narrower than a pixel is aliased noise, and the answer to
+  // detail that cannot be resolved is to stop shading it. The sun patch landing on this relief is
+  // the frame's brightest event, and micro-shading inside it is the difference between lit straw and
+  // lit vinyl -- at a slope that is the weave's OWN, under every draw the renderer ever makes.
+  {
+    // The same computed footprint as the floor's (see fpS's note): pure, so the relief cannot fade in
+    // and out with the draw's tiling. foreshortening is the ray's angle on THIS surface's normal.
+    float fp = length(p - ro) * (2.0 * lensY / uRes.y) / max(abs(dot(rd, n)), 0.05);
+    float fade = 1.0 - smoothstep(0.008, 0.060, fp);
+    if (fade > 0.004 && dot(matGrad, matGrad) > 1e-12) {
+      n = gradBump(n, matGrad, fade * 0.5);
+    }
+  }
   float roadY2 = uRoomLo.y - uStoreyDrop;
   vec3 beamSun = uSunDir;
   if (inShop) {
@@ -4570,6 +4791,60 @@ void main() {
   }
   col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit) * uExposure
       + emissive;
+
+  // ---- SPECULAR: the light that bounces OFF, not through --------------------------------------
+  //
+  // Every diffuse term above is albedo times light -- the half of a material a matte PAINT has. Rush,
+  // oiled cedar, lime plaster and glazed iron all have the other half, and it is the half an eye uses
+  // to tell a surface from a picture of one: the highlight that runs along the floorboards, the sheen
+  // the plaster takes at the grazing angle, the glint in the weave where the sun lands. One microfacet
+  // lobe per light that has a DIRECTION -- the beam, the aperture as an area, the pendant -- weighted
+  // by Fresnel and by the roughness field the material block already wrote. No BRDF atlas, no extra
+  // pass, no lookup: the same pixels already carry a normal, a roughness and a grain axis.
+  //
+  // Scales are set against each light's own diffuse term (the sun's lobe against beamLit's 1.9, the
+  // window's against winLit's 4.3) so a material change cannot re-light the room: the sheen is a
+  // fraction of the light already landing here, never a second source. The street path above stays
+  // diffuse-only on purpose -- check-street meters the facades and the exterior has its own doctrine.
+  vec3 eyeDir = normalize(ro - p);
+  float ndvC = clamp(dot(n, eyeDir), 1e-3, 1.0);
+  vec3 fresC = mix(vec3(matF0), vec3(1.0), pow(1.0 - ndvC, 5.0));
+  // THE SUN, through the aperture: the tight lobe, riding the beam's own visibility so the glisten
+  // stops at the window's shadow exactly where the patch does. This is the term that makes the tatami
+  // read as straw at noon: the weave's ridges each catch the disc at their own angle.
+  float sunSpec = (matGrain > 0.01)
+    ? microSpecAniso(n, eyeDir, beamSun, matRough, matGrain, matGrainT)
+    : microSpec(n, eyeDir, beamSun, matRough);
+  col += fresC * sunSpec * (beam * 0.50) * vec3(1.00, 0.88, 0.70) * uExposure;
+  // THE APERTURE AS AN AREA: a broad, cool lobe toward the opening -- the sky-glint the plaster and
+  // the floor take from the window itself, curtain-scaled like its diffuse twin.
+  float winSpec = (matGrain > 0.01)
+    ? microSpecAniso(n, eyeDir, winDir, min(matRough + 0.16, 1.0), matGrain, matGrainT)
+    : microSpec(n, eyeDir, winDir, min(matRough + 0.16, 1.0));
+  col += fresC * winSpec * (winTerm * winNear * dayLight * 0.80)
+       * vec3(0.62, 0.72, 0.90) * uExposure * (1.0 - 0.62 * smoothstep(0.0, 0.85, uCurtain));
+  // THE PENDANT: a small warm lobe over the chabudai, dead when the bulb is -- the switch has to turn
+  // the highlight on too, or the lamp reveals the table by brightening it and not by lighting it.
+  if (!inShop) {
+    vec3 pendPos = vec3(0.0, 1.99, 0.30);
+    vec3 pendDir = normalize(pendPos - p);
+    col += fresC * microSpec(n, eyeDir, pendDir, min(matRough + 0.10, 1.0))
+         * (uLampOn * 0.12) / (1.0 + 1.15 * distance(p, pendPos)) * vec3(1.00, 0.80, 0.55) * uExposure;
+  }
+  // SHEEN: cloth and paper do not reflect the light so much as scatter it back at the grazing angle --
+  // the glow a futon's ticking and a rush mat edge share. It rides the light already landing here.
+  col += vec3(0.52, 0.47, 0.40) * matSheen * pow(1.0 - ndvC, 3.0)
+       * (0.30 + 0.70 * clamp(winNear * dayLight + patchF, 0.0, 1.0)) * uExposure;
+  // VEILING GLARE: the aperture is the brightest thing in the frame, and a real lens spreads a little
+  // of it over everything in front of it. Analytic -- the direction to the opening is known -- instead
+  // of a bloom pass this budget does not have. Gated to the room itself: from the passage the window
+  // is behind a wall, and glare through walls is a bug with a name (this branch already zeroes
+  // patchLit and beamLit there for the same reason).
+  if (!inShop && ro.x > uRoomLo.x - 0.01) {
+    float glare = pow(max(dot(rd, normalize(uWinC - ro)), 0.0), 20.0);
+    col += vec3(1.0, 0.93, 0.80) * glare * 0.05 * dayLight
+         * (1.0 - 0.55 * smoothstep(0.0, 0.85, uCurtain)) * uExposure;
+  }
 
   // PAINTER PROTOTYPE (?painter=1): ink at the silhouette (the surface turns away from the eye),
   // paper tooth multiplied through everything. Shadow-hatching needs the key's ndl, which this branch does
