@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helicity · room capture and benchmark</title>
+<style>
+:root{color-scheme:dark}html,body{margin:0;background:#10151b;color:#ebf0f4;font:14px/1.45 system-ui,sans-serif}
+#game{position:fixed;inset:0;width:100%;height:100%;border:0;background:#10151b}
+#panel{position:fixed;z-index:3;top:0;left:0;right:0;background:rgba(12,17,23,.96);padding:10px 14px;max-height:90vh;overflow:auto;border-bottom:1px solid #536a78}
+h1{font-size:17px;margin:0 0 3px}.note{color:#bfccd7;margin:5px 0}.small{font-size:12px;color:#aabac6}
+button,select{background:#263846;color:#fff;border:1px solid #617b8d;border-radius:5px;padding:8px 12px;font:inherit;margin:3px;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+#result{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;max-height:25vh;overflow:auto}
+#review{display:none}#images{display:grid;grid-template-columns:1fr 1fr;gap:8px}figure{margin:0}figure img{width:100%;height:auto;display:block}figcaption{font-size:12px}
+#review input{width:100%}#progress{font-weight:600;color:#ffe19b}a{color:#a8d4ff}
+</style>
+</head>
+<body>
+<iframe id="game" title="Game room being measured" src="./?sun=2026-12-03T12%3A00%3A00Z"></iframe>
+<section id="panel">
+ <h1>Room capture and benchmark</h1>
+ <p class="note">Runs scripted camera movement, curtain and sun changes in the actual room. Keep this tab visible and avoid touching the game while it runs.</p>
+ <p class="small">Compares the standard shader with the opt-in compiled window experiment—not a complete region renderer. Captures happen in a separate pass so image readback does not contaminate timings. The exported report contains your browser, GPU information (if available), measurements and room images; nothing is uploaded automatically.</p>
+ <label class="small">Optional device notes (CPU/GPU, RAM, plugged in, temperature, etc.)<br><textarea id="device-notes" rows="2" style="width:min(100%,600px);box-sizing:border-box" placeholder="Included in the local report; please omit private information."></textarea></label><br>
+ <label class="small">Capture size <select id="capture-size"><option value="1280" selected>up to 1280 px (more detail)</option><option value="640">up to 640 px (smaller report)</option></select></label><br>
+ <button id="run" disabled>Run room benchmark</button><button id="cancel" disabled>Stop</button><button id="download" disabled>Download report (JSON)</button><button id="hide" type="button">Hide panel</button>
+ <div id="progress" role="status" aria-live="polite">Loading room…</div>
+ <pre id="result"></pre>
+ <section id="review"><label>Review scenario <select id="scenario"><option value="walk">Camera movement</option><option value="curtain">Curtain</option><option value="sun">Changing sun</option></select></label><button id="play" type="button">Play captured sequence</button><span class="small">Playback is a fixed-rate preview, not measured FPS.</span><label> Frame <input id="frame" type="range" min="0" max="11" value="0"></label><div id="images"><figure><figcaption>Standard</figcaption><img id="standard" alt="Standard renderer capture"></figure><figure><figcaption>Experimental window</figcaption><img id="experimental" alt="Experimental renderer capture"></figure></div></section>
+</section>
+<button id="show" hidden style="position:fixed;z-index:4;top:8px;right:8px">Show benchmark</button>
+<script type="module" src="./room-benchmark.mjs"></script>
+</body>
+</html>

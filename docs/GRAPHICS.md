@@ -1,14 +1,21 @@
 # Helicity — The Renderer: Analytical Perceptual Reconstruction (APR)
 
-**Status: authoritative for pixels.** This is the newest rendering document and it supersedes the
-pixel-pipeline content of `PERFORMANCE.md`. If any other document disagrees with this one about frame
-cost, resolution, draw calls, shadows, textures, bandwidth or GPU strategy, **this one is right and the
-other one is stale.**
+> **Research correction:** This document records the APR proposal and historical
+> measurements, not proven guarantees about the present renderer. In particular,
+> the assertions below that visible GI is “zero-cost” or that a thermal solution
+> supplies visible radiance are not established: geometric view factors may be
+> shared, but visible and thermal responses need separate calibrated spectral
+> models. Exact analytical visibility can be more expensive than an approximation;
+> the relevant objective is cost at a specified visual error. The original text
+> predates the current code and should not be read as a measurement of it. See
+> [`experiments/radiance-topology`](../experiments/radiance-topology/README.md) for
+> a falsifiable boundary-first experiment and its explicit limitations. None of
+> these hypotheses establishes DLSS-equivalent quality or target-device speed.
 
-It is also, deliberately, a **hypothesis with tests attached**. Nothing below has been measured on the
-current codebase, because the current codebase does not exist yet. Every claim here is falsifiable by
-one of the three tests in §5, and a claim that fails its test is a bug with a number on it — not a
-design concession.
+**Status: historical APR design and measurement record.** The implementation now exists and has
+changed since this proposal was written. Its measurements, device conditions and implementation path
+must be checked individually; the design's proposed costs and quality are hypotheses, not guarantees.
+The experiments in §5 are useful tests, but do not by themselves establish every claim below.
 
 Companion docs: [`VISION.md`](VISION.md) (thesis), [`ART-DIRECTION.md`](ART-DIRECTION.md) (the look and
 its calibration), [`PERFORMANCE.md`](PERFORMANCE.md) (platform doctrine: no game loop, audio latency),

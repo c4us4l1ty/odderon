@@ -1,0 +1,190 @@
+# Radiance topology: falsifiable first experiment
+
+**Status: CPU proof of concept plus a limited opt-in game integration; no performance claim.**
+
+The question is whether compiling stable image structure can remove expensive
+visibility and lighting work, rather than merely make a per-pixel shader more
+complicated. This prototype tests an intentionally narrow subproblem before
+committing the game to a new architecture. It does not establish a new rendering
+paradigm or solve the screenshot's art quality.
+
+## Run
+
+```
+node experiments/radiance-topology/test.mjs
+node experiments/radiance-topology/experiment.mjs
+```
+
+The first command checks correctness; the second emits JSON with CPU timings,
+counts, cache invalidation and error. Timings are diagnostic only, not GPU times.
+They include a deliberately slow JavaScript rasterizer, depend on JIT and host
+load, and are not comparable with Helicity or native rasterization. No result
+from this program should be described as DLSS quality or a 4 GB device benchmark.
+
+## In the game: a first integration
+
+The room has an opt-in **experimental window lighting** switch in the
+instrument, or use `?rtr=1`. The **show light regions** button reveals the
+transmission mask (orange = transmitted light, blue = none); it is diagnostic
+false colour, not a proposed art style, and excludes object shadows. Both
+buttons are reversible and the standard renderer remains the default.
+
+This is deliberately narrower than the region renderer described below. It
+compiles the real sun-direction projection once on the CPU, keyed by the sun,
+and uses the actual window bounds and curtain position in the existing GPU
+shader. It skips cloth/blind work outside the conservative penumbra boundary.
+Camera and curtain changes reuse the compiled projection; a sun change
+recompiles it. Existing intersection, material, shadow and output passes remain
+in place, so every changed frame is still shaded across the full image. This is
+partial evaluation and a single causal dependency, **not** partitioning the real
+room into drawable region polygons. It adds a shader branch and could be slower.
+The original room and the game physics remain authoritative.
+
+`npm run check:radiance-window` compares both paths on the actual WebGL room at
+multiple camera positions, sun dates and curtain settings, including a sunlit
+floor, stairs, the ground floor, and missing-kernel fallback. In local
+SwiftShader captures, no channel differed by more than 1/255. It also tests the
+diagnostic, curtain response and invalidation. This is a narrow equivalence
+check on one software renderer, not a perceptual-quality or device-speed test.
+The 30-view CPU tests below exercise a different, simplified proxy.
+
+## The subproblem
+
+A **hand-authored proxy**, not the actual Helicity room: a box-shaped interior,
+one box cupboard and a rectangular aperture. A directional light projects the
+uncovered part of the aperture onto the rear wall. A top-down curtain changes
+its exposed area. The patch is clipped to the wall, and the cupboard occludes
+it through depth testing. Camera position/yaw, light offset and curtain amount
+are independent state variables. The aperture is represented as a light source
+boundary, not a visible window or a cut-out in a wall. There are no curved
+objects, texture, grain, soft shadows, indirect light or spectral calculations.
+
+Three CPU paths consume the same proxy and colors:
+
+1. **Ray reference:** independently intersects every pixel-centre ray against
+   unsplit triangles and evaluates the aperture test at the hit point.
+2. **Conventional raster analogue:** projects unsplit triangles, rasterizes them
+   and evaluates the aperture test at each depth-passing fragment.
+3. **Region reconstruction:** splits the rear wall into constant-radiance
+   rectangles at the projected patch boundary, projects the rectangles, then
+   fills them with depth testing. This is a degree-zero radiance function;
+   it does not fit a general radiance field. Final coverage and color writes
+   are still per pixel. There is no sparse framebuffer update in this prototype.
+
+The compiler caches the two projected groups separately. Camera changes
+invalidate both. Curtain/light changes rebuild the wall regions but retain the
+static group's projected geometry. An unchanged state rebuilds neither. These
+are explicit, manually specified dependencies, **not** a general OCG or an
+automatically derived Jacobian. Even when no group is rebuilt, the image is
+rasterized again; the existing game's idle renderer can already avoid a frame.
+
+All three paths sample the pixel centre. Near-plane clipping, perspective-correct
+world reconstruction, depth testing and occlusion are exercised. The aperture
+and light boundary is ideal and hard. This is not antialiasing, sub-pixel
+coverage or a test against a high-quality physical ground truth.
+
+## Local observations
+
+At 160 × 100, the six scripted transitions plus 30 deterministic camera/light/
+curtain states match the independent ray reference within 1/255 per channel.
+For the scripted transitions, the measured linear-RGB RMSE and adjacent-frame
+*delta* RMSE are zero. This verifies consistency for the toy model; it says
+nothing about perceptual similarity to the real room. The checks also verify
+that the static projected group survives curtain/light updates and that camera
+updates rebuild both groups.
+
+For the initial state on this implementation, the conventional path evaluates
+its simple material/patch function at 18,708 depth-passing fragments. The
+region path uses 30 projected triangles and 19,232 covered fragments; it still
+performs per-fragment depth tests and color writes. Those counts are not GPU
+instructions, and the conventional patch function here is trivial. Replacing
+that tiny test is not by itself a meaningful speedup. Boundaries and overdraw
+can grow until the region approach loses. The timings in the JSON should not be
+used as evidence that one approach wins in real silicon.
+
+The screenshot's conspicuous hard-edged sun polygon, uniform surfaces, coarse
+objects, missing material variation and limited indirect-light cues cannot be
+fixed solely by changing the unit of computation. A credible result also needs
+better art direction, geometry, measured/calibrated appearance, soft lighting
+and stable sub-pixel detail. A flat proxy matching itself is not that result.
+
+## What would establish or falsify the hypothesis
+
+1. Extract **the actual room** into one shared representation of planes, boxes,
+   rectangular openings, their materials, camera, curtain and sun. Test exact
+   polygon clipping/occlusion, the actual aperture, moving objects, near-plane
+   clipping and degenerate/coincident boundaries. Compare region output against
+   a higher-sample reference, including motion and disocclusion.
+2. Implement a real conventional GPU raster baseline and a GPU region path
+   against the *same geometry, lighting, coverage and output resolution*, plus
+   the existing renderer. Account separately for compile, upload, draw, resolve,
+   CPU time and memory traffic; keep quality and visibility comparable. The
+   current three CPU paths are **not** that three-renderer benchmark.
+3. Measure on the actual HD 520/UHD 620 and Mali-G51 targets, with a 4 GB total
+   system envelope. Use GPU timer queries where supported, check disjoint status,
+   report unsupported queries as unavailable, warm up, report median and tail,
+   and include camera movement, curtain motion, moving sun, static frames,
+   clipping/disocclusion and worst-case boundary density. Record resolution,
+   GPU/driver, thermals, power and memory; a SwiftShader timing is not a device
+   measurement. Compare frame-to-frame residuals, silhouette coverage, shimmer
+   and a documented perceptual metric against the same high-quality reference.
+4. Define a quality threshold **before** testing; within that threshold minimize
+   total frame time, memory and energy, and report the quality/cost Pareto
+   frontier. `D_perceptual / T_GPU` with lower-is-better is not a valid sole
+   objective: making the renderer slower reduces that ratio even when quality
+   stays unchanged. Report error and time separately instead.
+5. Reject or restrict region rendering when boundary generation, overdraw,
+   upload, approximation error or instability exceeds the conventional path.
+   Test a hybrid fallback for high-frequency materials, translucency and complex
+   visibility. Static caching should be compared against the existing renderer's
+   no-frame idle behavior, not against an intentionally wasteful baseline.
+
+For materials, shared geometric transport/view factors can be reused across
+bands, but visible reflectance and thermal emissivity require separate calibrated
+spectral models. Do not treat a thermal solution as visible illumination, or a
+basis expansion as measured material data. Spectral programs and a generalized
+causal compiler remain unimplemented hypotheses, not claims of this experiment.
+No new language is required to test them.
+
+## Run the room benchmark on target hardware
+
+From the repository root, install the Node dependencies (`npm ci`) and make sure
+`dist/helicity_dmath_wasm.wasm` exists. Build it using the Rust/WASM toolchain,
+or use `npm run fetch:wasm` if the GitHub CLI and a CI artifact are available.
+Start the local server with `npm run serve -- 8080`, then open
+`http://localhost:8080/room-benchmark.html` **on the device being measured**.
+Do not open the HTML directly as a `file:` URL.
+
+Keep the tab visible and the window size fixed; plug the device in, close other
+heavy workloads, and let the scene finish loading. Optionally enter device and
+power/thermal notes, press **Run room benchmark**, then review the standard and
+experimental captures side by side. Download `helicity-room-report.json` and
+share that file for analysis. The file includes device/browser identifiers,
+optional notes and room images; inspect it before sharing. Nothing is uploaded
+automatically. The browser may need permission to download files. The run uses
+12 scripted positions per scenario and 12 captured positions per renderer,
+at up to 1280 pixels wide by default (or 640 for a smaller report). Reports can
+be large. This is a fixed-rate visual sequence, **not** a recording of every displayed
+frame. Playback is a preview, not measured FPS.
+
+The report separates a repeated standard baseline from the experimental window
+path, records per-step CPU submission/wait timings, and uses non-blocking GPU
+queries around the real full-shade draw when available. It records sample
+counts and rejects disjoint queries; GPU time is unavailable if the browser
+cannot supply it. GPU draw time excludes CPU work, blit and presentation.
+Observed submission intervals include browser scheduling and do not measure
+presented FPS. Image readback happens in a separate pass. The report includes a
+stationary sequence of repeated-image differences and paired raw pixel differences, not a
+motion-compensated perceptual metric; inspect the sequences for instability.
+The current sun changes with dates/declination but has fixed azimuth and a
+clamped elevation. The CPU path is scripted camera motion, not physical
+keyboard walking. The report estimates only the known RGBA8 cache/probe
+allocations and may include browser-reported JS heap; neither is total GPU or
+system memory use. Close or rotate the tab during the run and it aborts rather
+than reporting incomparable timings.
+
+The experimental path still tests only one compiled window projection, not the
+full region-based floor renderer, and the standard/experimental images should
+look almost identical. **This benchmark does not claim a visual upgrade, a
+DLSS comparison, or a GPU speedup.** `?quick=1` is only for automated smoke tests
+and is not a valid target-hardware measurement.

@@ -47,6 +47,14 @@ Touch-primary devices start at 0.5× render scale to reduce rendering work. If t
 You can raise or lower the scale and shadow quality in the instrument. Actual performance depends
 on the device. Run `npm run check:mobile` for the automated touch and scheduling checks.
 
+## Room benchmark on your device
+
+Run `npm ci`, make sure the WASM kernel is built or fetched (`npm run fetch:wasm`), and start `npm run serve -- 8080`. Open **http://localhost:8080/room-benchmark.html** on the target machine. Keep the tab visible and the window size fixed, run the test, review the captures, and download the JSON report to share. The report stays local unless you share it. See the [benchmark instructions and limitations](experiments/radiance-topology/README.md#run-the-room-benchmark-on-target-hardware).
+
+## Experimental window lighting
+
+Open **instrument** and select **try experimental window lighting**, or start the page with `?rtr=1`. The optional **show light regions** view highlights window transmission in orange and unlit areas in blue; it is a diagnostic, not the final look, and does not include object shadows. Turn the diagnostic off to return to the normal view, or switch back to standard window lighting at any time. This tests one compiled sunlight projection in the real room; it does not yet improve art quality or establish a speedup. See [`experiments/radiance-topology/README.md`](experiments/radiance-topology/README.md).
+
 ## The room
 
 The cupboard is opposite the window. Slide its larger panel, take the folded futon, then aim at a clear patch of tatami and interact to lay it down. Interact with it again to pick it up; interact with the open cupboard to put it away. The table, chair, drawers, wastebasket and sliding room door also respond to interaction. Drag the wooden window sash directly, or interact with it to slide it fully open or closed. On touch, drag the sash with one finger; use the movement pad and a second finger to walk and look.
