@@ -57,6 +57,7 @@
     "check:radiance-topology": "node experiments/radiance-topology/test.mjs",
     "check:radiance-window": "node tools/check-radiance-window.mjs",
     "check:floor-regions": "node tools/check-floor-regions.mjs",
+    "check:floor-mask": "node tools/check-floor-regions.mjs --mask",
     "check:room-benchmark": "node tools/check-room-benchmark.mjs"
   },
   "devDependencies": {

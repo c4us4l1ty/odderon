@@ -51,6 +51,8 @@ function apply(o, phase,t){
 async function shade(o,phase,t){
   checkCancelled();const before=o.cache.fullShades, start=performance.now();
   const pose=apply(o,phase,t);await waitForShade(o,before);
+  if(o.floorRegions.enabled && o.floorRegions.strategy==='mask' && o.floorRegions.lastFrame?.strategy!=='mask')
+    throw new Error((o.floorRegions.lastFrame?.reason || 'visibility-mask path did not run')+'; experimental result would be invalid.');
   return {pose,waitForSubmissionMs:performance.now()-start,cpuShadeSubmissionMs:o.cache.lastFullShadeMs,
     floorRegionWork:o.floorRegions.enabled && o.floorRegions.lastFrame ? {...o.floorRegions.lastFrame} : null};
 }
@@ -95,7 +97,7 @@ function compactText(r){
     `Canvas: ${c.width ?? '?'} x ${c.height ?? '?'} · DPR ${c.devicePixelRatio ?? '?'} · scale ${c.renderScale ?? '?'}`,
     `Reported device RAM: ${m.browserReportedDeviceMemoryGiB == null?'unavailable':m.browserReportedDeviceMemoryGiB+' GiB'} · JS heap: ${m.jsHeapUsedBytes == null?'unavailable':m.jsHeapUsedBytes+' bytes'}`,
     `Known RGBA8 cache/probe allocations: ${m.knownRgba8CacheAndProbeBytes == null?'unavailable':m.knownRgba8CacheAndProbeBytes+' bytes'} (not total GPU memory)`,
-    `Experiment: ${method.experimentalPath === 'floor' ? 'floor regions' : 'compiled window lighting'}`,
+    `Experiment: ${method.experimentalPath === 'mask' ? 'floor regions (visibility mask)' : method.experimentalPath === 'floor' ? 'floor regions (retrace)' : 'compiled window lighting'}`,
     `Kernel: ${m.kernelAvailable?'available':'unavailable'} · steps/pass: ${method.steps ?? '?'} · captures/mode/scenario: ${method.capturesPerPhaseAndMode ?? '?'}`,
     `GPU timer: ${gpu.supported?'supported':'unavailable'} · valid ${gpu.samples?.length ?? 0} · disjoint ${gpu.disjoint ?? 0} · dropped ${gpu.dropped ?? 0} · unready ${gpu.unready ?? 0}`,
     '', 'Per pass: submit wait median/p95; CPU shade submission median/p95; GPU shade draw median/p95 (sample count). All in ms.',
@@ -106,9 +108,15 @@ function compactText(r){
     const g=(gpu.byPass || []).find(x=>x.phase===row.phase&&x.pass===row.pass);
     lines.push(`${row.phase} / ${row.pass} (n=${a.count ?? row.measurements?.length ?? 0}): wait ${number(a.medianMs)}/${number(a.p95Ms)}; CPU ${number(b.medianMs)}/${number(b.p95Ms)}; GPU ${g?.count?number(g.medianMs,2)+'/'+number(g.p95Ms,2)+' (n='+g.count+')':'unavailable'}`);
   }
-  if(method.experimentalPath==='floor') {
+  if(method.experimentalPath==='floor' || method.experimentalPath==='mask') {
     const work=(r.passes || []).filter(p=>p.pass==='experimental').flatMap(p=>(p.measurements || []).map(m=>m.floorRegionWork).filter(Boolean));
     if(work.length)lines.push(`Floor-region work (sampled frames): draws ${Math.min(...work.map(w=>w.drawCalls))}–${Math.max(...work.map(w=>w.drawCalls))} incl. full-screen; region triangles ${Math.min(...work.map(w=>w.triangles))}–${Math.max(...work.map(w=>w.triangles))}; uploaded bytes ${Math.min(...work.map(w=>w.uploadedBytes))}–${Math.max(...work.map(w=>w.uploadedBytes))} per frame. These are not GPU instruction or fragment counts.`);
+  }
+  if(method.experimentalPath==='mask') {
+    const work=(r.passes || []).filter(p=>p.pass==='experimental').flatMap(p=>(p.measurements || []).map(m=>m.floorRegionWork).filter(Boolean));
+    const nominal=work.find(w=>w.maskNominalBytes>0)?.maskNominalBytes;
+    lines.push(`Visibility mask: ${nominal ?? 'unavailable'} nominal R8 bytes at render size (actual allocation and traffic unknown); up to 10 mask texel reads per region fragment. Occlusion-boundary pixels still retrace visibility.`);
+    for(const m of r.maskSamples || []) lines.push(`${m.phase} mask sample: ${m.error ? 'unavailable ('+m.error+')' : m.interiorFloorPixels+' interior floor pixels, '+m.boundaryFloorPixels+' boundary floor pixels at '+m.width+'x'+m.height+'; unique pixels, not invocation or GPU instruction counts'}`);
   }
   for(const phase of PHASES){
     const list=(r.imageComparisons || []).filter(x=>x.phase===phase&&Number.isFinite(x.meanAbsolute8bit));
@@ -120,12 +128,12 @@ function compactText(r){
   const series=(r.staticSeries || []).filter(x=>Number.isFinite(x.meanAbsolute8bit));
   if(series.length)lines.push(`Stationary repeat: ${series.length} adjacent comparisons · largest mean RGB difference ${number(Math.max(...series.map(x=>x.meanAbsolute8bit)),4)}/255 · max channel ${Math.max(...series.map(x=>x.max8bit || 0))}/255`);
   if(r.error)lines.push(`Error: ${r.error}`);
-  lines.push('Pixel differences are not perceptual quality or motion-shimmer scores. Neither experiment is a complete region renderer.');
+  lines.push('Pixel differences are not perceptual quality or motion-shimmer scores. No tested experiment is a complete region renderer.');
   return lines.join('\n');
 }
 function showReport(){
   if(!result)return;
-  $('experimental-label').textContent=result.method?.experimentalPath==='floor' ? 'Experimental floor regions' : 'Experimental window';
+  $('experimental-label').textContent=result.method?.experimentalPath==='mask' ? 'Floor regions · visibility mask' : result.method?.experimentalPath==='floor' ? 'Floor regions · retrace' : 'Experimental window';
   $('summary').value=compactText(result);$('summary-section').hidden=false;$('download').disabled=false;
   const captures=Array.isArray(result.captures)?result.captures:[];
   const maxIndex=captures.reduce((n,c)=>Number.isInteger(c.index)?Math.max(n,c.index):n,-1);
@@ -153,7 +161,7 @@ async function downloadPair(){
     const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height+36;
     const ctx=canvas.getContext('2d');ctx.fillStyle='#111820';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.fillStyle='#fff';ctx.font='16px system-ui, sans-serif';ctx.fillText('Standard · '+phase+' · frame '+index,8,24);
-    ctx.fillText((result.method?.experimentalPath==='floor'?'Floor regions':'Experimental window')+' · '+phase+' · frame '+index,width+8,24);
+    ctx.fillText((result.method?.experimentalPath==='mask'?'Floor visibility mask':result.method?.experimentalPath==='floor'?'Floor regions':'Experimental window')+' · '+phase+' · frame '+index,width+8,24);
     ctx.drawImage(left,0,36);ctx.drawImage(right,width,36);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if(!blob)throw new Error('PNG encoding failed');
@@ -186,11 +194,11 @@ async function run(){
       capture:`Separate untimed pass; PNGs reduced to at most ${captureWidth} pixels wide. Adjacent captures are not motion-compensated stability scores.`,
       sun:'Dates sweep the game’s current declination model; azimuth is fixed and summer elevation is clamped.',
       path:'Scripted camera poses, not actual key input or collision. Thermal trajectory held at a repeatable initial condition.',
-      caveat:experiment==='floor'?'Floor polygons still retrace visibility; clear, uploads and extra draws can cost more. Not a complete region renderer.':'Experimental path compiles one window projection, not a complete radiance region renderer.'},
-    passes:[],captures:[],imageComparisons:[],staticRepeat:null,staticSeries:[],gpu:null,error:null};
+      caveat:experiment==='mask'?'Interior reuses a visibility mask; boundary pixels retrace. Extra mask traffic, checks and draws can cost more. Not a complete region renderer.':experiment==='floor'?'Floor polygons still retrace visibility; clear, uploads and extra draws can cost more. Not a complete region renderer.':'Experimental path compiles one window projection, not a complete radiance region renderer.'},
+    passes:[],captures:[],imageComparisons:[],maskSamples:[],staticRepeat:null,staticSeries:[],gpu:null,error:null};
   try {
     if(!o.kernel.module)throw new Error('Thermal kernel unavailable. Build or fetch the WASM module before running.');
-    const selectPath=experimental=>{o.setRadianceWindow(experimental && experiment==='window');o.setFloorRegions(experimental && experiment==='floor');};
+    const selectPath=experimental=>{o.setRadianceWindow(experimental && experiment==='window');o.setFloorMask(experimental && experiment==='mask');o.setFloorRegions(experimental && (experiment==='floor'||experiment==='mask'));};
     o.setInstrument(false);o.setRadianceDebug(false);o.setFloorDebug(false);selectPath(false);o.freezeSun(true);o.startRoomBenchmarkGpu();timerStarted=true;
     for(const phase of PHASES)for(const pass of PASSES){
       checkCancelled();selectPath(pass==='experimental');o.roomBenchmarkGpu.tag=`${phase}/${pass}/warmup`;
@@ -221,6 +229,10 @@ async function run(){
         $('progress').textContent=`Capturing ${phase} · ${mode} · ${i+1}/${CAPTURES}`;
         const t=i/(CAPTURES-1),p=await shade(o,phase,t),image=pixels(o);
         result.captures.push({phase,mode,index:i,pose:p.pose,width:image.width,height:image.height,png:image.png});
+        if(experiment==='mask' && mode==='experimental' && i===0) {
+          try { const m=o.inspectFloorMask(); result.maskSamples.push(m ? {phase,index:i,...m} : {phase,index:i,error:'mask unavailable'}); }
+          catch(e) {result.maskSamples.push({phase,index:i,error:String(e?.message||e)});}
+        }
         const key=`${phase}/${i}`;
         if(mode==='standard')cached.set(key,image.rgb);
         else {result.imageComparisons.push({phase,index:i,...difference(cached.get(key),image.rgb)});cached.delete(key);}
@@ -245,7 +257,7 @@ async function run(){
   finally{
     try {
       if(timerStarted)result.gpu=o.stopRoomBenchmarkGpu();
-      o.setRadianceWindow(false);o.setFloorRegions(false);o.setSunOverride(null);o.freezeSun(false);
+      o.setRadianceWindow(false);o.setFloorRegions(false);o.setFloorMask(false);o.setSunOverride(null);o.freezeSun(false);
     } catch(e) { result.cleanupError=String(e?.message||e); }
     initialViewport=null;running=false;$('experiment').disabled=false;$('capture-size').disabled=false;$('load-report').disabled=false;$('run').disabled=false;$('cancel').disabled=true;showReport();
   }

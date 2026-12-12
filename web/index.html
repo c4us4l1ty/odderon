@@ -391,6 +391,7 @@
   <div class="muted">Experimental equivalent lighting, not a graphics-quality or speed claim. The diagnostic shows window transmission, not object shadows.</div>
   <div class="row"><span>floor-region prototype</span><span id="m-floor">off</span></div>
   <div class="scales"><button id="floor-toggle" aria-pressed="false">try floor regions</button><button id="floor-debug" aria-pressed="false" disabled>show floor regions</button></div>
+  <div class="scales"><button id="floor-mask" aria-pressed="false" disabled>use visibility mask</button></div>
   <div class="muted">Experimental same-image floor rendering; extra draws and visibility work may cost more. Blue = guaranteed no window beam; orange = full beam calculation, not necessarily lit.</div>
   <div class="row"><span>detail</span><span id="m-simple">full</span></div>
   <div class="scales" id="simple">
@@ -949,7 +950,7 @@ layout(location=0) in vec3 aFloorVertex;
 // Normally a full-screen triangle from gl_VertexID; the opt-in floor experiment
 // additionally draws projected world-space polygons using a vertex buffer.
 void main() {
-  if (uFloorPass >= 2) {
+  if (uFloorPass >= 2 && uFloorPass <= 5) {
     vec3 fw = vec3(sin(uYaw)*cos(uPitch), sin(uPitch), cos(uYaw)*cos(uPitch));
     vec3 rf = normalize(cross(vec3(0.0,1.0,0.0), fw));
     vec3 cu = normalize(cross(fw, rf));
@@ -1003,8 +1004,9 @@ uniform vec2  uRes;         // render-target size in pixels
 uniform float uTime;        // seconds; drives only declared-moving surfaces
 uniform vec3  uSunDir;
 uniform float uSunHalfAngle;
-uniform highp int uFloorPass; // 0 ordinary, 1 defer floor, 2 dark region, 3 candidate region
+uniform highp int uFloorPass; // 0 ordinary, 1 defer; 2/3 retrace, 4/5 mask dark/candidate, 6 mask prepass
 uniform int uFloorDebug;
+uniform sampler2D uFloorMask;
 uniform int uRadianceWindow; // opt-in: compile the upper window projection on the CPU
 uniform int uRadianceDebug;  // opt-in false-colour window-transmission diagnostic
 uniform vec4 uRadianceRay;  // dx/dz, dy/dz, 1/dz, tan(solar half-angle)
@@ -1121,7 +1123,8 @@ uniform float uWrecks;       // how many wrecks sit on the stand (the kernel cou
 uniform vec3  uRoomLo;      // the inside room's inner corner (x, y, z), scene units
 uniform vec3  uRoomHi;      // ... and its far corner. A box, because a room is one.
 
-out vec4 outColor;
+layout(location=0) out vec4 outColor;
+layout(location=1) out vec4 outFloorMask;
 
 // ---------- helpers ---------------------------------------------------------------------------
 
@@ -1725,7 +1728,27 @@ void main() {
                            // 7 back wall, 8 cloth, 9 orbit path, 10 rocket, 11 ghost path, 12 ghost rocket,
                            // 13-20 outside and street, 14 fuse box, 15 bare bulb, 27 visor, 48 sudare
   vec3 n = vec3(0.0, 1.0, 0.0);
+  float roofFace = 0.0; // street roof face, assigned during full-scene visibility
 
+  // Interior floor samples reuse the first pass's visibility mask. Samples
+  // near an occlusion edge retrace visibility to preserve the old shader's
+  // derivative/helper-lane behaviour; non-floor fragments are discarded.
+  bool regionMask = uFloorPass == 4 || uFloorPass == 5;
+  bool edge = false;
+  if (regionMask) {
+    ivec2 size = textureSize(uFloorMask, 0);
+    ivec2 pos = ivec2(gl_FragCoord.xy);
+    float current = texelFetch(uFloorMask, pos, 0).r;
+    for (int yy=-1; yy<=1; yy++) for (int xx=-1; xx<=1; xx++) {
+      ivec2 q = clamp(pos + ivec2(xx,yy), ivec2(0), size-ivec2(1));
+      edge = edge || abs(texelFetch(uFloorMask, q, 0).r-current) > 0.5;
+    }
+    if (!edge && current > 0.5) discard;
+  }
+  if (regionMask && !edge) {
+    t = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
+    id = 1;
+  } else {
   // Floor and ceiling.
   float tFloor = iPlane(ro, rd, vec3(0.0, uRoomLo.y, 0.0), vec3(0.0, 1.0, 0.0));
   // The reference plan is one uninterrupted upper-floor room; there is no stair opening in it.
@@ -1899,7 +1922,7 @@ void main() {
   // is the same test the condenser uses, and it is what keeps a street from being drawn through the wall.
   float tStreet = 1e9;
   int sid = 0;
-  float roofFace = 0.0;   // 0 = none, 1 = front slope, 2+ = a gable end (units digit: which end, tens: which wing)
+  roofFace = 0.0;   // 0 = none, 1 = front slope, 2+ = a gable end (units digit: which end, tens: which wing)
   // The street's layout exists only when supplied by the kernel. Keep the
   // upstairs window's original fallback; don't invent street props outside.
   if (throughWindow || ((throughDoor || outsideCamera) && uStreetDim2.w > 0.5)) {
@@ -2322,17 +2345,23 @@ void main() {
     ${GROUND_ROOM_GLSL}
   }
 
+  } // conventional full-scene visibility
+
   // The scene has no infinite surfaces left, so a ray that hit nothing really is looking at nothing.
   if (t >= 1e9) id = 0;
 
   vec3 p = ro + rd * t;
   // The full-screen pass resolves visibility as before but defers visible upper
-  // floor shading to the projected polygons. Region fragments trace visibility
-  // again, so props and all other scene geometry remain authoritative.
+  // floor shading to projected polygons. The mask path reuses visibility in
+  // the interior and retraces at edges to preserve derivative behaviour.
   bool upperFloor = id == 1 && rd.y < 0.0;
-  if ((uFloorPass == 1 && upperFloor) || (uFloorPass >= 2 && !upperFloor)) discard;
-  if (uFloorPass >= 2 && uFloorDebug == 1) {
-    outColor = uFloorPass == 2 ? vec4(0.0, 20.0/255.0, 245.0/255.0, 1.0) : vec4(1.0, 96.0/255.0, 0.0, 1.0);
+  if (uFloorPass == 6) {
+    outFloorMask = upperFloor ? vec4(0.0) : vec4(1.0);
+    if (upperFloor) { outColor = vec4(0.0,0.0,0.0,1.0); return; }
+  }
+  if ((uFloorPass == 1 && upperFloor) || (uFloorPass >= 2 && uFloorPass <= 5 && !upperFloor)) discard;
+  if (uFloorPass >= 2 && uFloorPass <= 5 && uFloorDebug == 1) {
+    outColor = (uFloorPass == 2 || uFloorPass == 4) ? vec4(0.0, 20.0/255.0, 245.0/255.0, 1.0) : vec4(1.0, 96.0/255.0, 0.0, 1.0);
     return;
   }
 
@@ -4142,7 +4171,7 @@ void main() {
     vec3 doorHi = vec3( 1.1, roadY2 + 2.02, uRoomLo.z);
     beamSun = doorSun;
   }
-  float beam = uFloorPass == 2 ? 0.0 : (!inShop && uRadianceWindow == 1)
+  float beam = (uFloorPass == 2 || uFloorPass == 4) ? 0.0 : (!inShop && uRadianceWindow == 1)
     ? radianceWindowVis(p) * dayLight
     : apertureVis(p, beamSun, inShop ? vec3(-0.2, roadY2, uRoomLo.z) : wLo,
                               inShop ? vec3( 1.1, roadY2 + 2.02, uRoomLo.z) : wHi, uRoomLo.z) * dayLight;
@@ -4848,6 +4877,7 @@ const U = {
   sunHalfAngle: gl.getUniformLocation(prog, 'uSunHalfAngle'),
   floorPass: gl.getUniformLocation(prog, 'uFloorPass'),
   floorDebug: gl.getUniformLocation(prog, 'uFloorDebug'),
+  floorMask: gl.getUniformLocation(prog, 'uFloorMask'),
   radianceWindow: gl.getUniformLocation(prog, 'uRadianceWindow'),
   radianceDebug: gl.getUniformLocation(prog, 'uRadianceDebug'),
   radianceRay: gl.getUniformLocation(prog, 'uRadianceRay'),
@@ -4915,6 +4945,7 @@ const U = {
 
 // sunDir is recomputed per frame from the sun's declination (see sunDirection()). These three are
 // constant for the life of the page, so they are uploaded once here rather than per shade.
+gl.uniform1i(U.floorMask, 1);
 gl.uniform1f(U.sunHalfAngle, SUN_HALF_ANGLE);
 gl.uniform3fv(U.skyFill, SKY_FILL);
 gl.uniform3fv(U.groundFill, GROUND_FILL);
@@ -11554,25 +11585,41 @@ const cache = {
   blits: 0,
 };
 
-// Separate, deliberately experimental GPU floor-region path. It adds draw calls
-// and repeats intersection work; neither its polygon count nor dark area is a
-// hardware speed measurement. The default renderer remains unchanged in purpose.
+// Opt-in floor regions: the original path retraces visibility for each region;
+// the mask path reuses it in interiors and retraces at silhouettes. Both add
+// draws and may cost more. The standard path remains the default.
 const floorRegions = {
-  enabled: new URLSearchParams(location.search).get('floorregions') === '1',
-  debug: false, key: '', regions: null, compilations: 0, draws: 0, buffer: null, lastFrame: null,
+  enabled: new URLSearchParams(location.search).get('floorregions') === '1' || new URLSearchParams(location.search).get('floormask') === '1',
+  strategy: new URLSearchParams(location.search).get('floormask') === '1' ? 'mask' : 'retrace',
+  mask: null, maskFailedKey: '', debug: false, key: '', regions: null, compilations: 0, draws: 0, buffer: null, lastFrame: null,
 };
 function paintFloorControls() {
   $('floor-toggle').setAttribute('aria-pressed', String(floorRegions.enabled));
   $('floor-toggle').textContent = floorRegions.enabled ? 'use standard floor' : 'try floor regions';
   $('floor-debug').disabled = !floorRegions.enabled;
+  $('floor-mask').disabled = !floorRegions.enabled;
+  $('floor-mask').setAttribute('aria-pressed', String(floorRegions.strategy === 'mask'));
+  $('floor-mask').textContent = floorRegions.strategy === 'mask' ? 'use retraced floor regions' : 'use visibility mask';
   $('floor-debug').setAttribute('aria-pressed', String(floorRegions.debug));
   $('floor-debug').textContent = floorRegions.debug ? 'hide floor regions' : 'show floor regions';
-  $('m-floor').textContent = floorRegions.enabled ? (floorRegions.debug ? 'diagnostic' : 'on · experimental') : 'off';
+  $('m-floor').textContent = !floorRegions.enabled ? 'off' : floorRegions.strategy === 'mask' && floorRegions.lastFrame?.strategy === 'fallback' ? 'mask unavailable · standard' : floorRegions.debug ? 'diagnostic' : floorRegions.strategy + ' · experimental';
   $('floor-banner').hidden = !floorRegions.debug;
 }
 function setFloorRegions(enabled) {
   floorRegions.enabled = !!enabled;
-  if (!floorRegions.enabled) floorRegions.debug = false;
+  if (!floorRegions.enabled) { floorRegions.debug = false; releaseFloorMask(); }
+  paintFloorControls();
+  cache.valid = false;
+  requestFrame();
+}
+function releaseFloorMask() {
+  if (!floorRegions.mask) return;
+  gl.deleteTexture(floorRegions.mask);
+  floorRegions.mask = null;
+}
+function setFloorMask(enabled) {
+  floorRegions.strategy = enabled ? 'mask' : 'retrace';
+  if (!enabled) releaseFloorMask();
   paintFloorControls();
   cache.valid = false;
   requestFrame();
@@ -11585,6 +11632,7 @@ function setFloorDebug(enabled) {
   requestFrame();
 }
 $('floor-toggle').addEventListener('click', () => setFloorRegions(!floorRegions.enabled));
+$('floor-mask').addEventListener('click', () => setFloorMask(floorRegions.strategy !== 'mask'));
 $('floor-debug').addEventListener('click', () => setFloorDebug(!floorRegions.debug));
 $('floor-exit').addEventListener('click', () => setFloorDebug(false));
 paintFloorControls();
@@ -11599,6 +11647,66 @@ function getFloorRegions(sun) {
   }
   return floorRegions.regions;
 }
+// A one-channel visibility mask is allocated only for this opt-in strategy.
+// Driver padding and actual traffic are implementation-dependent.
+function ensureFloorMask() {
+  if (floorRegions.mask) return true;
+  const key = cache.w + 'x' + cache.h;
+  if (floorRegions.maskFailedKey === key) return false;
+  const tex = gl.createTexture();
+  if (!tex) { floorRegions.maskFailedKey = key; return false; }
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, cache.w, cache.h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tex, 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  const error = gl.getError();
+  const ok = status === gl.FRAMEBUFFER_COMPLETE && error === gl.NO_ERROR;
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
+  if (!ok) {
+    gl.deleteTexture(tex); floorRegions.maskFailedKey = key;
+    gl.activeTexture(gl.TEXTURE0); return false;
+  }
+  floorRegions.mask = tex;
+  gl.activeTexture(gl.TEXTURE0);
+  return true;
+}
+// Untimed diagnostic readback of the *prepass* mask. Counts unique screen
+// pixels, not fragment invocations, GPU instructions, or savings in time.
+function inspectFloorMask() {
+  if (!floorRegions.mask || floorRegions.lastFrame?.strategy !== 'mask') return null;
+  const fbo = gl.createFramebuffer(), oldRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  if (!fbo) throw new Error('could not create mask read framebuffer');
+  const oldPack = gl.getParameter(gl.PACK_ALIGNMENT), w = cache.w, h = cache.h;
+  try {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, floorRegions.mask, 0);
+    if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('mask read framebuffer incomplete');
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    const px = new Uint8Array(w*h);
+    gl.readPixels(0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, px);
+    const error = gl.getError(); if (error !== gl.NO_ERROR) throw new Error('mask readback error '+error);
+    let interior=0, boundary=0;
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+      if (px[y*w+x] > 127) continue;
+      let edge = false;
+      for (let dy=-1;dy<=1 && !edge;dy++) for(let dx=-1;dx<=1;dx++) {
+        const nx=Math.max(0,Math.min(w-1,x+dx)), ny=Math.max(0,Math.min(h-1,y+dy));
+        if (px[ny*w+nx] > 127) {edge=true;break;}
+      }
+      if (edge) boundary++; else interior++;
+    }
+    return {width:w,height:h,interiorFloorPixels:interior,boundaryFloorPixels:boundary};
+  } finally {
+    gl.pixelStorei(gl.PACK_ALIGNMENT, oldPack);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, oldRead);
+    gl.deleteFramebuffer(fbo);
+  }
+}
 function drawFloorRegionFrame(sun) {
   const regions = floorRegions.enabled && walkerEyeY() > ROOM_LO[1] + 0.001 ? getFloorRegions(sun) : null;
   if (!regions || !regions.length) {
@@ -11607,29 +11715,51 @@ function drawFloorRegionFrame(sun) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return;
   }
-  // Clear because the first pass discards visible floor; relying on the old
-  // cached pixels would conceal raster cracks and leave stale images in motion.
+  const useMask = floorRegions.strategy === 'mask';
+  if (useMask && !ensureFloorMask()) {
+    floorRegions.lastFrame = {strategy:'fallback', reason:'visibility-mask framebuffer unavailable'};
+    floorRegions.debug = false;
+    paintFloorControls();
+    gl.uniform1i(U.floorPass, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return;
+  }
+  if (useMask) {
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, floorRegions.mask, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  }
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.uniform1i(U.floorDebug, floorRegions.debug ? 1 : 0);
-  gl.uniform1i(U.floorPass, 1);
+  gl.uniform1i(U.floorPass, useMask ? 6 : 1);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (useMask) {
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, floorRegions.mask);
+    gl.uniform1i(U.floorMask, 1);
+    gl.activeTexture(gl.TEXTURE0);
+  }
   if (!floorRegions.buffer) floorRegions.buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, floorRegions.buffer);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  const work = {drawCalls:1, darkRegions:0, candidateRegions:0, triangles:0, uploadedBytes:0, compilations:floorRegions.compilations};
+  const work = {strategy:useMask ? 'mask' : 'retrace', maskNominalBytes:useMask ? cache.w*cache.h : 0, drawCalls:1, darkRegions:0, candidateRegions:0, triangles:0, uploadedBytes:0, compilations:floorRegions.compilations};
   for (const region of regions) {
     const triangles = region.vertices;
     if (!triangles.length) continue;
     gl.bufferData(gl.ARRAY_BUFFER, triangles, gl.DYNAMIC_DRAW);
-    gl.uniform1i(U.floorPass, region.kind === 'dark' ? 2 : 3);
+    gl.uniform1i(U.floorPass, region.kind === 'dark' ? (useMask ? 4 : 2) : (useMask ? 5 : 3));
     gl.drawArrays(gl.TRIANGLES, 0, triangles.length / 3);
     work.drawCalls++; work.triangles += triangles.length / 9; work.uploadedBytes += triangles.byteLength;
     if (region.kind === 'dark') work.darkRegions++; else work.candidateRegions++;
     floorRegions.draws++;
   }
+  const recovered = floorRegions.lastFrame?.strategy === 'fallback';
   floorRegions.lastFrame = work;
+  if (recovered) paintFloorControls();
   gl.disableVertexAttribArray(0);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.uniform1i(U.floorPass, 0);
@@ -11692,6 +11822,8 @@ paintRadianceControls();
 
 function cacheResize(w, h) {
   if (cache.w === w && cache.h === h && cache.tex) return;
+  if (floorRegions.mask) releaseFloorMask();
+  floorRegions.maskFailedKey = '';
   if (cache.tex) gl.deleteTexture(cache.tex);
   if (cache.fbo) gl.deleteFramebuffer(cache.fbo);
   if (cache.probeTex) gl.deleteTexture(cache.probeTex);
@@ -15973,7 +16105,7 @@ window.__helicity = {
   }),
   U, prog,                                   // so a check can ask what the GPU was actually told
   radianceWindow, setRadianceWindow, setRadianceDebug, compileRadianceWindow,
-  floorRegions, setFloorRegions, setFloorDebug, getFloorRegions,
+  floorRegions, setFloorRegions, setFloorMask, setFloorDebug, getFloorRegions, inspectFloorMask,
   roomBenchmarkGpu, startRoomBenchmarkGpu, pollRoomBenchmarkGpu, stopRoomBenchmarkGpu,
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
