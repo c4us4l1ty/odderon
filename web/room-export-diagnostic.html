@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room benchmark · PNG export diagnostic</title>
+<style>
+:root{color-scheme:dark}body{margin:2rem auto;padding:0 1rem;max-width:900px;background:#10151b;color:#ebf0f4;font:15px/1.5 system-ui,sans-serif}button,a{color:#fff}button{background:#263846;border:1px solid #617b8d;border-radius:5px;padding:8px 12px;font:inherit;margin:4px;cursor:pointer}button:disabled{opacity:.5}textarea{box-sizing:border-box;width:100%;font:12px/1.4 ui-monospace,monospace}img{max-width:100%;height:auto} .note{color:#bfccd7}
+</style>
+</head>
+<body>
+<h1>PNG export diagnostic</h1>
+<p class="note">Tests the benchmark's capture, PNG and comparison-export steps using a synthetic image, not your room images. It does not run the game or benchmark. Readback measurements use this browser and can themselves be affected by browser or extension modifications. Nothing is uploaded automatically.</p>
+<label>Image size <select id="size"><option value="current" selected>Latest report size: 1280 × 694 per panel</option><option value="target">Previous report size: 1404 × 761 per panel</option><option value="small">Small: 320 × 180 per panel</option></select></label> <button id="run">Run diagnostic</button><button id="copy" disabled>Copy diagnostic text</button><button id="download" disabled>Download synthetic comparison PNG</button>
+<p id="status" role="status" aria-live="polite">Ready.</p>
+<textarea id="report" rows="16" readonly aria-label="Diagnostic results"></textarea>
+<p class="note">For independent verification, share both the text and the synthetic comparison PNG. The PNG contains no game screenshots.</p>
+<img id="preview" alt="Synthetic PNG diagnostic preview">
+<hr>
+<h2>Inspect an existing room report and comparison</h2>
+<p class="note">Use the full benchmark JSON and its downloaded comparison PNG. Both files are read only in this browser; no upload occurs. A large report can take a moment to load. Choose the same scenario and frame shown on the PNG.</p>
+<p><label>Full benchmark report JSON: <input type="file" id="room-report" accept=".json,application/json"></label></p>
+<p><label>Downloaded comparison PNG: <input type="file" id="room-comparison" accept="image/png,.png"></label></p>
+<p><label>Scenario <select id="room-scenario"><option value="sun">Changing sun</option><option value="curtain">Curtain</option><option value="walk">Camera movement</option></select></label> <label>Frame <input type="number" id="room-frame" value="5" min="0" max="999" step="1"></label></p>
+<button id="inspect">Inspect these files</button><button id="copy-inspection" disabled>Copy inspection text</button>
+<p id="inspect-status" role="status" aria-live="polite">Select both files to begin.</p>
+<textarea id="inspection" rows="13" readonly aria-label="Room capture inspection results"></textarea>
+<p><a href="./room-benchmark.html">Return to room benchmark</a></p>
+<script type="module" src="./room-export-diagnostic.mjs?v=3"></script>
+</body>
+</html>

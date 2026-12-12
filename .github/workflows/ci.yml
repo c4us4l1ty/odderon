@@ -387,6 +387,10 @@ jobs:
         run: node tools/unpack-chromium.mjs
       - name: radiance topology CPU prototype
         run: node experiments/radiance-topology/test.mjs
+      - name: room PNG export diagnostic
+        run: node tools/check-room-export-diagnostic.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - name: room benchmark captures and downloads a report
         run: node tools/check-room-benchmark.mjs
         env:

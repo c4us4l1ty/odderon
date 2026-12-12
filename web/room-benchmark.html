@@ -27,6 +27,7 @@ button,select{background:#263846;color:#fff;border:1px solid #617b8d;border-radi
  <label class="small">Capture size <select id="capture-size"><option value="32768">native target buffer (most detail; large report)</option><option value="1280" selected>up to 1280 px (smaller report)</option><option value="640">up to 640 px (smaller report)</option></select></label><br>
  <label class="small"><input type="checkbox" id="reference" checked> Capture one slow 2× sampling reference per scenario (extra memory and time; not ground truth)</label><br>
  <button id="run" disabled>Run room benchmark</button><button id="cancel" disabled>Stop</button><button id="download" disabled>Download full report (large JSON)</button><button id="hide" type="button">Hide panel</button>
+ <p class="small">Suspect PNG export differences? <a href="./room-export-diagnostic.html" target="_blank" rel="noopener">Run the separate synthetic PNG diagnostic</a> (does not rerun the benchmark).</p>
  <p class="small"><label>Already ran it? Load your existing report locally: <input type="file" id="load-report" accept=".json,application/json"></label> No upload occurs.</p>
  <div id="progress" role="status" aria-live="polite">Loading room…</div>
  <pre id="result"></pre>
