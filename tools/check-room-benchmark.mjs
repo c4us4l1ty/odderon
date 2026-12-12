@@ -3,7 +3,7 @@
 // Quick mode is explicitly not a device benchmark.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,30 @@ try {
  let content=null;
  for(let i=0;i<100;i++){try{content=await readFile(join(dir,'helicity-room-report.json'),'utf8');break;}catch{await new Promise(r=>setTimeout(r,100));}}
  check(!!content,'report downloads locally as JSON');
- if(content){const saved=JSON.parse(content);check(saved.complete && saved.captures.length===6*captures && saved.method.quickMode===!full,'downloaded JSON contains captures and measurement provenance');}
+ if(content){
+   const saved=JSON.parse(content);check(saved.complete && saved.captures.length===6*captures && saved.method.quickMode===!full,'downloaded JSON contains captures and measurement provenance');
+   const summary=await page.$eval('#summary',e=>e.value);
+   check(summary.includes('GPU timer:') && summary.includes('A/B walk:') && summary.includes('Stationary repeat:') && !summary.includes('data:image/'),'compact text contains metrics and no embedded images');
+   await page.click('#copy-summary');
+   check((await page.$eval('#copy-status',e=>e.textContent)).length>0,'copy control confirms copy or gives a manual fallback');
+   await page.click('#download-summary');
+   let compact=null;for(let i=0;i<100;i++){try{compact=await readFile(join(dir,'helicity-room-summary.json'),'utf8');break;}catch{await new Promise(r=>setTimeout(r,100));}}
+   check(!!compact && !compact.includes('data:image/') && JSON.parse(compact).captureIndex.length===6*captures && JSON.parse(compact).passes.length===9,'small JSON retains measurements and capture metadata without images');
+   await page.click('#download-pair');
+   let png=null;for(let i=0;i<100;i++){try{png=await readFile(join(dir,'helicity-walk-0-comparison.png'));break;}catch{await new Promise(r=>setTimeout(r,100));}}
+   check(!!png && png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'displayed image pair exports as PNG');
+   // Load a 12-frame v1 report into a quick-mode page. The previous report
+   // format remains usable and the viewer must use its frame count, not ours.
+   const existing={...saved,method:{...saved.method,quickMode:false,capturesPerPhaseAndMode:12},captures:[]};
+   for(const phase of ['walk','curtain','sun'])for(const mode of ['standard','experimental'])for(let index=0;index<12;index++){
+     const capture=saved.captures.find(c=>c.phase===phase&&c.mode===mode);existing.captures.push({...capture,index});
+   }
+   const old=join(dir,'existing-report.json');await writeFile(old,JSON.stringify(existing));
+   await page.reload({waitUntil:'networkidle0'});
+   await page.waitForSelector('#load-report');const input=await page.$('#load-report');await input.uploadFile(old);
+   await page.waitForFunction(()=>document.querySelector('#progress').textContent.includes('Existing report loaded'),{timeout:30000});
+   check(await page.$eval('#frame',e=>e.max)==='11' && await page.$eval('#summary',e=>e.value.includes('captures/mode/scenario: 12')),'existing 12-frame report loads without rerunning and uses its own frame count');
+ }
  const hidden=await page.evaluate(async()=>{
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
    try {await __roomBenchmark.run();return {complete:__roomBenchmark.result.complete,error:__roomBenchmark.result.error,active:document.querySelector('iframe').contentWindow.__helicity.roomBenchmarkGpu.active};}

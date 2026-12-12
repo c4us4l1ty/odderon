@@ -158,9 +158,14 @@ Do not open the HTML directly as a `file:` URL.
 Keep the tab visible and the window size fixed; plug the device in, close other
 heavy workloads, and let the scene finish loading. Optionally enter device and
 power/thermal notes, press **Run room benchmark**, then review the standard and
-experimental captures side by side. Download `helicity-room-report.json` and
-share that file for analysis. The file includes device/browser identifiers,
-optional notes and room images; inspect it before sharing. Nothing is uploaded
+experimental captures side by side. Select **Copy compact report** and paste
+that text for analysis; it contains no embedded images. The report includes
+device/browser identifiers and optional notes, so remove anything you prefer not
+to share. To provide visual evidence, select a scenario/frame and use **Download
+displayed pair (PNG)**, then attach the image. The optional small JSON preserves
+per-step measurements without images; the full JSON still includes every image.
+If you already saved a full report, load it with **Load your existing report
+locally**; there is no need to run the benchmark again. Nothing is uploaded
 automatically. The browser may need permission to download files. The run uses
 12 scripted positions per scenario and 12 captured positions per renderer,
 at up to 1280 pixels wide by default (or 640 for a smaller report). Reports can

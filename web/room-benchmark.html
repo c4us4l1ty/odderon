@@ -11,6 +11,7 @@
 h1{font-size:17px;margin:0 0 3px}.note{color:#bfccd7;margin:5px 0}.small{font-size:12px;color:#aabac6}
 button,select{background:#263846;color:#fff;border:1px solid #617b8d;border-radius:5px;padding:8px 12px;font:inherit;margin:3px;cursor:pointer}button:disabled{opacity:.45;cursor:default}
 #result{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;max-height:25vh;overflow:auto}
+#summary{width:min(100%,900px);box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;resize:vertical}
 #review{display:none}#images{display:grid;grid-template-columns:1fr 1fr;gap:8px}figure{margin:0}figure img{width:100%;height:auto;display:block}figcaption{font-size:12px}
 #review input{width:100%}#progress{font-weight:600;color:#ffe19b}a{color:#a8d4ff}
 </style>
@@ -23,10 +24,18 @@ button,select{background:#263846;color:#fff;border:1px solid #617b8d;border-radi
  <p class="small">Compares the standard shader with the opt-in compiled window experiment—not a complete region renderer. Captures happen in a separate pass so image readback does not contaminate timings. The exported report contains your browser, GPU information (if available), measurements and room images; nothing is uploaded automatically.</p>
  <label class="small">Optional device notes (CPU/GPU, RAM, plugged in, temperature, etc.)<br><textarea id="device-notes" rows="2" style="width:min(100%,600px);box-sizing:border-box" placeholder="Included in the local report; please omit private information."></textarea></label><br>
  <label class="small">Capture size <select id="capture-size"><option value="1280" selected>up to 1280 px (more detail)</option><option value="640">up to 640 px (smaller report)</option></select></label><br>
- <button id="run" disabled>Run room benchmark</button><button id="cancel" disabled>Stop</button><button id="download" disabled>Download report (JSON)</button><button id="hide" type="button">Hide panel</button>
+ <button id="run" disabled>Run room benchmark</button><button id="cancel" disabled>Stop</button><button id="download" disabled>Download full report (large JSON)</button><button id="hide" type="button">Hide panel</button>
+ <p class="small"><label>Already ran it? Load your existing report locally: <input type="file" id="load-report" accept=".json,application/json"></label> No upload occurs.</p>
  <div id="progress" role="status" aria-live="polite">Loading room…</div>
  <pre id="result"></pre>
- <section id="review"><label>Review scenario <select id="scenario"><option value="walk">Camera movement</option><option value="curtain">Curtain</option><option value="sun">Changing sun</option></select></label><button id="play" type="button">Play captured sequence</button><span class="small">Playback is a fixed-rate preview, not measured FPS.</span><label> Frame <input id="frame" type="range" min="0" max="11" value="0"></label><div id="images"><figure><figcaption>Standard</figcaption><img id="standard" alt="Standard renderer capture"></figure><figure><figcaption>Experimental window</figcaption><img id="experimental" alt="Experimental renderer capture"></figure></div></section>
+ <section id="summary-section" hidden>
+  <h2>Compact report · no images</h2>
+  <p class="small">Copy and paste this text. It includes browser and GPU identifiers and any device notes; remove anything you prefer not to share. Images are separate.</p>
+  <button id="copy-summary" type="button">Copy compact report</button><button id="download-summary" type="button">Download small JSON (no images)</button>
+  <div id="copy-status" role="status" aria-live="polite"></div>
+  <textarea id="summary" rows="16" readonly aria-label="Compact benchmark report"></textarea>
+ </section>
+ <section id="review"><label>Review scenario <select id="scenario"><option value="walk">Camera movement</option><option value="curtain">Curtain</option><option value="sun">Changing sun</option></select></label><button id="play" type="button">Play captured sequence</button><button id="download-pair" type="button">Download displayed pair (PNG)</button><span class="small">Playback is a fixed-rate preview, not measured FPS.</span><label> Frame <input id="frame" type="range" min="0" max="11" value="0"></label><div id="images"><figure><figcaption>Standard</figcaption><img id="standard" alt="Standard renderer capture"></figure><figure><figcaption>Experimental window</figcaption><img id="experimental" alt="Experimental renderer capture"></figure></div></section>
 </section>
 <button id="show" hidden style="position:fixed;z-index:4;top:8px;right:8px">Show benchmark</button>
 <script type="module" src="./room-benchmark.mjs"></script>

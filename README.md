@@ -49,7 +49,7 @@ on the device. Run `npm run check:mobile` for the automated touch and scheduling
 
 ## Room benchmark on your device
 
-Run `npm ci`, make sure the WASM kernel is built or fetched (`npm run fetch:wasm`), and start `npm run serve -- 8080`. Open **http://localhost:8080/room-benchmark.html** on the target machine. Keep the tab visible and the window size fixed, run the test, review the captures, and download the JSON report to share. The report stays local unless you share it. See the [benchmark instructions and limitations](experiments/radiance-topology/README.md#run-the-room-benchmark-on-target-hardware).
+Run `npm ci`, make sure the WASM kernel is built or fetched (`npm run fetch:wasm`), and start `npm run serve -- 8080`. Open **http://localhost:8080/room-benchmark.html** on the target machine. Keep the tab visible and the window size fixed, run the test, then copy the compact text report to share. You can also load an earlier full report locally without rerunning, and download individual comparison images. Nothing is uploaded automatically. See the [benchmark instructions and limitations](experiments/radiance-topology/README.md#run-the-room-benchmark-on-target-hardware).
 
 ## Experimental window lighting
 

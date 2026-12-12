@@ -10,7 +10,7 @@ const QUICK = new URLSearchParams(location.search).get('quick') === '1';
 // Quick mode is for automated smoke tests only, never a device benchmark.
 const STEPS = QUICK ? 3 : 12, WARMUP = QUICK ? 1 : 3, CAPTURES = QUICK ? 2 : 12, REPEATS = QUICK ? 2 : 8;
 $('frame').max = CAPTURES - 1;
-let playback = null;
+let playback = null, reviewCount = CAPTURES;
 let result = null, stopped = false, running = false, initialViewport = null, captureWidth = 1280;
 function quantile(values,q) {
   const a=values.filter(Number.isFinite).slice().sort((x,y)=>x-y);
@@ -79,7 +79,79 @@ function refreshReview(){
   if(!result)return;const key=$('scenario').value,i=Number($('frame').value);
   const a=result.captures.find(x=>x.phase===key&&x.mode==='standard'&&x.index===i);
   const b=result.captures.find(x=>x.phase===key&&x.mode==='experimental'&&x.index===i);
-  if(a)$('standard').src=a.png; if(b)$('experimental').src=b.png;
+  if(a)$('standard').src=a.png; else $('standard').removeAttribute('src');
+  if(b)$('experimental').src=b.png; else $('experimental').removeAttribute('src');
+}
+function compactText(r){
+  const m=r.metadata || {}, c=m.canvas || {}, method=r.method || {}, gpu=r.gpu || {};
+  const number=(n,d=1)=>Number.isFinite(n)?n.toFixed(d):'unavailable';
+  const lines=[
+    `Helicity room benchmark v${r.version ?? '?'} · ${r.complete?'complete':'INCOMPLETE'}${method.quickMode?' · QUICK TEST ONLY':''}`,
+    `Recorded: ${m.recordedAt ?? 'unavailable'}`,
+    `GPU: ${m.gpuVendor ?? 'unavailable'} / ${m.gpuRenderer ?? 'unavailable'}`,
+    `Browser: ${m.userAgent ?? 'unavailable'}`,
+    `Notes: ${m.deviceNotes || '(none)'}`,
+    `Canvas: ${c.width ?? '?'} x ${c.height ?? '?'} · DPR ${c.devicePixelRatio ?? '?'} · scale ${c.renderScale ?? '?'}`,
+    `Reported device RAM: ${m.browserReportedDeviceMemoryGiB == null?'unavailable':m.browserReportedDeviceMemoryGiB+' GiB'} · JS heap: ${m.jsHeapUsedBytes == null?'unavailable':m.jsHeapUsedBytes+' bytes'}`,
+    `Known RGBA8 cache/probe allocations: ${m.knownRgba8CacheAndProbeBytes == null?'unavailable':m.knownRgba8CacheAndProbeBytes+' bytes'} (not total GPU memory)`,
+    `Kernel: ${m.kernelAvailable?'available':'unavailable'} · steps/pass: ${method.steps ?? '?'} · captures/mode/scenario: ${method.capturesPerPhaseAndMode ?? '?'}`,
+    `GPU timer: ${gpu.supported?'supported':'unavailable'} · valid ${gpu.samples?.length ?? 0} · disjoint ${gpu.disjoint ?? 0} · dropped ${gpu.dropped ?? 0} · unready ${gpu.unready ?? 0}`,
+    '', 'Per pass: submit wait median/p95; CPU shade submission median/p95; GPU shade draw median/p95 (sample count). All in ms.',
+    'Submit wait includes scheduling; CPU submission is not GPU completion or presented FPS. GPU time excludes uploads, blit and presentation.'
+  ];
+  for(const row of r.passes || []){
+    const a=row.waitForSubmission || {},b=row.cpuShadeSubmission || {};
+    const g=(gpu.byPass || []).find(x=>x.phase===row.phase&&x.pass===row.pass);
+    lines.push(`${row.phase} / ${row.pass} (n=${a.count ?? row.measurements?.length ?? 0}): wait ${number(a.medianMs)}/${number(a.p95Ms)}; CPU ${number(b.medianMs)}/${number(b.p95Ms)}; GPU ${g?.count?number(g.medianMs,2)+'/'+number(g.p95Ms,2)+' (n='+g.count+')':'unavailable'}`);
+  }
+  for(const phase of PHASES){
+    const list=(r.imageComparisons || []).filter(x=>x.phase===phase&&Number.isFinite(x.meanAbsolute8bit));
+    if(list.length){const channels=list.reduce((s,x)=>s+(x.channels || 0),0);
+      const sum=list.reduce((s,x)=>s+x.meanAbsolute8bit*(x.channels || 0),0);
+      lines.push(`A/B ${phase}: ${list.length} paired captures · weighted mean absolute RGB difference ${channels?number(sum/channels,4):'unavailable'}/255 · max ${Math.max(...list.map(x=>x.max8bit || 0))}/255 · channels > 1: ${list.reduce((s,x)=>s+(x.channelsOverOne || 0),0)}/${channels}`);
+    }
+  }
+  const series=(r.staticSeries || []).filter(x=>Number.isFinite(x.meanAbsolute8bit));
+  if(series.length)lines.push(`Stationary repeat: ${series.length} adjacent comparisons · largest mean RGB difference ${number(Math.max(...series.map(x=>x.meanAbsolute8bit)),4)}/255 · max channel ${Math.max(...series.map(x=>x.max8bit || 0))}/255`);
+  if(r.error)lines.push(`Error: ${r.error}`);
+  lines.push('Pixel differences are not perceptual quality or motion-shimmer scores. The experiment is a window-light prototype, not a complete region renderer.');
+  return lines.join('\n');
+}
+function showReport(){
+  if(!result)return;
+  $('summary').value=compactText(result);$('summary-section').hidden=false;$('download').disabled=false;
+  const captures=Array.isArray(result.captures)?result.captures:[];
+  const maxIndex=captures.reduce((n,c)=>Number.isInteger(c.index)?Math.max(n,c.index):n,-1);
+  reviewCount=Math.max(1,maxIndex+1);$('frame').max=reviewCount-1;$('frame').value=0;
+  $('review').style.display=captures.length?'block':'none';
+  if(captures.length)refreshReview();
+}
+function saveBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+function downloadSummary(){
+  if(!result)return;
+  const {captures,...rest}=result;
+  // Preserve every measurement and pose but do not embed large base64 images.
+  const captureIndex=(captures || []).map(({png,...meta})=>meta);
+  saveBlob(new Blob([JSON.stringify({...rest,captureIndex},null,2)],{type:'application/json'}),'helicity-room-summary.json');
+}
+async function downloadPair(){
+  if(!result)return;const phase=$('scenario').value,index=Number($('frame').value);
+  const a=result.captures.find(x=>x.phase===phase&&x.mode==='standard'&&x.index===index);
+  const b=result.captures.find(x=>x.phase===phase&&x.mode==='experimental'&&x.index===index);
+  if(!a||!b){$('copy-status').textContent='Both images are not available for this frame.';return;}
+  const load=async src=>{const img=new Image();img.src=src;await img.decode();return img;};
+  try {
+    const [left,right]=await Promise.all([load(a.png),load(b.png)]);
+    const width=Math.max(left.naturalWidth,right.naturalWidth),height=Math.max(left.naturalHeight,right.naturalHeight);
+    const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height+36;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#111820';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#fff';ctx.font='16px system-ui, sans-serif';ctx.fillText('Standard · '+phase+' · frame '+index,8,24);
+    ctx.fillText('Experimental · '+phase+' · frame '+index,width+8,24);
+    ctx.drawImage(left,0,36);ctx.drawImage(right,width,36);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!blob)throw new Error('PNG encoding failed');
+    saveBlob(blob,`helicity-${phase}-${index}-comparison.png`);
+  }catch(e){$('copy-status').textContent='Could not export pair: '+String(e?.message||e);}
 }
 function metadata(o){
   const info=o.gl.getExtension('WEBGL_debug_renderer_info');
@@ -95,9 +167,9 @@ function metadata(o){
     kernelAvailable:!!o.kernel.module,documentVisibility:document.visibilityState,
     timerExtensionAvailable:!!o.gl.getExtension('EXT_disjoint_timer_query_webgl2')};
 }
-function download(){if(!result)return;const blob=new Blob([JSON.stringify(result)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='helicity-room-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+function download(){if(result)saveBlob(new Blob([JSON.stringify(result)],{type:'application/json'}),'helicity-room-report.json');}
 async function run(){
-  if(running)return;running=true;stopped=false;captureWidth=Number($('capture-size').value);$('capture-size').disabled=true;$('run').disabled=true;$('cancel').disabled=false;$('download').disabled=true;$('review').style.display='none';
+  if(running)return;running=true;stopped=false;captureWidth=Number($('capture-size').value);$('capture-size').disabled=true;$('run').disabled=true;$('cancel').disabled=false;$('download').disabled=true;$('load-report').disabled=true;$('summary-section').hidden=true;$('review').style.display='none';
   const o=game();let timerStarted=false;
   const w=$('game').contentWindow;initialViewport={width:w.innerWidth,height:w.innerHeight,dpr:window.devicePixelRatio,bufferWidth:o.cache.w,bufferHeight:o.cache.h};
   result={schema:'helicity-room-benchmark',version:BENCHMARK_VERSION,complete:false,metadata:metadata(o),
@@ -159,15 +231,15 @@ async function run(){
     const gpuCount=result.gpu.samples.length;
     const lines=result.passes.map(p=>`${p.phase} / ${p.pass}: submit-wait median ${p.waitForSubmission.medianMs?.toFixed(1) ?? 'n/a'} ms, p95 ${p.waitForSubmission.p95Ms?.toFixed(1) ?? 'n/a'} ms`).join('\n');
     const gpuLines=result.gpu.byPass.map(p=>`${p.phase} / ${p.pass}: ${p.count ? p.medianMs.toFixed(2)+' ms median (n='+p.count+')' : 'unavailable'}`).join('\n');
-    $('result').textContent=`${QUICK ? 'QUICK TEST ONLY — NOT A DEVICE BENCHMARK.\n' : ''}Completed. ${result.passes.length} timing passes, ${result.captures.length} images. GPU shade queries: ${gpuCount} valid; ${result.gpu.disjoint} disjoint, ${result.gpu.dropped} dropped, ${result.gpu.unready} unready.\n\nInput to observed CPU submission (not GPU completion or presented FPS):\n${lines}\n\nGPU full-shade draw only (not total frame time):\n${gpuLines}\n\nReview the captures, then download the JSON and share it. Image differences are not perceptual-quality scores.`;
-    $('progress').textContent='Complete. Review the images and download the report.';$('review').style.display='block';refreshReview();
+    $('result').textContent=`${QUICK ? 'QUICK TEST ONLY — NOT A DEVICE BENCHMARK.\n' : ''}Completed. ${result.passes.length} timing passes, ${result.captures.length} images. GPU shade queries: ${gpuCount} valid; ${result.gpu.disjoint} disjoint, ${result.gpu.dropped} dropped, ${result.gpu.unready} unready.\n\nInput to observed CPU submission (not GPU completion or presented FPS):\n${lines}\n\nGPU full-shade draw only (not total frame time):\n${gpuLines}\n\nReview the captures, then copy the compact report or export individual image pairs. Image differences are not perceptual-quality scores.`;
+    $('progress').textContent='Complete. Copy the compact report or review the images.';showReport();
   }catch(e){result.error=String(e?.message||e);$('progress').textContent='Not complete: '+result.error;$('result').textContent='A partial report is available. Fix the issue and run again for a comparable result.';}
   finally{
     try {
       if(timerStarted)result.gpu=o.stopRoomBenchmarkGpu();
       o.setRadianceWindow(false);o.setSunOverride(null);o.freezeSun(false);
     } catch(e) { result.cleanupError=String(e?.message||e); }
-    initialViewport=null;running=false;$('capture-size').disabled=false;$('run').disabled=false;$('cancel').disabled=true;$('download').disabled=false;
+    initialViewport=null;running=false;$('capture-size').disabled=false;$('load-report').disabled=false;$('run').disabled=false;$('cancel').disabled=true;showReport();
   }
 }
 $('run').addEventListener('click',run);$('cancel').addEventListener('click',()=>{stopped=true;});$('download').addEventListener('click',download);
@@ -176,7 +248,30 @@ $('show').addEventListener('click',()=>{$('panel').style.display='';$('show').hi
 $('scenario').addEventListener('change',refreshReview);$('frame').addEventListener('input',refreshReview);
 $('play').addEventListener('click',()=>{
   if(playback!==null){clearInterval(playback);playback=null;$('play').textContent='Play captured sequence';return;}
-  $('play').textContent='Pause';playback=setInterval(()=>{$('frame').value=(Number($('frame').value)+1)%CAPTURES;refreshReview();},125);
+  $('play').textContent='Pause';playback=setInterval(()=>{$('frame').value=(Number($('frame').value)+1)%reviewCount;refreshReview();},125);
+});
+$('copy-summary').addEventListener('click',async()=>{
+  const text=$('summary');text.focus();text.select();
+  try {
+    if(!navigator.clipboard?.writeText)throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(text.value);$('copy-status').textContent='Copied. Paste it into the conversation.';
+  }catch { $('copy-status').textContent='Text selected. Copy it using Ctrl+C or your device’s copy command.'; }
+});
+$('download-summary').addEventListener('click',downloadSummary);
+$('download-pair').addEventListener('click',downloadPair);
+$('load-report').addEventListener('change',async event=>{
+  const file=event.target.files?.[0];if(!file)return;
+  try {
+    const loaded=JSON.parse(await file.text());
+    if(loaded?.schema!=='helicity-room-benchmark' || !Array.isArray(loaded.passes) || !Array.isArray(loaded.captures) ||
+       loaded.captures.some(c=>!PHASES.includes(c.phase) || !['standard','experimental'].includes(c.mode) ||
+         !Number.isInteger(c.index) || c.index<0 || c.index>999 || typeof c.png!=='string' || !c.png.startsWith('data:image/png;base64,')))
+      throw new Error('This is not a valid full Helicity room report with local PNG captures.');
+    if(playback!==null){clearInterval(playback);playback=null;$('play').textContent='Play captured sequence';}
+    result=loaded;showReport();$('result').textContent='Existing report loaded locally. Copy the compact report below; export individual image pairs if useful.';
+    $('progress').textContent=loaded.complete?'Existing report loaded. No rerun needed.':'Incomplete report loaded.';
+  }catch(e){$('progress').textContent='Could not load report: '+String(e?.message||e);}
+  finally{event.target.value='';}
 });
 $('game').addEventListener('load',async()=>{
   const o=game();if(!o){$('progress').textContent='Room failed to load. Serve this page from the repository server.';return;}
