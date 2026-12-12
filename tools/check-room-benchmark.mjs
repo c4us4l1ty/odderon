@@ -28,7 +28,7 @@ try {
  if(floor || mask) await page.select('#experiment',mask?'mask':'floor');
  await page.click('#run');
  await page.waitForFunction(()=>window.__roomBenchmark.result && !window.__roomBenchmark.running,{timeout:600000,polling:300});
- const r=await page.evaluate(()=>{const r=__roomBenchmark.result;return {complete:r.complete,error:r.error,path:r.method.experimentalPath,quick:r.method.quickMode,maskSamples:r.maskSamples,passes:r.passes.map(p=>({phase:p.phase,pass:p.pass,n:p.measurements.length,work:p.measurements.map(m=>m.floorRegionWork)})),captures:r.captures.map(c=>({phase:c.phase,mode:c.mode,png:c.png.slice(0,22)})),comparisons:r.imageComparisons,repeat:r.staticRepeat,staticSeries:r.staticSeries,gpu:r.gpu,canvas:r.metadata.canvas};});
+ const r=await page.evaluate(()=>{const r=__roomBenchmark.result;return {complete:r.complete,error:r.error,path:r.method.experimentalPath,quick:r.method.quickMode,maskSamples:r.maskSamples,passes:r.passes.map(p=>({phase:p.phase,pass:p.pass,n:p.measurements.length,work:p.measurements.map(m=>m.floorRegionWork)})),captures:r.captures.map(c=>({phase:c.phase,mode:c.mode,png:c.png.slice(0,22)})),references:r.references.map(({png,...m})=>({...m,png:png?.slice(0,22)})),comparisons:r.imageComparisons,repeat:r.staticRepeat,staticSeries:r.staticSeries,gpu:r.gpu,canvas:r.metadata.canvas};});
  check(r.complete,`run completes (${r.error||'no error'})`);
  check(r.path===(mask?'mask':floor?'floor':'window'),'selected experimental path is recorded in report');
  check(r.quick===!full && r.passes.length===9 && r.passes.every(p=>p.n===steps),'three scenarios and repeated baseline plus experiment have real samples');
@@ -41,6 +41,11 @@ try {
  check(r.repeat && Number.isFinite(r.repeat.meanAbsolute8bit) && r.staticSeries.length===(full?7:1),'stationary repeatability result is recorded');
  check(r.gpu && typeof r.gpu.supported==='boolean' && Array.isArray(r.gpu.samples) && r.gpu.byPass.length===9,'GPU samples or unavailable status are recorded honestly');
  check(r.canvas.width>0 && r.canvas.height>0,'actual game resolution is recorded');
+ check(r.references.length===3 && r.references.every(x=>x.png==='data:image/png;base64,' && x.renderWidth===2*r.canvas.width && x.renderHeight===2*r.canvas.height && x.targetWidth===r.canvas.width && x.targetHeight===r.canvas.height),'three actual 2x references record render and target dimensions');
+ const restored=await page.evaluate(()=>{const o=document.querySelector('iframe').contentWindow.__helicity;return {w:o.cache.w,h:o.cache.h,drawW:o.gl.drawingBufferWidth,drawH:o.gl.drawingBufferHeight,active:o.roomBenchmarkGpu.active};});
+ check(restored.w===r.canvas.width && restored.h===r.canvas.height && restored.drawW===r.canvas.width && restored.drawH===r.canvas.height && !restored.active,'reference restores target buffer and leaves GPU timing stopped');
+ await page.$eval('#frame',(e,i)=>{e.value=String(i);e.dispatchEvent(new Event('input'));},r.references[0].index);
+ check(await page.$eval('#reference-figure',e=>!e.hidden),'reference shown at matching frame');
  check(await page.$eval('#review',e=>getComputedStyle(e).display!=='none'),'side-by-side visual review is visible');
  await page.click('#download');
  let content=null;
@@ -48,34 +53,60 @@ try {
  check(!!content,'report downloads locally as JSON');
  if(content){
    const saved=JSON.parse(content);check(saved.complete && saved.captures.length===6*captures && saved.method.quickMode===!full,'downloaded JSON contains captures and measurement provenance');
+   check(saved.references.some(ref=>ref.png!==saved.captures.find(c=>c.phase===ref.phase&&c.mode==='standard'&&c.index===ref.index)?.png),'reference includes independently rendered image content');
    const summary=await page.$eval('#summary',e=>e.value);
    check(summary.includes('GPU timer:') && summary.includes('A/B walk:') && summary.includes('Stationary repeat:') && !summary.includes('data:image/'),'compact text contains metrics and no embedded images');
    await page.click('#copy-summary');
    check((await page.$eval('#copy-status',e=>e.textContent)).length>0,'copy control confirms copy or gives a manual fallback');
    await page.click('#download-summary');
    let compact=null;for(let i=0;i<100;i++){try{compact=await readFile(join(dir,'helicity-room-summary.json'),'utf8');break;}catch{await new Promise(r=>setTimeout(r,100));}}
-   check(!!compact && !compact.includes('data:image/') && JSON.parse(compact).captureIndex.length===6*captures && JSON.parse(compact).passes.length===9,'small JSON retains measurements and capture metadata without images');
+   check(!!compact && !compact.includes('data:image/') && JSON.parse(compact).references.length===3 && JSON.parse(compact).captureIndex.length===6*captures && JSON.parse(compact).passes.length===9,'small JSON retains measurements and capture metadata without images');
    await page.click('#download-pair');
-   let png=null;for(let i=0;i<100;i++){try{png=await readFile(join(dir,'helicity-walk-0-comparison.png'));break;}catch{await new Promise(r=>setTimeout(r,100));}}
-   check(!!png && png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'displayed image pair exports as PNG');
+   let png=null;for(let i=0;i<100;i++){try{png=await readFile(join(dir,`helicity-walk-${r.references[0].index}-comparison.png`));break;}catch{await new Promise(r=>setTimeout(r,100));}}
+   check(!!png && png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && png.readUInt32BE(16)===r.references[0].width*3,'matching frame exports all three images as PNG');
+   const recent=join(dir,'recent-report.json');await writeFile(recent,content);
+   const recentInput=await page.$('#load-report');await recentInput.uploadFile(recent);
+   await page.waitForFunction(()=>document.querySelector('#progress').textContent.includes('Existing report loaded'),{timeout:30000});
+   await page.$eval('#frame',(e,i)=>{e.value=String(i);e.dispatchEvent(new Event('input'));},r.references[0].index);
+   check(await page.$eval('#reference-figure',e=>!e.hidden),'full report reload retains reference images');
    // Load a 12-frame v1 report into a quick-mode page. The previous report
    // format remains usable and the viewer must use its frame count, not ours.
-   const existing={...saved,method:{...saved.method,quickMode:false,capturesPerPhaseAndMode:12},captures:[]};
+   const existing={...saved,references:undefined,method:{...saved.method,quickMode:false,capturesPerPhaseAndMode:12},captures:[]};
    for(const phase of ['walk','curtain','sun'])for(const mode of ['standard','experimental'])for(let index=0;index<12;index++){
      const capture=saved.captures.find(c=>c.phase===phase&&c.mode===mode);existing.captures.push({...capture,index});
    }
    const old=join(dir,'existing-report.json');await writeFile(old,JSON.stringify(existing));
    await page.reload({waitUntil:'networkidle0'});
-   await page.waitForSelector('#load-report');const input=await page.$('#load-report');await input.uploadFile(old);
+   await page.waitForFunction(()=>!document.querySelector('#run').disabled,{timeout:60000});
+   const input=await page.$('#load-report');await input.uploadFile(old);
    await page.waitForFunction(()=>document.querySelector('#progress').textContent.includes('Existing report loaded'),{timeout:30000});
    check(await page.$eval('#frame',e=>e.max)==='11' && await page.$eval('#summary',e=>e.value.includes('captures/mode/scenario: 12')),'existing 12-frame report loads without rerunning and uses its own frame count');
  }
+ // Force one cache allocation failure, and verify the original size is restored.
+ const allocation=await page.evaluate(()=>{
+   const o=document.querySelector('iframe').contentWindow.__helicity,gl=o.gl;
+   const before={w:o.cache.w,h:o.cache.h},original=gl.checkFramebufferStatus.bind(gl);let calls=0,failed=false;
+   gl.checkFramebufferStatus=function(...args){calls++;return calls===2?gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT:original(...args);};
+   try{o.beginRoomReference();}catch(e){failed=true;}finally{gl.checkFramebufferStatus=original;o.endRoomReference();}
+   return {failed,before,w:o.cache.w,h:o.cache.h,drawW:gl.drawingBufferWidth,drawH:gl.drawingBufferHeight,complete:gl.checkFramebufferStatus(gl.FRAMEBUFFER)};
+ });
+ check(allocation.failed && allocation.w===allocation.before.w && allocation.h===allocation.before.h && allocation.drawW===allocation.before.w && allocation.drawH===allocation.before.h,'failed reference allocation restores the original buffer');
  const hidden=await page.evaluate(async()=>{
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
    try {await __roomBenchmark.run();return {complete:__roomBenchmark.result.complete,error:__roomBenchmark.result.error,active:document.querySelector('iframe').contentWindow.__helicity.roomBenchmarkGpu.active};}
    finally {delete document.hidden;}
  });
  check(!hidden.complete && hidden.error.includes('hidden') && !hidden.active,'hidden-tab run aborts and releases GPU timing');
+ if(!full) {
+   const cancelled=await page.evaluate(async()=>{
+     const o=document.querySelector('iframe').contentWindow.__helicity,original=o.beginRoomReference;
+     const before={w:o.cache.w,h:o.cache.h};let entered=false;
+     o.beginRoomReference=()=>{const size=original();entered=true;document.querySelector('#cancel').click();return size;};
+     try{await __roomBenchmark.run();return {entered,complete:__roomBenchmark.result.complete,error:__roomBenchmark.result.error,before,w:o.cache.w,h:o.cache.h,drawW:o.gl.drawingBufferWidth,drawH:o.gl.drawingBufferHeight,active:o.roomBenchmarkGpu.active};}
+     finally{o.beginRoomReference=original;}
+   });
+   check(cancelled.entered && !cancelled.complete && cancelled.error?.includes('Stopped by user') && !cancelled.active && cancelled.w===cancelled.before.w && cancelled.h===cancelled.before.h && cancelled.drawW===cancelled.before.w && cancelled.drawH===cancelled.before.h,'cancelling during reference capture restores target and aborts cleanly');
+ }
  if(mask) {
    await page.waitForFunction(()=>!document.querySelector('#run').disabled && document.querySelector('iframe').contentWindow.__helicity?.kernel?.module,{timeout:60000});
    await page.select('#experiment','mask');

@@ -251,7 +251,7 @@ experimental captures side by side. Select **Copy compact report** and paste
 that text for analysis; it contains no embedded images. The report includes
 device/browser identifiers and optional notes, so remove anything you prefer not
 to share. To provide visual evidence, select a scenario/frame and use **Download
-displayed pair (PNG)**, then attach the image. The optional small JSON preserves
+displayed comparison (PNG)**, then attach the image. The optional small JSON preserves
 per-step measurements without images; the full JSON still includes every image.
 If you already saved a full report, load it with **Load your existing report
 locally**; there is no need to run the benchmark again. Nothing is uploaded
@@ -260,6 +260,26 @@ automatically. The browser may need permission to download files. The run uses
 at up to 1280 pixels wide by default (or 640 for a smaller report). Reports can
 be large. This is a fixed-rate visual sequence, **not** a recording of every displayed
 frame. Playback is a preview, not measured FPS.
+
+The checked **2× sampling reference** option adds one middle sampled pose per
+scenario after all timing queries stop. At that frame, the comparison PNG has
+three panels: standard, selected experiment (choose visibility mask for that
+comparison), and standard rendered at twice the target buffer width and height.
+The render is box-averaged in encoded 8-bit RGBA to target dimensions, then all
+panels use the selected capture-size reduction. Choose **native target buffer**
+for pixel-level inspection; the default 1280-wide export can reduce detail.
+Actual render, target, and exported dimensions are recorded. Insufficient GPU
+limits or allocation failures are reported as unavailable, not a reference;
+the regular measurements remain available. The larger buffers can be slow and
+require substantially more temporary memory. Uncheck the option to skip them.
+
+This reference is a sampling aid, **not physical ground truth**, a perceptual
+score, a motion-stability measurement, or a practical low-end mode. The shader's
+pixel-coordinate grain and resolution-dependent derivatives change with render
+size; shader filtering and encoded-space averaging can also change the image,
+so differences are not solely aliasing. Scene state is scripted but other
+animated elements and browser behavior can differ. Compare exported original
+PNGs rather than a scaled screenshot.
 
 The report separates a repeated standard baseline from the experimental window
 path, records per-step CPU submission/wait timings, and uses non-blocking GPU

@@ -16049,6 +16049,37 @@ async function capturePicture() {
 
   return { canvas: out, hud, stamp: lines };
 }
+// Benchmark-only temporary drawing-buffer enlargement. Never relax the normal pixel budget.
+// The caller must use try/finally and restore before resuming ordinary rendering.
+let roomReferenceSize = null;
+function beginRoomReference() {
+  if (roomReferenceSize || roomBenchmarkGpu.active) throw new Error('Reference capture requires stopped GPU timing and no active override.');
+  const w = canvas.width, h = canvas.height, rw = w * 2, rh = h * 2;
+  const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  if (rw * rh > 4 * MAX_PIXELS + 10000 || rw > limit || rh > limit || rw > viewport[0] || rh > viewport[1])
+    throw new Error('2x reference exceeds the safe pixel or GPU dimension limit.');
+  roomReferenceSize = {w, h};
+  try {
+    canvas.width = rw; canvas.height = rh;
+    if (gl.drawingBufferWidth !== rw || gl.drawingBufferHeight !== rh || gl.isContextLost())
+      throw new Error('GPU did not provide the requested 2x drawing buffer.');
+    cacheResize(rw, rh);
+    if (cache.w !== rw || cache.h !== rh) throw new Error('2x cache allocation failed.');
+    cache.valid = false; requestFrame();
+    return {width: rw, height: rh, targetWidth: w, targetHeight: h};
+  } catch (error) { endRoomReference(); throw error; }
+}
+function endRoomReference() {
+  if (!roomReferenceSize) return;
+  const {w, h} = roomReferenceSize; roomReferenceSize = null;
+  canvas.width = w; canvas.height = h;
+  // If the viewport changed during capture, return to the normal budgeted size.
+  resize();
+  // A failed allocation may leave old dimensions alongside partially replaced textures.
+  cache.w = 0; cache.h = 0;
+  try { cacheResize(canvas.width, canvas.height); } finally { cache.valid = false; requestFrame(); }
+}
 // The debug surface. `cache` is exported because the cache is now the thing that can be WRONG in a
 // way that looks perfect: a stale cache renders a beautiful, plausible, frozen image. Anything that
 // must be checked from outside - was a full shade taken, did the contents change - has to be visible
@@ -16106,7 +16137,7 @@ window.__helicity = {
   U, prog,                                   // so a check can ask what the GPU was actually told
   radianceWindow, setRadianceWindow, setRadianceDebug, compileRadianceWindow,
   floorRegions, setFloorRegions, setFloorMask, setFloorDebug, getFloorRegions, inspectFloorMask,
-  roomBenchmarkGpu, startRoomBenchmarkGpu, pollRoomBenchmarkGpu, stopRoomBenchmarkGpu,
+  roomBenchmarkGpu, startRoomBenchmarkGpu, pollRoomBenchmarkGpu, stopRoomBenchmarkGpu, beginRoomReference, endRoomReference,
 
   // The room, so a test can ask whether the picture is reading the kernel rather than a constant.
   // `tools/check-room.mjs` compares these against the module's own exports and against the panel.
