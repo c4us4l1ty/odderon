@@ -15,13 +15,18 @@
 
 #![no_std]
 
+pub mod bell;
 pub mod ensemble;
 pub mod hydrogen;
 pub mod hyperfine;
 pub mod planck;
 pub mod rng;
+pub mod state;
+pub mod two_slit;
 
+pub use bell::{chsh, optimal_chsh, sampled_chsh, visibility_threshold};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
 pub use rng::Rng;
+pub use state::Density;

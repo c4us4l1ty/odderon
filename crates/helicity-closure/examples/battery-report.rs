@@ -32,6 +32,9 @@ fn main() {
     helicity_closure::gravity::write_report(&mut blocks).expect("the report writes to a String");
     blocks.push('\n');
     helicity_closure::spectra::write_report(&mut blocks).expect("the report writes to a String");
+    blocks.push('\n');
+    helicity_closure::entanglement::write_report(&mut blocks)
+        .expect("the report writes to a String");
     println!("{blocks}");
 
     let summary = helicity_closure::summarise();
@@ -39,7 +42,8 @@ fn main() {
     let mut block_total = 0;
     let rows = helicity_closure::gravity::ROWS
         .iter()
-        .chain(helicity_closure::spectra::ROWS.iter());
+        .chain(helicity_closure::spectra::ROWS.iter())
+        .chain(helicity_closure::entanglement::ROWS.iter());
     for row in rows {
         block_total += 1;
         if !passes(row) {

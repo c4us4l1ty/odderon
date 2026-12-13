@@ -203,9 +203,23 @@ no failing case is decoration. For 48 bins and 10⁵ draws the floor is 2.35×10
 and the tests show both directions: the sampler is inside the gate, and a uniform histogram, scored on the same
 gate, is rejected. The CMB peak row lands with it: 160.2289 GHz against the published 160.23.
 
-Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's ladder and not B2's substrate), the
-density operator and decoherence, the Bell test with sampled counts and its statistical gate, and the two-slit
-fringe.
+**B2.3 — entanglement.** `state.rs` is the two-qubit density matrix and the Born rule as a trace against
+projectors; the singlet's correlation comes out as −cos(a − b) to 10⁻¹⁴, and that closed form lives in the test,
+never in the path. `bell.rs` evaluates CHSH on the state (2√2 at the optimal angles), samples 10⁵ coincidence counts
+with the settings drawn uniformly — the fair-sampling assumption written down as code — and returns S with the
+sample's own standard error; it also solves the visibility threshold by bisecting its own S(v) curve: 0.7071, the
+point below which a Bell test is no longer a loophole-free one. `two_slit.rs` draws photons from the interference
+pattern and recovers the fringe spacing from the counts by periodogram, which is a fit to the data rather than the
+formula checked against itself.
+
+Three rows: `bell-chsh-ideal` at the Tsirelson bound to 10⁻¹², `bell-chsh-sampled` with a 5σ gate whose σ is the
+sample's, and `bell-threshold` at 1/√2 to 10⁻⁶. The 2015 loophole-free values (2.42–2.70) are deliberately *not*
+claimed: those runs' visibilities were 0.86–0.95, and S = 2√2·v is how the model says what that costs without
+borrowing their budget.
+
+Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's ladder and not B2's substrate), a
+decoherence model that is a Lindblad equation rather than a visibility knob, and the same spectra with fine
+structure and the Lamb shift — the 10⁻⁵ the current rows carry as a named residual.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
