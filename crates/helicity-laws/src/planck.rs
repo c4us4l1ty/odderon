@@ -218,8 +218,8 @@ mod tests {
         let (p, outside) = histogram::<48>(&cdf, &mut rng, draws, 0.0, 12.0);
         let q = analytic_bins::<48>(&cdf, 0.0, 12.0);
         let kl = kl_divergence(&p, &q);
-        // 48 bins, 10⁵ draws: E[KL] = 47/(2·10⁵) = 2.35×10⁻⁴. Gate at three times that; a uniform sampler
-        // scores about 0.3 and fails by three orders of magnitude.
+        // 48 bins, 10⁵ draws: E[KL] = 47/(2·10⁵) = 2.35×10⁻⁴. The gate is three times that; a uniform sampler
+        // fails it by orders of magnitude, which `the_kl_gate_can_fail` asserts rather than asserts-in-prose.
         assert!(kl < 7.1e-4, "KL {:e}", kl);
         assert!(outside < 5e-3, "outside {}", outside);
     }

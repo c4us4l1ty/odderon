@@ -199,9 +199,9 @@ the blackbody shape x³/(eˣ−1) on a 1000-step grid, holds the grid's total to
 bisection (x = 2.821 439 372…, the number behind 160.23 GHz) and inverts the cumulative distribution to draw.
 `ensemble.rs` turns draws into a histogram and a KL divergence, with the gate set against the known floor for K
 bins and N draws — (K−1)/2N — because a statistical gate set below its own noise fails correct code, and one with
-no failing case is decoration. Both are tested: the sampler scores 1.2×10⁻⁴ against a floor of 2.35×10⁻⁴, and a
-uniform histogram scores 0.3, three orders of magnitude outside the gate. The CMB peak row lands with it:
-160.2289 GHz against the published 160.23.
+no failing case is decoration. For 48 bins and 10⁵ draws the floor is 2.35×10⁻⁴ and the gate is three times it,
+and the tests show both directions: the sampler is inside the gate, and a uniform histogram, scored on the same
+gate, is rejected. The CMB peak row lands with it: 160.2289 GHz against the published 160.23.
 
 Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's ladder and not B2's substrate), the
 density operator and decoherence, the Bell test with sampled counts and its statistical gate, and the two-slit
