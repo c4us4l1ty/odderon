@@ -182,6 +182,38 @@ if (features.page) {
   else fail(`?rows=features ran a ${f.smp} ms window`);
 }
 
+// ---- a button press must lead to a RUN, not to another identical screen -----------------------------
+//
+// 2026-12-13, from a phone: `feature deltas` rewrites ?rows= and reloads, so the page came back looking
+// identical -- same panel, same buttons, same ready banner -- and the report was "now what". The press now
+// carries auto=1, so the schedule it selects starts on arrival, and the run button is relabelled to name the
+// schedule it will actually run. Both are asserted here, plus the negative: a URL typed by hand must NOT
+// start a matrix, or a reader opening the page gets a four-minute compile they did not ask for.
+const handTyped = await quick.page.evaluate(() => document.getElementById("boot").textContent);
+if (!handTyped.startsWith("pressed")) ok("a hand-typed ?rows=quick waits for a button instead of starting");
+else fail(`a hand-typed URL started a run by itself: "${handTyped.slice(0, 80)}"`);
+
+{
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e).slice(0, 220)));
+  await page.setViewport({ width: W, height: H, deviceScaleFactor: DPR });
+  page.setDefaultNavigationTimeout(300000);
+  await page.goto(base + "?rows=quick&rounds=1&sample=120&auto=1", { waitUntil: "domcontentloaded" });
+  // Poll for the pressed state: run() blocks the main thread while it compiles, so this may take a gap.
+  const started = await page.waitForFunction(
+    () => document.getElementById("boot") && document.getElementById("boot").textContent.startsWith("pressed"),
+    { timeout: 120000, polling: 100 }).then(() => true).catch(() => false);
+  const label = await page.evaluate(() => document.getElementById("run").textContent).catch(() => "");
+  if (started) ok("the quick button's own URL starts the run on arrival, with no second press");
+  else fail("?auto=1 never reached the pressed state: the page looks identical after the press, again");
+  if (/quick schedule/.test(label)) ok(`the run button names the schedule it will run ("${label}")`);
+  else fail(`the run button still says "${label}" while it is wired to a schedule`);
+  if (!errors.length) ok("and the auto-start raised no page error on the way");
+  else fail(`the auto-start raised: ${errors[0]}`);
+  await page.close();
+}
+
 // ---- the page must SAY when it cannot start ---------------------------------------------------------
 //
 // A phone opened this page and every button was dead. The module's first statement is

@@ -802,6 +802,17 @@ any placeholder it cannot resolve, and `tools/check-ablation.mjs` re-runs that e
 asserts **every ablation anchor still exists inside the fragment the page compiles** — so drift is caught
 in CI, not on a phone.
 
+**A sixth instrument fault, and it was a UI lie rather than a shader one.** Two of the four buttons are
+schedule *selectors*: they rewrite `?rows=` and reload. On a phone that produced a page that looked
+byte-for-byte like the one they had just pressed — same panel, same four buttons, same `ready` banner, no rows
+— because the reloaded page still waits for a press, and the button whose label says **run full matrix** is
+the one wired to the six-row schedule. The report from the device was two words: *now what*. Fixed in the
+instrument, not explained away: a press now carries `auto=1` and the schedule it selects **starts on arrival**
+(the banner says `pressed — starting…` first and the run begins one tick later, so a compile that blocks the
+main thread cannot make the press look dead), the run button is relabelled to name the schedule it will
+actually run, and a URL *typed by hand* still waits for a press. `tools/check-ablation-clause.mjs` asserts all
+three — 25 checks now, including the negative.
+
 Three findings from those instruments are recorded here because they are the kind of thing this
 document got wrong by assertion:
 
