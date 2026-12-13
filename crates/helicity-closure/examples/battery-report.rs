@@ -48,7 +48,10 @@ fn main() {
     }
 
     let (passed, total) = (summary.passed, summary.total);
-    println!("passed {passed}/{total} metrology rows, {} block rows", block_total);
+    println!(
+        "passed {passed}/{total} metrology rows, {} block rows",
+        block_total
+    );
     if summary.failed > 0 || block_failed > 0 {
         eprintln!(
             "\nFAILED: {} of {} metrology rows and {} of {} block rows outside their gate.",

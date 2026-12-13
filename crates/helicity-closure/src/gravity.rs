@@ -22,8 +22,8 @@ use core::fmt;
 use helicity_dmath::sqrt;
 use helicity_units::C;
 
-pub use crate::rules::{deviation, passes, Gate, Row};
 use crate::rules::write_table;
+pub use crate::rules::{deviation, passes, Gate, Row};
 
 /// Arcseconds per radian, `180/π × 3600`, written out so no constant evaluation stands between the reader and
 /// the number.

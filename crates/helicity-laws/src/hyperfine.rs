@@ -18,7 +18,7 @@
 
 use core::f64::consts::PI;
 
-use helicity_units::constants::{ALPHA_INV, C, H, H_BAR, M_E, M_P, MU_0, MU_B, MU_E, MU_P};
+use helicity_units::constants::{ALPHA_INV, C, H, H_BAR, MU_0, MU_B, MU_E, MU_P, M_E, M_P};
 
 /// The reduced mass of the electron–proton system, kg.
 pub fn reduced_mass() -> f64 {
