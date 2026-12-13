@@ -56,6 +56,9 @@
     ablations, at a 250 ms window, which is the schedule that can resolve a term worth 1 % of the frame —
     that is a desktop run, not a phone one. The copied text records which schedule produced it.
     <br><br>
+    The copied text carries a <b>prime draws</b> column: how many untimed draws each row needed before the
+    device stopped changing speed. Two is a settled device; eight is a stall worth distrusting the delta for.
+    <br><br>
     <b>copy results</b> puts the whole run on the clipboard as tab-separated text — header, every row
     including the ones that failed and why, then the summary — so it can be pasted straight into a message
     or a spreadsheet. Over a plain-http LAN address the clipboard API is not available, so the button falls
@@ -173,6 +176,9 @@ window.__ablate = {
   rounds: () => ROUNDS,
   sample: () => SAMPLE_TARGET_MS,
   sizeFor: (v) => resizeFor(v),
+  // The copy text itself, so a gate can read what the button would put on the clipboard rather than
+  // trusting that the button exists.
+  text: () => reportText(),
 };
 $('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars' +
   (SRC.frag.length === SRC.raw.length ? '' : ', ' + (SRC.frag.length - SRC.raw.length) + ' from the room-box generator)');
@@ -393,13 +399,63 @@ const SAMPLE_TARGET_MS = (() => {
 const MIN_FRAMES = 8;
 const MAX_FRAMES = 400;
 
+// IS THE DEVICE STILL CHANGING SPEED?
+//
+// The 2026-12-13 run had medians that agreed to 1.5 % and spreads of 92 % and 122 % on exactly two rows --
+// `baseline` and `control`, which are the two rows that can sit FIRST in an interleaved round (the schedule
+// is reversed on odd rounds, so whichever end of the list you start from, one of those two pays the
+// inter-round pause). Every other row was between 2 % and 43 %. That is a positional effect by another
+// name: the first row after a `setTimeout(0)` is stalled on something the rest are not -- a GPU clock that
+// dropped while the loop was idle, a compositor doing work, a driver draining a queue.
+//
+// One warmup draw and a 4-draw probe (about 40 ms) is not enough to outlast that. So the sampler now PRIMES
+// until two consecutive draws agree: it keeps drawing, untimed, until the row is stationary, and it
+// reports how many draws that took. On a healthy device that is 2. On the device above it should have been
+// whatever the stall was worth, and the run will now say so instead of silently inflating a median.
+//
+// A row too fast to judge from a single draw is accepted after three primes: below ~4 timer ticks the
+// quantisation is larger than any drift worth chasing, and priming a 0.13 ms row twelve times measures
+// nothing but the loop.
+const PRIME_LIMIT = 12;
+const PRIME_TOLERANCE = 0.15;
+// AND A TIME BUDGET, because the count alone is a trap on a slow device: a draw that takes 300 ms (a
+// software rasteriser, a phone mid-compile) would spend 3.6 s priming a row that has no drift to fix, and
+// the first version of this blocked the main thread for minutes on exactly that. Priming exists to outlast
+// a clock ramp, and a ramp is over in tens of milliseconds; 40 ms of untimed drawing is the whole budget.
+const PRIME_BUDGET_MS = 40;
+
+function stationary(prev, cur, tickMs) {
+  if (prev === null || prev === undefined || cur === null || cur === undefined) return false;
+  // Too fast for the clock to resolve: more priming cannot distinguish drift from quantisation.
+  if (cur < tickMs * 4) return true;
+  const big = Math.max(prev, cur);
+  return Math.abs(cur - prev) <= big * PRIME_TOLERANCE;
+}
+
 function measureRound(prog, locs, drawOnce) {
   gl.useProgram(prog);
-  // first draw pays shader-cache and pipeline setup that is not steady state
+  // ONE warmup draw still happens first: it pays shader-cache and pipeline setup that is not steady state
+  // and is not what the priming loop is looking for.
   drawOnce(locs);
   gl.finish();
 
-  // probe: 4 draws
+  // PRIME UNTIL STATIONARY. Untimed, and bounded.
+  let prev = null, primes = 0;
+  const tPrime = performance.now();
+  while (primes < PRIME_LIMIT && performance.now() - tPrime < PRIME_BUDGET_MS) {
+    // TWO DRAWS PER PRIME, not one: the timer quantises to a millisecond, so a single 8 ms draw can only
+    // be judged to +-6 %, which is inside the tolerance and would call a moving device stationary.
+    const p0 = performance.now();
+    drawOnce(locs);
+    drawOnce(locs);
+    gl.finish();
+    const dt = (performance.now() - p0) / 2;
+    primes += 2;
+    if (stationary(prev, dt, TICK_MS)) break;
+    prev = dt;
+  }
+
+  // probe: 4 draws, now on a device that has stopped changing speed
   let t = performance.now();
   for (let i = 0; i < 4; i++) drawOnce(locs);
   gl.finish();
@@ -412,8 +468,20 @@ function measureRound(prog, locs, drawOnce) {
   t = performance.now();
   for (let i = 0; i < frames; i++) drawOnce(locs);
   gl.finish();
-  return { ms: (performance.now() - t) / frames, frames };
+  return { ms: (performance.now() - t) / frames, frames, primes };
 }
+
+// The timer's own resolution, measured once: Firefox coarsens `performance.now()` to 1 ms, Chrome to 100 us.
+// `stationary()` needs it to decide whether a difference is drift or quantisation.
+const TICK_MS = (() => {
+  let best = Infinity;
+  for (let i = 0; i < 40; i++) {
+    const a = performance.now();
+    while (performance.now() === a) { /* spin */ }
+    best = Math.min(best, performance.now() - a);
+  }
+  return best > 0 ? best : 0.1;
+})();
 
 // ---------------------------------------------------------------------------------------------
 // run
@@ -739,6 +807,8 @@ async function run() {
       const r = measureRound(j.prog, j.locs, (l) => drawOnce(l, j.size.w, j.size.h, mode));
       j.samples.push(r.ms);
       j.frames = j.frames ?? r.frames;
+      j.primes = j.primes ?? [];
+      j.primes.push(r.primes);
     }
     $('out').textContent = 'round ' + (round + 1) + ' of ' + ROUNDS + '\u2026  (' +
       ((performance.now() - t0) / 1000).toFixed(1) + ' s)';
@@ -769,6 +839,10 @@ async function run() {
       max: sorted[sorted.length - 1],
       spread: median > 0 ? (sorted[sorted.length - 1] - sorted[0]) / median : 0,
       samples: s.slice(),
+      // How many untimed draws each round needed before the row was stationary. The MAXIMUM is the number
+      // worth reading: it is the worst stall this row met, and a large one means the device was still
+      // changing speed when the sample began.
+      primes: j.primes ? Math.max(...j.primes) : 0,
     };
   });
 
@@ -811,14 +885,14 @@ function reportText() {
   lines.push('clause\t' + (LAST.clauseMpx ?? 0).toFixed(3) + ' Mpx (read from web/index.html), ' +
     LAST.rounds + ' rounds, sample target ' + LAST.sample + ' ms' + (LAST.quick ? ', quick rows' : ''));
   lines.push('');
-  lines.push(['variant', 'px', 'ms (median)', 'spread', 'ns/px'].join('\t'));
+  lines.push(['variant', 'px', 'ms (median)', 'spread', 'ns/px', 'prime draws'].join('\t'));
   for (const r of LAST.rows) {
     if (!r.ok) { lines.push([r.id, '—', '—', '—', 'FAILED: ' + String(r.err)].join('\t')); continue; }
     const px = (r.w * r.h / 1e6).toFixed(2) + 'M';
     const ms = r.amortised.toFixed(2);
     const sp = r.spread !== undefined ? (r.spread * 100).toFixed(0) + '%' : '—';
     const nsp = ((r.amortised * 1e6) / (r.w * r.h)).toFixed(1);
-    lines.push([r.label, px, ms, sp, nsp].join('\t'));
+    lines.push([r.label, px, ms, sp, nsp, r.primes === undefined ? '—' : String(r.primes)].join('\t'));
   }
   lines.push('');
   lines.push(LAST.summary);
@@ -940,6 +1014,23 @@ function summarise(rows, compileMs, minFrames, tickOverride) {
   let errBar = null;
   if (ctl && base.amortised > 0) {
     errBar = Math.abs(ctl.amortised - base.amortised) / base.amortised;
+    // HOW MANY UNTIMED DRAWS EACH ROW NEEDED BEFORE IT WAS STATIONARY. This is the diagnostic for the
+    // 2026-12-13 spread: two rows at the round boundary read 92 % and 122 % while the other sixteen read
+    // 2-43 %, which is a device changing speed, not a shader. If the priming is doing its job these numbers
+    // are small and uniform; a row that needed eight draws met a real stall, and the run says so.
+    const primed = rows.filter((r) => r.ok && (r.primes || 0) > 0);
+    if (primed.length) {
+      const worst = primed.reduce((a2, b2) => ((b2.primes || 0) > (a2.primes || 0) ? b2 : a2), primed[0]);
+      const many = primed.filter((r) => r.primes > 4);
+      const line = 'STATIONARITY: most untimed draws any row needed before it stopped changing speed: ' +
+        (worst.primes || 0) + ' (' + worst.label + ')';
+      lines.push(line);
+      if (many.length > 1) {
+        lines.push('  ' + many.length + ' rows needed more than four, so the device was still ramping in ' +
+          'more than one place: ' + many.map((r) => r.id + ' ' + r.primes).join(', '));
+      }
+      lines.push('');
+    }
     lines.push('INSTRUMENT ERROR BAR (control vs baseline, same shader twice):');
     lines.push('  baseline ' + base.amortised.toFixed(3) + ' ms   control ' + ctl.amortised.toFixed(3) +
       ' ms   disagreement ' + (errBar * 100).toFixed(1) + '%');

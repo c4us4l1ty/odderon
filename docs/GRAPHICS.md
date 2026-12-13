@@ -674,6 +674,25 @@ the renderer never draws — true, and not the question. There is now a row capp
 is the failure this document has recorded four times), and `tools/check-ablation-clause.mjs` asks the page
 for both buffers on a hidpi viewport in CI.
 
+**The second run, with the clause row in it.** Same device, same window: the capped row reads **4.54 ms at
+1418×753 (1.068 Mpx, 4.3 ns/px)**, against 8.00 ms at native 1.86 Mpx. The slope predicted 4.60. So the
+frame that ships on this device costs **3.0× the 1.5 ms clause**, and the honest scale for a 1.5 ms shade is
+0.348 Mpx — 0.33 of the clause, 0.19 of native. R2 itself is unaffected and still met, because the settled
+frame is the 0.25 ms texture read, not a shade.
+
+**And a third instrument fault, visible only in the spreads.** That run reported medians agreeing to 1.5 %
+while `baseline` spread **92 %** and `control` spread **122 %** — the two rows that can sit *first* in an
+interleaved round, since the schedule reverses on odd rounds. The other sixteen rows were 2–43 %. A
+positional effect that size is a device changing speed across the inter-round pause (a clock that dropped
+while the loop was idle, a compositor, a driver queue), sampled as if it were a shader. Five untimed draws
+(~40 ms) had not been enough to outlast it.
+
+The sampler now **primes until two consecutive draws agree** — in pairs, since a 1 ms timer on a single
+8 ms draw can only be judged to ±6 % — with a 12-draw and a 40 ms cap, and the number of prime draws each
+row needed travels in the table and in the copied text. A row that needed eight met a real stall, and the
+summary says so above the error bar. The rule (`stationary()`) is pure, so `tools/check-ablation.mjs` tests
+it against doubling, halving, sub-tick and first-draw cases rather than hoping a phone reproduces the stall.
+
 A fifth finding belongs to the *instrument* rather than to the image, and it cost a whole phone run on
 2026-12-13: `ablate.html` read the **source text** of `FRAG`, which is a template literal containing
 `${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}` — the boxes of the room opposite and the floor below,
