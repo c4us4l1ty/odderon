@@ -179,6 +179,50 @@ if (features.page) {
   else fail(`?rows=features ran a ${f.smp} ms window`);
 }
 
+// ---- the page must SAY when it cannot start ---------------------------------------------------------
+//
+// A phone opened this page and every button was dead. The module's first statement is
+// `await fetch('./index.html')`, blocked on file://, so the module never reached the line that attaches a
+// handler -- and the page looked perfectly alive. The buttons now report their own state, and the banner
+// names the cause. Both halves are checked here, on the exact failure: opened from a file URL.
+{
+  const fileArm = await browser.newPage();
+  const errs = [];
+  fileArm.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
+  await fileArm.setViewport({ width: 420, height: 760 });
+  await fileArm.goto("file://" + resolve(root, "web/ablate.html"), { waitUntil: "domcontentloaded" });
+  await sleep(5500);
+  const st = await fileArm.evaluate(() => ({
+    t: document.getElementById("boot")?.textContent ?? "",
+    cls: document.getElementById("boot")?.className ?? "",
+  }));
+  if (st.cls.includes("bad") && /file:\/\//.test(st.t) && /serve/.test(st.t)) {
+    ok("opened from file:// the page names the cause (fetch cannot read index.html) and the fix (serve the folder)");
+  } else {
+    fail(`the dead-page state is silent: "${st.t.slice(0, 120)}" (${st.cls})`);
+  }
+  await fileArm.click("#run").catch(() => {});
+  await sleep(300);
+  const after = await fileArm.evaluate(() => document.getElementById("boot")?.textContent ?? "");
+  if (/not initialised/.test(after)) ok("and a click on a dead button says so instead of doing nothing");
+  else fail("a click on a dead button is still silent");
+  // The first version of that banner threw in its own error handler, which made the failure silent again.
+  if (errs.filter((e) => /Cannot set properties of null/.test(e)).length === 0) ok("the banner itself does not throw while reporting");
+  else fail(`the banner threw while reporting: ${errs[0]}`);
+
+  if (full.page) {
+    const httpBoot = await full.page.evaluate(() => ({
+      t: document.getElementById("boot")?.textContent ?? "",
+      cls: document.getElementById("boot")?.className ?? "",
+      pe: getComputedStyle(document.getElementById("wrap")).pointerEvents,
+    }));
+    if (httpBoot.cls.includes("ready") && /characters of shader/.test(httpBoot.t)) ok(`served over http the banner reports readiness ("${httpBoot.t.slice(0, 48)}…")`);
+    else fail(`the http banner is not ready: "${httpBoot.t.slice(0, 80)}" (${httpBoot.cls})`);
+    if (httpBoot.pe === "none") ok("the canvas cannot take a tap: #wrap has pointer-events: none");
+    else fail(`#wrap still takes pointer events (${httpBoot.pe}): on some mobile hit-testers every button dies`);
+  }
+}
+
 await browser.close();
 if (server) server.kill();
 
