@@ -61,6 +61,12 @@ pub struct Cdf {
     mean: f64,
 }
 
+impl Default for Cdf {
+    fn default() -> Cdf {
+        Cdf::new()
+    }
+}
+
 impl Cdf {
     /// Build the grid. The only integration in the module.
     #[allow(clippy::needless_range_loop)] // the trapezoid reads two neighbouring grid points, by index
@@ -156,6 +162,23 @@ mod tests {
         let exact = PI * PI * PI * PI / 15.0;
         let rel = fabs(cdf.mass() - exact) / exact;
         assert!(rel < 1e-8, "mass {:e} rel {:e}", cdf.mass(), rel);
+    }
+
+    #[test]
+    fn the_mode_bisection_brackets_the_root() {
+        // A bracket, not a restatement: if the bisection stops early it lands on an end point, and the end point
+        // is the one number this test can name without repeating the solve.
+        let x = peak_x();
+        assert!(
+            x > 2.8 && x < 2.85,
+            "peak_x {} exp(-3) {} exp(-4) {} hz {} k {} h {}",
+            x,
+            exp(-3.0),
+            exp(-4.0),
+            peak_frequency_hz(2.725_48),
+            K_B,
+            H
+        );
     }
 
     #[test]
