@@ -521,6 +521,109 @@ console.log("case 13: R2 is ruled on the shipped path, never on a cheaper operat
   check("still passes when the shipped pass fits", /R2 IS MET on the shipped path/.test(ok), ok);
 }
 
+// ---------------------------------------------------------------------------------------------
+// THE SOURCE THIS PAGE MEASURES HAS TO BE A SHADER. Twice now it has not been, and both times the
+// failure appeared only on a phone, after a minute of compiling, in a column of driver errors.
+//
+//   1. `FRAG` is a template literal with `${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}` in it. The page
+//      read the template's SOURCE text, so every row shipped a literal `$` to the driver: "ERROR: 0:1500:
+//      '$' : invalid character". The whole matrix produced no numbers on 2026-12-13.
+//   2. Ablations whose anchor strings had drifted reported "ablation did not apply" -- which is the loud
+//      failure doing its job, but it means six rows had no column in any run since the shader changed.
+//
+// Neither can be caught by the timing tests above, because both are properties of the SOURCE, and both are
+// cheap to assert here in Node. This section re-runs the page's own extraction (the generator block is pure
+// data and arithmetic, so it evaluates under `new Function`) and every `sub()` anchor through it.
+// ---------------------------------------------------------------------------------------------
+
+console.log("case N: the page measures a real shader");
+
+function loadAblateSource() {
+  const page = readFileSync(resolve(root, "web/ablate.html"), "utf8");
+  const pageHtml = readFileSync(resolve(root, "web/index.html"), "utf8");
+  const frag = pageHtml.match(/const FRAG = `([\s\S]*?)`;\s*\n/);
+  if (!frag) throw new Error("could not extract FRAG from web/index.html");
+  const names = [...new Set([...frag[1].matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))];
+  let fragSrc = frag[1];
+  if (names.length) {
+    const start = pageHtml.indexOf("const OTHER_ROOM_BOXES = [");
+    const end = pageHtml.indexOf("\nconst FRAG = `");
+    if (start < 0 || end < start) throw new Error("room-box generator block not found; ablate.html resolves placeholders from it");
+    const made = new Function(pageHtml.slice(start, end) + "\nreturn { " + names.join(", ") + " };")();
+    for (const n of names) {
+      if (typeof made[n] !== "string") throw new Error(`placeholder ${n} did not evaluate to a string`);
+      fragSrc = fragSrc.split("${" + n + "}").join(made[n]);
+    }
+  }
+  return { page, fragSrc, names };
+}
+
+const { page: ablatePage, fragSrc, names } = loadAblateSource();
+
+check(`the fragment has no placeholders left before it reaches a driver`,
+  !/\$\{/.test(fragSrc), fragSrc.match(/\$\{[^}]*\}/)?.[0] ?? "");
+check(`the page resolves every placeholder it can meet (${names.join(", ")})`,
+  names.every((n) => ablatePage.includes("${' + n + '}") || ablatePage.includes("${" + n + "}") || ablatePage.includes(n)),
+  "ablate.html's resolvePlaceholders() substitutes by name, so a new placeholder needs no page change — but this says which names exist");
+
+// Every anchor must exist IN THE RESOLVED SHADER, not merely somewhere in index.html: `sub()` runs against
+// the fragment, so an anchor that lives in the vertex shader would fail on the phone and pass here.
+const anchors = [...ablatePage.matchAll(/sub\(s, '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]
+  .replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\'/g, "'").replace(/\\\\/g, "\\"));
+check(`found the ablation anchors (${anchors.length})`, anchors.length >= 8, `${anchors.length} anchors`);
+const missing = anchors.filter((a) => !fragSrc.includes(a));
+check("every ablation anchor exists in the fragment the page compiles",
+  missing.length === 0, missing.map((a) => "missing: " + JSON.stringify(a.slice(0, 90))).join("\n"));
+
+// And the row that replaced a dead one must still point at something real.
+check("the contact-occlusion row points at the shader's own term",
+  anchors.some((a) => a.includes("propAO")), "no anchor mentions propAO");
+
+// THE COPY BUTTON IS A CLAIM TOO, so it gets tested rather than merely grepped for. `reportText()` is
+// module-scoped and reads a module `let`, so it is lifted out here with `LAST` bound to a getter: the
+// function body is unchanged, which is the only way this test can be about the shipped text.
+function loadReportText() {
+  const html = readFileSync(resolve(root, "web/ablate.html"), "utf8");
+  const start = html.indexOf("function reportText()");
+  if (start < 0) throw new Error("reportText() not found in web/ablate.html - did it get renamed?");
+  let depth = 0, i = html.indexOf("{", start), end = -1;
+  for (let k = i; k < html.length; k++) {
+    if (html[k] === "{") depth++;
+    else if (html[k] === "}" && --depth === 0) { end = k + 1; break; }
+  }
+  const body = html.slice(start, end).replace(/\bLAST\b/g, "__get().LAST");
+  return new Function("__get", "innerWidth", "innerHeight", "devicePixelRatio", body + "\nreturn reportText;");
+}
+
+const fakeRun = {
+  when: "2026-12-13T10:00:00.000Z",
+  ua: "Mali-G51 test agent",
+  rows: [
+    { id: "baseline", label: "baseline: full shader (as shipped)", ok: true, w: 1307, h: 817, amortised: 3.004, spread: 0.12 },
+    { id: "no_shadow", label: "- solar-disc shadow (8 taps)", ok: true, w: 1307, h: 817, amortised: 2.101, spread: 0.08 },
+    { id: "no_haze", label: "- room aerial perspective", ok: false, w: 1307, h: 817, err: "ablation did not apply: aerial perspective" },
+  ],
+  summary: "INSTRUMENT ERROR BAR (control vs baseline, same shader twice):\n  baseline 3.004 ms",
+};
+const reportText = loadReportText()( () => ({ LAST: fakeRun }), 390, 700, 2.75 )();
+const lines = reportText.split("\n");
+
+check("the copy text names the page and the run", lines[0].includes("HELICITY") && reportText.includes("2026-12-13T10:00:00.000Z"), lines[0]);
+check("it carries the device, because a timing without a device is a rumour", reportText.includes("Mali-G51 test agent"), "");
+check("its rows are tab-separated with the on-screen columns", reportText.includes(["baseline: full shader (as shipped)", "1.07M", "3.00", "12%", "2.8"].join("\t")),
+  lines.find((l) => l.startsWith("baseline")) ?? "(no baseline line)");
+check("a failed row is carried with its reason, not silently dropped",
+  reportText.includes("FAILED: ablation did not apply: aerial perspective"), "");
+check("the summary travels with it", reportText.includes("INSTRUMENT ERROR BAR"), "");
+check("and with no run it says so instead of throwing", loadReportText()(() => ({ LAST: null }), 390, 700, 2.75)().includes("no run yet"), "");
+
+// The copy button is how a run leaves this device; a report nobody can copy is a report nobody sends.
+check("the page can hand its numbers over as text",
+  /function reportText\(/.test(ablatePage) && /navigator\.clipboard\.writeText\(text\)/.test(ablatePage),
+  "reportText()/clipboard missing");
+check("and it falls back when the clipboard API is not a secure context",
+  /execCommand\('copy'\)/.test(ablatePage), "no execCommand fallback: on a LAN http address navigator.clipboard is undefined");
+
 console.log("");
 if (failures) {
   console.log(`${failures} failure(s)`);
