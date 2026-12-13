@@ -153,7 +153,11 @@ is the seed of the ledger, not the ledger.
 
 ### B1 — Ledger and propagator
 
-**Started.** The ledger and the clock have landed in `helicity-state`; the laws and the propagator are next.
+**In progress.** Landed so far: the five books and the clock (`helicity-state::ledger`, `::clock`), the
+propagator (`::dynamics` — symplectic leapfrog, a law that must declare its books, bit-exact replay), and eight
+gravity rows in `helicity-closure::gravity` (Mercury, limb deflection, Pound–Rebka, three GPS offsets, Cassini
+γ, LLR Ġ/G). Outstanding: Gravity Probe B (needs the gyroscope equation and the Earth's quadrupole), the
+expanding frame, and the redshift identity as a row.
 
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.
