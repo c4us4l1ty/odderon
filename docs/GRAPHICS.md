@@ -731,6 +731,38 @@ per pixel — as the only place with 5.5 ms to give back. It also means the two 
 document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
 are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
 
+### 2026-12-13 12:14 — the bucket was not the intersection
+
+The second run of the day added `no_street` and `no_wires` and settled two things.
+
+**The street is free at the clause pose, and that is a measurement artefact, not a result.** Both rows came
+back at 0.00 and −0.03 ms, and the reason is visible in the shader: the whole outside world is behind
+`if (throughWindow || ...)`, and the instrument's fixed clause camera looks at the room. Those rows measured a
+branch the pose never enters. A row that does not exercise its feature is not "under the error bar" — it was
+never evaluated, and the honest reading is *no information at the clause pose*, not *free*. Any future street
+measurement needs a window-facing pose, which the instrument does not have.
+
+**And the row that looked most solid was measured against a mislabelled anchor.** `INTERSECTION ONLY` returns
+at the top of the material ladder — but the ladder does not begin where the intersection ends. Between them
+sit two more blocks of per-pixel work:
+
+| block | what it is |
+|---|---|
+| geometry | ray setup, room box, aperture, ground floor, furniture loop, outside props |
+| **the sky** (`if (id == 0)`) | clouds on a projected plane, hills, sea, sun glow — ~240 lines |
+| **the curtain** | the curtain as a surface in the opening |
+
+So the 3.21 ms is geometry **+ sky + curtain**, and the phrase "the intersection is 41 % of the frame" was
+drawn about a bucket with a name on it. The row is relabelled `EVERYTHING BEFORE THE LADDER`, and four
+brackets now divide it in one run with early returns: `before_furniture` (shell + ground floor),
+`geometry_only` (+ furniture and outside props), `before_curtain` (+ sky), and the ladder row (+ curtain).
+
+**One hypothesis checked and discarded** rather than reported as a lead: the app draws the shader through
+`drawFloorRegionFrame()`, which for the floor-region strategy issues a *second* full-screen pass (mask
+prepass, `uFloorPass = 6`) before the colour pass — which would have made the real frame twice the measured
+one. `floorRegions.enabled` defaults to `false` and is opt-in via `?floorregions=1`, so the normal app draws
+the shader once per frame and the instrument's single pass is the honest number.
+
 ### 2026-12-13 12:02 — the intersection is the largest stage, and the ladder is not
 
 The three rows added for this pass were run on the Firefox device at 1.86 Mpx, 7 rounds, 250 ms window,
