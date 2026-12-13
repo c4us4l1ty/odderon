@@ -221,6 +221,17 @@ Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's 
 decoherence model that is a Lindblad equation rather than a visibility knob, and the same spectra with fine
 structure and the Lamb shift — the 10⁻⁵ the current rows carry as a named residual.
 
+**B3.1 — two-electron atoms, self-consistent.** `scf.rs` solves the radial Hartree–Fock equation for one doubly
+occupied orbital: the Fock exchange cancels exactly half the direct term, so the potential is the full Hartree
+potential of the orbital and the whole method is that one equation iterated to convergence. Helium comes out at
+−2.86210 Ha against the analytic HF limit −2.86168 (1.5×10⁻⁴, the declared O(h²) quadrature — the discretized
+functional is not variational even though the exact one is), and Li⁺ at −7.23838 against −7.23642 with the same code
+at Z = 3.
+
+What it cannot do is stated as a number, not an apology: one determinant gives helium 24.98 eV of ionisation against
+24.587 measured, and the 0.39 eV is the correlation energy — −0.0416 Ha against a published −0.04204. Both rows are
+in the table, the correlation row *measuring* the gap rather than naming it and moving on.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

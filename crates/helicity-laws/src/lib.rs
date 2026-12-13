@@ -21,6 +21,7 @@ pub mod hydrogen;
 pub mod hyperfine;
 pub mod planck;
 pub mod rng;
+pub mod scf;
 pub mod state;
 pub mod two_slit;
 
@@ -29,4 +30,5 @@ pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength}
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
 pub use rng::Rng;
+pub use scf::{solve as solve_scf, Solution};
 pub use state::Density;
