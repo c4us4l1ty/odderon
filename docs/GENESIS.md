@@ -40,6 +40,22 @@ The numbers themselves: Λ ≈ 1.1×10⁻⁵² m⁻², v = 246 GeV, m_H = 125.25
 sentence in physics and it is also this plan's licence: a universe cannot be authored beyond its constants,
 because the real one wasn't.
 
+### 1a. What this audit does *not* buy (added 2026-12-13, after the Hercules pass)
+
+Three corrections, all of which change the plan rather than decorate it. Full audit in [`BLOCKS.md`](BLOCKS.md).
+
+- **The 33 numbers are the kit, not the fidelity.** Nothing a player sees is computed directly from them: between
+  a quark mass and a nuclear mass sits QCD. Most of the realism comes from **measured data layers** — reality's
+  own answers, imported with source, revision and σ. A measured table is a cache of a computation we cannot
+  perform; a behaviour table is a cache of somebody's intent. Only one of those is allowed.
+- **Not every mechanism is derived.** Star formation efficiency, convection, turbulence, differentiation are
+  closed with **declared parameters calibrated to published targets** (MESA calibrates its mixing length to the
+  Sun). Those parameters join the kit and are published beside the constants, because an unpublished calibration
+  is a fudge.
+- **Energy does not close globally.** An expanding universe has no global time-translation symmetry, so no
+  globally conserved energy: photons redshift. The books close in *local freely-falling frames*; expansion enters
+  as a declared transport term. A ledger that hides this would fail its own first cosmological step.
+
 ---
 
 ## 2. The four layers, with authorship rules
@@ -259,3 +275,6 @@ content of the universe fits on a page. Everything a player can see, mine, burn,
 telescope is either a solution of that page or a measurement someone published — and the gap between those two
 categories is exactly the list of things humanity does not yet know, which the world renders as a labelled
 unknown rather than as scenery.
+
+The build order, the eleven flaws found in this document and their fixes, and the exact measurements each block
+must reproduce against the real world: [`BLOCKS.md`](BLOCKS.md).

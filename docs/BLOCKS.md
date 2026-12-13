@@ -1,0 +1,232 @@
+# Blocks — the build order, and the eleven places the plan was wrong
+
+> **Status: plan, 2026-12-13.** The Hercules pass applied to [`GENESIS.md`](GENESIS.md) and
+> [`PHYSICS.md`](PHYSICS.md): every claim dismantled, every flaw recorded with its fix, then the build split
+> into blocks that each end in a **measurement against the real world**. No code.
+
+---
+
+## Part A — the audit: what was wrong
+
+### F1. The 33-number illusion
+
+`GENESIS.md` says the authored kit is ~33 numbers and everything else is consequence. True, and misleading.
+Nothing a player sees is computed *from* those numbers, because the path from a quark mass to a nuclear mass is
+QCD, and to an opacity is atomic many-body physics. **Measured data layers, not our laws, carry most of the
+fidelity** — exactly as they do in MESA, where opacity, equation of state and rate tables dominate the
+calculation.
+
+**Fix:** name the third category honestly — **measured caches of a computation we cannot perform** — and make
+the fidelity claim about *them*: every row carries source, revision and σ, and the fidelity matrix (F5) reports
+what the game is actually anchored to. A measured table is a cache of reality's own answer; a behaviour table is
+a cache of somebody's intent. Same shape, different category, and only one of them is allowed.
+
+### F2. An action is not a solver
+
+Authoring the action gives a generating principle, not a number. Between the action and any observable sits an
+approximation hierarchy. The plan implied otherwise.
+
+**Fix:** the approximation ladder becomes a first-class authored object. Every regime declares its method, its
+domain and its error. **Realism is a declared error, not a claim of exactness** — and a plan that cannot state
+its error is not more honest, only less checkable.
+
+### F3. "Mechanisms are computed" is false at every multi-scale boundary
+
+Star formation efficiency, convection, turbulence, planetary differentiation, cloud microphysics: none is
+derivable at this budget, and several are unsolved. Real codes close them with calibrated parameters — MESA
+calibrates its mixing length to the Sun. Pretending otherwise would be the largest lie in the document.
+
+**Fix:** three-way split for mechanisms — **derived** (from laws) · **closed** (a sub-grid model with a declared
+parameter, a calibration target and a measured error) · **refused**. Closure parameters join the kit and are
+published beside the constants, because a calibrated parameter that is not published is a fudge.
+
+### F4. The tension test was gameable
+
+"The world must reproduce the published disagreements" can be satisfied by engineering the gap.
+
+**Fix:** two-part test. (a) Reproduce the **published calculation** at the **published inputs** — same η_b, same
+neutron lifetime, same rate set — to its stated precision. (b) Report the observed value and the gap. Inputs come
+from outside and are fixed; outputs are free to disagree. Matching then means the computation is right, not that
+the universe was flattered.
+
+### F5. Uniform chemical accuracy is impossible
+
+Claiming 1 kcal/mol across Z = 1…118 is false: heavy elements need relativity, correlation and QED corrections
+together, and the achievable error grows with Z.
+
+**Fix:** a published **fidelity matrix** — method × Z-band × achieved error against reference. The gate is *no
+worse than declared*, band by band. Harper's rule applies: a number that cannot meet its band is reported at the
+band it does meet.
+
+### F6. Pixel invertibility fails after tone mapping
+
+`PHYSICS.md` M3 requires a rendered pixel to invert to its quantity. After tone mapping, display gamma and an
+unknown monitor, it cannot.
+
+**Fix:** invertibility applies to the **scene-referred radiance buffer**. The display transform is declared,
+invertible and shipped; instruments read **pre-display**. Same discipline as the physics: the reading is taken
+where the number still exists.
+
+### F7. Chaos versus determinism
+
+Weather, turbulence detail and star-formation outcomes are chaotic; a closure table of instance-level numbers
+would be full of things that cannot be reproduced, and the temptation would be to make them deterministic and
+wrong.
+
+**Fix:** two observable classes. **Invariant** (periods, spectra, abundances, equations of state): tested
+exactly. **Statistical** (a turbulent cascade, an ensemble of collapse outcomes): tested as a distribution.
+Bit-determinism is required of the *simulation*; it is never claimed of the *world*.
+
+### F8. "118 elements" is the wrong object
+
+Elements are not a list. They are a **history**: BBN made H, He, Li; cosmic rays made Be and B; stars made C to
+Fe; the s- and r-processes made the rest up to U; everything past U is human synthesis and exists for
+milliseconds.
+
+**Fix:** the periodic table is a **map of nucleosynthesis**. Natural abundance stops at uranium; Tc, Pm, Np and
+Pu above it are synthetic, and superheavies are T2/T3. The player's table is then *earned* rather than listed —
+and it explains why the galaxy's composition is what it is.
+
+### F9. The energy ledger cannot close globally
+
+In an expanding universe there is no global time-translation symmetry, so no globally conserved energy: photons
+redshift. A ledger that claims otherwise fails its own first cosmological step, and the fix would be a fudge.
+
+**Fix:** the ledger closes exactly **in local freely-falling frames**. Expansion enters as a declared transport
+term — cosmological redshift, work done by expansion — and the books must *show* the non-conservation rather
+than absorb it. This is real physics (`Noether` needs the symmetry), and it is the honest version of "conservation
+always".
+
+### F10. T3 as a hiding place
+
+If labelling something speculative excuses it, then everything can be labelled and nothing is checked.
+
+**Fix:** a published **T3 budget** — the fraction of player-visible content that is speculative, bounded and
+reported in the closure table. Labelling must not become the new painting.
+
+### F11. Revision drift
+
+CODATA 2018 and 2022 disagree; PDG reissues yearly; D/H differs between published analyses (2.527×10⁻⁵ versus
+2.44×10⁻⁵); Planck's likelihood version matters. **This turn produced its own evidence:** two sources returned
+α⁻¹ = 137.035 999 084(21) and 137.035 999 177(21) — a 1.5σ spread, 2018 against 2022.
+
+**Fix:** a **revision ledger**. Every measurement names dataset and revision; tests pin a revision; and the
+battery is **ingested, never typed from memory**. The numbers below are sized for the plan — the gate uses the
+ingested row.
+
+---
+
+## Part B — the blocks
+
+Each block: what it builds, the flaw it closes, and the real-world measurements that decide it. Tolerances are
+the published ones unless stated.
+
+### B0 — Metrology, the kit, the revision ledger
+
+Builds: units and dimensions, the exact SI constants, CODATA/PDG ingestion, `Prov`, the revision ledger.
+Fixes: F11.
+Decides it on: c = 299 792 458 m/s, h = 6.626 070 15×10⁻³⁴ J·s, e = 1.602 176 634×10⁻¹⁹ C, k_B = 1.380 649×10⁻²³
+J/K, N_A = 6.022 140 76×10²³ — **exact by definition, bit-exact or fail**; α⁻¹ = 137.035 999 177(21);
+R∞ = 10 973 731.568 160(21) m⁻¹; m_p/m_e = 1836.152 673 426(32); G = 6.674 30(15)×10⁻¹¹.
+Exit: exact constants exact; measured constants within σ of their revision; twenty derived units reconstructed
+from the seven base units.
+
+### B1 — Ledger and propagator
+
+Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
+term.
+Fixes: F9, F7.
+Decides it on: Mercury 42.98″/century; Pound–Rebka 2.5×10⁻¹⁵; Gravity Probe B 37.2 ± 7.2 mas/yr; GPS net
+38.6 µs/day; light deflection 1.75″ at the solar limb; Cassini's γ test at 2.3×10⁻⁵; lunar-laser Ġ/G bound
+≈10⁻¹³/yr. Internal: books close to 1×10⁻¹⁵ relative over 10⁴ orbits; redshift 1+z = a₀/a₁ to 10⁻¹².
+Exit: every conserved quantity closes locally; the expanding frame shows its non-conservation as a named term.
+
+### B2 — The quantum substrate
+
+Builds: ensembles and density operators, decoherence, seeded sampling, statistical verification.
+Fixes: the 2^N wall (never enumerate a state vector).
+Decides it on: hydrogen Lyman-α 121.567 nm and Hα 656.28 nm from the Hamiltonian; sodium D2 588.995 / D1
+589.592 nm; the 21 cm line at 1420.405 751 768 MHz; Planck spectrum against CMB 2.725 48 K; a Bell test reaching
+S ≈ 2.70 (2015 loophole-free) with the ideal 2√2; single-photon two-slit fringes at λL/d.
+Exit: spectra are *solved*, not looked up; distributions pass a KL gate against the analytic form.
+
+### B3 — Matter: the electronic ladder, the generated table
+
+Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
+Fixes: F5, F2.
+Decides it on: H₂ at 74.14 pm / 435.99 kJ·mol⁻¹; water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
+floating on water whose density peaks at 3.98 °C; benzene C–C 139.7 pm; NaCl lattice energy −787 kJ·mol⁻¹;
+ionisation energies H 13.598 / He 24.587 / Ne 21.565 / Cs 3.894 eV; Cl electron affinity 3.613 eV; **gold's
+interband edge at ~2.3 eV with silver's above 3.5 eV**; mercury melting at −38.83 °C; n(water) = 1.333.
+Exit: fidelity matrix published for every Z-band; three-instrument consistency on ten molecules; no element
+outside its declared band.
+
+### B4 — Nuclear data and networks
+
+Builds: mass and rate ingestion (AME/NUBASE, ENDF, REACLIB), Q-values, decay chains, stiff network integrator.
+Fixes: F1, F8.
+Decides it on: ²³⁸U 4.468×10⁹ a; ²³²Th 1.405×10¹⁰ a; ⁴⁰K 1.248×10⁹ a; ¹⁴C 5700 a; ²²²Rn 3.823 d; D–T Q =
+17.59 MeV; ~200 MeV per ²³⁵U fission; the **neutron-lifetime tension** (bottle ≈ 878.4 s against beam ≈ 888 s)
+reproduced as two numbers that disagree for the documented reasons.
+Exit: half-lives within σ of the evaluated file; element and charge balance exact; the tension reported.
+
+### B5 — Big-bang nucleosynthesis
+
+Builds: the network at BBN conditions, weak rates, expansion history.
+Fixes: F4 — this block is where the tension rule is tested first.
+Decides it on: at fixed η₁₀ = 6.10 ± 0.06 and the published neutron lifetime — Y_p = 0.2470 and D/H ≈
+2.44…2.53×10⁻⁵ (dataset-dependent, hence the ledger), N_eff = 3.044, and **⁷Li/H ≈ 5.6×10⁻¹⁰ against the
+observed ≈1.6×10⁻¹⁰**. The gap is output, never input.
+Exit: the published calculation is reproduced at the published inputs, and both tensions are printed.
+
+### B6 — Recombination and the CMB
+
+Builds: Saha → Peebles recombination, photon decoupling, the acoustic scale.
+Decides it on: T_CMB = 2.725 48 ± 0.000 57 K; a blackbody to the FIRAS limits (|μ| < 9×10⁻⁵, |y| < 1.5×10⁻⁵);
+z_rec ≈ 1100; first acoustic peak at l ≈ 220; ΔT/T ≈ 1.1×10⁻⁵.
+Exit: the blackbody emerges from the thermal history, not from a constant.
+
+### B7 — Gravity, structure, and the star
+
+Builds: gravitational instability, Jeans collapse, the stellar model with its closure parameters published,
+the nuclear network inside it.
+Fixes: F3 — this is where a calibrated parameter is admitted in the open.
+Decides it on: L☉ = 3.828×10²⁶ W and T_eff = 5772 K from a cloud, not a placed object; solar neutrino fluxes
+pp 5.98×10¹⁰, ⁷Be 4.79×10⁹, pep 1.44×10⁸, ⁸B 5.25×10⁶ cm⁻²s⁻¹ against Borexino's 2.7 % ⁷Be and ⁸B
+5.68×10⁶ cm⁻²s⁻¹; solar calibration reproducing R☉ and L☉ at 4.57 Gyr with α_MLT stated.
+Exit: the Sun is found by collapse; its light is the network's; the neutrino flux is the same number's other face.
+
+### B8 — Bulk matter and surfaces (the reading layer)
+
+Builds: bonding → bands → phases; dielectric response from composition; thermal networks; the scene-referred
+buffer and the declared display transform.
+Fixes: F6, F7.
+Decides it on: water's specific heat 4.18 J·g⁻¹·K⁻¹; copper's conductivity 401 W·m⁻¹·K⁻¹; Wien peak at 9.66 µm
+for 300 K; Stefan–Boltzmann 5.670 374 419×10⁻⁸ W·m⁻²·K⁻⁴; a measured U-value for a real wall assembly.
+Exit: a spectrometer pointed at a pixel reads the physical spectrum to the declared tolerance; the image inverts
+before display.
+
+### B9 — Instruments, the closure ledger, the player
+
+Builds: the player's metrology, the published closure table, the T3 budget, the tension report.
+Fixes: F10.
+Decides it on: standard gravity 9.806 65 m·s⁻²; local g from the geodetic model; boiling point against altitude;
+and the single number this entire project exists to make meaningful — **the fraction of observable classes in
+which a measurement made inside the world reproduces the published one within its uncertainty.**
+Exit: the table is published, and every row names its dataset, its revision and its tier.
+
+---
+
+## Part C — the contract for "tested against the real world"
+
+1. **Ingested, never typed.** Battery values come from pinned datasets at build time. This turn's own α⁻¹ spread
+   is the argument.
+2. **Inputs external, outputs free.** Where the world disagrees with a published calculation, the disagreement is
+   printed. A model that agrees with everything has been tuned.
+3. **Exact means bit-exact** for the defining constants, and **within σ** for the measured ones — never "close
+   enough".
+4. **Every block has a killing test** (the Hercules step): something that a plausible fake would pass and the
+   real mechanism cannot fail.
+5. **Two classes of observable** — invariant and statistical — so chaos is never mistaken for error.
+6. **The unknown is displayed.** Every refusal is a row in the same table as the successes, because a table that
+   lists only wins is the oldest fake of all.
