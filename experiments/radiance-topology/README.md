@@ -278,6 +278,15 @@ see the draw; a surface property must be a pure function of the pixel's own
 position.* The luma gates moved the right way with the pass (check-light:
 walls gradient 1.77:1, ceiling spread 15.3, room range 6.2:1 — floors are
 1.4 / 12 / 3.0), and every gate in the room suite passes on the final shader.
+The design philosophy behind the pass ("don't limit to conventional
+thinking; ask what new capability becomes possible when you combine
+unconventional innovations, existing hardware, computations and new
+architectures") is recorded in `docs/ART-DIRECTION.md` §0 with the quality
+bar (Kitten Space Agency floor; *Ghost of Yōtei* stretch), and the reference
+projects it drew from — including Project Atlas · Universe
+(<https://huggingface.co/spaces/PaulB7/atlas-universe>, "real catalogs, not
+a texture": a few MB of measured catalog positions, browser-cached, from
+Mars rover sites to the CMB) — are in `docs/REFERENCE-PROJECTS.md`.
 
 The honest remaining gaps are narrower still: the sun patch's penumbra is
 physically correct but visually hard at some angles, the screen-space grain is

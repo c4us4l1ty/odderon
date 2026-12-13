@@ -17,6 +17,44 @@ calls, no per-frame allocation, and everything must hold the frame budget
 [`GRAPHICS.md`](GRAPHICS.md) sets on integrated silicon. So the look has to come from **light ratios, value structure, palette and
 geometry** — in that order. This file records the model so nobody re-derives it from scratch.
 
+## 0. The design philosophy (this is crucial)
+
+Two standing instructions govern every graphics decision in this project.
+They are recorded verbatim, because they are the first thing to forget:
+
+> **Don't limit to conventional thinking.**
+>
+> **Don't ask what game graphics can do — ask what new capability becomes
+> possible when you combine unconventional innovations, existing hardware,
+> computations, and new architectures.** — *this is crucial.*
+
+Read them literally. The conventional game-graphics vocabulary — texture
+atlases, normal maps, shadow maps, post chains, mesh assets — is not the
+menu. The menu is what becomes *newly possible* when the pieces already
+present are combined the way the conventional stack never combines them:
+generators that already cost their lines, the math every GPU already
+executes, real measurements and data, and the single-pass architecture.
+§9's response-field texture is one instance: the atlas was skipped not to
+save memory but because a per-pixel synthesized response is a *capability an
+atlas does not have* — draw-independence, zero resampling, exact per-pixel
+gradients. When a graphics question comes up, the working question is
+"what new capability does this combination unlock", not "how would a game
+engine do this".
+
+And the quality bar, in the words that set it:
+
+> **I genuinely want a good graphics, at least let's try to get the graphics
+> to like Kitten Space Agency game if DLSS 5 / Ghost of Yotei is too hard to
+> achieve. At least.**
+
+So: **Kitten Space Agency is the floor** — structured surfaces, panel
+detail, real specular, believable atmosphere; materials that read as
+materials. *Ghost of Yōtei*-class art direction (limited palette, dramatic
+light, living motion; the seven-point strategy below) is the stretch
+target, and falling back to the KSA floor is explicitly acceptable — but
+the floor is not. Reference projects and what to take from each are kept in
+[`REFERENCE-PROJECTS.md`](REFERENCE-PROJECTS.md).
+
 ## 1. One "art sun", two Z leans
 
 `sun_state_uchinoura()` gives a real ephemeris vector, but at solar noon that
