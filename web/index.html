@@ -1214,7 +1214,25 @@ float iBox(vec3 ro, vec3 rd, vec3 lo, vec3 hi) {
 // hit point's position inside the box -- same construction the condenser uses. The
 // march stores it next to id so the shading pass never has to guess.
 vec3 boxNormal(vec3 p, vec3 lo, vec3 hi) {
-  vec3 rel = (p - (lo + hi) * 0.5) / max((hi - lo) * 0.5, vec3(1e-4));
+  vec3 c = (lo + hi) * 0.5;
+  vec3 h = max((hi - lo) * 0.5, vec3(1e-4));
+  vec3 rel = (p - c) / h;
+  // THE EDGE. Every box in this room met its neighbour at a mathematical 90 degrees, and a corner like that
+  // has no width: the light turns instantly from one face to the next and the eye, at the range it stands
+  // from a tansu or a sill, reads the object as a cuboid rather than as timber. A real board, beam or case is
+  // eased by a millimetre or three, and in a room lit by one window at a raking angle that eased band is a
+  // bright line where the light bends around the corner -- the cheapest centimetre of detail there is.
+  //
+  // The normal comes from the rounded box's own gradient: inset the box by the bevel, and where the point is
+  // outside that inset box the normal leans out of the corner (a 45-degree chamfer along an edge, the corner
+  // diagonal at a corner), otherwise it is the face it belongs to. Continuous across the boundary, because at
+  // the inward end of the band the lean collapses onto the dominant axis.
+  //
+  // Pure function of p, no derivatives: doctrine 9's rule, learned from the dFdx blotches -- a surface
+  // property must not be a function of how the frame was drawn.
+  vec3 bevel = min(vec3(0.0028), h * 0.45);
+  vec3 e = max(abs(p - c) - (h - bevel), 0.0);
+  if (e.x + e.y + e.z > 0.0) return normalize(sign(p - c) * e);
   vec3 ar = abs(rel);
   return (ar.x > ar.y && ar.x > ar.z) ? vec3(sign(rel.x), 0.0, 0.0)
        : (ar.y > ar.z)               ? vec3(0.0, sign(rel.y), 0.0)
@@ -2962,7 +2980,12 @@ void main() {
     // the heri -- a 2.6 cm cloth band along each long side of every mat
     float heriW = 0.026 + clamp(fwidth(mU) * 1.4, 0.004, 0.06);
     float heri = 1.0 - smoothstep(0.0, heriW, min(mU, 1.0 - mU) * 0.955);
-    tatami = mix(tatami, vec3(0.155, 0.155, 0.195), heri * 0.88);
+    // THE HERI WAS CYAN. It carried a blue-grey (0.155, 0.155, 0.195) and against the olive rush it read as a
+    // drawn line rather than as the cloth band a mat is bound with -- the one part of the floor that looked
+    // printed. Real heri on a rush mat is a dark indigo or charcoal band, and its interest is the WEAVE, not
+    // the hue: it stays nearly black so the mat's own green carries the floor, and the cloth's grazing sheen
+    // (matSheen below) does the rest.
+    tatami = mix(tatami, vec3(0.062, 0.066, 0.078), heri * 0.90);
     // ... and mat ends butted in a shallow shadow line, footprint-aware
     float endW = 0.008 + clamp(fwidth(mV) * 1.5, 0.004, 0.05);
     float endSeam = 1.0 - smoothstep(0.0, endW, min(mV, 1.0 - mV) * 1.910);
@@ -4073,9 +4096,10 @@ void main() {
     // what the room had been showing all along). Same object-frame rc/arc/n as the sketch furniture.
     vec3 rc = (p - propAt(id)) / propHalf(id);
     vec3 arc = abs(rc);
-    n = (arc.y > arc.x && arc.y > arc.z) ? vec3(0.0, sign(rc.y), 0.0)
-      : (arc.x > arc.z) ? vec3(sign(rc.x), 0.0, 0.0)
-                        : vec3(0.0, 0.0, sign(rc.z));
+    // the case's corners are eased like every other box in the room (see boxNormal): this branch used to
+    // build its own sharp normal, which is how the tansu kept its mathematical edges after the rest of the
+    // furniture lost theirs.
+    n = boxNormal(p, propAt(id) - propHalf(id), propAt(id) + propHalf(id));
     // THE TANSU. A chestnut tansu is not a box with lines painted on it: it is a dark CASE, three drawer
     // fronts standing proud of it, recessed panels inside those fronts, a gap of real shadow between each
     // drawer and the next, iron straps over the corners, japanese teppan ring pulls, a dusted top board,
@@ -5876,6 +5900,16 @@ const SETTLE = {
   force: false,   // a test's override of `settleAffordable`; set only by `settleNow()` below
   timer: 0,
   frames: 0,
+  // THE LADDER. One rung was the whole idea -- "spend one still frame at 2.25x" -- and then it stopped. A
+  // device that affording 2.25x usually affords 4x, and while the eye is still that extra resolution is free
+  // quality: the drawing buffer grows, the compositor downsamples it, and it arrives as antialiasing and
+  // resolved micro-relief rather than as pixels. This is the answer to "high-end image on integrated
+  // silicon" that the doctrine actually permits -- no extra pass, no texture, no per-frame allocation, one
+  // program; just more of the same pixels while nobody is moving. Every rung re-runs the same cost guard, so
+  // a slow device stops at the first rung it cannot afford and never stutters.
+  step: 0,
+  maxStep: 1,
+  targetMs: 26,   // a rung must land under this to be worth climbing to
 };
 function settleAffordable() {
   // WHAT ONE FRAME COSTS ON THIS DEVICE, asked three ways, in decreasing trust:
@@ -5936,9 +5970,32 @@ function runSettle() {
     SETTLE.arming = false;
   }
 }
+// The rung step, taken only from the draw loop and only when the last frame was measured. `arming` is the
+// same guard `runSettle` uses, for the same reason: `resize()` requests a frame, and that request drops the
+// settle one line after arming it.
+function settleClimb() {
+  if (!SETTLE.enabled || !SETTLE.active || SETTLE.arming || document.hidden) return;
+  if (SETTLE.step >= SETTLE.maxStep) return;
+  const gpu = benchmarkGpu();
+  const med = gpu.length ? gpu.slice().sort((a, b) => a - b)[gpu.length >> 1] : SETTLE.lastDrawMs;
+  if (!med) return;
+  const nowF = SETTLE.factor * (1 + 0.33 * SETTLE.step);
+  const nextF = SETTLE.factor * (1 + 0.33 * (SETTLE.step + 1));
+  // what this rung would cost, from what the current one did cost
+  if (med * (nextF / nowF) * (nextF / nowF) > SETTLE.targetMs) return;
+  SETTLE.step++;
+  pixelBudget = Math.round(MAX_PIXELS * nextF * nextF);
+  SETTLE.arming = true;
+  try {
+    resize();
+  } finally {
+    SETTLE.arming = false;
+  }
+}
 function dropSettle() {
   if (!SETTLE.active || SETTLE.arming) return;
   SETTLE.active = false;
+  SETTLE.step = 0;
   clearTimeout(SETTLE.timer);
   pixelBudget = MAX_PIXELS;
   resize();
@@ -13698,6 +13755,7 @@ function renderLoop(nowMs) {
   }
   SETTLE.lastDrawMs = performance.now() - drawStart;
   scheduleSettle();
+  settleClimb();
   // Thermal colour changes are quantized to 2 K, not animated at display refresh.
   // Wake at 10 Hz for the clock and final state; input still schedules an immediate RAF.
   if (roomMoving(nowMs) && roomTickTimer === null) {
