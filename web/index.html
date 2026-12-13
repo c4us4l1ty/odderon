@@ -1019,8 +1019,12 @@ uniform int   uTaps;        // solar-disc taps: 8 measured, 4 affordable
 uniform float uSimple;      // 1 = drop per-pixel features to buy shadow quality on tiny screens
 uniform float uExposure;    // stops: the setting every real camera exposes by hand
 uniform float uRadiosity;     // 1 = the solved field replaces the hand-calibrated diffuse stack
-uniform vec3  uField0[6];     // per surface: c0, c1, c2   (fit of the solved irradiance)
-uniform vec3  uField1[6];     // per surface: c3, c4, c5
+uniform vec3  uField0[6];     // per surface, RED:   c0, c1, c2   (fit of the solved irradiance)
+uniform vec3  uField1[6];     // per surface, RED:   c3, c4, c5
+uniform vec3  uFieldG0[6];    // the same two, GREEN
+uniform vec3  uFieldG1[6];
+uniform vec3  uFieldB0[6];    // ... and BLUE. Three channels because a bounce carries a colour: see
+uniform vec3  uFieldB1[6];    // the note in uploadRadiosityField. ambWarm is what used to fake it.
 uniform float uFieldScale;    // one stated calibration: the field's mean onto the room's old mean
 uniform float uPainter;     // ?painter=1: the illustrated-look pass (ink at the silhouette, paper, a warm halo) — prototype, off by default
 uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
@@ -4926,18 +4930,39 @@ void main() {
     else if (n.z < -0.5) { fi = 3; fuv = vec2(fx, fy); }   // back wall
     else if (n.x > 0.5)  { fi = 4; fuv = vec2(fz, fy); }   // left wall
     else                 { fi = 5; fuv = vec2(fz, fy); }   // right wall
-    vec3 a0 = uField0[fi], a1 = uField1[fi];
-    float E = a0.x + a0.y * fuv.x + a0.z * fuv.y
-            + a1.x * fuv.x * fuv.x + a1.y * fuv.x * fuv.y + a1.z * fuv.y * fuv.y;
+    // Three channel fits, one per colour, on the same six-coefficient quadratic. Eighteen multiply-adds
+    // per pixel instead of six, and what it buys is that the room's bounce has a COLOUR: light off the
+    // tatami leaves warm, light off plaster leaves neutral, and a corner receives the mixture because
+    // that is what the solve says it receives. The alternative was a grey field times a hand-written
+    // warm tint (ambWarm), which is what the hand path does and why the solved room measured greyer.
+    vec3 aR0 = uField0[fi], aR1 = uField1[fi];
+    vec3 aG0 = uFieldG0[fi], aG1 = uFieldG1[fi];
+    vec3 aB0 = uFieldB0[fi], aB1 = uFieldB1[fi];
+    vec2 q = fuv * fuv;
+    float uv = fuv.x * fuv.y;
+    vec3 E = vec3(
+      aR0.x + aR0.y * fuv.x + aR0.z * fuv.y + aR1.x * q.x + aR1.y * uv + aR1.z * q.y,
+      aG0.x + aG0.y * fuv.x + aG0.z * fuv.y + aG1.x * q.x + aG1.y * uv + aG1.z * q.y,
+      aB0.x + aB0.y * fuv.x + aB0.z * fuv.y + aB1.x * q.x + aB1.y * uv + aB1.z * q.y);
     // A QUADRATIC CANNOT HOLD A CORNER. The fit is smooth by construction, so the last few
     // centimetres where two walls meet -- the cue that made the hand-tuned room read as a box with a
     // gradient, and the cue that makes a room read as a room -- are the one thing it cannot express.
     // The corner proxy already in this shader (occ) is kept as a multiplier for exactly that
     // reason, and for nothing else: it darkens the last 40 cm around edges.
-    fieldLight = vec3(max(E, 0.0) * uFieldScale) * mix(0.52, 1.0, occ);
+    fieldLight = max(E, 0.0) * uFieldScale * mix(0.52, 1.0, occ);
   }
+  // THE ONE TERM THE SOLVE REPLACES IS THE AMBIENT.
+  //
+  // Every other term above is a DIRECT estimate of a light with a direction or a shape -- the sun's beam,
+  // the aperture as an area source, the patch as a bright rectangle, the lamp as a point. amb is the only
+  // one that claims to be multiple scattering ("the light that has bounced at least twice"), and it is the
+  // only one the field is a solution of. The first version of this branch replaced the WHOLE stack with
+  // the field and the room went flat and brown, because the field is a smooth six-coefficient fit and the
+  // aperture's gradient is not in it -- measured, ?radiosity=debug gave 1.19:1 across a frame that the
+  // direct terms were carrying. Keeping the direct stack and swapping amb for the solve is also the
+  // honest A/B: two pages differing in one term, not two pages differing in eight.
   vec3 diffuseLight = (uRadiosity > 0.5)
-    ? (lit + beamLit + pendantLit + fieldLight)
+    ? (lit + fillCol * fillScale + fieldLight + patchLit + beamLit + winLit + ceilSky + pendantLit)
     : (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit);
   col = (albedo * diffuseLight + airGlow) * expoRoom
       + emissive;
@@ -5021,7 +5046,15 @@ void main() {
   // the desk's own shadowed face measured 89,83,86 with a warm timber albedo behind it. The haze stays, at a
   // twentieth of the strength, so the room keeps its slight recession without being tinted by the sky.
   float hazeIn = 1.0 - exp(-t * 0.030);
-  emit(mix(col, sky * uExposure, hazeIn * 0.012));
+  col = mix(col, sky * uExposure, hazeIn * 0.012);
+  // THE TWO TERMS, ALONE, ONE AT A TIME -- AND AT THE END, WHICH IS THE POINT. First version sat right
+  // after the diffuse line, so every effect computed below it (the specular lobe, the shaft in the air, the
+  // haze) still landed on top of what was supposed to be a bare measurement, and the calibration numbers
+  // were those of a term plus a highlight. Overriding the last thing the fragment does is the only place
+  // that measures the term.
+  if (uRadiosity > 2.5) col = amb * 2.0;
+  else if (uRadiosity > 1.5) col = fieldLight * 2.0;
+  emit(col);
   return;
 
 }`;
@@ -5070,8 +5103,25 @@ const FORCE_NO_BLIT = new URLSearchParams(location.search).get('blit') === '0';
 // nothing changes for the gates until a decision is made on the art direction.
 const PAINTER = new URLSearchParams(location.search).get('painter') === '1' ? 1 : 0;
 // THE SOLVED FIELD (experiments/box-radiosity). Opt-in until it has been A/B'd on real silicon.
-const RADIOSITY = new URLSearchParams(location.search).get('radiosity') === '1';
-const RADIOSITY_TARGET = 0.185;  // the mean diffuse light the six surfaces had before this pass
+const RADIOSITY_PARAM = new URLSearchParams(location.search).get('radiosity');
+const RADIOSITY = RADIOSITY_PARAM === '1' || RADIOSITY_PARAM === 'debug' || RADIOSITY_PARAM === 'amb';
+// `?radiosity=debug` draws the field and nothing else -- no albedo, no direct terms, no exposure, no grain
+// -- and `?radiosity=amb` draws the hand-tuned term it is meant to replace, through the same output path.
+// Together they are how the two are calibrated to each other: the field's scale is set so that its mean
+// light equals the ambient's mean light over the same pixels, which makes the A/B a comparison of
+// DISTRIBUTION rather than of exposure. A screenshot cannot answer that, a ratio can.
+const RADIOSITY_DEBUG = RADIOSITY_PARAM === 'debug';
+const RADIOSITY_AMB = RADIOSITY_PARAM === 'amb';
+// THE FIELD'S LEVEL IS CALIBRATED AGAINST THE TERM IT REPLACES, NOT AGAINST A TASTE.
+//
+// The field stands in for `amb` and nothing else (see the note in the shader), so its scale is set to give
+// the same mean light as `amb` over the same pixels -- which makes the A/B a comparison of distribution
+// rather than of exposure. Measured with `?radiosity=debug` against `?radiosity=amb`, same pose, same
+// window, with the tone curve between the constant and the picture: 0.185 -> 116.8, 0.128 -> 102.1,
+// 0.101 -> 95.0, 0.046 -> 70.0, then 0.069 -> 79.9 against the ambient's 77.6 once the debug override
+// moved to the end of the fragment and stopped picking up the specular lobe. The last step is a 3 %
+// correction -- 0.067 -- and 3 % is the resolution of this method at one pose, so it stops here.
+const RADIOSITY_TARGET = 0.067;  // mean of the solved multi-bounce, in the units the six surfaces are fitted in
 const blitSupported = (() => {
   if (FORCE_NO_BLIT) return false;
   const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -5329,6 +5379,10 @@ const U = {
   radiosity: gl.getUniformLocation(prog, 'uRadiosity'),
   field0: gl.getUniformLocation(prog, 'uField0[0]'),
   field1: gl.getUniformLocation(prog, 'uField1[0]'),
+  fieldG0: gl.getUniformLocation(prog, 'uFieldG0[0]'),
+  fieldG1: gl.getUniformLocation(prog, 'uFieldG1[0]'),
+  fieldB0: gl.getUniformLocation(prog, 'uFieldB0[0]'),
+  fieldB1: gl.getUniformLocation(prog, 'uFieldB1[0]'),
   fieldScale: gl.getUniformLocation(prog, 'uFieldScale'),
   painter: gl.getUniformLocation(prog, 'uPainter'),
   goldenHour: gl.getUniformLocation(prog, 'uGoldenHour'),
@@ -5727,11 +5781,24 @@ function runSettle() {
   if (wishW * wishH <= MAX_PIXELS) return;
   if (!SETTLE.force && !SETTLE.forced && !settleAffordable()) return;
   SETTLE.active = true;
+  // ARMED ONLY ACROSS THE RESIZE THAT THIS FUNCTION MAKES. `resize()` requests the frame that consumes the
+  // bigger buffer through the ordinary `requestFrame()`, which calls `dropSettle()` -- so the settle would
+  // tear itself down one line after arming it. The first version cleared the flag on the next TIMER turn,
+  // which is a hole: a queued input event can run before that timer, and then the player's first key press
+  // after a pause is swallowed and the frame they move in is drawn at 2.25x. The resize and its request are
+  // synchronous, so the flag can go down synchronously too, and nothing else is left in the window.
   SETTLE.arming = true;
   SETTLE.frames++;
   pixelBudget = Math.round(MAX_PIXELS * SETTLE.factor * SETTLE.factor);
-  resize();                       // asks for the frame that consumes the bigger buffer
-  setTimeout(() => { SETTLE.arming = false; }, 0);
+  try {
+    resize();                     // asks for the frame that consumes the bigger buffer
+  } catch (err) {
+    SETTLE.active = false;
+    pixelBudget = MAX_PIXELS;
+    throw err;
+  } finally {
+    SETTLE.arming = false;
+  }
 }
 function dropSettle() {
   if (!SETTLE.active || SETTLE.arming) return;
@@ -12337,17 +12404,24 @@ const FIELD_SURFACES = (() => {
   const ax = [WINDOW_CENTRE[0] - WINDOW_HALF[0], WINDOW_CENTRE[0] + WINDOW_HALF[0]];
   const ay = [WINDOW_CENTRE[1] - WINDOW_HALF[1], WINDOW_CENTRE[1] + WINDOW_HALF[1]];
   const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  const mk = (name, axis, at, u, v, sign, rho) => ({ name, axis, at, u, v, sign, rho });
+  // THE ALBEDO IS A COLOUR, NOT A REFLECTANCE. It used to be collapsed to its luminance before the solve,
+  // which is why the solved field could only ever be grey -- the room's warm tatami bounce and the cool
+  // plaster bounce came from a hand-written tint afterwards. The solve is per channel now, so the colour
+  // is the answer rather than a coat of paint. `rho` stays as the luminance figure because the enclosure's
+  // radiosity matrix is the same for all three channels and a grey solve is still what most of the code
+  // and the diagnostic wants.
+  const mk = (name, axis, at, u, v, sign, albedo) => ({ name, axis, at, u, v, sign, albedo, rho: lum(albedo) / Math.PI });
+  const PLASTER = [0.780, 0.690, 0.550];
   return [
-    mk('floor', 'y', y[0], x, z, +1, lum([0.395, 0.360, 0.205]) / Math.PI),
-    mk('ceiling', 'y', y[1], x, z, -1, lum([0.305, 0.240, 0.158]) / Math.PI),
-    mk('left', 'x', x[0], z, y, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('right', 'x', x[1], z, y, -1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('back', 'z', z[1], x, y, -1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('winS', 'z', z[0], x, [y[0], ay[0]], +1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('winN', 'z', z[0], x, [ay[1], y[1]], +1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('winW', 'z', z[0], [x[0], ax[0]], ay, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
-    mk('winE', 'z', z[0], [ax[1], x[1]], ay, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('floor', 'y', y[0], x, z, +1, [0.395, 0.360, 0.205]),
+    mk('ceiling', 'y', y[1], x, z, -1, [0.305, 0.240, 0.158]),
+    mk('left', 'x', x[0], z, y, +1, PLASTER),
+    mk('right', 'x', x[1], z, y, -1, PLASTER),
+    mk('back', 'z', z[1], x, y, -1, PLASTER),
+    mk('winS', 'z', z[0], x, [y[0], ay[0]], +1, PLASTER),
+    mk('winN', 'z', z[0], x, [ay[1], y[1]], +1, PLASTER),
+    mk('winW', 'z', z[0], [x[0], ax[0]], ay, +1, PLASTER),
+    mk('winE', 'z', z[0], [ax[1], x[1]], ay, +1, PLASTER),
   ];
 })();
 const FIELD_APERTURE = {
@@ -12455,18 +12529,27 @@ function fieldSunPatches(sun) {
   return out;
 }
 
-const fieldState = { c0: new Float32Array(18), c1: new Float32Array(18), scale: 1, meanE: 0 };
+const fieldState = {
+  c0: new Float32Array(18), c1: new Float32Array(18),   // red   (this pair keeps its original name)
+  g0: new Float32Array(18), g1: new Float32Array(18),   // green
+  b0: new Float32Array(18), b1: new Float32Array(18),   // blue
+  scale: 1, meanE: 0,
+};
 
 /// Solve for the current sun and fit a quadratic per surface. Called from the shade path, never
 /// from the frame path, and only when the sun has actually changed.
 let fieldSunKey = '';
 function uploadRadiosityField(sun) {
-  gl.uniform1f(U.radiosity, RADIOSITY ? 1 : 0);
+  gl.uniform1f(U.radiosity, RADIOSITY ? (RADIOSITY_DEBUG ? 2 : RADIOSITY_AMB ? 3 : 1) : 0);
   if (!RADIOSITY) return;
   const key = sun[0].toFixed(4) + ',' + sun[1].toFixed(4) + ',' + sun[2].toFixed(4);
   if (key === fieldSunKey) {
     gl.uniform3fv(U.field0, fieldState.c0);
     gl.uniform3fv(U.field1, fieldState.c1);
+    gl.uniform3fv(U.fieldG0, fieldState.g0);
+    gl.uniform3fv(U.fieldG1, fieldState.g1);
+    gl.uniform3fv(U.fieldB0, fieldState.b0);
+    gl.uniform3fv(U.fieldB1, fieldState.b1);
     gl.uniform1f(U.fieldScale, fieldState.scale);
     return;
   }
@@ -12481,46 +12564,74 @@ function uploadRadiosityField(sun) {
     for (const p of patches) E[i] += fieldRectToRect(S[i], p) * Math.PI * PATCH_GAIN * p.rho;
     for (const p of patches) if (p.host === S[i].name) E[i] += (fieldArea(p) / fieldArea(S[i])) * PATCH_GAIN * S[i].rho;
   }
-  // (I - rho F) B = rho E, 9x9, plain elimination.
-  const A = S.map((s, i) => { const r = Float64Array.from(F[i]); for (let j = 0; j < N; j++) r[j] = (i === j ? 1 : 0) - s.rho * r[j]; return Float64Array.from([...r, s.rho * E[i]]); });
-  for (let c = 0; c < N; c++) {
-    let piv = c;
-    for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
-    [A[c], A[piv]] = [A[piv], A[c]];
-    const d = A[c][c] || 1e-12;
-    for (let k = c; k <= N; k++) A[c][k] /= d;
-    for (let r = 0; r < N; r++) { if (r === c) continue; const f = A[r][c]; if (!f) continue; for (let k = c; k <= N; k++) A[r][k] -= f * A[c][k]; }
-  }
-  const B = A.map(r => r[N]);
-  const emitters = [...S, FIELD_APERTURE];
-  const emitB = [...B, 0];
+  // The grey elimination that used to sit here is gone: it solved for one luminance channel and threw it
+  // away, because `solveChannel` below does the same work three times with a real albedo. It was left
+  // behind when the solve went per-channel, and it was pure work on a path that claims to be a query.
+  // ---- THREE CHANNELS ----------------------------------------------------------------------
+  //
+  // (I - rho F) B = rho E is solved once per channel, with rho the surface's albedo in that channel. The
+  // matrix F is shared, so this is three eliminations of a 9x9 instead of one -- microseconds, on a
+  // query that only runs when the sun moves.
+  //
+  // WHY IT MATTERS: the field used to be a single grey number, so the room's colour had to be re-applied
+  // downstream by `ambWarm`, a hand-picked warm tint. A per-channel solve produces the colour instead:
+  // light leaving the tatami is warm because the tatami's albedo is warm, and the plaster's bounce is
+  // neutral, and the mix of them at a corner is the solving, not a constant. Measured before this change:
+  // warm pixels 63 % against the hand path's 83 % at matched mean light, i.e. the solved room was
+  // measurably greyer than the room it replaced.
+  const solveChannel = (rhoOf) => {
+    const A = S.map((s, i) => {
+      const r = Float64Array.from(F[i]);
+      const rho = rhoOf(s);
+      for (let j = 0; j < N; j++) r[j] = (i === j ? 1 : 0) - rho * r[j];
+      return Float64Array.from([...r, rho * E[i]]);
+    });
+    for (let c = 0; c < N; c++) {
+      let piv = c;
+      for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      [A[c], A[piv]] = [A[piv], A[c]];
+      const d = A[c][c] || 1e-12;
+      for (let k = c; k <= N; k++) A[c][k] /= d;
+      for (let r = 0; r < N; r++) { if (r === c) continue; const f = A[r][c]; if (!f) continue; for (let k = c; k <= N; k++) A[r][k] -= f * A[c][k]; }
+    }
+    return A.map(r => r[N]);
+  };
+  // WHAT THE FIELD IS, AND WHAT IT IS DELIBERATELY NOT.
+  //
+  // The emitters are the six SURFACES and nothing else, so form factor x radiosity gives the light
+  // arriving from the enclosure -- everything that has bounced at least once. The aperture is not an
+  // emitter here even though it is one in the solve: the direct light through the window is a sharper,
+  // cheaper thing downstream (winLit, ceilSky, fillCol) and the sun patch has its own term (patchLit).
+  // Putting them in this list as well was tried and measured: it raised the fitted mean from 0.109 to
+  // 0.576 (direct is 4x the bounced light, as it should be) and pushed the six-coefficient fit from
+  // 1.6-2.3 % RMS to 8-37 %, because a bounded bright rectangle is not a smooth function of a surface's
+  // coordinates. The field's job is the term the hand-tuned stack only ever approximated -- the ambient,
+  // the light that has bounced at least twice -- and that is what this is.
+  const emitters = [...S];
+  const BR = solveChannel((s) => s.albedo[0] / Math.PI);
+  const BG = solveChannel((s) => s.albedo[1] / Math.PI);
+  const BB = solveChannel((s) => s.albedo[2] / Math.PI);
+  // Kept for `fieldFitDiagnostic()` below, on the luminance channel, which is what it was written against.
+  fieldState.emitters = emitters;
+  fieldState.emitB = BR.map((v, i) => 0.2126 * v + 0.7152 * BG[i] + 0.0722 * BB[i]);
 
-  // Fit E(u,v) = c0 + c1 u + c2 v + c3 u^2 + c4 uv + c5 v^2 on the six surfaces the shader can name,
-  // in the SAME parameterisation the shader uses (below), so the two cannot drift.
+  // Fit E(u,v) = c0 + c1 u + c2 v + c3 u^2 + c4 uv + c5 v^2 per surface PER CHANNEL, in the SAME
+  // parameterisation the shader uses (below), so the two cannot drift.
   const order = ['floor', 'ceiling', 'window', 'back', 'left', 'right'];
   const byName = { floor: S[0], ceiling: S[1], left: S[2], right: S[3], back: S[4] };
-  let sumE = 0, count = 0;
-  for (let f = 0; f < 6; f++) {
-    const surf = order[f] === 'window' ? FIELD_WALL : byName[order[f]];
-    // THE WINDOW WALL IS SAMPLED WHOLE, minus the hole. The enclosure splits it into four panels so
-    // the aperture is a boundary of the solve, but the surface a fragment sees is one wall -- sampling
-    // only the sill panel (the first version of this line) would have painted the whole wall with the
-    // darkest part of itself.
-    const us = [0.12, 0.37, 0.63, 0.88], vs = [0.12, 0.37, 0.63, 0.88];
-    const rows = [], vals = [];
-    for (const uu of us) for (const vv of vs) {
-      const wx = surf.u[0] + uu * (surf.u[1] - surf.u[0]);
-      const wy = surf.v[0] + vv * (surf.v[1] - surf.v[0]);
-      if (order[f] === 'window' &&
-          wx > FIELD_APERTURE.u[0] && wx < FIELD_APERTURE.u[1] &&
-          wy > FIELD_APERTURE.v[0] && wy < FIELD_APERTURE.v[1]) continue;
-      const p = fieldPoint(surf, wx, wy);
-      const n = fieldNormal(surf);
-      let e = 0;
-      for (let k = 0; k < emitters.length; k++) e += fieldFFTo(p, n, emitters[k]) * emitB[k];
-      rows.push([1, uu, vv, uu * uu, uu * vv, vv * vv]);
-      vals.push(e);
-      sumE += e; count++;
+  const fitOne = (rows, vals, label) => {
+    // SIX POINTS FOR SIX COEFFICIENTS, OR THE NORMAL MATRIX IS SINGULAR AND THE PIVOT FALLBACK SILENTLY
+    // RETURNS RUBBER. That is reachable: the window wall is sampled on a 4x4 grid with the aperture's
+    // samples skipped, and a larger window (a room edit, or a different WINDOW_HALF) skips more of them.
+    // A constant fit is wrong but bounded, and it says so, which is the right failure for a renderer.
+    if (rows.length < 6) {
+      const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+      const key = 'underSampled:' + label;
+      if (!fieldState[key]) {
+        fieldState[key] = true;
+        console.warn('[radiosity] ' + label + ': only ' + rows.length + ' samples for 6 coefficients -- constant fit');
+      }
+      return [mean, 0, 0, 0, 0, 0];
     }
     const M = Array.from({ length: 6 }, () => new Array(7).fill(0));
     for (let r = 0; r < rows.length; r++) for (let i = 0; i < 6; i++) {
@@ -12535,21 +12646,178 @@ function uploadRadiosityField(sun) {
       for (let k = c; k < 7; k++) M[c][k] /= d;
       for (let r = 0; r < 6; r++) { if (r === c) continue; const f = M[r][c]; if (!f) continue; for (let k = c; k < 7; k++) M[r][k] -= f * M[c][k]; }
     }
-    fieldState.c0[f * 3 + 0] = M[0][6]; fieldState.c0[f * 3 + 1] = M[1][6]; fieldState.c0[f * 3 + 2] = M[2][6];
-    fieldState.c1[f * 3 + 0] = M[3][6]; fieldState.c1[f * 3 + 1] = M[4][6]; fieldState.c1[f * 3 + 2] = M[5][6];
+    return M.map(r => r[6]);
+  };
+  let sumR = 0, sumG = 0, sumB = 0, count = 0;
+  for (let f = 0; f < 6; f++) {
+    const surf = order[f] === 'window' ? FIELD_WALL : byName[order[f]];
+    // THE WINDOW WALL IS SAMPLED WHOLE, minus the hole. The enclosure splits it into four panels so the
+    // aperture is a boundary of the solve, but the surface a fragment sees is one wall -- sampling only
+    // the sill panel (the first version of this line) would have painted the whole wall with the darkest
+    // part of itself.
+    const us = [0.12, 0.37, 0.63, 0.88], vs = [0.12, 0.37, 0.63, 0.88];
+    const rows = [], vr = [], vg = [], vb = [];
+    for (const uu of us) for (const vv of vs) {
+      const wx = surf.u[0] + uu * (surf.u[1] - surf.u[0]);
+      const wy = surf.v[0] + vv * (surf.v[1] - surf.v[0]);
+      if (order[f] === 'window' &&
+          wx > FIELD_APERTURE.u[0] && wx < FIELD_APERTURE.u[1] &&
+          wy > FIELD_APERTURE.v[0] && wy < FIELD_APERTURE.v[1]) continue;
+      const p = fieldPoint(surf, wx, wy);
+      const n = fieldNormal(surf);
+      let er = 0, eg = 0, eb = 0;
+      for (let k = 0; k < emitters.length; k++) {
+        const ff = fieldFFTo(p, n, emitters[k]);
+        er += ff * BR[k]; eg += ff * BG[k]; eb += ff * BB[k];
+      }
+      rows.push([1, uu, vv, uu * uu, uu * vv, vv * vv]);
+      vr.push(er); vg.push(eg); vb.push(eb);
+      sumR += er; sumG += eg; sumB += eb; count++;
+    }
+    const cr = fitOne(rows, vr, order[f]), cg = fitOne(rows, vg, order[f]), cb = fitOne(rows, vb, order[f]);
+    const put = (lo, hi, c) => {
+      lo[f * 3 + 0] = c[0]; lo[f * 3 + 1] = c[1]; lo[f * 3 + 2] = c[2];
+      hi[f * 3 + 0] = c[3]; hi[f * 3 + 1] = c[4]; hi[f * 3 + 2] = c[5];
+    };
+    put(fieldState.c0, fieldState.c1, cr);
+    put(fieldState.g0, fieldState.g1, cg);
+    put(fieldState.b0, fieldState.b1, cb);
   }
-  // ONE calibration, and it is stated: the field's mean over the six surfaces is mapped onto the
-  // brightness the room had before this pass, so the A/B compares contrast and colour and not
-  // exposure. Everything else is the solve's own output.
-  fieldState.meanE = sumE / Math.max(1, count);
+  // ONE calibration, and it is stated: the field's mean LUMINANCE is mapped onto the luminance the
+  // ambient term delivers, so the A/B compares distribution and colour and not exposure. The scale is
+  // single and applies to all three channels, so the field's own colour ratio survives it -- which is
+  // the whole point of solving three of them. (Measured: 0.185 -> 116.8, 0.128 -> 102.1, 0.101 -> 95.0,
+  // 0.046 -> 70.0 mean luma, against the ambient's 80.6; the low end is linear at about 450 luma/unit,
+  // which is where 0.069 comes from.)
+  const n = Math.max(1, count);
+  fieldState.meanE = (0.2126 * sumR + 0.7152 * sumG + 0.0722 * sumB) / n;
   fieldState.scale = (RADIOSITY_TARGET / Math.max(1e-6, fieldState.meanE));
   gl.uniform3fv(U.field0, fieldState.c0);
   gl.uniform3fv(U.field1, fieldState.c1);
+  gl.uniform3fv(U.fieldG0, fieldState.g0);
+  gl.uniform3fv(U.fieldG1, fieldState.g1);
+  gl.uniform3fv(U.fieldB0, fieldState.b0);
+  gl.uniform3fv(U.fieldB1, fieldState.b1);
   gl.uniform1f(U.fieldScale, fieldState.scale);
   if (RADIOSITY) {
-    console.info('[radiosity] closure %s%%  meanE %s  scale %s',
-      (fieldSystem().closureError * 100).toFixed(2), fieldState.meanE.toFixed(4), fieldState.scale.toFixed(2));
+    console.info('[radiosity] closure ' + (fieldSystem().closureError * 100).toFixed(2) + ' %  meanE '
+      + fieldState.meanE.toFixed(4) + '  scale ' + fieldState.scale.toFixed(2));
   }
+}
+
+// ------------------------------------------------------------------------------------------------
+// WHICH BASIS DOES THE FIELD WANT?
+// ------------------------------------------------------------------------------------------------
+//
+// The shader carries a six-coefficient fit per surface, so the question "what belongs in those six
+// coefficients" is a budget question, not a taste question -- and it is answerable before the shader is
+// touched. This samples the SOLVED field (same emitters, same solved surface radiosity the shader gets)
+// on a dense grid per surface, fits each candidate basis by least squares, and reports the RMS residual
+// as a fraction of the surface's mean. Nothing here runs per frame: it is called by hand or by a probe.
+//
+// THE ANSWER, BEFORE THE CODE THAT PRODUCES IT, BECAUSE THIS COMMENT ONCE SAID THE OPPOSITE. The plan for
+// this pass was "a cubic or quartic per surface in reciprocal depth", on the strength of a 1-D profile fit
+// in the prototype: 23 % for cubic and 4 % for quartic in 1/(z + 0.55), against 104 % and 49 % in z. That
+// is a true statement about a PROFILE. As a 2-D basis it is not the same question, and measured here the
+// quadratic in the surface's own (u,v) wins on all six surfaces at 1.4-2.3 % RMS, with every reciprocal
+// candidate at 2.3-8.3 %. The reason is the cross term: a parabola spends one coefficient on the
+// interaction between the two axes and a 1/(distance) basis spends none, and the field's contours are not
+// radial. The candidates are kept because the next person will have the same idea, and this is cheaper
+// than arguing with them.
+function fieldFitDiagnostic(grid = 16) {
+  const { emitters, emitB } = fieldState;
+  if (!emitters) return { error: 'no solve yet: open with ?radiosity=1 and let one frame draw' };
+  const S = FIELD_SURFACES;
+  const byName = { floor: S[0], ceiling: S[1], left: S[2], right: S[3], back: S[4] };
+  const order = ['floor', 'ceiling', 'window', 'back', 'left', 'right'];
+  const winC = [WINDOW_CENTRE[0], WINDOW_CENTRE[1], ROOM_LO[2]];
+  const C = 0.50;                                    // metres: the offset the prototype's fit used
+  const axes = {
+    floor:   { d: p => p[2] - ROOM_LO[2], w: p => p[0] - ROOM_LO[0], dw: ROOM_HI[2] - ROOM_LO[2], ww: ROOM_HI[0] - ROOM_LO[0] },
+    ceiling: { d: p => p[2] - ROOM_LO[2], w: p => p[0] - ROOM_LO[0], dw: ROOM_HI[2] - ROOM_LO[2], ww: ROOM_HI[0] - ROOM_LO[0] },
+    window:  { d: p => Math.abs(p[0]),    w: p => p[1],             dw: (ROOM_HI[0] - ROOM_LO[0]) / 2, ww: ROOM_HI[1] - ROOM_LO[1] },
+    back:    { d: p => Math.abs(p[0]),    w: p => p[1],             dw: (ROOM_HI[0] - ROOM_LO[0]) / 2, ww: ROOM_HI[1] - ROOM_LO[1] },
+    left:    { d: p => p[2] - ROOM_LO[2], w: p => p[1],             dw: ROOM_HI[2] - ROOM_LO[2], ww: ROOM_HI[1] - ROOM_LO[1] },
+    right:   { d: p => p[2] - ROOM_LO[2], w: p => p[1],             dw: ROOM_HI[2] - ROOM_LO[2], ww: ROOM_HI[1] - ROOM_LO[1] },
+  };
+  const bases = {
+    'uv-quad (shipped)':  f => [1, f.u, f.v, f.u * f.u, f.u * f.v, f.v * f.v],
+    'radial q^3 + cos':   f => [1, f.q, f.q * f.q, f.q * f.q * f.q, f.cosI, f.cosI * f.q],
+    'depth t^3 + lateral': f => [1, f.t, f.t * f.t, f.t * f.t * f.t, f.w, f.w * f.t],
+    'tensor cos x q^3':   f => [1, f.q, f.q * f.q, f.q * f.q * f.q, f.cosI, f.cosI * f.q, f.cosI * f.q * f.q, f.cosI * f.q * f.q * f.q],
+    'depth t^5':          f => [1, f.t, f.t * f.t, f.t ** 3, f.t ** 4, f.t ** 5],
+  };
+  const solveLs = (M, y) => {
+    const n = y.length, k = M[0].length;
+    const A = Array.from({ length: k }, () => new Array(k + 1).fill(0));
+    for (let r = 0; r < n; r++) for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) A[i][j] += M[r][i] * M[r][j];
+      A[i][k] += M[r][i] * y[r];
+    }
+    for (let c = 0; c < k; c++) {
+      let piv = c;
+      for (let r = c + 1; r < k; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      [A[c], A[piv]] = [A[piv], A[c]];
+      const dd = A[c][c] || 1e-12;
+      for (let z = c; z <= k; z++) A[c][z] /= dd;
+      for (let r = 0; r < k; r++) { if (r === c) continue; const f2 = A[r][c]; if (!f2) continue; for (let z = c; z <= k; z++) A[r][z] -= f2 * A[c][z]; }
+    }
+    return A.map((r) => r[k]);
+  };
+  const out = {};
+  for (const name of order) {
+    const surf = name === 'window' ? FIELD_WALL : byName[name];
+    const n = fieldNormal(surf), ax = axes[name];
+    const feats = [], vals = [];
+    for (let i = 0; i < grid; i++) for (let j = 0; j < grid; j++) {
+      const uu = (i + 0.5) / grid, vv = (j + 0.5) / grid;
+      const wx = surf.u[0] + uu * (surf.u[1] - surf.u[0]);
+      const wy = surf.v[0] + vv * (surf.v[1] - surf.v[0]);
+      const p = fieldPoint(surf, wx, wy);
+      if (name === 'window' &&
+          p[0] > FIELD_APERTURE.u[0] && p[0] < FIELD_APERTURE.u[1] &&
+          p[1] > FIELD_APERTURE.v[0] && p[1] < FIELD_APERTURE.v[1]) continue;
+      const dv = [winC[0] - p[0], winC[1] - p[1], winC[2] - p[2]];
+      const r = Math.hypot(dv[0], dv[1], dv[2]);
+      const cosI = Math.max(0, (n[0] * dv[0] + n[1] * dv[1] + n[2] * dv[2]) / Math.max(1e-6, r));
+      let e = 0;
+      for (let k = 0; k < emitters.length; k++) e += fieldFFTo(p, n, emitters[k]) * emitB[k];
+      feats.push({
+        u: uu, v: vv, q: 1 / (r + C), cosI,
+        t: 1 / (ax.d(p) / ax.dw + C / ax.dw),                  // 1/(d + C), normalised so C is 0.5 m
+        w: ax.w(p) / Math.max(1e-6, ax.ww),
+      });
+      vals.push(e);
+    }
+    const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+    const row = {};
+    for (const [bname, fn] of Object.entries(bases)) {
+      const M = feats.map(fn);
+      const c = solveLs(M, vals);
+      let se = 0;
+      for (let r = 0; r < vals.length; r++) {
+        let fit = 0;
+        for (let k = 0; k < c.length; k++) fit += c[k] * M[r][k];
+        se += (fit - vals[r]) * (fit - vals[r]);
+      }
+      row[bname] = +((100 * Math.sqrt(se / vals.length)) / Math.max(1e-9, mean)).toFixed(2);
+    }
+    row.meanE = +mean.toFixed(4);
+    row.samples = vals.length;
+    out[name] = row;
+  }
+  // A surface-by-surface table is the honest form: an average over six surfaces is dominated by whichever
+  // one has the most area, and the wall with the worst fit is the one a person sees.
+  const names = Object.keys(bases);
+  // CONCATENATED, NOT A FORMAT STRING. With `console.info('%s | %s', a, b)` a browser console renders the
+  // table beautifully and a CDP client -- which is how every probe here reads it -- prints the literal
+  // markers, so the one place the table is read was the one place it was unreadable.
+  console.info('[fieldfit] rms residual, % of each surface mean');
+  console.info('[fieldfit] ' + 'surface'.padEnd(8) + ' | ' + names.map((n) => n.padStart(20)).join(' | '));
+  for (const sname of order) {
+    console.info('[fieldfit] ' + sname.padEnd(8) + ' | ' + names.map((n) => String(out[sname][n]).padStart(20)).join(' | '));
+  }
+  return out;
 }
 
 function uploadRadianceWindow(sun) {
@@ -13272,7 +13540,25 @@ function renderLoop(nowMs) {
   if (!state.needsFrame && !roomMoving(nowMs)) return;   // <- the R2 claim lives on this line
   state.needsFrame = false;
   const drawStart = performance.now();
-  drawFrame(nowMs);
+  // A FRAME THAT THROWS MUST NOT TAKE THE CANVAS WITH IT. `cacheResize()` throws when an FBO cannot be
+  // allocated, and the settle frame is the one path that asks for a buffer 2.25x bigger than the budget the
+  // renderer was designed around -- so on a device at its memory limit the settle is the most likely way to
+  // reach that throw. Uncaught, it stops here: `needsFrame` is already false, no frame is scheduled, and the
+  // window keeps an image from before the pause for ever. (Render-on-demand has no natural retry.) So the
+  // failure mode is: drop the settle, put the budget back, ask for the clause frame, and rethrow so the
+  // error is still visible to a page-error listener and to `check-*`.
+  try {
+    drawFrame(nowMs);
+  } catch (err) {
+    if (SETTLE.active) {
+      SETTLE.enabled = false;
+      SETTLE.active = false;
+      pixelBudget = MAX_PIXELS;
+      console.error('[settle] the settle frame failed; the settle is off for this session.', err);
+      resize();
+    }
+    throw err;
+  }
   SETTLE.lastDrawMs = performance.now() - drawStart;
   scheduleSettle();
   // Thermal colour changes are quantized to 2 K, not animated at display refresh.
@@ -16928,6 +17214,12 @@ window.__helicity = {
   // The settle frame, exposed so a gate can prove the drawing buffer actually grows and then shrinks
   // again -- reading the canvas element only proves the element's size, which CSS also sets. `buffer`
   // is the renderer's own view of what it has to fill, and that is the number the claim is about.
+  // A frame request with nothing else attached. Gates and probes set the camera through `walker`, which
+  // is not an input event, and without this the canvas keeps the frame it already had -- a stale picture
+  // that looks exactly like a renderer that ignored the request.
+  requestFrame: () => requestFrame(),
+  // The basis study, on demand and only on demand: which six coefficients the field wants.
+  fieldFit: (grid = 16) => fieldFitDiagnostic(grid),
   settle: () => ({
     ...SETTLE,
     settleShades: bench.settleShades,

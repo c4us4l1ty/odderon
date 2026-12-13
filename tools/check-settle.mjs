@@ -135,6 +135,28 @@ try {
   if (again.settleShades === baseSettles + 1) ok(`the pause cost exactly one shade above the clause (${baseSettles} -> ${again.settleShades}), at ${again.buffer.join("x")}`);
   else fail(`the pause cost ${again.settleShades - baseSettles} shades above the clause, expected 1`);
 
+  // ---- the invariant: a frame request never leaves the clause behind ----------------------
+  //
+  // The settle is only allowed to cost one frame because `dropSettle()` is the FIRST line of
+  // `requestFrame()`: whatever asks for the next frame gets the clause budget before that frame is drawn.
+  // The first version of `runSettle` armed a flag so its own `resize()` could get through that, and cleared
+  // the flag on the next TIMER turn -- so an input that arrived before that timer was swallowed and the frame
+  // the player moved in was shaded at 2.25x. The flag is now released synchronously, and this asserts the
+  // invariant rather than the flag: an input, then the frame request every input path ends in, then a read in
+  // the SAME task -- no timer of any kind can have run in between.
+  const armed = await page.evaluate(() => {
+    const h = window.__helicity;
+    const canvas = document.querySelector("canvas");
+    const before = h.settle().budget;
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true }));
+    h.requestFrame();                       // what a keydown, a drag and a resize all end up calling
+    const after = h.settle();
+    canvas.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true }));
+    return { before, after: after.budget, active: after.active, max: after.maxPixels };
+  });
+  if (armed.before > armed.max && armed.after === armed.max && !armed.active) ok(`a frame request snaps the budget back in the same task (${armed.before} -> ${armed.after} of ${armed.max})`);
+  else fail(`a frame request left the budget at ${armed.after} of ${armed.max} (was ${armed.before}, active ${armed.active})`);
+
   const quietA = await read();
   await sleep(2500);
   const quietB = await read();

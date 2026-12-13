@@ -515,6 +515,57 @@ software rasteriser. What it bought, at 1600x1000: the still image a player actu
 1600x1000 instead of 1307x817 — the sash, the ceiling/wall junction and the tatami weave stop being
 staircases. Artefact: `.artifacts/settle-ab.png` (same pose, 2x nearest-neighbour crop).
 
+**The solved field: what it contains, and what it must not.** `?radiosity=1` replaces the ambient term of
+the room shader with a radiosity solve (`experiments/box-radiosity/`) fitted to six coefficients per
+surface. Two things about it had to be measured rather than assumed.
+
+*The decomposition.* The field is `sum over the six surfaces of F x B` — the light that has bounced at
+least once. The aperture is an emitter in the SOLVE but not in that sum: direct light through the window
+is `winLit`/`ceilSky`/`fillCol` and the sun patch is `patchLit`, and they are sharper than any six
+coefficient fit can be. Fitting the direct light in as well was tried: it raised the fitted mean from
+0.109 to 0.576 and pushed the fit from 1.6-2.3 % RMS to 8-37 %, because a bounded bright rectangle is not
+a smooth function of a surface's coordinates. The first version of the branch replaced the *whole* diffuse
+stack with the field, and the room went flat and brown: `?radiosity=debug` (the field alone, no albedo,
+no direct terms) measured 1.19:1 across a frame whose gradient the direct terms were carrying. The field
+replaces `amb` — the term that claims to be multiple scattering — and nothing else.
+
+*The basis.* The earlier plan for this work was "cubic or quartic per surface in reciprocal depth". It was
+measured before it was built, on the solved field itself, with `fieldFit()` (a diagnostic that samples the
+field the shader actually receives and least-squares fits each candidate basis, reporting RMS residual as
+a percentage of each surface's mean):
+
+| surface | uv quadratic (shipped) | radial 1/(r+c)^3 + cos | depth 1/(d+c)^3 + lateral | tensor cos x q^3 | depth t^5 |
+|---|---|---|---|---|---|
+| floor | **1.60** | 6.98 | 5.70 | 6.98 | 7.41 |
+| ceiling | **2.27** | 5.81 | 5.95 | 5.81 | 7.50 |
+| window | **1.57** | 8.31 | 6.21 | 8.31 | 6.97 |
+| back | **1.42** | 7.99 | 6.04 | 7.96 | 6.70 |
+| left | **2.22** | 5.40 | 2.27 | 5.40 | 5.47 |
+| right | **2.12** | 4.91 | 2.41 | 4.91 | 5.55 |
+
+The quadratic wins everywhere, by 2.5x to 5x. Reciprocal depth is the right variable for a ONE-dimensional
+profile — that is what the prototype measured — but as a 2-D basis it trades away the cross term and the
+other axis, and it loses. The premature conclusion that "the fit cannot follow the depth and that is why
+the room is flat" was a conclusion about a 1-D fit being applied to a 2-D problem.
+
+*What the field is worth.* At matched mean light (91.9 against the hand path's 91.7) the solved room is
+warmer and no longer a wash: saturation 0.220 against 0.211 and 0.161 for a grey field, warm pixels 97 %
+against 83 %, because the solve is per channel — `(I - rho F) B = rho E` three times, with the surface's
+own albedo in each channel — so the tatami's bounce is warm because the tatami is warm, not because a
+constant said so. What it does NOT buy is contrast: the solved multi-bounce measures p25->p75 70->92
+(1.3:1) where the hand-written ambient measures 57->110 (1.9:1) over the same pixels. The hand term was
+inventing contrast the physics does not support. That is the finding that redirects the rest of this
+work: the room's flatness is not a light-transport problem and cannot be fixed in the transport, because
+the transport is already solved and it is honestly flat. It is a DETAIL problem — surface structure,
+contact shadow, material variety — and that is where the next pass goes.
+
+Instruments: `?radiosity=1` (the field), `?radiosity=debug` (the field alone), `?radiosity=amb` (the hand
+term alone, same output path), and `window.__helicity.fieldFit(grid)`. The two debug modes override the
+LAST thing the fragment does; the first version overrode `col` immediately after the diffuse line, so the
+specular lobe, the shaft in the air and the haze all landed on top of what was supposed to be a bare
+measurement — and a calibration was taken from it. An instrument that measures its subject plus three
+other things is not an instrument.
+
 **R3 — The single-pass bandwidth ceiling (the Mali test).**
 Profile a frame on Reference B. External memory bandwidth must never exceed **32 bytes per screen
 pixel** (one colour write + one temporal read/write). Any effect that requires flushing a full-screen
