@@ -632,8 +632,21 @@ be a fabrication:
 | instrument | answers | how it stays honest |
 | --- | --- | --- |
 | `web/index.html` + HUD | what a frame costs on real silicon | labels every number `gpu` / `stalled` / `submit only`; never presents submit time as frame time |
-| `web/ablate.html` | which feature costs what, and at what resolution R2 fits | removes one feature at a time from the *real* shader, extracting it at runtime so a copy cannot drift. **Interleaves the variants over 7 rounds, reports a median and a spread, and re-measures the baseline as a control row whose disagreement with the baseline is the error bar.** Refuses to print a resolution verdict when that error bar exceeds 10%. |
+| `web/ablate.html` | which feature costs what, and at what resolution R2 fits | removes one feature at a time from the *real* shader, extracting it at runtime so a copy cannot drift. **Interleaves the variants over 7 rounds, reports a median and a spread, and re-measures the baseline as a control row whose disagreement with the baseline is the error bar.** Refuses to print a resolution verdict when that error bar exceeds 10%. Resolves the shader's own template interpolations from the page's own generators (§5.4) and hands the run out as tab-separated text. |
 | `web/shadow-check.html` | whether the soft shadow agrees with physics | brute-force 256-ray sun as the reference; measures the penumbra rather than deriving it; chooses the tap count from a sweep |
+
+A fourth finding belongs to the *instrument* rather than to the image, and it cost a whole phone run on
+2026-12-13: `ablate.html` read the **source text** of `FRAG`, which is a template literal containing
+`${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}` — the boxes of the room opposite and the floor below,
+generated from the same arrays the picker uses. Every variant therefore shipped a literal `$` to the
+driver and every row failed with `ERROR: 0:1500: '$' : invalid character`, after a minute of compiling, on
+a device where the page is the only instrument that can measure anything. Six other rows reported
+`ablation did not apply` because their anchor strings had drifted with the shader (the smooth sun shadow
+was `sunShadow(...)`, not `planeVis(...)`; the haze row still named the street's term rather than the room's).
+The page now resolves the interpolations through the page's own generator block and fails loudly naming
+any placeholder it cannot resolve, and `tools/check-ablation.mjs` re-runs that extraction in Node and
+asserts **every ablation anchor still exists inside the fragment the page compiles** — so drift is caught
+in CI, not on a phone.
 
 Three findings from those instruments are recorded here because they are the kind of thing this
 document got wrong by assertion:

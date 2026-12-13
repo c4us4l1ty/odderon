@@ -37,6 +37,7 @@
   <h1>HELICITY · ABLATION MATRIX</h1>
   <div class="sub">Measures the shader in web/index.html, one feature removed at a time.</div>
   <button id="run">run full matrix</button>
+  <button id="copy" title="copy the whole report as tab-separated text">copy results</button>
   <table id="tbl">
     <thead><tr><th>variant</th><th>px</th><th>ms (median)</th><th>spread</th><th>ns/px</th><th></th></tr></thead>
     <tbody id="body"></tbody>
@@ -47,6 +48,11 @@
     interleaved rounds over 18 rows. The <b>CONTROL</b> row is the baseline measured a second time — the
     gap between it and <b>baseline</b> is this instrument's error bar, and no delta smaller than it is a
     finding. If that gap is over 10% the page refuses to print a verdict.
+    <br><br>
+    <b>copy results</b> puts the whole run on the clipboard as tab-separated text — header, every row
+    including the ones that failed and why, then the summary — so it can be pasted straight into a message
+    or a spreadsheet. Over a plain-http LAN address the clipboard API is not available, so the button falls
+    back to a selection copy, and if even that is refused the text is printed in the panel for a long-press.
   </div>
 </div>
 
@@ -87,16 +93,46 @@ if (!gl) { $('out').textContent = 'no webgl2'; throw new Error('no webgl2'); }
 // pull the real shader out of the shipped page
 // ---------------------------------------------------------------------------------------------
 
+// THE EXTRACTED TEXT IS NOT THE SHADER. `FRAG` is a template literal with two interpolations in it --
+// `${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}`, the boxes of the room opposite and the floor below,
+// generated from the same arrays the picker uses so a uniform array cannot be needed. Reading the
+// template's SOURCE text therefore yields those placeholders verbatim, and the driver says exactly what
+// it thinks of them: "ERROR: 0:1500: '$' : invalid character". Every row of this matrix failed that way
+// on 2026-12-13, on a phone, after a minute of compiling -- which is the whole reason this page had no
+// numbers in it.
+//
+// So the interpolations are RESOLVED, using the page's own generator rather than a copy of it: the block
+// from `const OTHER_ROOM_BOXES` to the template is pure data and arithmetic, lifted out with
+// `new Function` and asked for the two strings. If a third placeholder is ever added it fails loudly
+// here, naming itself, instead of compiling into a driver error nobody can read.
+function resolvePlaceholders(html, frag) {
+  const names = [...new Set([...frag.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))];
+  if (!names.length) return frag;
+  const start = html.indexOf('const OTHER_ROOM_BOXES = [');
+  const end = html.indexOf('\nconst FRAG = `');
+  if (start < 0 || end < 0 || end < start) throw new Error('could not find the room-box generator in index.html');
+  const block = html.slice(start, end);
+  const made = new Function(block + '\nreturn { ' + names.join(', ') + ' };')();
+  let out = frag;
+  for (const n of names) {
+    if (typeof made[n] !== 'string') throw new Error('placeholder ' + n + ' did not evaluate to a string');
+    out = out.split('${' + n + '}').join(made[n]);
+  }
+  if (/\$\{/.test(out)) throw new Error('unresolved template placeholder left in the fragment: ' + out.match(/\$\{[^}]*\}/)[0]);
+  return out;
+}
+
 async function realShader() {
   const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
   const frag = html.match(/const FRAG = `([\s\S]*?)`;\s*\n/);
   const vert = html.match(/const VERT = `([\s\S]*?)`;\s*\n/);
   if (!frag || !vert) throw new Error('could not extract shaders from index.html');
-  return { frag: frag[1], vert: vert[1] };
+  return { frag: resolvePlaceholders(html, frag[1]), vert: vert[1], raw: frag[1] };
 }
 
 const SRC = await realShader();
-$('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars)';
+$('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars' +
+  (SRC.frag.length === SRC.raw.length ? '' : ', ' + (SRC.frag.length - SRC.raw.length) + ' from the room-box generator)');
 
 // ---------------------------------------------------------------------------------------------
 // ablations
@@ -149,36 +185,52 @@ const VARIANTS = [
     blit: true,
   },
   {
-    id: 'no_shadow', label: '− solar-disc shadow (6 taps)',
-    apply: (s) => sub(s, 'vis = planeVis(p, n, uSunDir, boxLo, boxHi);', 'vis = 1.0;', 'shadow'),
+    // THE ANCHOR WAS `vis = planeVis(...)` AND THAT LINE HAS NOT EXISTED FOR MONTHS: the smooth sun shadow
+    // is `sunShadow(p, uSunDir, 12.0)` inside the prop list now, and the old row reported "ablation did not
+    // apply" instead of a number -- which is the loud failure working as intended, but it means the shadow
+    // column has been absent from every run since. The anchor is the call site, not the function: setting
+    // its result to 1.0 removes the shadow and keeps everything else about the pixel.
+    id: 'no_shadow', label: '− solar-disc shadow (8 taps)',
+    apply: (s) => sub(s, 'sunShadow(p, uSunDir, 12.0)', '1.0', 'shadow'),
   },
   {
     id: 'shadow_4tap', label: 'shadow 8 taps → 4 taps',
     apply: (s) => sub(s, 'const int SUN_TAPS = 8;', 'const int SUN_TAPS = 4;', 'tap count'),
   },
   {
-    id: 'no_wall_ribs', label: '− wall corrugation integration',
-    apply: (s) => sub(s, 'float rib = corrugationMean(p.y, halfU);', 'float rib = 0.5;', 'ribs'),
+    // RETIRED, and it says so instead of measuring nothing. `corrugationMean` is still in the shader as the
+    // reference implementation of innovation 3 (GRAPHICS.md §2), but NOTHING CALLS IT: the wall's
+    // corrugation was folded into the wall materials and the call site went with it. The row reported
+    // "ablation did not apply" on the phone, which is correct behaviour for an anchor that no longer
+    // exists, and the honest thing to do with the row is delete it rather than repoint it at something
+    // else and keep a label about ribs. The slot is filled below by the newest per-pixel cost instead.
+    id: 'no_contact_ao', label: '− contact occlusion (8 boxes)',
+    apply: (s) => sub(s, 'float aoProp = propAO(p, n, id);', 'float aoProp = 1.0;', 'contact occlusion'),
   },
   {
     // The ground grain this row used to ablate was DELETED from the shader on aliasing grounds, so
     // the row now ablates the aerial-perspective term instead. An ablation whose source string no
     // longer exists fails loudly rather than silently measuring nothing - which is how this row was
     // caught rather than quietly reporting 0.00 ms for a feature that was gone.
-    id: 'no_haze', label: '− aerial perspective',
-    apply: (s) => sub(s, 'float haze = 1.0 - exp(-t * 0.030);', 'float haze = 0.0;', 'aerial perspective'),
+    //
+    // IT IS THE ROOM'S HAZE NOW, `hazeIn`, not the street's: the street's `haze` at 0.0022 per metre is
+    // an outdoor term that runs on a strip of ground outside the window, and this page's question is what
+    // fits inside 1.5 ms on a phone for the surface the player stands on. Two terms, one name was how this
+    // row drifted the first time.
+    id: 'no_haze', label: '− room aerial perspective',
+    apply: (s) => sub(s, 'float hazeIn = 1.0 - exp(-t * 0.030);', 'float hazeIn = 0.0;', 'aerial perspective'),
   },
   {
     id: 'no_sphere', label: '− body sphere test',
-    apply: (s) => sub(s, 'float tBody = iSphere(ro, rd, bodyC, bodyR);', 'float tBody = -1.0;', 'sphere'),
+    apply: (s) => sub(s, 'float tBody = (uBodyOn > 0.5) ? iSphere(ro, rd, uOrbitPos, 0.30) : -1.0;', 'float tBody = -1.0;', 'sphere'),
   },
   {
     id: 'no_tonemap', label: '− tonemap + gamma',
-    apply: (s) => sub(s, 'col = pow(col, vec3(1.0 / 2.2));', 'col = col;', 'gamma'),
+    apply: (s) => sub(s, 'c = pow(c, vec3(1.0 / 2.2));', 'c = c;', 'gamma'),
   },
   {
     id: 'no_sky_glow', label: '− sky sun glow (2 × pow)',
-    apply: (s) => sub(s, 'col += vec3(1.0, 0.93, 0.80) * pow(sunDot, 900.0) * 2.2;', '', 'glow'),
+    apply: (s) => sub(s, 'sc += vec3(1.0, 0.90, 0.76) * pow(sunDot, 900.0) * 0.42;', '', 'glow'),
   },
   // ---------------------------------------------------------------------------------------------
   // The resolution sweep. This is the decisive part of the page.
@@ -621,10 +673,81 @@ async function run() {
   });
 
   render(rows);
-  $('out').textContent = summarise(rows, compileMs);
+  const summary = summarise(rows, compileMs);
+  $('out').textContent = summary;
+  // KEEP THE RUN, not just its rendering. A screenshot of this table cannot be pasted into a database, and
+  // "select all, copy" on a page whose numbers live in a <table> plus a <div> gets the CSS and the note
+  // along with them. This is the same numbers in one string.
+  LAST = { rows, summary, compileMs, when: new Date().toISOString(), ua: navigator.userAgent };
+  $('copy').disabled = false;
   btn.disabled = false;
   btn.textContent = 'run again';
 }
+
+// ---------------------------------------------------------------------------------------------
+// the report as text
+// ---------------------------------------------------------------------------------------------
+//
+// Tab-separated rows because the two places this goes are a spreadsheet and a chat window, and TSV is the
+// one format both read. Every row that failed is carried too, by id and reason -- a run with three broken
+// rows is a different fact from a run with none, and a copy button that silently drops them would be the
+// same class of bug as an ablation that does not apply.
+let LAST = null;
+
+function reportText() {
+  if (!LAST) return 'HELICITY · ABLATION MATRIX — no run yet';
+  const lines = [];
+  lines.push('HELICITY · ABLATION MATRIX');
+  lines.push('when\t' + LAST.when);
+  lines.push('device\t' + LAST.ua);
+  lines.push('viewport\t' + innerWidth + 'x' + innerHeight + ' css, dpr ' + (devicePixelRatio || 1).toFixed(2));
+  lines.push('');
+  lines.push(['variant', 'px', 'ms (median)', 'spread', 'ns/px'].join('\t'));
+  for (const r of LAST.rows) {
+    if (!r.ok) { lines.push([r.id, '—', '—', '—', 'FAILED: ' + String(r.err)].join('\t')); continue; }
+    const px = (r.w * r.h / 1e6).toFixed(2) + 'M';
+    const ms = r.amortised.toFixed(2);
+    const sp = r.spread !== undefined ? (r.spread * 100).toFixed(0) + '%' : '—';
+    const nsp = ((r.amortised * 1e6) / (r.w * r.h)).toFixed(1);
+    lines.push([r.label, px, ms, sp, nsp].join('\t'));
+  }
+  lines.push('');
+  lines.push(LAST.summary);
+  return lines.join('\n');
+}
+
+/**
+ * Copy, on a phone, over http.
+ *
+ * `navigator.clipboard` requires a secure context, and this page is served by `tools/serve.mjs` on a LAN
+ * address over plain http -- so on the device that matters the modern API is not there. The fallback is a
+ * detached textarea plus `execCommand('copy')`, which still works from a real user gesture in Chrome. If
+ * even that fails the text is placed in a field and selected, so the answer is never "nothing happened".
+ */
+async function copyReport() {
+  const text = reportText();
+  const b = $('copy');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* not a secure context */ }
+  if (!ok) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+  }
+  b.textContent = ok ? 'copied ✓' : 'copy failed — text is in the panel below';
+  if (!ok) $('out').textContent = text;   // last resort: it is on the glass and selectable
+  setTimeout(() => { b.textContent = 'copy results'; }, 1800);
+  return ok;
+}
+
+$('copy').disabled = true;               // nothing to copy until a run exists
+$('copy').addEventListener('click', copyReport);
 
 function render(rows) {
   const max = Math.max(...rows.filter((r) => r.ok).map((r) => r.amortised), 0.001);
