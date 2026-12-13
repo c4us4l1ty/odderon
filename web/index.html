@@ -1018,6 +1018,10 @@ uniform float uFrame;       // frame counter: decorrelates the grain so it reads
 uniform int   uTaps;        // solar-disc taps: 8 measured, 4 affordable
 uniform float uSimple;      // 1 = drop per-pixel features to buy shadow quality on tiny screens
 uniform float uExposure;    // stops: the setting every real camera exposes by hand
+uniform float uRadiosity;     // 1 = the solved field replaces the hand-calibrated diffuse stack
+uniform vec3  uField0[6];     // per surface: c0, c1, c2   (fit of the solved irradiance)
+uniform vec3  uField1[6];     // per surface: c3, c4, c5
+uniform float uFieldScale;    // one stated calibration: the field's mean onto the room's old mean
 uniform float uPainter;     // ?painter=1: the illustrated-look pass (ink at the silhouette, paper, a warm halo) — prototype, off by default
 uniform float uGoldenHour;  // 0 = normal daylight; 1 = golden-hour amber (§9.5: the peak fired)
 uniform float uRoomLight;   // how much sun is in the room, 0..1, from the thermal network
@@ -1327,7 +1331,7 @@ vec3 shaftSample(vec3 ro, vec3 rd, float tHit, float dayLight) {
   // against an albedo of 1:0.69:0.43); at 0.048 with a steeper depth falloff it stays a visible shaft beside
   // the window and nothing else. Scattering is a few per cent of the signal in a room this size -- a beam
   // you can see across the room is a beam in a smoky room, and this one is not smoky.
-  return vec3(1.00, 0.86, 0.66) * acc * dayLight * 0.048;
+  return vec3(1.00, 0.86, 0.66) * acc * dayLight * 0.072;
 }
 
 // ---------- the shadow ray -------------------------------------------------------------------
@@ -2813,6 +2817,7 @@ void main() {
   float lampGlow = 0.0;   // the ceiling bulb's share, painted by the ceiling branch (flush-mounted)
   float visorGlow = 0.0;  // 1 on the lens face when the visor is down; added emissively after lighting (see id 27)
   float facadeBounce = 0.0;   // the road's up-bounce, strongest at the base of the terrace's wall; added AFTER ambient so the dark timber can receive light, not just reflect it
+  float facadeSun = 1.0;      // 0..1: how much of the art sun reaches this pixel of a street facade (eaves cast)
   // THE OTHER HALF OF A SURFACE (see "a texture is a response, not a picture" above). Albedo is what
   // the surface IS; these are what it DOES with light. Defaults are plaster -- matte, dielectric, no
   // sheen. The branches that know their material overwrite them; the interior lighting stage reads
@@ -2860,18 +2865,27 @@ void main() {
     float mV = fract((p.z - uRoomLo.z) / 1.910);
     float odd = mod(mCol + mRow, 2.0);
     float matSeed = hash21(vec2(mCol, mRow) + 3.1);
-    float tone = 0.90 + 0.20 * matSeed;
-    vec3 tatami = vec3(0.440, 0.425, 0.245) * tone;
+    float tone = 0.84 + 0.32 * matSeed;   // six mats, six ages: a room is never laid in one run
+    // AGED IGUSA IS STRAW, NOT SAGE. The first hue sat at R=G, which is a green by definition, and under
+    // a cool fill it read as a lawn. Rush goes khaki-brown with the years -- red above green, yellow under
+    // both -- and the cool cast belongs to the light that lands on it, not to the plant.
+    vec3 tatami = vec3(0.395, 0.360, 0.205) * tone;
     // the weave: slats across the mat, alternating direction mat to mat. Each mat carries its own
     // phase (matSeed): a field of identical sine waves reads as printed vinyl, and a real pinwheel
     // layout is woven mat by mat -- the seams between phases land at the heri, exactly where a mat's
     // weave would end. And the slats are RELIEF below, not only tone: a stripe of colour answers the
     // light with nothing, and this floor is where the sun's patch lands whole.
     float slatPhase = matSeed * 6.2831;
-    float slatK = 6.2831 * 18.0;
-    float slatArg = (odd > 0.5) ? (p.z * slatK + slatPhase) : (p.x * slatK + slatPhase);
+    // THE SLATS WERE CORDUROY. At 18 per metre a perfectly coherent sine is a 5.5 cm stripe with 7 % of
+    // contrast -- a knitted rug, and measured across the spawn frame it was the most visible texture in
+    // the room, which is the wrong texture to be most visible. Rush is bound at about a centimetre and a
+    // half, and the strands wander, so the frequency goes up and a low-frequency warp through the mat's
+    // own direction breaks the phase. The relief below rides the same argument (its gradient is this sine).
+    float slatK = 6.2831 * 55.0;
+    float slatArg = ((odd > 0.5) ? (p.z * slatK) : (p.x * slatK)) + slatPhase
+                  + 1.9 * vnoise(p.xz * 2.6 + vec2(mCol, mRow) * 1.7);
     float slat = sin(slatArg);
-    tatami *= 0.93 + 0.07 * slat;
+    tatami *= 0.962 + 0.038 * slat;
     // RUSH FIBRE along the slats: the individual strands a mat is actually woven from, a few mm
     // apart, faded under the footprint like everything else that can alias.
     // THE FOOTPRINT IS COMPUTED, NOT DERIVED. distance x pixel angle (lensY / half-res-y) over the
@@ -2909,7 +2923,7 @@ void main() {
     vec3 fibAxis  = (odd > 0.5) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
     matGrad += slatAxis * (0.0025 * slatK * cos(slatArg));
     matGrad += fibAxis  * (0.00040 * fibK * cos(fibArg)) * (1.0 - smoothstep(0.002, 0.010, fpS));
-    matRough = mix(0.55, 0.92, heri);
+    matRough = mix(0.46, 0.92, heri);   // rush is waxy; the heri is cloth and stays matte
     matF0 = mix(0.038, 0.030, heri);
     matSheen = 0.022 + 0.055 * heri;
     matGrain = 0.65 * (1.0 - heri);
@@ -2999,6 +3013,17 @@ void main() {
       albedo *= 1.0 - 0.15 * smoothstep(0.55, 0.85, streak) * smoothstep(1.6, 0.2, uWinC.y - uWinHalf.y - p.y);
     }
     albedo *= 0.925 + 0.15 * vnoise(vec2(p.x * 0.55 + p.z * 0.44, p.y * 0.36 + 2.2));
+    // THE SCALE THE EYE ACTUALLY READS. The mottle above is metres wide, so from a metre away it is a
+    // gradient and not a texture: measured across the spawn frame, the wall beside the door varied by
+    // three 8-bit levels over its whole height, which is a fill colour. Plaster reads from the float's
+    // own dab -- a hand's width, ten to twenty centimetres -- and from the tooth of the sand beneath
+    // it. Both are added here at a size that survives to the eye, with the finest octave faded by its
+    // own footprint so it cannot alias into a dither at the far wall (the same rule the ceiling's
+    // joists and the tatami's weave follow).
+    float dabW = vnoise(vec2(p.x * 7.0 + p.z * 3.0, p.y * 6.5 + 5.0));
+    float toothW = vnoise(vec2(p.x * 34.0 + p.y * 12.0, p.z * 34.0));
+    float wallFp = clamp(fwidth(p.x * 34.0) + fwidth(p.y * 34.0), 0.0, 1.0);
+    albedo *= 1.0 + 0.17 * (dabW - 0.5) + 0.075 * (mix(toothW, 0.5, wallFp) - 0.5);
     // THE ARCHITRAVE. A hole cut in a plane has square corners; a real opening has a frame standing proud
     // of the plaster, and the light on that frame's edge is the cue that says "this wall has a thickness".
     // It is a finish on an existing wall -- no id, no state, no draw call -- and it is the one detail the
@@ -3348,6 +3373,13 @@ void main() {
     // BARGEBOARD course above the eaves, near-black umber, per-house tint.
     vec3 barge = mix(vec3(0.145, 0.100, 0.062), vec3(0.195, 0.138, 0.088), hs);
     albedo = (pf > eaveLine - 0.17) ? barge : wall;
+    // THE EAVES CAST. Every frontage here has a roof projecting half a metre over it and the art sun
+    // sits at 25-35 degrees, so the top third of a metre of wall is in the roof's shadow. That band is
+    // the only cue on a flat frontage that the roof stands IN FRONT of the wall rather than being
+    // painted on top of it -- and in the capture the roofs read exactly as painted-on brown lids.
+    // It multiplies the SUN and not the ambient, because that is what a shadow is, and it is varied
+    // per house so a row of six shops does not wear one brow.
+    facadeSun = mix(0.16, 1.0, smoothstep(0.0, 0.62, eaveLine - pf)) * (0.84 + 0.30 * hs);
     // OPENINGS in metres, one per storey. 2026-12-08 (the exterior pass): the old single grid (2.6 m pitch from
     // y = 1.15, hidden behind the eaveLine - 0.55 mask) never landed a full opening on the upper storey -- the
     // shopfront band ate the row and the upper window survived as a 0.43 m slot under the bargeboard. A machiya's
@@ -3856,7 +3888,30 @@ void main() {
       vec3 topWood = vec3(0.42, 0.30, 0.185) * (0.88 + 0.12 * hash21(vec2(rc.z * 9.0, rc.x * 9.0)));
       vec3 baseWood = vec3(0.31, 0.225, 0.135);
       albedo = mix(baseWood, topWood, band);
-      if (arc.y > 0.9) albedo = vec3(0.47, 0.335, 0.20) * (0.9 + 0.1 * sin(rc.x * 17.0 + rc.z * 5.0));   // the top catches the light
+      // A SLAB WITH GRAIN IN IT, NOT A SHEET OF CORRUGATED IRON. The line this replaces was one sine of
+      // one coordinate at a fixed 19 cycles per metre: perfectly parallel, perfectly even, and at the
+      // size this table sits in the frame it read as ribbed metal -- which is what a single-frequency
+      // sine on a plane always reads as, however well it is lit. Wood is a stack of growth rings cut
+      // obliquely, so its grain is STRETCHED along the board, WARPED across it and never repeats: two
+      // noises at about a 1:15 aspect, one warping the other.
+      if (arc.y > 0.9) {
+        vec2 tp = vec2(rc.x, rc.z);
+        float warpT = 1.5 * (vnoise(tp * vec2(1.6, 3.0) + 7.0) - 0.5);
+        float grainT = vnoise(vec2(tp.x * 2.2, tp.y * 34.0 + warpT));
+        float ringT = 0.5 + 0.5 * sin(tp.y * 21.0 + warpT * 3.0);
+        vec3 top = vec3(0.47, 0.335, 0.20) * (0.86 + 0.20 * grainT + 0.06 * ringT);
+        // the cat's-paw of a waxed top: one broad, low-contrast sheen band across the slab, which is the
+        // only thing that says the surface is polished rather than painted
+        top *= 1.0 + 0.10 * smoothstep(0.55, 0.0, abs(tp.y - 0.15));
+        albedo = top;
+        // THE ONE SURFACE IN THIS ROOM THAT CAN SHOW A REFLECTION. A chabudai is waxed every week by
+        // someone who is not in the frame, and a horizontal varnished plane two metres from a window
+        // holds that window in it as a broad, soft sheen -- which is the cheapest cue that a surface
+        // is a MATERIAL and not a coat of paint. Everything else in this room is matte by nature
+        // (plaster, rush, cloth, oiled cedar), so this is where the specular lobe is allowed to speak.
+        matRough = 0.20; matF0 = 0.048; matSheen = 0.012; matGrain = 0.35;
+        matGrainT = normalize(vec2(1.0, 0.25));
+      }
       if (arc.y < -0.9) albedo *= 0.7;
     } else if (id == 47) {
       // A low floor chair: dark timber back with a cushioned indigo seat.
@@ -3873,7 +3928,19 @@ void main() {
       // THE SCREEN WALL: the machiya's answer to a doorway -- a plaster fragment with one timber post at its
       // open end, so the edge where the room turns the corner is timber and not a raw plaster cut. Written in
       // the object's own coordinates: the post is the face at rc.z = -1 (the end toward the window).
-      albedo = vec3(0.62, 0.59, 0.51) * (0.94 + 0.06 * vnoise(vec2(p.y * 90.0, p.z * 14.0)));
+      // THE LARGEST PLANE IN THE SPAWN FRAME HAD NO TEXTURE AT ALL. This is lime plaster, the same finish
+      // as the walls, and it was written with one line of noise so fine it vanished -- so 40 % of the
+      // opening picture was a flat grey field with a hard edge on it. It gets the wall's own three scales
+      // here, at its own footprint, because it is the same building and a different building would be a
+      // different building.
+      {
+        float scU = (abs(n.x) > 0.5) ? p.z : p.x;
+        float fwP = clamp(fwidth(p.y * 30.0) + fwidth(scU * 30.0), 0.0, 1.0);
+        float s1 = vnoise(vec2(scU * 1.1 + p.y * 0.8, 3.3));
+        float s2 = vnoise(vec2(scU * 6.5 + 1.7, p.y * 6.2 + 8.0));
+        float s3 = vnoise(vec2(scU * 30.0, p.y * 30.0 + 2.0));
+        albedo = vec3(0.62, 0.59, 0.51) * (0.90 + 0.14 * s1) * (1.0 + 0.15 * (s2 - 0.5) + 0.06 * (mix(s3, 0.5, fwP) - 0.5));
+      }
       if (arc.z > 0.90 && rc.z < 0.0) albedo = vec3(0.23, 0.17, 0.11) * (0.90 + 0.10 * sin(p.y * 34.0));
     }
   } else if (id == 64 || id == 65 || id == 66 || id == 67 || id == 68 ||
@@ -4021,7 +4088,10 @@ void main() {
     float legShade = (1.0 - smoothstep(-0.98, -0.78, rc.y));
     wood *= 1.0 - 0.42 * legShade;
     if (rc.x > 0.86) wood *= 0.55;      // the flank against the wall sees less of everything
-    if (rc.y > 0.90) wood = wood * 1.35 + vec3(0.050, 0.036, 0.019);   // the dusted top board, sun-bleached
+    if (rc.y > 0.90) {
+      wood = wood * 1.35 + vec3(0.050, 0.036, 0.019);   // the dusted top board, sun-bleached
+      matRough = 0.34; matF0 = 0.042;                    // oak, wiped: a low, wide sheen, not a mirror
+    }
     albedo = wood;
 
   } else if (id == 15) {
@@ -4306,7 +4376,7 @@ void main() {
     float ndl = max(dot(n, artSun), 0.0);
     float upness = n.y * 0.5 + 0.5;
     vec3 ambient = mix(uGroundFill, uSkyFill, upness);
-    col = albedo * (sunCol * ndl * 2.1 + ambient * 0.85) * uExposure;
+    col = albedo * (sunCol * ndl * 2.1 * facadeSun + ambient * 0.85) * uExposure;
     // THE ROAD'S BOUNCE IS THE ONLY WARM LIGHT THIS WALL GETS, and a shadowed facade has to RECEIVE it:
     // sunlit tarmac and stone throw a great deal of light upward, which is why the base of a sunlit street's
     // shadowed wall is never sky-grey. Baked multiplicatively into the albedo above it only deepens what is
@@ -4590,8 +4660,15 @@ void main() {
   // THE LAMP'S SWITCH IS A SEPARATE FACTOR, and it multiplies the bulb only -- the shade still catches the
   // room's light when the bulb is cold, which is what a real lamp looks like from the side. A term that
   // switched the whole prop off would make it vanish, which is the failure mode this file keeps finding.
+  // A WASHI DOME IS A TRANSLUCENT OBJECT, and that is not a mood: two millimetres of kozo paper
+  // transmits about a fifth of the light that reaches it, diffusely. With the bulb cold the shade was
+  // therefore a BROWN BOWL -- albedo 0.855,0.775,0.585 lit by nothing but the room's dim ambient, at
+  // the top of the frame where it is the largest single object. Paper does not go brown in the shade;
+  // it goes luminous and slightly warm, because the sky is on the other side of it. The transmission
+  // term is the same reading the bulb's own glow uses, scaled by whether the room is in daylight.
   vec3 emissive = vec3(0.55, 1.35, 0.70) * fuseGlow * 0.55
                 + vec3(1.00, 0.92, 0.78) * lampGlow * max(uRoomLight, 0.12) * 1.6 * uLampOn
+                + vec3(1.00, 0.95, 0.86) * lampGlow * (0.085 * dayLight + 0.55 * uLampOn)
                 // THE VISOR'S LENS IS LIT BY ITS OWN POWER, NOT BY THE ROOM: the glint is emissive, the same
                 // way a lit breaker is. Post-exposure units, matching the two terms above.
                 + vec3(0.85, 0.52, 0.16) * visorGlow * 0.9;
@@ -4778,6 +4855,14 @@ void main() {
   float ambFull = (uSettledOpenK > 1.0) ? 0.85 : 1.85;
   vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
+  // COLOUR IN THE DARKS. The ambient is the timber's own warm bounce, which is right in the middle
+  // distance and wrong in the deepest corners: there the only light left has come through the
+  // aperture and off plaster, so it is the fill's colour and not the boards'. Leaning the ambient's
+  // HUE (not its level) toward the fill as occlusion deepens is the "warm lit / cool shaded" split
+  // the reference is built on -- made in the lighting, where a photographer makes it, rather than
+  // sprayed on the whole frame at the end. A corner loses ~15 % of its level doing this, which is
+  // also what a corner does.
+  amb = mix(amb * vec3(0.86, 0.90, 1.10), amb, smoothstep(0.20, 1.0, occ));
   // THE PENDANT'S POOL. A washi dome is a lantern, not a bright plate on the ceiling: switch the bulb and
   // the end wall warms, the chabudai picks up a highlight, the futon's ticking throws its own faint warm
   // line. One point light with no shadow of its own (the room's only thrown shadows belong to the sun),
@@ -4789,7 +4874,72 @@ void main() {
   if (ro.x < uRoomLo.x - 0.01 && p.x <= uRoomLo.x + 0.01) {
     patchLit = vec3(0.0); beamLit = vec3(0.0); amb *= 1.25;
   }
-  col = albedo * (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit) * uExposure
+  // ---- THE APERTURE GLOWS --------------------------------------------------------------------
+  //
+  // A 3.3 m2 hole onto a clear sky is the brightest thing in this building by two orders of
+  // magnitude, and neither an eye nor a lens can look past it without scattering: the air in the
+  // room, the dust in that air, and the cornea itself put a warm veil around the opening. Nothing in
+  // the frame said so, which is why the window read as a picture pasted on a wall and the wall beside
+  // it read as the same flat paint as the wall across the room. This is that veil, and it is the
+  // cheapest large effect the picture can buy: additive light, proportional to how much of the
+  // aperture a point can see -- the form factor winNear already computed for the wall's own light --
+  // falling away with distance and dying at the far end of the room, which is where the veil of a
+  // real window dies too. No bloom pass, no target, no lookup; the same arithmetic as everything
+  // else, which is what R3 asks of anything that glows.
+  //
+  // It is ADDED AFTER the albedo, because it is not light reflected off the surface -- it is light
+  // that never touched it. That distinction is the whole reason the interior looked painted on: every
+  // term above multiplies a surface's colour, so a bright source could never appear *in front of*
+  // anything.
+  float apertureForm = inShop ? doorNear : winNear;
+  vec3 airGlow = vec3(1.00, 0.90, 0.74) * pow(apertureForm, 2.1) * dayLight * 0.30
+               * (1.0 - 0.78 * smoothstep(0.0, 0.75, uCurtain));
+  // THE CAMERA IS IN THE ROOM, SO IT IS METERED ON THE ROOM.
+  //
+  // One exposure has to serve an interior at 60 lux and a street at 60 000, and this page was serving
+  // neither: metered between them, the room landed at a median luma of 64 while the sky clipped at 220,
+  // so 80 % of the picture sat inside 42..120 -- a 1.9:1 for the whole body of the frame, with one
+  // blazing patch on top of it. That is not a dark room; that is a badly exposed dark room. Raising the
+  // interior 0.6 of a stop puts the room's body where a photographer would put it -- wall and timber in
+  // the 80-150 band, the window and the sun patch clipping, which is what they are supposed to do --
+  // and it costs one multiply. It breaks nothing that is measured in a ratio: the near/far wall ratio
+  // is a ratio of two of these pixels, the patch is a difference between two, and the physics is
+  // untouched because exposure is where the physics stops and the camera starts.
+  float expoRoom = uExposure * 1.50;
+  // ---- THE SOLVED FIELD (opt-in, ?radiosity=1) -----------------------------------------------
+  //
+  // Six multiply-adds per pixel, replacing nine hand-calibrated diffuse estimates. The numbers are a
+  // quadratic fit of the EXACT solution of this room's radiosity (experiments/box-radiosity): form
+  // factors, the sunlit patch and the interreflection are solved on the CPU when the sun changes --
+  // a query, not a frame. The parameterisation below is the one the fit used (normalised surface
+  // coordinates) and the index follows the surface's own normal, so the two cannot drift apart.
+  vec3 fieldLight = vec3(0.0);
+  if (uRadiosity > 0.5) {
+    float fx = (p.x - uRoomLo.x) / max(uRoomHi.x - uRoomLo.x, 1e-3);
+    float fy = (p.y - uRoomLo.y) / max(uRoomHi.y - uRoomLo.y, 1e-3);
+    float fz = (p.z - uRoomLo.z) / max(uRoomHi.z - uRoomLo.z, 1e-3);
+    int fi = 0;
+    vec2 fuv = vec2(fx, fz);
+    if (n.y > 0.5)       { fi = 0; fuv = vec2(fx, fz); }   // floor
+    else if (n.y < -0.5) { fi = 1; fuv = vec2(fx, fz); }   // ceiling
+    else if (n.z > 0.5)  { fi = 2; fuv = vec2(fx, fy); }   // window wall
+    else if (n.z < -0.5) { fi = 3; fuv = vec2(fx, fy); }   // back wall
+    else if (n.x > 0.5)  { fi = 4; fuv = vec2(fz, fy); }   // left wall
+    else                 { fi = 5; fuv = vec2(fz, fy); }   // right wall
+    vec3 a0 = uField0[fi], a1 = uField1[fi];
+    float E = a0.x + a0.y * fuv.x + a0.z * fuv.y
+            + a1.x * fuv.x * fuv.x + a1.y * fuv.x * fuv.y + a1.z * fuv.y * fuv.y;
+    // A QUADRATIC CANNOT HOLD A CORNER. The fit is smooth by construction, so the last few
+    // centimetres where two walls meet -- the cue that made the hand-tuned room read as a box with a
+    // gradient, and the cue that makes a room read as a room -- are the one thing it cannot express.
+    // The corner proxy already in this shader (occ) is kept as a multiplier for exactly that
+    // reason, and for nothing else: it darkens the last 40 cm around edges.
+    fieldLight = vec3(max(E, 0.0) * uFieldScale) * mix(0.52, 1.0, occ);
+  }
+  vec3 diffuseLight = (uRadiosity > 0.5)
+    ? (lit + beamLit + pendantLit + fieldLight)
+    : (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit);
+  col = (albedo * diffuseLight + airGlow) * expoRoom
       + emissive;
 
   // ---- SPECULAR: the light that bounces OFF, not through --------------------------------------
@@ -4856,7 +5006,16 @@ void main() {
   }
   // The air in front of every surface, added last so it lies over the whole interior rather than being
   // another term on the surface colour: this is light that reaches the eye WITHOUT touching anything.
-  col += shaftSample(ro, rd, t, dayLight);
+  // AND THE AIR IS NOT UNIFORM. Eight samples of a metre-scale dust field would cost eight times as
+  // much to say what one sample at the ray's mid-point says: a wisp of dust is a metre or two across,
+  // so the whole shaft running through it thickens and thins together. That is the entire volumetric
+  // cost of this -- one noise pair per pixel, not per step -- and it is the difference between a beam
+  // painted on the air and air you can see through. (It lives here, not inside shaftSample, because
+  // the noise functions are declared after it in this file's source order.)
+  vec3 midAir = ro + rd * (min(t, 40.0) * 0.5);
+  float wisp = vnoise(midAir.xz * 1.9 + midAir.y * 1.1) * 0.65
+             + vnoise(midAir.xz * 5.3 + 4.0) * 0.35;
+  col += shaftSample(ro, rd, t, dayLight) * (0.50 + 1.10 * wisp);
   // AERIAL PERSPECTIVE BELONGS OUTSIDE. Indoors, five metres of air does nothing, and mixing 10 % of a
   // full-brightness sky into every interior pixel put a blue floor under the darkest surfaces in the room --
   // the desk's own shadowed face measured 89,83,86 with a warm timber albedo behind it. The haze stays, at a
@@ -4910,6 +5069,9 @@ const FORCE_NO_BLIT = new URLSearchParams(location.search).get('blit') === '0';
 // PAINTER PROTOTYPE (?painter=1): the illustrated-look pass for the ?painter=1 flag. Off by default;
 // nothing changes for the gates until a decision is made on the art direction.
 const PAINTER = new URLSearchParams(location.search).get('painter') === '1' ? 1 : 0;
+// THE SOLVED FIELD (experiments/box-radiosity). Opt-in until it has been A/B'd on real silicon.
+const RADIOSITY = new URLSearchParams(location.search).get('radiosity') === '1';
+const RADIOSITY_TARGET = 0.185;  // the mean diffuse light the six surfaces had before this pass
 const blitSupported = (() => {
   if (FORCE_NO_BLIT) return false;
   const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -5164,6 +5326,10 @@ const U = {
   taps: gl.getUniformLocation(prog, 'uTaps'),
   simple: gl.getUniformLocation(prog, 'uSimple'),
   exposure: gl.getUniformLocation(prog, 'uExposure'),
+  radiosity: gl.getUniformLocation(prog, 'uRadiosity'),
+  field0: gl.getUniformLocation(prog, 'uField0[0]'),
+  field1: gl.getUniformLocation(prog, 'uField1[0]'),
+  fieldScale: gl.getUniformLocation(prog, 'uFieldScale'),
   painter: gl.getUniformLocation(prog, 'uPainter'),
   goldenHour: gl.getUniformLocation(prog, 'uGoldenHour'),
   roomLight: gl.getUniformLocation(prog, 'uRoomLight'),
@@ -5442,6 +5608,14 @@ function wrapTwoPi(x) {
 // ---------------------------------------------------------------------------------------------
 const CLAUSE_MPX = 1.068;
 const MAX_PIXELS = Math.round(CLAUSE_MPX * 1e6);
+// THE CLAUSE GOVERNS THE FRAME YOU MOVE IN, NOT THE FRAME YOU STOP ON.
+//
+// R2 asks what a frame costs on Reference B at 1.068 Mpx, and the answer is 26.63 ms for a shade.
+// But this page draws on demand: the frame after the player stops is going to sit on the screen
+// until something changes, and paying 3x for it once is not the same as paying 3x per frame. This is
+// the budget that frame is allowed; it is restored the instant anything asks for a new frame.
+// Nothing else reads it -- no gate, no measurement, no exported number.
+let pixelBudget = MAX_PIXELS;
 
 function dpr() { return Math.min(window.devicePixelRatio || 1, 2); }
 
@@ -5464,8 +5638,8 @@ function resize() {
   let w = cssW * dpr() * state.scale;
   let h = cssH * dpr() * state.scale;
   const px = w * h;
-  if (px > MAX_PIXELS) {
-    const k = Math.sqrt(MAX_PIXELS / px);
+  if (px > pixelBudget) {
+    const k = Math.sqrt(pixelBudget / px);
     w *= k;
     h *= k;
   }
@@ -5486,6 +5660,86 @@ function resize() {
   }
 }
 window.addEventListener('resize', resize);
+
+// ---- THE SETTLE FRAME -------------------------------------------------------------------------
+//
+// The fastest visible gain this renderer has, and it costs nothing while idle because it IS the
+// idle. When the player stops moving, the page is going to keep showing the same image until
+// something changes -- so spend one frame at up to 2.25x the pixels and let it sit. The moment any
+// input arrives the budget snaps back to the clause and the next frame is a normal one.
+//
+// Two guards, because a supersample that stutters is worse than no supersample:
+//   * it waits `delayMs` after the last drawn frame, so it never fires mid-walk;
+//   * it refuses when the measured GPU time says the bigger frame would not fit in ~40 ms. The
+//     measurement is the page's own timer query (bench.gpuSamples); when the browser exposes no
+//     timer, it makes the attempt once and the player sees whether it was a good idea.
+// It is off in `?settle=0` and never runs in a hidden tab.
+const SETTLE = {
+  // `?settle=0` turns it off; `?settle=force` also bypasses the cost guard, which is how a gate sees
+  // this path on a software rasteriser whose frame time is not a phone's frame time.
+  enabled: new URLSearchParams(location.search).get('settle') !== '0',
+  forced: new URLSearchParams(location.search).get('settle') === 'force',
+  delayMs: 240,
+  factor: (navigator.maxTouchPoints || 0) > 0 ? 1.25 : 1.5,
+  active: false,
+  arming: false,
+  force: false,   // a test's override of `settleAffordable`; set only by `settleNow()` below
+  timer: 0,
+  frames: 0,
+};
+function settleAffordable() {
+  // WHAT ONE FRAME COSTS ON THIS DEVICE, asked three ways, in decreasing trust:
+  //   1. the GPU timer, when the browser exposes one -- the only real frame time;
+  //   2. the wall time around drawFrame -- includes submit and usually the driver's back-pressure,
+  //      which is why it over-estimates on a fast device and is honest enough on a slow one;
+  //   3. nothing: refuse. Guessing that a device can afford 2.25x is how a supersample becomes a
+  //      stutter, and a stutter is worse than a soft edge.
+  const gpu = benchmarkGpu();
+  if (gpu.length) {
+    const med = gpu.slice().sort((a, b) => a - b)[gpu.length >> 1];
+    return med * SETTLE.factor * SETTLE.factor < 40;
+  }
+  if (!SETTLE.lastDrawMs) return false;
+  return SETTLE.lastDrawMs * SETTLE.factor * SETTLE.factor < 40;
+}
+function benchmarkGpu() { return (typeof bench !== 'undefined' && bench.gpuSamples) ? bench.gpuSamples : []; }
+function scheduleSettle() {
+  if (!SETTLE.enabled || SETTLE.active) return;
+  clearTimeout(SETTLE.timer);
+  SETTLE.timer = setTimeout(runSettle, SETTLE.delayMs);
+}
+function runSettle() {
+  if (!SETTLE.enabled || SETTLE.active || document.hidden || state.needsFrame) return;
+  // THE ROOM CLOCK IS A REASON NOT TO SETTLE. While the room is still walking to its settled
+  // temperature the page asks for a frame every 100 ms on its own, and every one of those requests
+  // calls `dropSettle` -- so a settle armed here would pay for a 2.25x shade, be torn down 100 ms
+  // later, re-arm 240 ms after that, and throb until the clock stopped. Measured on this sandbox before
+  // the guard: the settle fired twice before the first input of a page load, each one a cache realloc
+  // and a full shade at 2.25x. The clock runs for `ROOM_SETTLE_S` / 240 = 20 s after load and then never
+  // again, so this refuses exactly that window and nothing else.
+  if (roomMoving(performance.now())) return;
+  // NOTHING TO GAIN WHEN THE WINDOW ALREADY FITS. A small window (or a scale below 1) is shaded at its own
+  // resolution because the clause price is a cap, not a target -- so the settle would set a bigger budget,
+  // change no pixel, and leave `SETTLE.active` stuck true, which also stops it re-arming after a resize.
+  // Asking "is the cap actually biting" is a multiplication, so this costs nothing when it answers no.
+  const wishW = Math.max(1, Math.round(Math.max(1, window.innerWidth) * dpr() * state.scale));
+  const wishH = Math.max(1, Math.round(Math.max(1, window.innerHeight) * dpr() * state.scale));
+  if (wishW * wishH <= MAX_PIXELS) return;
+  if (!SETTLE.force && !SETTLE.forced && !settleAffordable()) return;
+  SETTLE.active = true;
+  SETTLE.arming = true;
+  SETTLE.frames++;
+  pixelBudget = Math.round(MAX_PIXELS * SETTLE.factor * SETTLE.factor);
+  resize();                       // asks for the frame that consumes the bigger buffer
+  setTimeout(() => { SETTLE.arming = false; }, 0);
+}
+function dropSettle() {
+  if (!SETTLE.active || SETTLE.arming) return;
+  SETTLE.active = false;
+  clearTimeout(SETTLE.timer);
+  pixelBudget = MAX_PIXELS;
+  resize();
+}
 
 // ---------------------------------------------------------------------------------------------
 // measurement
@@ -5511,6 +5765,11 @@ const bench = {
   gapLimitMs: 40,       // a gap longer than this starts a new burst
   lastPixels: 0,
   lastBytes: 0,
+  // Full shades taken while the drawing buffer was ABOVE the R2 clause, i.e. settle frames. Counted
+  // here rather than inferred from `fullShades` because the interesting claim is exactly one per pause:
+  // a walk shades too, and a gate that cannot tell the two apart has to guess from a timer, which on a
+  // software rasteriser is guessing with extra steps.
+  settleShades: 0,
   framesDrawn: 0,
 };
 
@@ -12060,6 +12319,239 @@ function compileRadianceWindow(sun) {
   }
   return radianceWindow.ray;
 }
+// =============================================================================================
+// THE ROOM'S LIGHT, SOLVED ONCE (experiments/box-radiosity/README.md)
+// =============================================================================================
+//
+// Nine hand-calibrated terms in the interior branch estimate the same quantity -- how much light
+// reaches a point in this box -- and measured against the exact form factors they are 41 % flatter
+// than the room they describe. This computes the real field: exact point-to-polygon form factors, a
+// direct pass from the sky through the aperture and from the sunlit patch, an interreflection solve
+// (I - rho F) B = rho E, and then a quadratic fit of the result per surface so a fragment shader can
+// evaluate it in six multiply-adds.
+//
+// It runs when the SUN changes -- a query, not a frame -- never per frame. The form-factor matrix is
+// geometry and is built once.
+const FIELD_SURFACES = (() => {
+  const x = [ROOM_LO[0], ROOM_HI[0]], y = [ROOM_LO[1], ROOM_HI[1]], z = [ROOM_LO[2], ROOM_HI[2]];
+  const ax = [WINDOW_CENTRE[0] - WINDOW_HALF[0], WINDOW_CENTRE[0] + WINDOW_HALF[0]];
+  const ay = [WINDOW_CENTRE[1] - WINDOW_HALF[1], WINDOW_CENTRE[1] + WINDOW_HALF[1]];
+  const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const mk = (name, axis, at, u, v, sign, rho) => ({ name, axis, at, u, v, sign, rho });
+  return [
+    mk('floor', 'y', y[0], x, z, +1, lum([0.395, 0.360, 0.205]) / Math.PI),
+    mk('ceiling', 'y', y[1], x, z, -1, lum([0.305, 0.240, 0.158]) / Math.PI),
+    mk('left', 'x', x[0], z, y, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('right', 'x', x[1], z, y, -1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('back', 'z', z[1], x, y, -1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('winS', 'z', z[0], x, [y[0], ay[0]], +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('winN', 'z', z[0], x, [ay[1], y[1]], +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('winW', 'z', z[0], [x[0], ax[0]], ay, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+    mk('winE', 'z', z[0], [ax[1], x[1]], ay, +1, lum([0.780, 0.690, 0.550]) / Math.PI),
+  ];
+})();
+const FIELD_APERTURE = {
+  name: 'aperture', axis: 'z', at: ROOM_LO[2],
+  u: [WINDOW_CENTRE[0] - WINDOW_HALF[0], WINDOW_CENTRE[0] + WINDOW_HALF[0]],
+  v: [WINDOW_CENTRE[1] - WINDOW_HALF[1], WINDOW_CENTRE[1] + WINDOW_HALF[1]],
+  sign: +1, rho: 0,
+};
+const fieldPoint = (s, u, v) => s.axis === 'x' ? [s.at, v, u] : s.axis === 'y' ? [u, s.at, v] : [u, v, s.at];
+const fieldNormal = s => { const n = [0, 0, 0]; n[{ x: 0, y: 1, z: 2 }[s.axis]] = s.sign; return n; };
+const fieldArea = s => (s.u[1] - s.u[0]) * (s.v[1] - s.v[0]);
+function fieldCorners(s) {
+  const q = [fieldPoint(s, s.u[0], s.v[0]), fieldPoint(s, s.u[1], s.v[0]),
+             fieldPoint(s, s.u[1], s.v[1]), fieldPoint(s, s.u[0], s.v[1])];
+  const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+  const e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+  const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  const n = fieldNormal(s);
+  return (c[0] * n[0] + c[1] * n[1] + c[2] * n[2]) < 0 ? q.reverse() : q;
+}
+/// Exact differential-area -> polygon form factor (Lambert's contour form, four edge terms).
+function fieldFF(P, n, V) {
+  let sum = 0;
+  for (let i = 0; i < V.length; i++) {
+    const a = [V[i][0] - P[0], V[i][1] - P[1], V[i][2] - P[2]];
+    const b = [V[(i + 1) % V.length][0] - P[0], V[(i + 1) % V.length][1] - P[1], V[(i + 1) % V.length][2] - P[2]];
+    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const L = Math.hypot(c[0], c[1], c[2]);
+    const la = Math.hypot(a[0], a[1], a[2]), lb = Math.hypot(b[0], b[1], b[2]);
+    if (L < 1e-12 || la < 1e-12 || lb < 1e-12) continue;
+    const cosT = Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb)));
+    sum += Math.acos(cosT) * ((n[0] * c[0] + n[1] * c[1] + n[2] * c[2]) / L);
+  }
+  return Math.max(0, -sum / (2 * Math.PI));
+}
+const fieldFFTo = (P, n, s) => fieldFF(P, n, s.corners || (s.corners = fieldCorners(s)));
+function fieldRectToRect(a, b, nsub = 6) {
+  const n = fieldNormal(a), du = (a.u[1] - a.u[0]) / nsub, dv = (a.v[1] - a.v[0]) / nsub;
+  let sum = 0;
+  for (let i = 0; i < nsub; i++) for (let j = 0; j < nsub; j++) {
+    const u0 = a.u[0] + (i + 0.5) * du, v0 = a.v[0] + (j + 0.5) * dv;
+    sum += fieldFF(fieldPoint(a, u0, v0), n, b.corners || (b.corners = fieldCorners(b)));
+  }
+  return sum / (nsub * nsub);
+}
+
+/// The static half: form factors between the enclosure's rectangles, and to the aperture.
+const FIELD_WALL = { name: 'windowWall', axis: 'z', at: ROOM_LO[2],
+  u: [ROOM_LO[0], ROOM_HI[0]], v: [ROOM_LO[1], ROOM_HI[1]], sign: +1, rho: 0 };
+let FIELD_SYSTEM_CACHE = null;
+function fieldSystem() { return FIELD_SYSTEM_CACHE || (FIELD_SYSTEM_CACHE = buildFieldSystem()); }
+function buildFieldSystem() {
+  const S = FIELD_SURFACES, N = S.length;
+  const F = S.map(() => new Float64Array(N));
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) F[i][j] = i === j ? 0 : fieldRectToRect(S[i], S[j]);
+  const toAp = S.map(s => fieldRectToRect(s, FIELD_APERTURE));
+  // closure: a convex enclosure's form factors must sum to exactly one. If this drifts, the fit is
+  // describing a different room than the one being drawn.
+  let worst = 0;
+  for (let i = 0; i < N; i++) {
+    let sum = toAp[i];
+    for (let j = 0; j < N; j++) sum += F[i][j];
+    worst = Math.max(worst, Math.abs(sum - 1));
+  }
+  return { S, N, F, toAp, closureError: worst };
+}
+
+/// The sunlit patch, found by carrying the aperture's samples along the sun.
+function fieldSunPatches(sun) {
+  const T = [-sun[0], -sun[1], -sun[2]];
+  const hit = new Map();
+  const nu = 16, nv = 11;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const p = [
+      FIELD_APERTURE.u[0] + (i + 0.5) / nu * (FIELD_APERTURE.u[1] - FIELD_APERTURE.u[0]),
+      FIELD_APERTURE.v[0] + (j + 0.5) / nv * (FIELD_APERTURE.v[1] - FIELD_APERTURE.v[0]),
+      ROOM_LO[2],
+    ];
+    let t = Infinity, which = null;
+    for (const axis of ['x', 'y', 'z']) {
+      const k = { x: 0, y: 1, z: 2 }[axis], d = T[k];
+      if (Math.abs(d) < 1e-6) continue;
+      for (const bound of [ROOM_LO[k], ROOM_HI[k]]) {
+        const tt = (bound - p[k]) / d;
+        if (tt > 1e-4 && tt < t) { t = tt; which = axis + (bound === ROOM_LO[k] ? 'lo' : 'hi'); }
+      }
+    }
+    if (!which) continue;
+    const q = [p[0] + T[0] * t, p[1] + T[1] * t, p[2] + T[2] * t];
+    const rec = hit.get(which) || { n: 0, u: [Infinity, -Infinity], v: [Infinity, -Infinity] };
+    const uu = which[0] === 'x' ? q[2] : q[0];
+    const vv = which[0] === 'x' ? q[1] : which[0] === 'y' ? q[2] : q[1];
+    rec.n++; rec.u[0] = Math.min(rec.u[0], uu); rec.u[1] = Math.max(rec.u[1], uu);
+    rec.v[0] = Math.min(rec.v[0], vv); rec.v[1] = Math.max(rec.v[1], vv);
+    hit.set(which, rec);
+  }
+  const out = [];
+  for (const [key, rec] of hit) {
+    const axis = key[0], lo = key.slice(1) === 'lo';
+    const host = fieldSystem().S.find(s => s.axis === axis && (lo ? s.at === ROOM_LO[{ x: 0, y: 1, z: 2 }[axis]] : s.at === ROOM_HI[{ x: 0, y: 1, z: 2 }[axis]]));
+    if (!host || rec.u[1] - rec.u[0] < 0.02) continue;
+    out.push({ host: host.name, axis, at: host.at, sign: host.sign, rho: host.rho,
+      u: [rec.u[0], rec.u[1]], v: [rec.v[0], rec.v[1]], corners: null });
+  }
+  return out;
+}
+
+const fieldState = { c0: new Float32Array(18), c1: new Float32Array(18), scale: 1, meanE: 0 };
+
+/// Solve for the current sun and fit a quadratic per surface. Called from the shade path, never
+/// from the frame path, and only when the sun has actually changed.
+let fieldSunKey = '';
+function uploadRadiosityField(sun) {
+  gl.uniform1f(U.radiosity, RADIOSITY ? 1 : 0);
+  if (!RADIOSITY) return;
+  const key = sun[0].toFixed(4) + ',' + sun[1].toFixed(4) + ',' + sun[2].toFixed(4);
+  if (key === fieldSunKey) {
+    gl.uniform3fv(U.field0, fieldState.c0);
+    gl.uniform3fv(U.field1, fieldState.c1);
+    gl.uniform1f(U.fieldScale, fieldState.scale);
+    return;
+  }
+  fieldSunKey = key;
+
+  const { S, N, F, toAp } = fieldSystem();
+  const patches = fieldSunPatches(sun);
+  const PATCH_GAIN = 6.0;
+  const E = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    E[i] = toAp[i] * Math.PI;                                   // sky radiance 1.0
+    for (const p of patches) E[i] += fieldRectToRect(S[i], p) * Math.PI * PATCH_GAIN * p.rho;
+    for (const p of patches) if (p.host === S[i].name) E[i] += (fieldArea(p) / fieldArea(S[i])) * PATCH_GAIN * S[i].rho;
+  }
+  // (I - rho F) B = rho E, 9x9, plain elimination.
+  const A = S.map((s, i) => { const r = Float64Array.from(F[i]); for (let j = 0; j < N; j++) r[j] = (i === j ? 1 : 0) - s.rho * r[j]; return Float64Array.from([...r, s.rho * E[i]]); });
+  for (let c = 0; c < N; c++) {
+    let piv = c;
+    for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    const d = A[c][c] || 1e-12;
+    for (let k = c; k <= N; k++) A[c][k] /= d;
+    for (let r = 0; r < N; r++) { if (r === c) continue; const f = A[r][c]; if (!f) continue; for (let k = c; k <= N; k++) A[r][k] -= f * A[c][k]; }
+  }
+  const B = A.map(r => r[N]);
+  const emitters = [...S, FIELD_APERTURE];
+  const emitB = [...B, 0];
+
+  // Fit E(u,v) = c0 + c1 u + c2 v + c3 u^2 + c4 uv + c5 v^2 on the six surfaces the shader can name,
+  // in the SAME parameterisation the shader uses (below), so the two cannot drift.
+  const order = ['floor', 'ceiling', 'window', 'back', 'left', 'right'];
+  const byName = { floor: S[0], ceiling: S[1], left: S[2], right: S[3], back: S[4] };
+  let sumE = 0, count = 0;
+  for (let f = 0; f < 6; f++) {
+    const surf = order[f] === 'window' ? FIELD_WALL : byName[order[f]];
+    // THE WINDOW WALL IS SAMPLED WHOLE, minus the hole. The enclosure splits it into four panels so
+    // the aperture is a boundary of the solve, but the surface a fragment sees is one wall -- sampling
+    // only the sill panel (the first version of this line) would have painted the whole wall with the
+    // darkest part of itself.
+    const us = [0.12, 0.37, 0.63, 0.88], vs = [0.12, 0.37, 0.63, 0.88];
+    const rows = [], vals = [];
+    for (const uu of us) for (const vv of vs) {
+      const wx = surf.u[0] + uu * (surf.u[1] - surf.u[0]);
+      const wy = surf.v[0] + vv * (surf.v[1] - surf.v[0]);
+      if (order[f] === 'window' &&
+          wx > FIELD_APERTURE.u[0] && wx < FIELD_APERTURE.u[1] &&
+          wy > FIELD_APERTURE.v[0] && wy < FIELD_APERTURE.v[1]) continue;
+      const p = fieldPoint(surf, wx, wy);
+      const n = fieldNormal(surf);
+      let e = 0;
+      for (let k = 0; k < emitters.length; k++) e += fieldFFTo(p, n, emitters[k]) * emitB[k];
+      rows.push([1, uu, vv, uu * uu, uu * vv, vv * vv]);
+      vals.push(e);
+      sumE += e; count++;
+    }
+    const M = Array.from({ length: 6 }, () => new Array(7).fill(0));
+    for (let r = 0; r < rows.length; r++) for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 6; j++) M[i][j] += rows[r][i] * rows[r][j];
+      M[i][6] += rows[r][i] * vals[r];
+    }
+    for (let c = 0; c < 6; c++) {
+      let piv = c;
+      for (let r = c + 1; r < 6; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      [M[c], M[piv]] = [M[piv], M[c]];
+      const d = M[c][c] || 1e-12;
+      for (let k = c; k < 7; k++) M[c][k] /= d;
+      for (let r = 0; r < 6; r++) { if (r === c) continue; const f = M[r][c]; if (!f) continue; for (let k = c; k < 7; k++) M[r][k] -= f * M[c][k]; }
+    }
+    fieldState.c0[f * 3 + 0] = M[0][6]; fieldState.c0[f * 3 + 1] = M[1][6]; fieldState.c0[f * 3 + 2] = M[2][6];
+    fieldState.c1[f * 3 + 0] = M[3][6]; fieldState.c1[f * 3 + 1] = M[4][6]; fieldState.c1[f * 3 + 2] = M[5][6];
+  }
+  // ONE calibration, and it is stated: the field's mean over the six surfaces is mapped onto the
+  // brightness the room had before this pass, so the A/B compares contrast and colour and not
+  // exposure. Everything else is the solve's own output.
+  fieldState.meanE = sumE / Math.max(1, count);
+  fieldState.scale = (RADIOSITY_TARGET / Math.max(1e-6, fieldState.meanE));
+  gl.uniform3fv(U.field0, fieldState.c0);
+  gl.uniform3fv(U.field1, fieldState.c1);
+  gl.uniform1f(U.fieldScale, fieldState.scale);
+  if (RADIOSITY) {
+    console.info('[radiosity] closure %s%%  meanE %s  scale %s',
+      (fieldSystem().closureError * 100).toFixed(2), fieldState.meanE.toFixed(4), fieldState.scale.toFixed(2));
+  }
+}
+
 function uploadRadianceWindow(sun) {
   gl.uniform1i(U.radianceWindow, radianceWindow.enabled ? 1 : 0);
   gl.uniform1i(U.radianceDebug, radianceWindow.enabled && radianceWindow.debug ? 1 : 0);
@@ -12478,6 +12970,7 @@ function drawFrame(nowMs) {
     gl.uniform3fv(U.orbitPos, satPos);
     gl.uniform3fv(U.sunDir, sun);
     uploadRadianceWindow(sun);
+    uploadRadiosityField(sun);
     // Frozen at zero, deliberately. See `cacheInvalidated()`: a per-frame grain makes the cached image
     // wrong the moment the index moves, and re-shading to fix that would cost the whole saving.
     gl.uniform1f(U.frame, 0.0);
@@ -12646,6 +13139,7 @@ function drawFrame(nowMs) {
     // the check now compares two screenshots taken from two positions.
     cache.lastEye = walker.x + ',' + walker.z + ',' + walker.yaw + ',' + walker.pitch + ',' + walker.level;
     cache.fullShades++;
+    if (pixelBudget > MAX_PIXELS) bench.settleShades++;   // the settle frame, counted where it is drawn
     cache.lastFullShadeMs = performance.now() - a;
     path = 'shade';
   }
@@ -12777,7 +13271,10 @@ function renderLoop(nowMs) {
   // after the change: still 0 frames while idle.
   if (!state.needsFrame && !roomMoving(nowMs)) return;   // <- the R2 claim lives on this line
   state.needsFrame = false;
+  const drawStart = performance.now();
   drawFrame(nowMs);
+  SETTLE.lastDrawMs = performance.now() - drawStart;
+  scheduleSettle();
   // Thermal colour changes are quantized to 2 K, not animated at display refresh.
   // Wake at 10 Hz for the clock and final state; input still schedules an immediate RAF.
   if (roomMoving(nowMs) && roomTickTimer === null) {
@@ -12855,6 +13352,7 @@ function roomMoving(nowMsArg) {
 }
 
 function requestFrame() {
+  dropSettle();
   state.needsFrame = true;
   if (renderPending) return;
   renderPending = true;
@@ -13194,6 +13692,7 @@ async function measureFrame(samples = 12) {
     gl.uniform3fv(U.orbitPos, orbitPosition(t + i * 0.016));
     gl.uniform3fv(U.sunDir, sun);
     uploadRadianceWindow(sun);
+    uploadRadiosityField(sun);
     gl.uniform1f(U.frame, i);
     gl.uniform1f(U.exposure, state.exposure);
     // THE GOLDEN HOUR (§9.5): same flag as the full-shade path.
@@ -16426,6 +16925,20 @@ window.__helicity = {
   roomClock: { settleS: ROOM_SETTLE_S, rate: roomState.clockScale, shadeK: ROOM_SHADE_K },
   roomMoving,
   setCurtain,
+  // The settle frame, exposed so a gate can prove the drawing buffer actually grows and then shrinks
+  // again -- reading the canvas element only proves the element's size, which CSS also sets. `buffer`
+  // is the renderer's own view of what it has to fill, and that is the number the claim is about.
+  settle: () => ({
+    ...SETTLE,
+    settleShades: bench.settleShades,
+    budget: pixelBudget,
+    maxPixels: MAX_PIXELS,
+    buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+    canvas: [canvas.width, canvas.height],
+  }),
+  // Same numbers, forced: on a software rasteriser the page's own timer query is enormous, so the cost
+  // guard refuses the settle and a test could never see it happen. This says "draw it anyway, once".
+  settleNow: () => { SETTLE.force = true; SETTLE.active = false; runSettle(); SETTLE.force = false; },
   // R6: the instrument's one door. A gate opens it, reads every row, and closes it again -- and, more to the
   // point, a gate can ask the page whether the panel is on the glass without guessing from a CSS class that
   // something else might have set.

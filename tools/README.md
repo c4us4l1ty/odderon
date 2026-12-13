@@ -44,6 +44,7 @@ CI** until 2026-11-24. The table below is the answer to "is this enforced, or is
 | `check-static-path.mjs` | no traversal out of `web/` or `dist/` | `shell-claims` |
 | `check-shell.mjs` | render-on-demand, claim 1, claim 3 | `shell-claims` |
 | `check-cache.mjs` | temporal cache: blit-only when unchanged, full shade on change | `shell-claims` |
+| `check-settle.mjs` | the settle frame: one shade above the clause, buffer grows, input restores it | `shell-claims` |
 | `check-ablation.mjs` | the ablation report's judgement, not its measurement | `shell-claims` |
 | `screenshot.mjs` | claim 5 artifact (uploaded, never committed) | `shell-claims` |
 | `check-classes.mjs` + `-selftest` | licence classification | `class-certification` |

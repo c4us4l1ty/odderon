@@ -16,6 +16,9 @@ npm-debug.log*
 # scratch captures from tools/check-shell.mjs
 .arena-*.png
 
+# reference stills pulled by an image search: looked at, cited in the notes, not part of the tree
+/image-search/
+
 # scratch harnesses: measurement scaffolding, not gates. They stay on disk for the next
 # investigation and out of the tree, because a tool nobody maintains is a claim nobody checks.
 /tools/.*.mjs

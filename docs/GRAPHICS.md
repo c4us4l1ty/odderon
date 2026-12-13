@@ -485,6 +485,36 @@ render-on-demand renderer is zero because nothing is drawn. The cost of a frame 
 is a separate quantity and the honest target is the one the ablation matrix measures per scene, not a
 single global number. Do not use R2 to justify a per-moving-frame budget; that is R3's job.
 
+**The settle frame — the one frame R2 does not govern.** Render-on-demand means the frame after the
+player stops is going to sit on the screen until something changes, so charging it the moving-frame price
+buys nothing: nobody is watching a frame rate that no longer exists. `web/index.html` therefore keeps two
+pixel budgets. `MAX_PIXELS` (1.068 Mpx) is the one the clause is written about and the one restored on the
+first input. `pixelBudget` is the same number, raised to `MAX_PIXELS x 2.25` (1.5², or 1.25² on a touch
+device) by `runSettle()` when the page has been quiet for 240 ms, and dropped back by `dropSettle()`,
+which is the first line of `requestFrame()` — so any input, any resize and any state change restores the
+clause before the frame that consumes it is drawn.
+
+Measured on this sandbox at a 1600x1000 window (`tools/check-settle.mjs`, 7 checks): moving, the buffer is
+`1307x817` = 1.068 Mpx and `pixelBudget` is `1068000`; settled, the buffer is `1600x1000` = 1.6 Mpx and
+`pixelBudget` is `2403000`; the pause costs **exactly one** full shade (`bench.settleShades` counts shades
+drawn above the clause, 1 -> 2 over one pause) and then nothing is drawn for as long as the player sits
+still; the first key press puts the buffer back at `1307x817`. The frame is shaded, not upscaled — the
+first version of this feature only resized `canvas.width`, which produces a NEAREST upscale of the cached
+1.068 Mpx image: more pixels, no more information, and a screenshot of it that looks *sharper* than the
+frame before it. That is why the gate reads `gl.drawingBufferWidth` and the shade counter rather than the
+canvas element.
+
+It is not an R2 result and must never be quoted as one. The clause is a per-moving-frame price and this is
+a single frame drawn while nothing else is scheduled. The guards that keep it from becoming a stutter are:
+it refuses when the page's own frame-time signal says `f² x frame >= 40 ms`; it refuses while the room
+clock is ticking (the clock asks for a frame every 100 ms, and each request calls `dropSettle`, so a
+settle armed then would pay 2.25x, be torn down, and re-arm — measured firing twice before the first input
+of a load); it does nothing when the window already fits under the clause; it never runs in a hidden tab;
+`?settle=0` turns it off and `?settle=force` bypasses the cost guard so a gate can see the path on a
+software rasteriser. What it bought, at 1600x1000: the still image a player actually looks at is shaded at
+1600x1000 instead of 1307x817 — the sash, the ceiling/wall junction and the tatami weave stop being
+staircases. Artefact: `.artifacts/settle-ab.png` (same pose, 2x nearest-neighbour crop).
+
 **R3 — The single-pass bandwidth ceiling (the Mali test).**
 Profile a frame on Reference B. External memory bandwidth must never exceed **32 bytes per screen
 pixel** (one colour write + one temporal read/write). Any effect that requires flushing a full-screen
