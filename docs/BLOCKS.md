@@ -156,8 +156,9 @@ is the seed of the ledger, not the ledger.
 **In progress.** Landed so far: the five books and the clock (`helicity-state::ledger`, `::clock`), the
 propagator (`::dynamics` — symplectic leapfrog, a law that must declare its books, bit-exact replay), and eight
 gravity rows in `helicity-closure::gravity` (Mercury, limb deflection, Pound–Rebka, three GPS offsets, Cassini
-γ, LLR Ġ/G). Outstanding: Gravity Probe B (needs the gyroscope equation and the Earth's quadrupole), the
-expanding frame, and the redshift identity as a row.
+γ, LLR Ġ/G), and the expanding frame (`::expand` — redshift as division, the energy it removes booked to the
+open book under the cause "expansion", audit closes on energy + open). Outstanding: Gravity Probe B (needs the
+gyroscope equation and the Earth's quadrupole), and folding the eight rows into the report the example prints.
 
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.

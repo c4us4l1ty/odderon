@@ -11,6 +11,9 @@
 //! **The dynamics** ([`dynamics`]) is the propagator: a symplectic step, a law that declares which books it may
 //! move, and a fingerprint of the state so a replay is compared bit for bit rather than within a tolerance.
 //!
+//! **The expanding frame** ([`expand`]) is where non-conservation is allowed to exist, provided it is booked
+//! under its own name. Redshift is division; the energy it removes is a line in the open book, not a rescale.
+//!
 //! **The clock** ([`clock`]) is epochs. `i64` microseconds runs out at 292 000 years and recombination is at
 //! 380 000 years, so a single scale cannot hold the universe — the defect is written down in §6, and the fix is
 //! an epoch with its own tick and its own span, with the boundaries tested rather than assumed.
@@ -23,8 +26,10 @@
 
 pub mod clock;
 pub mod dynamics;
+pub mod expand;
 pub mod ledger;
 
 pub use clock::{CosmicTime, Epoch};
 pub use dynamics::{Body, Law, NewtonianGravity, StepReport, System};
+pub use expand::{one_plus_z, stretch};
 pub use ledger::{Audit, Books, Ledger, Refusal, Sum};
