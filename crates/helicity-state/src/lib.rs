@@ -8,6 +8,9 @@
 //! one book that exists to hold *non*-conservation, the expansion term, cannot be written without naming its
 //! cause. `docs/IMPLEMENTATION.md` §4.3 is the design; this is the implementation.
 //!
+//! **The dynamics** ([`dynamics`]) is the propagator: a symplectic step, a law that declares which books it may
+//! move, and a fingerprint of the state so a replay is compared bit for bit rather than within a tolerance.
+//!
 //! **The clock** ([`clock`]) is epochs. `i64` microseconds runs out at 292 000 years and recombination is at
 //! 380 000 years, so a single scale cannot hold the universe — the defect is written down in §6, and the fix is
 //! an epoch with its own tick and its own span, with the boundaries tested rather than assumed.
@@ -19,7 +22,9 @@
 #![no_std]
 
 pub mod clock;
+pub mod dynamics;
 pub mod ledger;
 
 pub use clock::{CosmicTime, Epoch};
+pub use dynamics::{Body, Law, NewtonianGravity, StepReport, System};
 pub use ledger::{Audit, Books, Ledger, Refusal, Sum};
