@@ -425,6 +425,16 @@ const VARIANTS = [
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  vec3 albedo = vec3(0.55);', 'material ladder'),
   },
   {
+    // THE SKY IS 1.53 ms OF THE FRAME FOR A WINDOW, and the ladder cannot say which part of it: the cumulus
+    // deck (two warp samples plus two octaves), the hills, the sea, the haze, or the window's own glow. This
+    // row prices the deck alone. `cover` is the only consumer of those four samples, so zeroing it lets the
+    // compiler delete them -- a real removal, not a hint.
+    id: 'no_clouds', label: '− the cumulus deck (4 noise samples in the sky)',
+    apply: (s) => sub(s,
+      'float cover = smoothstep(0.46, 0.70, n) * smoothstep(0.032, 0.075, rd.y) * (1.0 - cFoot * 0.9);',
+      'float cover = 0.0;', 'cumulus cover'),
+  },
+  {
     id: 'no_vnoise', label: '− value noise (84 call sites, one function)',
     apply: (s) => sub(s, '  vec2 i = floor(p);\n  vec2 f = fract(p);',
       '  return 0.5;\n  vec2 i = floor(p);\n  vec2 f = fract(p);', 'value noise'),
@@ -801,13 +811,13 @@ const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
 const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze',
                      'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'no_street', 'no_wires',
                      'before_furniture', 'geometry_only', 'before_curtain', 'intersection_only', 'material_only',
-                     'no_vnoise', 'no_spec'];
+                     'no_clouds', 'no_vnoise', 'no_spec'];
 // THE PROFILE IS THE SHORT SCHEDULE THAT ANSWERS THE QUESTION EVERYONE ACTUALLY ASKS: where is the frame?
 // Seven rows, one press, and the report prints the ladder. The twenty-row feature schedule answers "what does
 // this feature cost", which is a different question and used to be the only way to get a decomposition at
 // all -- five runs of arithmetic on a pasted table, on 2026-12-13.
 const PROFILE_IDS = ['baseline', 'floor', 'before_furniture', 'geometry_only', 'before_curtain',
-                     'intersection_only', 'material_only'];
+                     'intersection_only', 'material_only', 'no_clouds'];
 const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS
   : ROWS_MODE === 'profile' ? PROFILE_IDS : null);
 const QUICK = !!scheduleIds();

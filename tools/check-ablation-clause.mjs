@@ -174,7 +174,7 @@ if (features.page) {
   const want = ["baseline", "floor", "floor_tex", "no_shadow", "shadow_4tap", "no_contact_ao", "no_haze",
                 "no_street", "no_wires", "geometry_only", "before_furniture", "before_curtain",
                 "intersection_only",
-                "no_vnoise", "no_spec",
+                "no_clouds", "no_vnoise", "no_spec",
                 "material_only", "no_props", "no_sphere", "no_tonemap", "no_sky_glow"];
   if (JSON.stringify(f.s) === JSON.stringify(want)) ok(`?rows=features schedules all ${want.length} rows: baseline, both floors and the ablations`);
   else fail(`?rows=features scheduled ${f.s.join(", ")}`);
@@ -192,7 +192,7 @@ if (profile.page) {
   // VARIANTS order, which is where they were added; the report sorts them by `bracket`, so run order and
   // print order are allowed to differ.
   const wantProfile = ["baseline", "floor", "geometry_only", "before_furniture", "before_curtain",
-                       "intersection_only", "material_only"];
+                       "intersection_only", "no_clouds", "material_only"];
   if (JSON.stringify(p.s) === JSON.stringify(wantProfile)) ok(`?rows=profile schedules the ladder: ${p.s.length} rows, no ablations`);
   else fail(`?rows=profile scheduled ${p.s.join(", ")}`);
   if (p.hasButton) ok("there is a button that starts it");
