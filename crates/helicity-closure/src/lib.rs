@@ -23,6 +23,7 @@
 #![no_std]
 
 pub mod battery;
+pub mod gravity;
 pub mod measures;
 
 use battery::Row;

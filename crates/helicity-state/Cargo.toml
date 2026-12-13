@@ -1,0 +1,10 @@
+[package]
+name = "helicity-state"
+description = "What the universe is not allowed to forget: the five books, the compensated sums, and a clock with epochs. See docs/IMPLEMENTATION.md §4.3 and §6."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+helicity-dmath = { path = "../helicity-dmath" }

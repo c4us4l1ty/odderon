@@ -6,6 +6,7 @@ members = [
   "crates/helicity-astro",
   "crates/helicity-units",
   "crates/helicity-closure",
+  "crates/helicity-state",
 ]
 
 [workspace.package]
