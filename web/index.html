@@ -4966,9 +4966,6 @@ void main() {
     : (lit + fillCol * fillScale + amb + patchLit + beamLit + winLit + ceilSky + pendantLit);
   col = (albedo * diffuseLight + airGlow) * expoRoom
       + emissive;
-  // THE TWO TERMS, ALONE, ONE AT A TIME. See RADIOSITY_DEBUG: this is a histogram's subject, not a picture.
-  if (uRadiosity > 2.5) col = amb * 2.0;
-  else if (uRadiosity > 1.5) col = fieldLight * 2.0;
 
   // ---- SPECULAR: the light that bounces OFF, not through --------------------------------------
   //
@@ -5049,7 +5046,15 @@ void main() {
   // the desk's own shadowed face measured 89,83,86 with a warm timber albedo behind it. The haze stays, at a
   // twentieth of the strength, so the room keeps its slight recession without being tinted by the sky.
   float hazeIn = 1.0 - exp(-t * 0.030);
-  emit(mix(col, sky * uExposure, hazeIn * 0.012));
+  col = mix(col, sky * uExposure, hazeIn * 0.012);
+  // THE TWO TERMS, ALONE, ONE AT A TIME -- AND AT THE END, WHICH IS THE POINT. First version sat right
+  // after the diffuse line, so every effect computed below it (the specular lobe, the shaft in the air, the
+  // haze) still landed on top of what was supposed to be a bare measurement, and the calibration numbers
+  // were those of a term plus a highlight. Overriding the last thing the fragment does is the only place
+  // that measures the term.
+  if (uRadiosity > 2.5) col = amb * 2.0;
+  else if (uRadiosity > 1.5) col = fieldLight * 2.0;
+  emit(col);
   return;
 
 }`;
@@ -5113,9 +5118,10 @@ const RADIOSITY_AMB = RADIOSITY_PARAM === 'amb';
 // the same mean light as `amb` over the same pixels -- which makes the A/B a comparison of distribution
 // rather than of exposure. Measured with `?radiosity=debug` against `?radiosity=amb`, same pose, same
 // window, with the tone curve between the constant and the picture: 0.185 -> 116.8, 0.128 -> 102.1,
-// 0.101 -> 95.0, 0.046 -> 70.0, against the ambient's 80.6. The low end is linear at about 450 luma per
-// unit, which puts the equal-mean constant at 0.069 -- measured on the curve, not extrapolated off it.
-const RADIOSITY_TARGET = 0.069;  // mean of the solved multi-bounce, in the units the six surfaces are fitted in
+// 0.101 -> 95.0, 0.046 -> 70.0, then 0.069 -> 79.9 against the ambient's 77.6 once the debug override
+// moved to the end of the fragment and stopped picking up the specular lobe. The last step is a 3 %
+// correction -- 0.067 -- and 3 % is the resolution of this method at one pose, so it stops here.
+const RADIOSITY_TARGET = 0.067;  // mean of the solved multi-bounce, in the units the six surfaces are fitted in
 const blitSupported = (() => {
   if (FORCE_NO_BLIT) return false;
   const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -5775,11 +5781,24 @@ function runSettle() {
   if (wishW * wishH <= MAX_PIXELS) return;
   if (!SETTLE.force && !SETTLE.forced && !settleAffordable()) return;
   SETTLE.active = true;
+  // ARMED ONLY ACROSS THE RESIZE THAT THIS FUNCTION MAKES. `resize()` requests the frame that consumes the
+  // bigger buffer through the ordinary `requestFrame()`, which calls `dropSettle()` -- so the settle would
+  // tear itself down one line after arming it. The first version cleared the flag on the next TIMER turn,
+  // which is a hole: a queued input event can run before that timer, and then the player's first key press
+  // after a pause is swallowed and the frame they move in is drawn at 2.25x. The resize and its request are
+  // synchronous, so the flag can go down synchronously too, and nothing else is left in the window.
   SETTLE.arming = true;
   SETTLE.frames++;
   pixelBudget = Math.round(MAX_PIXELS * SETTLE.factor * SETTLE.factor);
-  resize();                       // asks for the frame that consumes the bigger buffer
-  setTimeout(() => { SETTLE.arming = false; }, 0);
+  try {
+    resize();                     // asks for the frame that consumes the bigger buffer
+  } catch (err) {
+    SETTLE.active = false;
+    pixelBudget = MAX_PIXELS;
+    throw err;
+  } finally {
+    SETTLE.arming = false;
+  }
 }
 function dropSettle() {
   if (!SETTLE.active || SETTLE.arming) return;
@@ -12545,16 +12564,9 @@ function uploadRadiosityField(sun) {
     for (const p of patches) E[i] += fieldRectToRect(S[i], p) * Math.PI * PATCH_GAIN * p.rho;
     for (const p of patches) if (p.host === S[i].name) E[i] += (fieldArea(p) / fieldArea(S[i])) * PATCH_GAIN * S[i].rho;
   }
-  // (I - rho F) B = rho E, 9x9, plain elimination.
-  const A = S.map((s, i) => { const r = Float64Array.from(F[i]); for (let j = 0; j < N; j++) r[j] = (i === j ? 1 : 0) - s.rho * r[j]; return Float64Array.from([...r, s.rho * E[i]]); });
-  for (let c = 0; c < N; c++) {
-    let piv = c;
-    for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
-    [A[c], A[piv]] = [A[piv], A[c]];
-    const d = A[c][c] || 1e-12;
-    for (let k = c; k <= N; k++) A[c][k] /= d;
-    for (let r = 0; r < N; r++) { if (r === c) continue; const f = A[r][c]; if (!f) continue; for (let k = c; k <= N; k++) A[r][k] -= f * A[c][k]; }
-  }
+  // The grey elimination that used to sit here is gone: it solved for one luminance channel and threw it
+  // away, because `solveChannel` below does the same work three times with a real albedo. It was left
+  // behind when the solve went per-channel, and it was pure work on a path that claims to be a query.
   // ---- THREE CHANNELS ----------------------------------------------------------------------
   //
   // (I - rho F) B = rho E is solved once per channel, with rho the surface's albedo in that channel. The
@@ -12607,7 +12619,20 @@ function uploadRadiosityField(sun) {
   // parameterisation the shader uses (below), so the two cannot drift.
   const order = ['floor', 'ceiling', 'window', 'back', 'left', 'right'];
   const byName = { floor: S[0], ceiling: S[1], left: S[2], right: S[3], back: S[4] };
-  const fitOne = (rows, vals) => {
+  const fitOne = (rows, vals, label) => {
+    // SIX POINTS FOR SIX COEFFICIENTS, OR THE NORMAL MATRIX IS SINGULAR AND THE PIVOT FALLBACK SILENTLY
+    // RETURNS RUBBER. That is reachable: the window wall is sampled on a 4x4 grid with the aperture's
+    // samples skipped, and a larger window (a room edit, or a different WINDOW_HALF) skips more of them.
+    // A constant fit is wrong but bounded, and it says so, which is the right failure for a renderer.
+    if (rows.length < 6) {
+      const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+      const key = 'underSampled:' + label;
+      if (!fieldState[key]) {
+        fieldState[key] = true;
+        console.warn('[radiosity] ' + label + ': only ' + rows.length + ' samples for 6 coefficients -- constant fit');
+      }
+      return [mean, 0, 0, 0, 0, 0];
+    }
     const M = Array.from({ length: 6 }, () => new Array(7).fill(0));
     for (let r = 0; r < rows.length; r++) for (let i = 0; i < 6; i++) {
       for (let j = 0; j < 6; j++) M[i][j] += rows[r][i] * rows[r][j];
@@ -12649,7 +12674,7 @@ function uploadRadiosityField(sun) {
       vr.push(er); vg.push(eg); vb.push(eb);
       sumR += er; sumG += eg; sumB += eb; count++;
     }
-    const cr = fitOne(rows, vr), cg = fitOne(rows, vg), cb = fitOne(rows, vb);
+    const cr = fitOne(rows, vr, order[f]), cg = fitOne(rows, vg, order[f]), cb = fitOne(rows, vb, order[f]);
     const put = (lo, hi, c) => {
       lo[f * 3 + 0] = c[0]; lo[f * 3 + 1] = c[1]; lo[f * 3 + 2] = c[2];
       hi[f * 3 + 0] = c[3]; hi[f * 3 + 1] = c[4]; hi[f * 3 + 2] = c[5];
@@ -12675,8 +12700,8 @@ function uploadRadiosityField(sun) {
   gl.uniform3fv(U.fieldB1, fieldState.b1);
   gl.uniform1f(U.fieldScale, fieldState.scale);
   if (RADIOSITY) {
-    console.info('[radiosity] closure %s%%  meanE %s  scale %s',
-      (fieldSystem().closureError * 100).toFixed(2), fieldState.meanE.toFixed(4), fieldState.scale.toFixed(2));
+    console.info('[radiosity] closure ' + (fieldSystem().closureError * 100).toFixed(2) + ' %  meanE '
+      + fieldState.meanE.toFixed(4) + '  scale ' + fieldState.scale.toFixed(2));
   }
 }
 
@@ -12690,11 +12715,15 @@ function uploadRadiosityField(sun) {
 // on a dense grid per surface, fits each candidate basis by least squares, and reports the RMS residual
 // as a fraction of the surface's mean. Nothing here runs per frame: it is called by hand or by a probe.
 //
-// A quadratic in the surface's own (u,v) is cheap and was the first thing that fit. It is also the wrong
-// shape: irradiance from an aperture falls off with DISTANCE, which a parabola in a normalised coordinate
-// cannot follow once the room is deeper than it is wide. The room is 2.86 m wide, 2.32 m tall and 3.82 m
-// deep, and every surface's profile along that depth is the one a quadratic spends its whole budget
-// failing to describe. The candidates below trade a quadratic's cross term for terms in 1/(distance).
+// THE ANSWER, BEFORE THE CODE THAT PRODUCES IT, BECAUSE THIS COMMENT ONCE SAID THE OPPOSITE. The plan for
+// this pass was "a cubic or quartic per surface in reciprocal depth", on the strength of a 1-D profile fit
+// in the prototype: 23 % for cubic and 4 % for quartic in 1/(z + 0.55), against 104 % and 49 % in z. That
+// is a true statement about a PROFILE. As a 2-D basis it is not the same question, and measured here the
+// quadratic in the surface's own (u,v) wins on all six surfaces at 1.4-2.3 % RMS, with every reciprocal
+// candidate at 2.3-8.3 %. The reason is the cross term: a parabola spends one coefficient on the
+// interaction between the two axes and a 1/(distance) basis spends none, and the field's contours are not
+// radial. The candidates are kept because the next person will have the same idea, and this is cheaper
+// than arguing with them.
 function fieldFitDiagnostic(grid = 16) {
   const { emitters, emitB } = fieldState;
   if (!emitters) return { error: 'no solve yet: open with ?radiosity=1 and let one frame draw' };
@@ -12780,10 +12809,13 @@ function fieldFitDiagnostic(grid = 16) {
   // A surface-by-surface table is the honest form: an average over six surfaces is dominated by whichever
   // one has the most area, and the wall with the worst fit is the one a person sees.
   const names = Object.keys(bases);
+  // CONCATENATED, NOT A FORMAT STRING. With `console.info('%s | %s', a, b)` a browser console renders the
+  // table beautifully and a CDP client -- which is how every probe here reads it -- prints the literal
+  // markers, so the one place the table is read was the one place it was unreadable.
   console.info('[fieldfit] rms residual, % of each surface mean');
-  console.info('[fieldfit] %s | %s', 'surface'.padEnd(8), names.map((n) => n.padStart(20)).join(' | '));
+  console.info('[fieldfit] ' + 'surface'.padEnd(8) + ' | ' + names.map((n) => n.padStart(20)).join(' | '));
   for (const sname of order) {
-    console.info('[fieldfit] %s | %s', sname.padEnd(8), names.map((n) => String(out[sname][n]).padStart(20)).join(' | '));
+    console.info('[fieldfit] ' + sname.padEnd(8) + ' | ' + names.map((n) => String(out[sname][n]).padStart(20)).join(' | '));
   }
   return out;
 }
@@ -13508,7 +13540,25 @@ function renderLoop(nowMs) {
   if (!state.needsFrame && !roomMoving(nowMs)) return;   // <- the R2 claim lives on this line
   state.needsFrame = false;
   const drawStart = performance.now();
-  drawFrame(nowMs);
+  // A FRAME THAT THROWS MUST NOT TAKE THE CANVAS WITH IT. `cacheResize()` throws when an FBO cannot be
+  // allocated, and the settle frame is the one path that asks for a buffer 2.25x bigger than the budget the
+  // renderer was designed around -- so on a device at its memory limit the settle is the most likely way to
+  // reach that throw. Uncaught, it stops here: `needsFrame` is already false, no frame is scheduled, and the
+  // window keeps an image from before the pause for ever. (Render-on-demand has no natural retry.) So the
+  // failure mode is: drop the settle, put the budget back, ask for the clause frame, and rethrow so the
+  // error is still visible to a page-error listener and to `check-*`.
+  try {
+    drawFrame(nowMs);
+  } catch (err) {
+    if (SETTLE.active) {
+      SETTLE.enabled = false;
+      SETTLE.active = false;
+      pixelBudget = MAX_PIXELS;
+      console.error('[settle] the settle frame failed; the settle is off for this session.', err);
+      resize();
+    }
+    throw err;
+  }
   SETTLE.lastDrawMs = performance.now() - drawStart;
   scheduleSettle();
   // Thermal colour changes are quantized to 2 K, not animated at display refresh.

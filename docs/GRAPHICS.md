@@ -548,19 +548,23 @@ profile — that is what the prototype measured — but as a 2-D basis it trades
 other axis, and it loses. The premature conclusion that "the fit cannot follow the depth and that is why
 the room is flat" was a conclusion about a 1-D fit being applied to a 2-D problem.
 
-*What the field is worth.* At matched mean light (95.5 against the hand path's 94.2) the solved room is
-warmer and no longer a wash: saturation 0.221 against 0.202 and 0.161 for a grey field, warm pixels 97 %
+*What the field is worth.* At matched mean light (91.9 against the hand path's 91.7) the solved room is
+warmer and no longer a wash: saturation 0.220 against 0.211 and 0.161 for a grey field, warm pixels 97 %
 against 83 %, because the solve is per channel — `(I - rho F) B = rho E` three times, with the surface's
 own albedo in each channel — so the tatami's bounce is warm because the tatami is warm, not because a
-constant said so. What it does NOT buy is contrast: the solved multi-bounce measures p25->p75 72->93
-(1.3:1) where the hand-written ambient measures 58->111 (1.9:1) over the same pixels. The hand term was
+constant said so. What it does NOT buy is contrast: the solved multi-bounce measures p25->p75 70->92
+(1.3:1) where the hand-written ambient measures 57->110 (1.9:1) over the same pixels. The hand term was
 inventing contrast the physics does not support. That is the finding that redirects the rest of this
 work: the room's flatness is not a light-transport problem and cannot be fixed in the transport, because
 the transport is already solved and it is honestly flat. It is a DETAIL problem — surface structure,
 contact shadow, material variety — and that is where the next pass goes.
 
 Instruments: `?radiosity=1` (the field), `?radiosity=debug` (the field alone), `?radiosity=amb` (the hand
-term alone, same output path), and `window.__helicity.fieldFit(grid)`.
+term alone, same output path), and `window.__helicity.fieldFit(grid)`. The two debug modes override the
+LAST thing the fragment does; the first version overrode `col` immediately after the diffuse line, so the
+specular lobe, the shaft in the air and the haze all landed on top of what was supposed to be a bare
+measurement — and a calibration was taken from it. An instrument that measures its subject plus three
+other things is not an instrument.
 
 **R3 — The single-pass bandwidth ceiling (the Mali test).**
 Profile a frame on Reference B. External memory bandwidth must never exceed **32 bytes per screen
