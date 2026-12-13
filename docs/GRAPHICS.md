@@ -714,6 +714,23 @@ measurable": at 32 µs resolution these are resolved and they are small. The cos
 MATERIAL stages, which is where the next two rows point: `material_only` (returns the painted albedo before
 any light is evaluated) and `no_props` (the 32-box per-pixel prop loop in the intersection).
 
+**The bisection: 5.51 ms of 7.73 is intersection and material, 2.22 ms is light.** With the two rows in the
+next run, everything above becomes one sentence:
+
+| row | ms | share of the frame |
+|---|---|---|
+| full shader | 7.73 | — |
+| **MATERIAL ONLY · albedo returned before any light** | **5.51** | **71 %** |
+| − prop intersection loop (up to 32 boxes) | 7.67 | 1 % |
+| − all seven shading terms | ≈7.7 each | < 3 % each |
+
+So the 32-box per-pixel prop loop is not the cost (0.07 ms), and no single light is either; the paint and the
+intersection that feeds it are. That kills the obvious optimisation plans (fewer shadow taps, cheaper AO,
+skip the tonemap) and points at the material stage — the procedural weave, plank and bark evaluators that run
+per pixel — as the only place with 5.5 ms to give back. It also means the two features added in this
+document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
+are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
+
 **Two more instrument faults, both from that run.** It printed `incomplete` after finishing nine rows,
 because the features schedule had no `floor` row and `summarise()` anchors every number against baseline
 *and* floor — the schedule now carries both floors, and an incomplete report says which row it is missing.

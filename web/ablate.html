@@ -8,7 +8,11 @@
   :root { color-scheme: dark; }
   html, body { margin: 0; background: #0b0e12; color: #cfe3f5;
     font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  #wrap { position: fixed; inset: 0; }
+  /* THE CANVAS TAKES NO INPUT, so it must not be able to take a tap. It is `position: fixed; inset: 0`
+     underneath a panel with a background, which is fine until something (a mobile browser's touch
+     hit-testing, a compositor layer) decides the canvas is on top: then every button is dead and the page
+     looks frozen while the module is perfectly healthy. Nothing here needs a pointer event. */
+  #wrap { position: fixed; inset: 0; pointer-events: none; }
   canvas { display: block; width: 100%; height: 100%; }
   #panel { position: fixed; top: 0; left: 0; right: 0; max-height: 100%; overflow: auto;
     background: rgba(11,14,18,.94); border-bottom: 1px solid #223040; padding: 14px 16px 18px; }
@@ -29,6 +33,15 @@
   .bar > i { display: block; height: 100%; background: #4f8fd0; border-radius: 2px; }
   #out { margin-top: 12px; font-size: 11px; color: #8fa0b3; white-space: pre-wrap; }
   .note { color: #6d7f92; font-size: 11px; margin-top: 10px; }
+  /* THE BANNER THAT SPEAKS WHEN THE MODULE DOES NOT. A phone once opened this page and every button was
+     dead, with no error anywhere: the module's first statement is a top-level `await fetch('./index.html')`,
+     and on `file://` that fetch is blocked, so the module never reaches the line that attaches a single
+     click handler. The page looked alive. This element is written to by a CLASSIC script that runs whether
+     or not the module ever loads. */
+  #boot { margin: 10px 0 0; padding: 9px 11px; border-radius: 6px; font-size: 11px;
+    background: #101a24; border: 1px solid #223040; color: #8fa0b3; }
+  #boot.bad { background: #23110f; border-color: #6b2b24; color: #f0b6ae; }
+  #boot.ready { background: #0f1a14; border-color: #22402f; color: #9fcfae; }
 </style>
 </head>
 <body>
@@ -36,6 +49,7 @@
 <div id="panel">
   <h1>HELICITY · ABLATION MATRIX</h1>
   <div class="sub">Measures the shader in web/index.html, one feature removed at a time.</div>
+  <div id="boot">starting…</div>
   <button id="run">run full matrix</button>
   <button id="quick" title="six rows: baseline, floors, occlusion, shipped buffer, control">quick run</button>
   <button id="features" title="baseline, the seven ablated features, and the control — at a long sample window">feature deltas</button>
@@ -66,6 +80,53 @@
   </div>
 </div>
 
+<script>
+// CLASSIC SCRIPT, PLACED AFTER THE PANEL. It owns four jobs, and the first version of it got the placement
+// wrong in a way that made the failure silent -- twice over: it ran before the banner element existed, so
+// its own error handler threw "Cannot set properties of null" and the page went on looking alive.
+//
+//   1. say what went wrong, in the panel, in words;
+//   2. say it again if the module has not reported ready after four seconds;
+//   3. make a click on a button that cannot work SAY SO instead of doing nothing;
+//   4. guarantee the banner element exists even if the markup is ever reordered again.
+//
+// It sits after the panel and before the module: classic scripts run in order during parsing, module
+// scripts are deferred, so this is installed before a single line of the module executes.
+(function () {
+  let boot = document.getElementById('boot');
+  if (!boot) {
+    boot = document.createElement('div');
+    boot.id = 'boot';
+    (document.getElementById('panel') || document.body).prepend(boot);
+  }
+  const here = location.protocol === 'file:'
+    ? ' This page is open from file://, where fetch() cannot read web/index.html. Serve the folder: ' +
+      'node tools/serve.mjs, then open the http:// address it prints.'
+    : '';
+  const say = (msg, kind) => { boot.className = kind || ''; boot.textContent = msg; };
+  window.__ablateBoot = say;
+  window.addEventListener('error', (e) => say('page error: ' + (e.message || e) + here, 'bad'), true);
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason && (e.reason.message || e.reason);
+    say('failed: ' + r + here, 'bad');
+  });
+  setTimeout(() => {
+    if (!window.__ablate) {
+      say('not ready after 4 s: the module has not finished loading.' +
+        (here || ' Check the console for the exception.'), 'bad');
+    }
+  }, 4000);
+  // Capture phase, so this sees the click before any handler the module attached -- and says nothing if
+  // the module is up, because then the click is real work and the module's own handler does it.
+  for (const id of ['run', 'quick', 'features', 'copy']) {
+    const b = document.getElementById(id);
+    if (!b) continue;
+    b.addEventListener('click', () => {
+      if (!window.__ablate) say('the page is not initialised, so there is nothing to run.' + here, 'bad');
+    }, true);
+  }
+})();
+</script>
 <script type="module">
 // ---------------------------------------------------------------------------------------------
 // What this page is for
@@ -192,6 +253,11 @@ window.__ablate = {
 };
 $('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars' +
   (SRC.frag.length === SRC.raw.length ? '' : ', ' + (SRC.frag.length - SRC.raw.length) + ' from the room-box generator)');
+// The banner's second job: confirm the one thing that can fail before anything else can run.
+if (window.__ablateBoot) {
+  window.__ablateBoot('ready — ' + SRC.frag.length.toLocaleString() + ' characters of shader extracted from ' +
+    'web/index.html, clause ' + (clause.pixels / 1e6).toFixed(3) + ' Mpx. Press a button.', 'ready');
+}
 
 // ---------------------------------------------------------------------------------------------
 // ablations
