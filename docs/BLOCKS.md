@@ -123,6 +123,9 @@ the published ones unless stated.
 
 ### B0 — Metrology, the kit, the revision ledger
 
+**Shipped.** `helicity-units` (dimension arithmetic, `Q`, the exact constants, the dataset ledger) and
+`helicity-closure` (the battery that scores them against CODATA 2022). Six of six CI checks green.
+
 Builds: units and dimensions, the exact SI constants, CODATA/PDG ingestion, `Prov`, the revision ledger.
 Fixes: F11.
 Decides it on: c = 299 792 458 m/s, h = 6.626 070 15×10⁻³⁴ J·s, e = 1.602 176 634×10⁻¹⁹ C, k_B = 1.380 649×10⁻²³
@@ -130,6 +133,23 @@ J/K, N_A = 6.022 140 76×10²³ — **exact by definition, bit-exact or fail**; 
 R∞ = 10 973 731.568 160(21) m⁻¹; m_p/m_e = 1836.152 673 426(32); G = 6.674 30(15)×10⁻¹¹.
 Exit: exact constants exact; measured constants within σ of their revision; twenty derived units reconstructed
 from the seven base units.
+
+Landed, with the numbers:
+
+- Seven base dimensions as `i8` exponents; a `Q` value that carries its dimension and refuses arithmetic across
+  mismatches at runtime; the twenty coherent SI derived units recomposed from the seven bases in a test, so an
+  exponent typo fails the build instead of changing what a constant means.
+- Seven exact constants (c, h, e, k_B, N_A, Δν_Cs, K_cd) compared bit for bit; α⁻¹, m_e, G, E_h and A_r(¹²C)
+  carried with their uncertainty, dataset name and CODATA revision.
+- A 17-row battery: eight exact-derived rows gate at 1×10⁻¹⁴, nine measured-derived rows at their propagated σ
+  (gate 1.6×10⁻⁹), zero rows in the T3 budget. Every row prints its computed value, published value, deviation
+  in σ and verdict; the example exits non-zero if any row leaves its gate.
+- What the checks caught on the way in: k_B was entering Stefan–Boltzmann with the kelvin's dimension. The
+  dimension check refused the formula before a single test ran, which is the whole point of building the kit
+  before the physics.
+
+Still open inside B0: PDG ingestion (only CODATA is wired), and the full `Prov` record — dataset plus revision
+is the seed of the ledger, not the ledger.
 
 ### B1 — Ledger and propagator
 
