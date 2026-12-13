@@ -89,12 +89,9 @@ impl Epoch {
 
     /// The epoch an instant falls in, if the clock reaches that far.
     pub fn containing(seconds: f64) -> Option<Epoch> {
-        for e in Epoch::ALL {
-            if seconds >= e.origin() && seconds < e.origin() + e.span() {
-                return Some(e);
-            }
-        }
-        None
+        Epoch::ALL
+            .into_iter()
+            .find(|e| seconds >= e.origin() && seconds < e.origin() + e.span())
     }
 }
 
@@ -200,32 +197,44 @@ mod tests {
         // Planck 2018, TT,TE,EE+lowE+lensing: 13.787 Gyr.
         let s = 13.787e9 * YEAR;
         assert_eq!(Epoch::containing(s), Some(Epoch::Present));
-        let epoch_start = CosmicTime::at(Epoch::Present, 0).expect("the present starts at zero");
+        let epoch_start = CosmicTime::at(Epoch::Present, 0).unwrap();
         assert!(epoch_start.seconds() < s);
     }
 
     #[test]
-    fn a_hand_off_is_exact_when_the_ticks_divide() {
-        let dark = CosmicTime::at(Epoch::DarkAges, 3).expect("300 s into the dark ages");
-        let maybe = dark.in_epoch(Epoch::Recombination);
-        let fine = maybe.expect("the fine epoch covers it");
-        let maybe_back = fine.in_epoch(Epoch::DarkAges);
+    fn a_hand_off_at_the_boundary_is_exact() {
+        // The only instant two epochs share is the boundary: the last tick of one is the first tick of the next.
+        let last = Epoch::Recombination.capacity();
+        let fine = CosmicTime::at(Epoch::Recombination, last).unwrap();
+        let maybe = fine.in_epoch(Epoch::DarkAges);
+        let dark = maybe.expect("the first dark tick");
+        assert_eq!(dark.ticks(), 0);
+        let maybe_back = dark.in_epoch(Epoch::Recombination);
         let back = maybe_back.expect("and back");
-        let drift = fabs(back.seconds() - dark.seconds());
+        let drift = fabs(back.seconds() - fine.seconds());
         assert_eq!(drift, 0.0);
-        assert_eq!(back, dark);
+        let want = CosmicTime::at(Epoch::Recombination, last).unwrap();
+        assert_eq!(back, want);
+    }
+
+    #[test]
+    fn a_hand_off_off_the_boundary_is_refused() {
+        // Epochs tile in time and never overlap, so an instant inside one is not inside its neighbours.
+        let mid = CosmicTime::at(Epoch::DarkAges, 3).unwrap();
+        assert_eq!(mid.in_epoch(Epoch::Recombination), None);
+        assert_eq!(mid.in_epoch(Epoch::Stellar), None);
     }
 
     #[test]
     fn a_hand_off_cannot_invent_an_earlier_instant() {
-        let now = CosmicTime::at(Epoch::Present, 0).expect("the present starts at zero");
+        let now = CosmicTime::at(Epoch::Present, 0).unwrap();
         assert_eq!(now.in_epoch(Epoch::Bbn), None);
     }
 
     #[test]
     fn chronology_and_ordering_agree() {
-        let early = CosmicTime::at(Epoch::Recombination, 1).expect("inside");
-        let later = CosmicTime::at(Epoch::DarkAges, 0).expect("inside");
+        let early = CosmicTime::at(Epoch::Recombination, 1).unwrap();
+        let later = CosmicTime::at(Epoch::DarkAges, 0).unwrap();
         assert!(early < later);
         assert!(early.seconds() < later.seconds());
     }

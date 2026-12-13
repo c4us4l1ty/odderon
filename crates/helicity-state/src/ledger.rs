@@ -270,12 +270,7 @@ impl Ledger {
     /// The cause is a `&'static str` because it must be a number the code can be searched for, not a formatted
     /// string a reader has to trust. `""` is refused: an unnamed energy change is exactly the bug this book
     /// exists to catch.
-    pub fn book_open(
-        &mut self,
-        de: f64,
-        cause: &'static str,
-        mask: Books,
-    ) -> Result<(), Refusal> {
+    pub fn book_open(&mut self, de: f64, cause: &'static str, mask: Books) -> Result<(), Refusal> {
         Self::grant(mask, Books::OPEN)?;
         if cause.is_empty() {
             return Err(Refusal::UnnamedCause);
@@ -364,19 +359,22 @@ mod tests {
         let mut l = Ledger::EMPTY;
         let fell = l.move_entropy(-1.0, Books::ENTROPY);
         assert_eq!(fell, Err(Refusal::EntropyFell));
-        l.move_entropy(2.0, Books::ENTROPY).expect("entropy may rise");
+        l.move_entropy(2.0, Books::ENTROPY)
+            .expect("entropy may rise");
         assert_eq!(l.entropy(), 2.0);
     }
 
     #[test]
     fn unbooked_energy_change_fails_the_audit() {
         let mut l = Ledger::EMPTY;
-        l.move_energy(10.0, Books::ENERGY).expect("energy is granted");
+        l.move_energy(10.0, Books::ENERGY)
+            .expect("energy is granted");
         let bad = l.audit(11.0);
         assert!(!bad.passes(1e-15));
         assert!(bad.relative > 0.09);
         // Named non-conservation is not a failure: it is a booking.
-        l.book_open(1.0, "expansion", Books::OPEN).expect("open is granted");
+        l.book_open(1.0, "expansion", Books::OPEN)
+            .expect("open is granted");
         let good = l.audit(11.0);
         assert!(good.passes(1e-15));
     }
@@ -384,7 +382,8 @@ mod tests {
     #[test]
     fn a_fourth_axis_does_not_exist() {
         let mut l = Ledger::EMPTY;
-        assert_eq!(l.move_momentum(3, 1.0, Books::MOMENTUM), Err(Refusal::NoSuchAxis));
+        let out = l.move_momentum(3, 1.0, Books::MOMENTUM);
+        assert_eq!(out, Err(Refusal::NoSuchAxis));
         assert!(l.move_momentum(2, 1.0, Books::MOMENTUM).is_ok());
         let p = l.momentum();
         assert_eq!(p, [0.0, 0.0, 1.0]);
