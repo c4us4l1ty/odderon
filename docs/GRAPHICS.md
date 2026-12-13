@@ -731,6 +731,49 @@ per pixel — as the only place with 5.5 ms to give back. It also means the two 
 document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
 are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
 
+### Where the 7.9 ms is, and why the shader work stops here
+
+The 12:28 profile — eight rows, one press, 6.5 s of compile, baseline 7.90 against a control of 7.83 — is the
+first run whose report contained its own conclusion. It repeats the ladder and prices the largest block inside
+the sky:
+
+| stage | step | share |
+|---|---|---|
+| shell, aperture, street, ground floor | 0.33 ms | 4 % |
+| furniture loop, outside props | 1.33 ms | 17 % |
+| **the sky** — of which the cumulus deck is **0.63** | **1.53 ms** | **19 %** |
+| the curtain | 0.03 ms | 0 % |
+| the material ladder | 2.38 ms | 30 % |
+| light and tonemap | 2.30 ms | 29 % |
+
+**The deck is the whole noise bill.** `no_vnoise` removes every value-noise evaluation in the shader — all 84
+of the material ladder's call sites plus the sky's — and was measured at 0.71–0.84 ms across three runs.
+`no_clouds` removes four of those samples inside the sky and measures **0.63 ms**. So the 84 noise calls in the
+material ladder, the thing this pass spent three turns aiming at, cost **≈0.1 ms between them**. The noise that
+matters is one block, in the sky, doing four samples per window pixel; it is also fully resolved at this pose
+(`cFoot = fwidth(cp) ≈ 0.004`, three orders of magnitude below the point where the deck's own LOD would fire),
+so this is not aliasing that could be faded away — it is detail the eye is looking at.
+
+**Why the LOD is not the fix here.** The deck already carries a footprint term (`cFoot`), which fades detail
+that cannot be resolved. At the clause pose the deck's footprint is ~0.004 cells per pixel: the LOD never
+engages, and it should not. There is no "detail that cannot be resolved" to delete — the window is large on
+screen and the deck is the subject. The 0.63 ms is what four noise samples cost, times the divergence factor
+of every quad that touches the opening, and removing it means removing the clouds.
+
+**The frame is spread evenly, and that is the finding.** 4 / 17 / 19 / 0 / 30 / 29 with nothing above 30 %. Every
+block left is per-pixel arithmetic the picture requires: the ladder is 45 branches whose cost is quad
+divergence, not arithmetic that can be hoisted, and the lighting is one shared block already priced term by
+term (shadow 0.20, contact AO 0.13, specular 0.37, tonemap 0.13, haze 0.10, sky glow 0.06). There is no
+remaining single win of the kind this pass was looking for, and the honest engineering statement is that the
+shader sits at a local optimum: **7.90 ms at 1.86 Mpx = 4.3 ns/px**, which scales to ~4.6 ms at the 1.068 Mpx
+clause and ~1.4 ms at a quarter of the pixels.
+
+That is also why the budget question is settled elsewhere. R2 is met by the temporal cache (a cached static
+frame is 0.24 ms at native resolution, `docs/` R2 note), and the full-shade path stays under the 1.5 ms budget
+below 0.35 Mpx. Further shader work buys fractions of a millisecond per stage at the risk of the picture; the
+next real work is visual, not arithmetic: the tansu's missing bevel and floor junction line, and judging the
+radiosity field on glass.
+
 ### The frame in stages, and the instrument that now says so
 
 The 12:22 run answered the question with four early returns, and the answer is not one target but five:
