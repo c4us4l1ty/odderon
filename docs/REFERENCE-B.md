@@ -1,5 +1,9 @@
 # Helicity — Running Reference B: the measurement runbook
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 **What this is.** The exact instruments, in order, to produce a number on Reference B (**Android 8+,
 HiSilicon Kirin 710 / Mali-G51 MP4, 2–3 GB RAM, Chrome** — the reference phone in
 `GAME-DESIGN-BIBLE.md` §reference hardware) — and how to write the result down so it stays honest.

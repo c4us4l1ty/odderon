@@ -1,5 +1,9 @@
 # Hyper-realism — the plan, before any code
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 > **Status: plan, not doctrine, not measurement.** Nothing in the renderer has been changed to satisfy this
 > document. It exists so the work is chosen once instead of patched per object, and so the codebase does not
 > grow linearly with the number of *things in the world*.

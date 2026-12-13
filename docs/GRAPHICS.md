@@ -1,5 +1,9 @@
 # Helicity — The Renderer: Analytical Perceptual Reconstruction (APR)
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 > **Research correction:** This document records the APR proposal and historical
 > measurements, not proven guarantees about the present renderer. In particular,
 > the assertions below that visible GI is “zero-cost” or that a thermal solution
