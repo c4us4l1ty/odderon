@@ -251,8 +251,10 @@ than every gate the block has.
 
 Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
 both occupied orbitals and exchanges with them. It comes out at −14.5722 Ha against the HF limit −14.5730 (5×10⁻⁵
-relative), with the 1s pair at −4.73 Ha as it should be, and doubling the grid moves it by 2×10⁻⁴ — so the residue is
-the basis, not the step. Helium from five functions lands at −2.8615 (6×10⁻⁵), so two methods with nothing in
+relative), with the 1s pair at −4.7209 against a published −4.7327 and the 2s at −0.3053 against −0.3093 — the
+valence orbital is the loosely determined one, which is exactly what B3.3 has to fix. Doubling the grid moves the
+total by 1.7×10⁻⁴ while pulling the outer edge in to 12 a₀ moves it by 2×10⁻⁷, so the residue is the basis, not the
+box. Helium from five functions lands at −2.8615 (6×10⁻⁵), so two methods with nothing in
 common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2357, and
 H⁻ comes out at −0.4875, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
 the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against

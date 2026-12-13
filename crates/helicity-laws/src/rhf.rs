@@ -25,10 +25,11 @@
 //! ## Where the numbers come from, and what they cost
 //!
 //! The grid is 2000 points at `h = 0.01` bohr out to 20 bohr, trapezoid throughout. Coarser than
-//! [`crate::scf`]'s grid, and enough: beryllium's `2s` still carries 10⁻⁵ of its norm at 20 a₀, and truncating
-//! at 12 a₀ moved the total energy by 6×10⁻⁴. Doubling the grid moves helium by a few times 10⁻⁵ and beryllium
-//! by 2×10⁻⁴, so what is left in beryllium's 5×10⁻⁵ is the basis rather than the quadrature — which is why the
-//! basis, not the grid step, is what a caller should lengthen.
+//! [`crate::scf`]'s grid, and enough: at the same step, pulling the outer edge in to 12 a₀ moves helium and Li⁺ by
+//! less than 10⁻⁹ and beryllium by 2×10⁻⁷, and the only system that notices is H⁻ at 2.5×10⁻⁵ — which is the same
+//! story its −0.4875 already tells. Doubling the grid the other way, 2000 to 4000 points, moves helium by 2.7×10⁻⁵
+//! and beryllium by 1.7×10⁻⁴, so the 5×10⁻⁵ (relative) left in beryllium is the basis rather than the quadrature.
+//! The basis, not the grid step, is what a caller should lengthen.
 //!
 //! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
 //! must err in. The asymmetric kinetic element this file first carried did not: it put helium 4×10⁻⁴ below the
@@ -56,10 +57,10 @@ use helicity_units::constants::ELEMENTARY_CHARGE;
 use crate::hydrogen::hartree_joule;
 
 /// Grid intervals across [`R_MAX`].
-pub const POINTS: usize = 1200;
+pub const POINTS: usize = 2000;
 
 /// Outer edge of the grid, bohr radii. Set by the *diffuse* end of the basis, not the tight end.
-pub const R_MAX: f64 = 12.0;
+pub const R_MAX: f64 = 20.0;
 
 /// Grid step, bohr radii.
 pub const H: f64 = R_MAX / POINTS as f64;
