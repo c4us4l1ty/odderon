@@ -278,7 +278,6 @@ fn poisson(fg: &[f64], out: &mut [f64]) {
 /// Basis functions on the grid, so the self-consistent loop never re-evaluates an exponential.
 struct Table {
     phi: [Grid; MAX_FUNCTIONS],
-    size: usize,
 }
 
 impl Table {
@@ -289,10 +288,7 @@ impl Table {
                 phi[k][i] = value(*func, i as f64 * H);
             }
         }
-        Self {
-            phi,
-            size: basis.len(),
-        }
+        Self { phi }
     }
 }
 
