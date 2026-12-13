@@ -193,9 +193,19 @@ radiative and finite-proton-size terms it omits, so the row gates at 2×10⁻⁴
 The constants all of this needed are now in `helicity-units`: m_p, μ₀, μ_B, μ_N, μ_e and μ_p, CODATA 2022, each with
 its uncertainty and revision — measured, not derived, so no literals sneaked in (F11).
 
+**B2.2 — the sampling half.** `rng.rs` is SplitMix64 with no clock and no entropy source, so every statistical
+claim here is reproducible from its seed on any target — the property the determinism gate needs. `planck.rs` puts
+the blackbody shape x³/(eˣ−1) on a 1000-step grid, holds the grid's total to π⁴/15 at 10⁻⁸, solves the mode by
+bisection (x = 2.821 439 372…, the number behind 160.23 GHz) and inverts the cumulative distribution to draw.
+`ensemble.rs` turns draws into a histogram and a KL divergence, with the gate set against the known floor for K
+bins and N draws — (K−1)/2N — because a statistical gate set below its own noise fails correct code, and one with
+no failing case is decoration. For 48 bins and 10⁵ draws the floor is 2.35×10⁻⁴ and the gate is three times it,
+and the tests show both directions: the sampler is inside the gate, and a uniform histogram, scored on the same
+gate, is rejected. The CMB peak row lands with it: 160.2289 GHz against the published 160.23.
+
 Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's ladder and not B2's substrate), the
-Planck spectrum as a *distribution* comparison instead of one number, the density operator and seeded sampler, the
-Bell test with sampled counts and its statistical gate, and the two-slit fringe.
+density operator and decoherence, the Bell test with sampled counts and its statistical gate, and the two-slit
+fringe.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

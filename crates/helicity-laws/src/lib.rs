@@ -8,13 +8,20 @@
 //! 21 cm line out of measured magnetic moments and the wavefunction at the origin, and states its known gap to
 //! the measurement instead of absorbing it.
 //!
-//! The ensemble substrate — density operators, seeded sampling, the statistical gates of B2's later half — lands
-//! here too, in its own files: a new phenomenon is a new file in this crate, never a new crate.
+//! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
+//! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
+//! solved and its integral held to `π⁴/15`, and [`ensemble`] is the histogram and KL machinery that turns draws
+//! into a gate that can fail. A new phenomenon is a new file in this crate, never a new crate.
 
 #![no_std]
 
+pub mod ensemble;
 pub mod hydrogen;
 pub mod hyperfine;
+pub mod planck;
+pub mod rng;
 
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
+pub use planck::{peak_frequency_hz, peak_x, Cdf};
+pub use rng::Rng;

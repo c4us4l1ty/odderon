@@ -10,7 +10,8 @@
 //!   56 parts per million — with the three corrections it omits (recoil, radiative, finite proton size) named in
 //!   the note, because that is the scale the gate sits at.
 //! * **The CMB energy density** is the Stefan–Boltzmann law applied to the measured temperature, in a unit
-//!   (eV cm⁻³) the cosmology literature quotes.
+//!   (eV cm⁻³) the cosmology literature quotes, and **the CMB peak** is the mode of the Planck shape solved by
+//!   bisection — `x = 2.8214`, not a number typed in — evaluated at the same temperature.
 //!
 //! Not here yet, and named rather than skipped: the sodium D lines (they need a multi-electron solve, which is
 //! B3's ladder, not B2's substrate), a Bell test with sampled counts, and the two-slit fringe spacing.
@@ -37,6 +38,11 @@ pub fn hydrogen_21cm_hz() -> f64 {
     hyperfine::hydrogen_21cm_hz()
 }
 
+/// The frequency at which the CMB's Planck spectrum peaks, Hz.
+pub fn cmb_peak_hz() -> f64 {
+    helicity_laws::planck::peak_frequency_hz(2.725_48)
+}
+
 /// The CMB energy density in eV cm⁻³, from the measured temperature and our own Stefan–Boltzmann constant.
 ///
 /// `ρ = 4σT⁴/c`, with `T = 2.725 48 K` (Fixsen 2009, the COBE/FIRAS value). The published number is the same
@@ -51,7 +57,7 @@ pub fn cmb_energy_density_ev_per_cm3() -> f64 {
 }
 
 /// The B2 rows.
-pub const ROWS: [Row; 4] = [
+pub const ROWS: [Row; 5] = [
     Row {
         id: "lyman-alpha",
         quantity: "Lyman-α wavelength, vacuum",
@@ -95,6 +101,17 @@ pub const ROWS: [Row; 4] = [
         dataset: "fixsen-2009",
         revision: "2009",
         note: "4σT⁴/c at T = 2.725 48 K, with σ_SB as derived in B0",
+    },
+    Row {
+        id: "cmb-peak",
+        quantity: "CMB spectral peak, Hz",
+        measure: cmb_peak_hz,
+        published: 1.602_3e11,
+        sigma: 1e7,
+        gate: Gate::Relative(1e-4),
+        dataset: "planck-2018",
+        revision: "2018",
+        note: "the solved mode of x³/(eˣ−1), x = 2.8214, at T_CMB; the row tests the solve, not the temperature",
     },
 ];
 
