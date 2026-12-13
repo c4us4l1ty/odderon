@@ -271,11 +271,18 @@ and the virial residual `|E + T|/|E|`, which is zero for the exact HF solution a
 completeness directly rather than by assertion.
 
 Outstanding, and it is the honest ceiling of this rung: these are `l = 0` functions. Neon's ground state is
-1s²2s²2p⁶ and caesium's needs `l ≤ 3`, so their ionisation energies — 21.565 and 3.894 eV, the two numbers that
-motivated B3.2 — are **not** reachable here, whatever the exponents. What is missing is the angular `R^k` coupling
-between shells, which is B3.3's work; the SCF loop, the basis machinery and the fidelity table are what it inherits.
-Caesium additionally needs the spin–orbit and core-valence treatment that a four-component or pseudopotential
-calculation supplies, and that is a separate decision, not a longer exponent list.
+1s²2s²2p⁶ and caesium's needs `l ≤ 3`, so neither is reachable here, whatever the exponents. What is missing is the
+angular `R^k` coupling between shells, which is B3.3's work; the SCF loop, the basis machinery and the fidelity
+table are what it inherits. Caesium additionally needs the spin–orbit and core-valence treatment that a
+four-component or pseudopotential calculation supplies, and that is a separate decision, not a longer exponent list.
+
+The target for neon is worth writing down correctly here, because the obvious one is wrong. 21.565 eV is the
+*measured* first ionisation energy of neon, and no single-determinant Hartree–Fock calculation reaches it: the HF
+limit is −128.547098 Ha with ε(2s) = −1.930391 and ε(2p) = −0.850410 (Bunge, Barrientos & Bunge 1993), so
+Koopmans' theorem gives 23.140 eV and the 1.58 eV below that is correlation — the same gap this block already
+measures for helium, an order of magnitude larger. B3.3's gates are therefore the HF total energy and the HF
+orbital energies; the distance to 21.565 eV is a row that prices what a single determinant costs, not a gate it
+can pass.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
