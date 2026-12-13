@@ -224,12 +224,22 @@ structure and the Lamb shift — the 10⁻⁵ the current rows carry as a named 
 **B3.1 — two-electron atoms, self-consistent.** `scf.rs` solves the radial Hartree–Fock equation for one doubly
 occupied orbital: the Fock exchange cancels exactly half the direct term, so the potential is the full Hartree
 potential of the orbital and the whole method is that one equation iterated to convergence. Helium comes out at
-−2.86210 Ha against the analytic HF limit −2.86168 (1.5×10⁻⁴, the declared O(h²) quadrature — the discretized
-functional is not variational even though the exact one is), and Li⁺ at −7.23838 against −7.23642 with the same code
-at Z = 3.
+−2.861704 Ha against the analytic HF limit −2.86168 (8×10⁻⁶ relative, gated at 10⁻⁴), and Li⁺ at −7.23652 against
+−7.23642 with the same code at Z = 3 (1.5×10⁻⁵).
+
+This block took three attempts to get right in a way worth recording, because the first two failed in the same
+place. The outward integration of a radial equation is a mixture of a decaying branch and a diverging one, and
+bisecting the energy drives the diverging amplitude through zero; the *sign has to be read somewhere*, and the first
+version read it at `2κr = 12`, where it stopped integrating. That is not a boundary condition, it is an infinite
+wall at an arbitrary radius, and it displaced the hydrogen atom's exact −0.5 Ha by 2.6×10⁻³ — an order of magnitude
+more than the error it was supposed to trade against. The version that shipped read the sign at the wall and got
+helium 2.5×10⁻⁴ high, and its gate had quietly been widened to 5×10⁻⁴ to admit that number, which is what a gate
+looks like when it has stopped measuring anything. The condition is now read at the outer edge of the grid, the
+integration is sub-stepped four times per cell, and `the_hydrogen_atom_is_exact` — V_H off, −Z²/2 out — is the test
+that makes a wall fail loudly instead of quietly.
 
 What it cannot do is stated as a number, not an apology: one determinant gives helium 24.98 eV of ionisation against
-24.587 measured, and the 0.39 eV is the correlation energy — −0.0416 Ha against a published −0.04204. Both rows are
+24.587 measured, and the 0.39 eV is the correlation energy — −0.04202 Ha against a published −0.04204. Both rows are
 in the table, the correlation row *measuring* the gap rather than naming it and moving on.
 
 **B3.2 — several radial functions, and the coupling between them.** `rhf.rs` is a closed-shell Roothaan–Hartree–Fock
