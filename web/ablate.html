@@ -179,6 +179,16 @@ window.__ablate = {
   // The copy text itself, so a gate can read what the button would put on the clipboard rather than
   // trusting that the button exists.
   text: () => reportText(),
+  // EVERY VARIANT'S SOURCE, so a gate can COMPILE it rather than trusting that its anchor existed. An
+  // ablation that applies textually and then fails to build is the same class of failure as one that
+  // applies and does nothing: the row reports a driver error instead of a cost, and nobody sees it until a
+  // phone has spent ten minutes getting there.
+  variants: () => VARIANTS.map((v) => v.id),
+  sourceFor: (id) => {
+    const v = VARIANTS.find((x) => x.id === id);
+    if (!v) return null;
+    return v.floorBlit ? makeBlitSource() : v.floorTex ? floorTexSource(SRC.frag) : v.apply(normaliseTaps(SRC.frag));
+  },
 };
 $('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars' +
   (SRC.frag.length === SRC.raw.length ? '' : ', ' + (SRC.frag.length - SRC.raw.length) + ' from the room-box generator)');
@@ -268,6 +278,22 @@ const VARIANTS = [
     // row drifted the first time.
     id: 'no_haze', label: '− room aerial perspective',
     apply: (s) => sub(s, 'float hazeIn = 1.0 - exp(-t * 0.030);', 'float hazeIn = 0.0;', 'aerial perspective'),
+  },
+  // THE ABLATIONS ABOVE ALL MEASURED NOTHING, and that is not a failure of the ablations: it says the
+  // terms they remove are not what this shader spends its time on. Two rows bisect it instead of nibbling
+  // at it. `material_only` returns the painted albedo before a single light is evaluated, so it separates
+  // the intersection + material stage from the lighting stage in one number; `no_props` empties the
+  // 32-box prop loop in the intersection, which is the largest per-pixel loop in the shader.
+  {
+    id: 'material_only', label: 'MATERIAL ONLY · returns albedo before any light',
+    apply: (s) => sub(s, '  vec3 diffuseLight = (uRadiosity > 0.5)',
+      '  outColor = vec4(albedo, 1.0); return;\n  vec3 diffuseLight = (uRadiosity > 0.5)', 'lighting stage'),
+  },
+  {
+    id: 'no_props', label: '− prop intersection loop (up to 32 boxes)',
+    apply: (s) => sub(s,
+      '    vec3 propNormal = vec3(0.0, 1.0, 0.0);\n    for (int k = 0; k < 32; k++) {',
+      '    vec3 propNormal = vec3(0.0, 1.0, 0.0);\n    for (int k = 0; k < 0; k++) {', 'prop loop'),
   },
   {
     id: 'no_sphere', label: '− body sphere test',
@@ -613,8 +639,13 @@ const ROUNDS = (() => {
 // is not the schedule that fits in a minute on a phone.
 const ROWS_MODE = new URLSearchParams(location.search).get('rows');
 const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
-const FEATURE_IDS = ['baseline', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze', 'no_sphere',
-                     'no_tonemap', 'no_sky_glow'];
+// THE FLOOR ROWS ARE NOT DECORATION HERE EITHER. The 2026-12-13 feature run came back "incomplete" with
+// seven perfectly good rows in it, because `summarise()` needs a baseline AND a floor to anchor the report
+// (`if (!base || !floor) return 'incomplete'`) and this list had only the former. The floor is the cheapest
+// shader on the page; it costs nothing to carry and it is the row every delta is expressed against. Same for
+// `floor_tex`, which is what the R2 verdict quotes.
+const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze',
+                     'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'material_only'];
 const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
 const QUICK = !!scheduleIds();
 
@@ -796,6 +827,13 @@ async function run() {
 
   // Interleaved rounds. Every live variant contributes one sample per round, and the round order is
   // REVERSED on odd rounds so no variant systematically sits at the start or the end of a clock ramp.
+  // THE ROW THAT GOES FIRST IS BURNED, NOT KEPT. Priming (below, in `measureRound`) did not fix the 2026-12-13
+  // spread: with `?rows=features&sample=250` the baseline still read 106 % and the control 77 % while the
+  // seven rows between them read 2-3 %, and every row had settled after four prime draws. So the stall is
+  // not in the first thirty milliseconds of a row; it is in the first QUARTER SECOND after the inter-round
+  // pause, and no amount of warming inside the row finds it. The cheap, honest fix is to measure that row
+  // twice and keep the second sample: the boundary is then paid by a sample nobody reports.
+  const burnin = [];
   for (let round = 0; round < ROUNDS; round++) {
     const order = round % 2 === 0 ? live : live.slice().reverse();
     for (const j of order) {
@@ -804,7 +842,12 @@ async function run() {
       // `blit` and `blitfb` were the same mode string until 2026-11-24, which is why the "blit" row
       // and the "texture read" row read within noise of each other: they were the same code path.
       const mode = j.v.blit ? 'blitfb' : j.v.floorBlit ? 'blit' : 'tex';
-      const r = measureRound(j.prog, j.locs, (l) => drawOnce(l, j.size.w, j.size.h, mode));
+      let r = measureRound(j.prog, j.locs, (l) => drawOnce(l, j.size.w, j.size.h, mode));
+      if (j === order[0]) {
+        // Kept only as a diagnostic: how much slower the boundary row was than the same row a moment later.
+        burnin.push({ id: j.v.id, burnMs: r.ms });
+        r = measureRound(j.prog, j.locs, (l) => drawOnce(l, j.size.w, j.size.h, mode));
+      }
       j.samples.push(r.ms);
       j.frames = j.frames ?? r.frames;
       j.primes = j.primes ?? [];
@@ -847,7 +890,7 @@ async function run() {
   });
 
   render(rows);
-  const summary = summarise(rows, compileMs) + clauseNote(rows);
+  const summary = summarise(rows, compileMs) + burninNote(rows, burnin) + clauseNote(rows);
   $('out').textContent = summary;
   // KEEP THE RUN, not just its rendering. A screenshot of this table cannot be pasted into a database, and
   // "select all, copy" on a page whose numbers live in a <table> plus a <div> gets the CSS and the note
@@ -858,6 +901,7 @@ async function run() {
   LAST = {
     rows, summary, compileMs, when: new Date().toISOString(), ua: navigator.userAgent,
     clauseMpx: clause.pixels / 1e6, rounds: ROUNDS, sample: SAMPLE_TARGET_MS, quick: QUICK,
+    burnin: burnin.slice(),
     schedule: rows.length,
   };
   $('copy').disabled = false;
@@ -884,6 +928,13 @@ function reportText() {
   lines.push('viewport\t' + innerWidth + 'x' + innerHeight + ' css, dpr ' + (devicePixelRatio || 1).toFixed(2));
   lines.push('clause\t' + (LAST.clauseMpx ?? 0).toFixed(3) + ' Mpx (read from web/index.html), ' +
     LAST.rounds + ' rounds, sample target ' + LAST.sample + ' ms' + (LAST.quick ? ', quick rows' : ''));
+  if (LAST.burnin && LAST.burnin.length) {
+    const b = LAST.burnin;
+    const med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
+    const byId = {};
+    for (const x of b) (byId[x.id] = byId[x.id] || []).push(x.burnMs);
+    lines.push('burn-in\t' + Object.keys(byId).map((id) => id + ' ' + med(byId[id]).toFixed(2) + ' ms').join(', '));
+  }
   lines.push('');
   lines.push(['variant', 'px', 'ms (median)', 'spread', 'ns/px', 'prime draws'].join('\t'));
   for (const r of LAST.rows) {
@@ -956,6 +1007,36 @@ function render(rows) {
 // window made that impossible to ignore: the table said 8.00 ms at "native" 1.86 Mpx, while `web/index.html`
 // on that same window would have allocated 1.068 Mpx and upscaled. Both numbers are true and only one of
 // them is the frame the player sees. This says which, in the units the clause is written in.
+// WHAT THE BOUNDARY COST, now that it is measured and thrown away. If the discarded samples are much slower
+// than the kept ones, the schedule has a real positional stall and the discard is what makes the table
+// honest; if they are not, the stall is gone and the line says so rather than implying a fix that did
+// nothing. Either way it is a number in the report, not a belief about the browser.
+function burninNote(rows, burnin) {
+  if (!burnin || burnin.length < 2) return '';
+  const byId = new Map();
+  for (const b of burnin) { const a = byId.get(b.id) || []; a.push(b.burnMs); byId.set(b.id, a); }
+  const med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
+  let worst = null;
+  for (const [id, arr] of byId) {
+    const row = rows.find((r) => r.id === id && r.ok);
+    if (!row) continue;
+    const ratio = med(arr) / row.amortised;
+    if (!worst || ratio > worst.ratio) worst = { id, ratio, burn: med(arr), kept: row.amortised, n: arr.length };
+  }
+  if (!worst) return '';
+  const lines = [''];
+  lines.push('BURN-IN. The first row of each round is measured, discarded, then measured again.');
+  lines.push('  worst case: ' + worst.id + ' read ' + worst.burn.toFixed(2) + ' ms at the boundary against ' +
+    worst.kept.toFixed(2) + ' ms as reported (' + ((worst.ratio - 1) * 100).toFixed(0) + ' % slower, ' +
+    worst.n + ' rounds).');
+  lines.push(worst.ratio > 1.15
+    ? '  The discard is doing real work: that is the stall that produced 92 % and 122 % spreads on the two ' +
+      'rows that can sit at a round boundary.'
+    : '  The boundary is not worth anything on this run -- which means the stall that produced those spreads ' +
+      'is gone or never happens here.');
+  return lines.join('\n');
+}
+
 function clauseNote(rows) {
   const r = rows.find((x) => x.id === 'clause' && x.ok);
   const native = rows.find((x) => x.id === 'r100' && x.ok) || rows.find((x) => x.id === 'baseline' && x.ok);
@@ -979,7 +1060,14 @@ function clauseNote(rows) {
 function summarise(rows, compileMs, minFrames, tickOverride) {
   const g = (id) => rows.find((r) => r.id === id && r.ok);
   const base = g('baseline'), floor = g('floor'), ctl = g('control');
-  if (!base || !floor) return 'incomplete';
+  if (!base || !floor) {
+    // SAY WHICH ROW IS MISSING. "incomplete" on its own is what a features-only schedule printed after a
+    // quarter of an hour of a phone's time, and it cost a whole run to discover that the answer was a
+    // missing anchor row rather than anything about the shader.
+    return 'incomplete: this schedule has no ' + (!base ? 'baseline' : 'floor') +
+      ' row, and the report anchors every other number against both. Add it to the schedule (see ROWS in ' +
+      'the page) and run again.';
+  }
   const lines = [];
 
   // Compilation time is evidence about the device, not decoration. A phone that needs a minute to build
@@ -1022,6 +1110,7 @@ function summarise(rows, compileMs, minFrames, tickOverride) {
     if (primed.length) {
       const worst = primed.reduce((a2, b2) => ((b2.primes || 0) > (a2.primes || 0) ? b2 : a2), primed[0]);
       const many = primed.filter((r) => r.primes > 4);
+      // (the burn-in line is added after the error bar, where it belongs: it is about the schedule)
       const line = 'STATIONARITY: most untimed draws any row needed before it stopped changing speed: ' +
         (worst.primes || 0) + ' (' + worst.label + ')';
       lines.push(line);

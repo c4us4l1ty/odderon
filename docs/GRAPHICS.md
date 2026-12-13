@@ -693,6 +693,35 @@ row needed travels in the table and in the copied text. A row that needed eight 
 summary says so above the error bar. The rule (`stationary()`) is pure, so `tools/check-ablation.mjs` tests
 it against doubling, halving, sub-tick and first-draw cases rather than hoping a phone reproduces the stall.
 
+**The feature-delta run: the shader is not shading-bound.** `?rows=features&sample=250` on the same device,
+which is ~32 µs of timer resolution per row instead of 125:
+
+| row | ms | Δ vs baseline | spread |
+|---|---|---|---|
+| full shader | 7.79 | — | 106 % |
+| − solar-disc shadow (8 taps) | 7.84 | +0.05 | 2 % |
+| shadow 8 → 4 taps | 7.83 | +0.04 | 2 % |
+| − contact occlusion (8 boxes) | 7.87 | +0.08 | 3 % |
+| − room aerial perspective | 7.77 | −0.02 | 2 % |
+| − body sphere test | 8.03 | +0.24 | 2 % |
+| − tonemap + gamma | 7.90 | +0.11 | 2 % |
+| − sky sun glow | 7.76 | −0.03 | 3 % |
+
+Nine-of-nine rows agree within ±0.24 ms, and the spreads say that agreement is real, not a quantum. So on
+this device **no shading term in the shader is more than ~3 % of it**, including the tonemap — removing a
+`pow` on three channels across 1.86 Mpx is invisible. That is a different claim from the previous run's "not
+measurable": at 32 µs resolution these are resolved and they are small. The cost is in the INTERSECTION and
+MATERIAL stages, which is where the next two rows point: `material_only` (returns the painted albedo before
+any light is evaluated) and `no_props` (the 32-box per-pixel prop loop in the intersection).
+
+**Two more instrument faults, both from that run.** It printed `incomplete` after finishing nine rows,
+because the features schedule had no `floor` row and `summarise()` anchors every number against baseline
+*and* floor — the schedule now carries both floors, and an incomplete report says which row it is missing.
+And the 92 %/122 % spreads survived priming (baseline 106 %, control 77 % again), so the positional stall is
+not in the first 30 ms of a row but in the first quarter second after the inter-round pause: the first row
+of each round is now **measured twice and the first sample discarded**, with the discarded number printed as
+BURN-IN so the report says whether that discard was doing anything or was theatre.
+
 A fifth finding belongs to the *instrument* rather than to the image, and it cost a whole phone run on
 2026-12-13: `ablate.html` read the **source text** of `FRAG`, which is a template literal containing
 `${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}` — the boxes of the room opposite and the floor below,

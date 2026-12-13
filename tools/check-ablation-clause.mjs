@@ -124,6 +124,35 @@ if (full.page) {
   else fail("the retired ribs row is still scheduled");
 }
 
+// ---- every variant must BUILD, not merely apply its text edit --------------------------------
+//
+// The 2026-12-13 faults were anchors that had drifted (no compile) and a template literal that compiled into
+// a driver error (no build). The anchor half is checked in `check-ablation.mjs`, in Node. This is the other
+// half: the page hands over each variant's source, and the same browser compiles it. A row that cannot
+// build is not a measurement, and it is better to learn that here in twenty seconds than on a phone.
+if (full.page) {
+  const results = await full.page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const out = [];
+    for (const id of window.__ablate.variants()) {
+      const src = window.__ablate.sourceFor(id);
+      const sh = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      const okc = gl.getShaderParameter(sh, gl.COMPILE_STATUS);
+      out.push({ id, ok: okc, log: okc ? '' : (gl.getShaderInfoLog(sh) || '').slice(0, 160), chars: src.length });
+      gl.deleteShader(sh);
+    }
+    return out;
+  });
+  const bad = results.filter((r) => !r.ok);
+  if (!bad.length) ok(`all ${results.length} variants compile (${results.map((r) => r.chars).reduce((a, b) => Math.min(a, b))}-${results.map((r) => r.chars).reduce((a, b) => Math.max(a, b))} chars each)`);
+  else fail(`variants that do not build: ${bad.map((r) => r.id + ': ' + r.log).join(" | ")}`);
+  const ids = results.map((r) => r.id);
+  if (ids.includes("material_only") && ids.includes("no_props")) ok("the two bisection rows are in the build");
+  else fail("the bisection rows are missing from the page");
+}
+
 if (quick.page) {
   const q = await quick.page.evaluate(() => ({ s: window.__ablate.schedule(), r: window.__ablate.rounds(), smp: window.__ablate.sample() }));
   const want = ["baseline", "floor", "floor_tex", "no_contact_ao", "clause"];
@@ -137,9 +166,15 @@ if (quick.page) {
 
 if (features.page) {
   const f = await features.page.evaluate(() => ({ s: window.__ablate.schedule(), smp: window.__ablate.sample() }));
-  const want = ["baseline", "no_shadow", "shadow_4tap", "no_contact_ao", "no_haze", "no_sphere", "no_tonemap", "no_sky_glow"];
-  if (JSON.stringify(f.s) === JSON.stringify(want)) ok(`?rows=features schedules the baseline and the seven ablations`);
+  // In VARIANTS order, which is the order the page schedules them in: the two bisection rows sit with the
+  // ablations they bisect.
+  const want = ["baseline", "floor", "floor_tex", "no_shadow", "shadow_4tap", "no_contact_ao", "no_haze",
+                "material_only", "no_props", "no_sphere", "no_tonemap", "no_sky_glow"];
+  if (JSON.stringify(f.s) === JSON.stringify(want)) ok(`?rows=features schedules the baseline, both floors and the nine ablations`);
   else fail(`?rows=features scheduled ${f.s.join(", ")}`);
+  // THE 2026-12-13 FAULT: a schedule with no floor row printed "incomplete" after a quarter of an hour.
+  if (f.s.includes("baseline") && f.s.includes("floor")) ok("the feature schedule anchors its own report (baseline + floor)");
+  else fail("the feature schedule cannot be summarised: it is missing baseline or floor");
   if (f.smp === 250) ok("?rows=features runs a 250 ms window, which is the point of it");
   else fail(`?rows=features ran a ${f.smp} ms window`);
 }
