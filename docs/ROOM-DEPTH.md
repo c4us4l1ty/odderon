@@ -1,5 +1,9 @@
 # The room, in depth — the plan for making it a place
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 *Opened 2026-12-03, after the user asked for **depth** and pointed at `IMPORTANT-2.md` and the reference
 image. This is a plan, not a claim: nothing here is true until a gate says so.*
 

@@ -1,5 +1,9 @@
 # Art direction — how the summer-noon street is actually built
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 > **Status: doctrine, not measurement.** This file records the *model* for the look — light ratios,
 > value structure, palette, geometry. Any number quoted below as a measurement came from a **previous
 > build that has been abandoned**: it is kept because it encodes hard-won judgement cheaply, but it is

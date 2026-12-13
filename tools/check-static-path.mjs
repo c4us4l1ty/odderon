@@ -132,7 +132,10 @@ const serverFiles = readdirSync(new URL(".", import.meta.url))
   // scanning itself produced a false positive that took a debug cycle to explain.
   .filter(({ src }) => /from\s+["']node:http["']/.test(src) && /\bcreateServer\b/.test(src));
 
-ok("found the servers to check", serverFiles.length >= 3, `only ${serverFiles.length} found`);
+// One server remains. It was three until 2026-12-13: `screenshot.mjs` and `capture-page.mjs` each
+// carried their own, and both died with the room they were built to photograph. The count is asserted
+// at one rather than deleted, so that a second hand-rolled server has to argue with this line.
+ok("found the servers to check", serverFiles.length >= 1, `only ${serverFiles.length} found`);
 
 for (const { f, src } of serverFiles) {
   // Comments are stripped before the code is inspected. The first version of this check scanned the

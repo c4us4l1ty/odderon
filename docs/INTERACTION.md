@@ -1,5 +1,9 @@
 # Helicity — interaction: nothing drawn is inert
 
+> **The renderer this document describes was deleted on 2026-12-13** — the room, its materials, its
+> windows, and the 17,711-line page that carried them. This file is kept as judgement, not as a
+> description of the codebase. What replaces it is [`PHYSICS.md`](PHYSICS.md): one state, many readings.
+
 **Status: binding. This is the ninth law.** It is enforced by a checker that does not exist yet
 (`tools/check-scene.mjs`) and, until that checker exists, by this paragraph and a reviewer — which is
 exactly the arrangement `CLASSES.md` argues against, and is therefore temporary and stated as such.
