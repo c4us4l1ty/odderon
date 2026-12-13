@@ -731,6 +731,39 @@ per pixel — as the only place with 5.5 ms to give back. It also means the two 
 document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
 are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
 
+### The frame in stages, and the instrument that now says so
+
+The 12:22 run answered the question with four early returns, and the answer is not one target but five:
+
+| stage | step | share |
+|---|---|---|
+| shell, aperture, street, ground floor | 0.33 ms | 4 % |
+| furniture loop, outside props | 1.36 ms | 17 % |
+| the sky | 1.53 ms | 19 % |
+| the curtain | 0.03 ms | 0 % |
+| the material ladder | 2.38 ms | 30 % |
+| light and tonemap | 2.34 ms | 29 % |
+
+Two facts fall out that the earlier bucket could not show. **The sky costs 1.53 ms for a window** — the most
+expensive per-pixel block in the frame by a wide margin, and the only one that is a pure function of ray
+direction, which is what makes it cacheable. And the furniture step (1.36 ms) is *not* the prop loop, which
+`no_props` prices at 0.35: the rest is the furniture section's per-id sub-branches and the outside props, and
+that discrepancy is now a labelled fact rather than an argument between two rows.
+
+**The instrument fought the reader on the way there.** Those four rows are a *ladder* — each returns to flat
+colour earlier than the last, so their deltas against the baseline are cumulative by construction — and the
+page's additivity rule, written to catch ablations collapsing onto a shared floor, condemned the one run whose
+numbers were internally consistent: *"5 independent feature removals each claim more than 25 % of the frame …
+323 % of the baseline … Do not quote any of them."* Bracket rows now carry a `bracket` index and a `step`
+name, are excluded from the additivity rule, and the report prints the decomposition above itself. Three
+consequences, all of them about who pays for the work:
+
+- **UX**: a `profile the frame` button runs seven rows instead of twenty and prints the answer.
+- **DX/AX**: nobody — human or agent — does subtraction on a pasted table to find out where the frame goes,
+  and the gate asserts the printed steps sum to the baseline (`tools/check-ablation.mjs`, fixture
+  `ladder2026_12_13`).
+- The five runs it took to learn 0.33 / 1.36 / 1.53 / 0.03 were five runs of instrument debt, not of shader.
+
 ### 2026-12-13 12:14 — the bucket was not the intersection
 
 The second run of the day added `no_street` and `no_wires` and settled two things.

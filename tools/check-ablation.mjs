@@ -273,6 +273,32 @@ function check(name, cond, detail) {
   }
 }
 
+/**
+ * The ladder, 2026-12-13 12:22, transcribed: five rungs and the remainder.
+ *
+ * This run is why `bracket` exists. Every rung returns to flat colour earlier than the one before it, so the
+ * deltas against the baseline are cumulative BY CONSTRUCTION — and the additivity rule, which exists to catch
+ * ablations collapsing onto a shared floor, fired on it: "5 independent feature removals each claim more than
+ * 25% of the frame ... 323% of the baseline ... Do not quote any of them." Every number on that page was
+ * internally consistent. The rule was not wrong about sums; it was wrong that these were independent removals.
+ */
+function ladder2026_12_13() {
+  const r = (id, ms, frames, spread, extra = {}) => row(id, ms, { frames, spread, w: 1307, h: 817, ...extra });
+  return [
+    r("baseline", 7.97, 90, 0.10),
+    r("control", 7.93, 90, 0.02),
+    r("floor", 0.13, 400, 0.12),
+    r("floor_tex", 0.24, 400, 0.04),
+    r("before_furniture", 0.33, 400, 0.10, { bracket: 1, step: "shell, aperture, street, ground floor" }),
+    r("geometry_only", 1.69, 300, 0.10, { bracket: 2, step: "furniture loop, outside props" }),
+    r("before_curtain", 3.22, 150, 0.19, { bracket: 3, step: "the sky" }),
+    r("intersection_only", 3.25, 150, 0.03, { bracket: 4, step: "the curtain" }),
+    r("material_only", 5.63, 90, 0.02, { bracket: 5, step: "the material ladder" }),
+    r("no_vnoise", 7.12, 90, 0.03),
+    r("no_spec", 7.59, 90, 0.03),
+  ];
+}
+
 const summarise = loadSummarise();
 
 console.log("case 1: a healthy matrix reports a verdict");
@@ -474,7 +500,22 @@ console.log("case 11: a row's own spread participates in the decision, not just 
   const body = html.slice(start, end).replace(/\/\/[^\n]*/g, "");
   // Two independent uses: the per-row bar, and the positional-effect check.
   const uses = (body.match(/spread/g) || []).length;
-  check("summarise() consults spread in real code (not only a comment)", uses >= 3,
+  // THE LADDER MUST BE PRINTED AS A LADDER.
+{
+  const out = summarise(ladder2026_12_13(), 19300, 8, 1);
+  check("a bracket run prints the frame in stages", /THE FRAME IN STAGES/.test(out),
+    out.split("\n").find((l) => /STAGES/.test(l)) ?? "(no ladder)");
+  check("its steps are the DIFFERENCES between rungs, not deltas from the baseline",
+    /the sky\s*\.+\s*\+1\.53 ms/.test(out) && /furniture loop, outside props\s*\.+\s*\+1\.36 ms/.test(out),
+    out.split("\n").filter((l) => /\.\.\.|\+\d/.test(l)).slice(0, 3).join(" | "));
+  check("and the steps plus the remainder add up to the baseline",
+    /baseline\s*\.+\s*7\.97 ms\s+100%/.test(out) && /light and tonemap\s*\.+\s*2\.34 ms/.test(out),
+    out.split("\n").find((l) => /light and tonemap/.test(l)) ?? "(no remainder)");
+  check("a ladder is NOT accused of not adding up: that was the false alarm",
+    !/DO NOT ADD UP/.test(out), "(the additivity rule fired on a cumulative ladder again)");
+}
+
+check("summarise() consults spread in real code (not only a comment)", uses >= 3,
     "executable mentions of `spread`: " + uses);
 
   // Behavioural: a row whose spread swamps its delta must not be a finding.
