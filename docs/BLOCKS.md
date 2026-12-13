@@ -240,11 +240,11 @@ function, because a central difference on a cusped function misplaces about 2 pe
 than every gate the block has.
 
 Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
-both occupied orbitals and exchanges with them. It comes out at −14.57225 Ha against the HF limit −14.57302 (5.3×10⁻⁵
+both occupied orbitals and exchanges with them. It comes out at −14.5722 Ha against the HF limit −14.5730 (5×10⁻⁵
 relative), with the 1s pair at −4.73 Ha as it should be, and doubling the grid moves it by 2×10⁻⁴ — so the residue is
-the basis, not the step. Helium from five functions lands at −2.86152 (5.6×10⁻⁵), so two methods with nothing in
-common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.23566, and
-H⁻ comes out at −0.48745, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
+the basis, not the step. Helium from five functions lands at −2.8615 (6×10⁻⁵), so two methods with nothing in
+common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2357, and
+H⁻ comes out at −0.4875, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
 the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against
 −0.04204 published, beryllium −0.0951 against −0.09433.
 

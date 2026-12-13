@@ -26,13 +26,13 @@
 //!
 //! The grid is 2000 points at `h = 0.01` bohr out to 20 bohr, trapezoid throughout. Coarser than
 //! [`crate::scf`]'s grid, and enough: beryllium's `2s` still carries 10⁻⁵ of its norm at 20 a₀, and truncating
-//! at 12 a₀ moved the total energy by 6×10⁻⁴. Doubling the grid moves helium by 3×10⁻⁵ and beryllium by
-//! 2×10⁻⁴, so what is left in beryllium's 5×10⁻⁵ is the basis rather than the quadrature — which is why the
+//! at 12 a₀ moved the total energy by 6×10⁻⁴. Doubling the grid moves helium by a few times 10⁻⁵ and beryllium
+//! by 2×10⁻⁴, so what is left in beryllium's 5×10⁻⁵ is the basis rather than the quadrature — which is why the
 //! basis, not the grid step, is what a caller should lengthen.
 //!
 //! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
-//! must err in. The earlier asymmetric kinetic element did not: it put helium 4×10⁻⁴ below the limit by
-//! accident, and accident is the one thing a number in this repository is not allowed to be.
+//! must err in. The asymmetric kinetic element this file first carried did not: it put helium 4×10⁻⁴ below the
+//! limit by accident, and accident is the one thing a number in this repository is not allowed to be.
 //!
 //! The kinetic matrix is built from the *analytic* second derivative `φ''` rather than a finite difference.
 //! That is not fussiness: a central difference on a cusped function misplaces of order a per cent of `T` at
