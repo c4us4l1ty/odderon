@@ -309,7 +309,7 @@ mod tests {
         // A checker that cannot fail is a checker that says nothing. Move a published value by ten per cent and
         // the row must report failure.
         let mut row = ROWS[0];
-        row.published = row.published * 1.1;
+        row.published *= 1.1;
         assert!(!passes(&row));
     }
 
