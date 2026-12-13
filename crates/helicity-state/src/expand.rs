@@ -57,8 +57,7 @@ mod tests {
     fn the_expansion_books_exactly_what_it_takes() {
         let mask = Books::ENERGY.union(Books::OPEN);
         let mut ledger = Ledger::EMPTY;
-        ledger.move_energy(1.0, Books::ENERGY)
-            .expect("energy is granted");
+        ledger.move_energy(1.0, Books::ENERGY).expect("granted");
         let observed = stretch(&mut ledger, 1.0, 0.5, 1.0, mask).expect("the loss is booked");
         assert_eq!(observed, 0.5);
         // The book still says one; the correction says minus a half; the photon has a half.
@@ -72,8 +71,7 @@ mod tests {
     #[test]
     fn a_ledger_without_the_open_book_refuses_to_stretch() {
         let mut ledger = Ledger::EMPTY;
-        ledger.move_energy(1.0, Books::ENERGY)
-            .expect("energy is granted");
+        ledger.move_energy(1.0, Books::ENERGY).expect("granted");
         let refusal = stretch(&mut ledger, 1.0, 0.5, 1.0, Books::ENERGY);
         assert_eq!(refusal, Err(Refusal::NotInMask(Books::OPEN)));
         // And nothing moved: a refused booking is not a partial one.
