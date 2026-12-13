@@ -23,6 +23,7 @@
 #![no_std]
 
 pub mod battery;
+pub mod measures;
 
 use battery::Row;
 use core::fmt;
@@ -61,7 +62,15 @@ pub fn evaluate(row: &Row) -> Eval {
     } else {
         0.0
     };
-    Eval { id: row.id, computed, published: row.published, rel, gate: row.gate_rel, over_sigma, passed }
+    Eval {
+        id: row.id,
+        computed,
+        published: row.published,
+        rel,
+        gate: row.gate_rel,
+        over_sigma,
+        passed,
+    }
 }
 
 /// Aggregate counts for the report's footer, including the T3 budget line that `docs/BLOCKS.md` F10 requires.

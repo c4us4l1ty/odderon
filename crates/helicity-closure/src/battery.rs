@@ -80,7 +80,7 @@ pub static ROWS: &[Row] = &[
     Row {
         id: "c1",
         quantity: "first-radiation",
-        published: 3.741_771_852_192_758_0e-16,
+        published: 3.741_771_852_192_758e-16,
         unit: "W m^2",
         sigma_published_rel: 0.0,
         gate_rel: GATE_EXACT_DERIVED,
@@ -179,7 +179,7 @@ pub static ROWS: &[Row] = &[
     Row {
         id: "hartree-J",
         quantity: "hartree",
-        published: 4.359_744_722_206_0e-18,
+        published: 4.359_744_722_206e-18,
         unit: "J",
         sigma_published_rel: UR_TIGHT,
         gate_rel: GATE_MEASURED,
@@ -207,7 +207,7 @@ pub static ROWS: &[Row] = &[
     Row {
         id: "hcRinf-J",
         quantity: "rydberg-energy",
-        published: 2.179_872_361_103_0e-18,
+        published: 2.179_872_361_103e-18,
         unit: "J",
         sigma_published_rel: UR_TIGHT,
         gate_rel: GATE_MEASURED,
@@ -235,7 +235,7 @@ pub static ROWS: &[Row] = &[
     Row {
         id: "cRinf",
         quantity: "rydberg-frequency",
-        published: 3.289_841_960_250_0e15,
+        published: 3.289_841_960_25e15,
         unit: "Hz",
         sigma_published_rel: 1.1e-11,
         gate_rel: GATE_MEASURED,
@@ -310,7 +310,6 @@ mod tests {
 
     use super::*;
     use std::collections::BTreeSet;
-    use std::string::String;
     use std::vec::Vec;
 
     #[test]
@@ -364,8 +363,5 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), n, "two rows claim the same quantity");
-        let mut s = String::new();
-        let _ = s.push('x');
-        assert_eq!(s, "x");
     }
 }

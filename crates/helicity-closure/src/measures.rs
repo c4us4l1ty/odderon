@@ -1,12 +1,13 @@
 //! The measurements: quantities computed from constants, by identity, with their dimensions checked.
 //!
 //! Every function here is a *derivation*, not a lookup. That is the difference between this file and a table:
-//! `stefan_boltzmann()` does not return `5.670374419e-8`, it returns `π²k⁴/(60ħ³c²)` and the battery compares
-//! the result to the published digit string. If tomorrow's revision changes ħ, this number moves and the
-//! battery says so — a stored constant would not.
+//! [`stefan_boltzmann`] does not return `5.670374419e-8`, it returns `π²k⁴/(60ħ³c²)` and the battery compares
+//! the result to the published digit string. If tomorrow's revision changes `ħ`, this number moves and the
+//! battery says so — a stored copy would not.
 //!
-//! Dimensions are asserted with [`helicity_units::Q::expect`], so a formula whose algebra slips (a misplaced
-//! divide) panics at the row that uses it instead of quietly producing a number in the wrong units.
+//! Dimensions are asserted with [`Q::expect`] at the point where a function hands its value to the world, so a
+//! formula whose algebra slips (a misplaced divide) panics at the row that uses it instead of quietly
+//! producing a number in the wrong units.
 
 use helicity_dmath::fabs;
 use helicity_units::{constants, dim, Measured, Q};
@@ -25,7 +26,7 @@ fn alpha() -> f64 {
 }
 
 // -----------------------------------------------------------------------------------------------
-// Exact-derived: inputs are exact, so these are identities and the gate is near-machine-precision.
+// Exact-derived: inputs are exact, so these are identities and the gate is near machine precision.
 // -----------------------------------------------------------------------------------------------
 
 /// **Stefan–Boltzmann constant**, `π²k⁴/(60ħ³c²)`, in `W m⁻² K⁻⁴`.
@@ -37,49 +38,50 @@ pub fn stefan_boltzmann() -> f64 {
     let k4 = Q::new(constants::K_B, dim::KELVIN).raised(4);
     let h3 = Q::new(h_bar(), dim::JOULE_SECOND).raised(3);
     let c2 = Q::new(constants::C, dim::METRE_PER_SECOND).raised(2);
-    let sigma = k4
-        .div(h3)
-        .div(c2)
-        .scale(PI * PI / 60.0)
-        .expect(dim::W_PER_M2_K4, "stefan-boltzmann");
-    sigma.value()
+    let ratio = k4 / h3 / c2;
+    (ratio * (PI * PI / 60.0))
+        .expect(dim::W_PER_M2_K4, "stefan-boltzmann")
+        .value()
 }
 
 /// **First radiation constant**, `2πhc²`, in `W m²`.
 pub fn first_radiation_constant() -> f64 {
     let hc2 = Q::new(constants::H, dim::JOULE_SECOND)
-        .mul(Q::new(constants::C, dim::METRE_PER_SECOND).raised(2))
-        .scale(2.0 * PI);
-    hc2.expect(dim::WATT_SQUARE_METRE, "c1").value()
+        * Q::new(constants::C, dim::METRE_PER_SECOND).raised(2);
+    (hc2 * (2.0 * PI))
+        .expect(dim::WATT_SQUARE_METRE, "c1")
+        .value()
 }
 
 /// **Second radiation constant**, `hc/k`, in `m K`.
 pub fn second_radiation_constant() -> f64 {
-    let hc = Q::new(constants::H, dim::JOULE_SECOND).mul(Q::new(constants::C, dim::METRE_PER_SECOND));
-    hc.div(Q::new(constants::K_B, dim::JOULE_PER_KELVIN))
+    let hc = Q::new(constants::H, dim::JOULE_SECOND)
+        * Q::new(constants::C, dim::METRE_PER_SECOND);
+    (hc / Q::new(constants::K_B, dim::JOULE_PER_KELVIN))
         .expect(dim::METRE_KELVIN, "c2")
         .value()
 }
 
 /// **Wien wavelength displacement constant**, `hc/(kx)` where `x` solves `x = 5(1 − e⁻ˣ)`.
 ///
-/// `x` is *solved*, not quoted: bisection on the Wien equation using the kernel's own `exp`, sixty-odd halvings
-/// from a bracket that provably contains the root. This is the row that proves the harness can carry a
-/// transcendental through `helicity-dmath` and still land on NIST's digits.
+/// `x` is *solved*, not quoted: bisection on the Wien equation using the kernel's own `exp`, from a bracket
+/// that provably contains the root. This is the row that proves the harness can carry a transcendental
+/// through `helicity-dmath` and still land on NIST's digits.
 pub fn wien_displacement() -> f64 {
     let x = wien_root();
-    let hc = Q::new(constants::H, dim::JOULE_SECOND).mul(Q::new(constants::C, dim::METRE_PER_SECOND));
-    hc.div(Q::new(constants::K_B, dim::JOULE_PER_KELVIN))
-        .scale(1.0 / x)
+    let hc = Q::new(constants::H, dim::JOULE_SECOND)
+        * Q::new(constants::C, dim::METRE_PER_SECOND);
+    let c2 = hc / Q::new(constants::K_B, dim::JOULE_PER_KELVIN);
+    (c2 * (1.0 / x))
         .expect(dim::METRE_KELVIN, "wien-b")
         .value()
 }
 
 /// The root of `x = 5(1 − e⁻ˣ)`, by bisection on `[4, 6]`.
 ///
-/// `f(x) = 5 − 5e⁻ˣ − x` is positive below the root and negative above it, so the bracket test is a sign
-/// test and the convergence is unconditional. 200 iterations is far past f64 resolution; the loop is cheap
-/// and its termination does not depend on a tolerance guess.
+/// `f(x) = 5 − 5e⁻ˣ − x` is positive below the root and negative above it, so the bracket test is a sign test
+/// and convergence is unconditional. 200 iterations is far past f64 resolution; the loop is cheap and its
+/// termination does not depend on a tolerance guess.
 pub fn wien_root() -> f64 {
     let mut lo = 4.0f64;
     let mut hi = 6.0f64;
@@ -100,36 +102,32 @@ pub fn wien_root() -> f64 {
 
 /// **Faraday constant**, `N_A e`, in `C mol⁻¹`.
 pub fn faraday() -> f64 {
-    Q::new(constants::N_A, dim::PER_MOLE)
-        .mul(Q::new(constants::ELEMENTARY_CHARGE, dim::COULOMB))
-        .expect(dim::COULOMB_PER_MOLE, "faraday")
-        .value()
+    let f = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::ELEMENTARY_CHARGE, dim::COULOMB);
+    f.expect(dim::COULOMB_PER_MOLE, "faraday").value()
 }
 
 /// **Molar gas constant**, `N_A k`, in `J mol⁻¹ K⁻¹`.
 pub fn molar_gas_constant() -> f64 {
-    Q::new(constants::N_A, dim::PER_MOLE)
-        .mul(Q::new(constants::K_B, dim::JOULE_PER_KELVIN))
-        .expect(dim::JOULE_PER_MOLE_KELVIN, "R")
-        .value()
+    let r = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::K_B, dim::JOULE_PER_KELVIN);
+    r.expect(dim::JOULE_PER_MOLE_KELVIN, "R").value()
 }
 
 /// **Molar Planck constant**, `N_A h`, in `J s mol⁻¹`.
 pub fn molar_planck() -> f64 {
-    Q::new(constants::N_A, dim::PER_MOLE)
-        .mul(Q::new(constants::H, dim::JOULE_SECOND))
-        .expect(dim::JOULE_SECOND.mul(dim::PER_MOLE), "N_A h")
-        .value()
+    let n = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::H, dim::JOULE_SECOND);
+    n.expect(dim::JOULE_SECOND.mul(dim::PER_MOLE), "N_A h").value()
 }
 
-/// **Reduced Planck constant**, `h/2π`, in `J s`. The battery compares it to the value CODATA lists, which is
-/// the check that our `h_bar` literal and our arithmetic agree.
+/// **Reduced Planck constant**, `h/2π`, in `J s`.
+///
+/// The battery compares it to the value CODATA lists, which is the check that our literal and our arithmetic
+/// agree — the failure mode being a literal truncated to the digits NIST prints before the ellipsis.
 pub fn reduced_planck() -> f64 {
     h_bar()
 }
 
 // -----------------------------------------------------------------------------------------------
-// Measured-derived: two measured inputs (α and m_e), so the gate is our propagated sigma.
+// Measured-derived: α and m_e in, so the gate is our propagated sigma.
 // -----------------------------------------------------------------------------------------------
 
 /// **Hartree energy**, `α²m_ec²`, in J.
@@ -158,10 +156,8 @@ pub fn rydberg_constant() -> f64 {
 
 /// **Rydberg frequency** `cR∞`, in Hz.
 pub fn rydberg_frequency() -> f64 {
-    Q::new(rydberg_constant(), dim::PER_METRE)
-        .mul(Q::new(constants::C, dim::METRE_PER_SECOND))
-        .expect(dim::HERTZ, "cR_inf")
-        .value()
+    let nu = Q::new(rydberg_constant(), dim::PER_METRE) * Q::new(constants::C, dim::METRE_PER_SECOND);
+    nu.expect(dim::HERTZ, "cR_inf").value()
 }
 
 /// **Bohr radius**, `ħ/(αm_ec)`, in m.
@@ -192,17 +188,15 @@ pub fn thomson_cross_section() -> f64 {
 }
 
 // -----------------------------------------------------------------------------------------------
-// Helpers the battery does not score directly, but which keep the derived rows honest.
+// Helpers the battery does not score directly.
 // -----------------------------------------------------------------------------------------------
 
-/// The relative disagreement of two values. Used by tests the battery cannot express.
+/// The relative disagreement of two values, used by tests the battery cannot express.
 pub fn relative(a: f64, b: f64) -> f64 {
-    let d = a - b;
-    let m = fabs(b);
-    d / m
+    (a - b) / fabs(b)
 }
 
-/// The measured constants this crate consumes, so the report can print what the battery stands on.
+/// The measured constants this crate consumes, so a report can print what the battery stands on.
 pub fn inputs() -> [Measured; 2] {
     [constants::ALPHA_INV, constants::M_E]
 }
@@ -215,8 +209,8 @@ mod tests {
 
     #[test]
     fn the_wien_root_solves_its_own_equation() {
-        // Not a comparison to 4.965114231744276 — that is the battery's job. This is the equation itself:
-        // a root that does not satisfy x = 5(1 - e^-x) is not a root, whatever digit string it resembles.
+        // Not a comparison to 4.965114231744276 — that is the battery's job. This is the equation itself: a
+        // root that does not satisfy x = 5(1 - e^-x) is not a root, whatever digit string it resembles.
         let x = wien_root();
         let residual = 5.0 - 5.0 * helicity_dmath::exp(-x) - x;
         assert!(fabs(residual) < 1e-14, "residual {}", residual);
@@ -233,11 +227,12 @@ mod tests {
         assert!(wien_displacement() > 0.0);
         assert!(faraday() > 0.0);
         assert!(molar_gas_constant() > 0.0);
+        assert!(molar_planck() > 0.0);
     }
 
     #[test]
     fn hartree_is_two_rydbergs() {
-        // An identity that holds regardless of the constants' values: E_h = 2 hcR∞.
+        // An identity that holds regardless of the constants' values: E_h = 2 hcR_inf.
         let e = hartree_joule();
         let r = rydberg_energy();
         assert!(fabs(relative(2.0 * r, e)) < 1e-15);
