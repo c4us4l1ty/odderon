@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/helicity-dmath", "crates/helicity-dmath-wasm", "crates/helicity-astro"]
+members = [
+  "crates/helicity-dmath",
+  "crates/helicity-dmath-wasm",
+  "crates/helicity-astro",
+  "crates/helicity-units",
+  "crates/helicity-closure",
+]
 
 [workspace.package]
 version = "0.1.0"

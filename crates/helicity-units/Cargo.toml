@@ -1,0 +1,9 @@
+[package]
+name = "helicity-units"
+description = "Dimensions, the seven defining SI constants, the measured constants, and the datasets they come from. See docs/IMPLEMENTATION.md §4."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

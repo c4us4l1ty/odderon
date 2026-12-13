@@ -77,18 +77,29 @@ two implementations of one law is the failure `integrate.rs` already warns about
 
 ## 4. The types
 
-### 4.1 Units are checked by the compiler, at no runtime cost
+### 4.1 Units are checked at every operation — but at runtime, not by the compiler
+
+The intended design was `Q<const M: i8, …>` with `Mul` producing `Q<{M1 + M2}, …>`, so a bad conversion would
+not compile. That needs `generic_const_exprs`, which is **not stable on the pinned 1.83 toolchain**, and the
+alternative — a newtype per derived unit with hand-written impls — is O(units²) code for a checker whose whole
+job is to catch a category error that happens once per formula.
+
+Built instead (as shipped in `helicity-units`):
 
 ```rust
-pub struct Q<const M: i8, const L: i8, const T: i8, const I: i8, const N: i8, const TH: i8, const J: i8>(f64);
+pub struct Dim { pub e: [i8; 7] }            // kg, m, s, A, mol, K, cd
+pub struct Q   { v: f64, d: Dim }            // a value that knows its dimension
 
-pub type Joule = Q<1, 2, -2, 0, 0, 0, 0>;
-pub type Kelvin = Q<0, 0, 0, 0, 0, 1, 0>;
-// mul/add with const-exponent arithmetic; a bad conversion fails to compile
+Q::add/sub   -> panic naming both exponent vectors on a mismatch
+Q::mul/div   -> exponents add/subtract; no checking needed, the result is whatever it is
+Q::scale     -> the only sanctioned way to multiply by a bare number
 ```
 
-The consequence that matters: `L☉` cannot be assigned to a temperature, and the error is found before the test
-suite runs.
+One array comparison per addition. A dimension error is caught at the first operation that mixes units, in the
+test that exercises the formula — not at compile time, and that is a real loss. What survives is the part that
+matters most in practice: `expect(dim, "σ_SB")` at a function boundary, so `π²k⁴/(60ħ³c²)` proves it produced
+W m⁻² K⁻⁴ rather than merely producing a number. If the toolchain ever admits const-expression generics, the
+upgrade is contained to two files.
 
 ### 4.2 A law, and what it must declare
 
