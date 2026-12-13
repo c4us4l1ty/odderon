@@ -259,6 +259,7 @@ if (window.__ablateBoot) {
     'web/index.html, clause ' + (clause.pixels / 1e6).toFixed(3) + ' Mpx. Press a button.', 'ready');
 }
 
+
 // ---------------------------------------------------------------------------------------------
 // ablations
 // ---------------------------------------------------------------------------------------------
@@ -797,15 +798,43 @@ function drawOnce(locs, w, h, mode) {
 
 // The quick button is the same schedule with most of the rows removed; the flag is the URL's, and the
 // button just re-enters the run with it set. A slow device can finish six rows when eighteen never end.
+// THESE TWO BUTTONS ARE SELECTORS, AND THEY USED TO LOOK BROKEN. Pressing one rewrites ?rows= and reloads
+// the document -- and in ?rows= mode the page comes back looking IDENTICAL: same panel, same four buttons,
+// same ready banner, no rows, because the schedule still waits for a press of a button whose label says
+// "run full matrix" while it is now wired to six rows. A phone reported exactly that: "now what". So a
+// press carries auto=1 and the chosen schedule starts on arrival, and the run button is relabelled to name
+// the schedule it will actually run.
 $('quick').addEventListener('click', () => {
   location.search = '?rows=quick&sample=' + Math.max(SAMPLE_TARGET_MS, 120) +
-    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '');
+    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '') + '&auto=1';
 });
 
 $('features').addEventListener('click', () => {
   location.search = '?rows=features&sample=' + Math.max(SAMPLE_TARGET_MS, 250) +
-    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '');
+    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '') + '&auto=1';
 });
+
+// ... AND WHEN THAT RELOAD LANDS, IT STARTS. A press that arrives here with auto=1 means the user has
+// already pressed a button: this page IS the answer to that press. Only those two listeners set the flag; a
+// URL typed by hand still waits. Below ROWS_MODE (it is a const -- reading it higher up is a TDZ error that
+// takes the whole module with it, which is exactly how this was found) and above run(), whose body below is
+// a hoisted declaration.
+if (ROWS_MODE) {
+  $('run').textContent = 'run ' + (ROWS_MODE === 'quick' ? 'the quick schedule (5 rows)'
+    : ROWS_MODE === 'features' ? 'the feature schedule (12 rows)' : 'this schedule (' + ROWS_MODE + ')');
+}
+if (new URLSearchParams(location.search).get('auto')) {
+  if (window.__ablateBoot) {
+    window.__ablateBoot('pressed — starting ' + (ROWS_MODE || 'the full matrix') +
+      '. Compiling the variants comes first and takes a while; the rows below fill in as each finishes.', '');
+  }
+  // THE BANNER PAINTS BEFORE THE RUN STARTS, and that is not politeness. run() compiles variants
+  // synchronously, so starting it in the same task freezes the page on the pre-press screen: the button
+  // looks dead, the banner looks dead, and the user presses again. A tick of delay puts the "pressed —
+  // starting" line on the screen first, which is the difference between "nothing happened" and "it is
+  // working". It also lets a gate read that state before the main thread disappears into the compiler.
+  setTimeout(run, 60);
+}
 
 async function run() {
   if (QUICK) { $('quick').textContent = 'this schedule (' + ROWS_MODE + ')'; $('quick').disabled = true; $('features').disabled = true; }
