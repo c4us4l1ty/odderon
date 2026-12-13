@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "non-zero sigma")]
+    #[should_panic(expected = "needs sigma > 0")]
     fn a_measurement_without_an_uncertainty_is_refused() {
         let _ = Measured::new(1.0, 0.0, "invented", "0");
     }
