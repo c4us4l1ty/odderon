@@ -1,0 +1,37 @@
+//! Print the battery table, and fail the build if any row does.
+//!
+//! Run by CI (`ci.yml`, "battery report") so the numbers are in the log of every push, and by hand while
+//! working on a block:
+//!
+//! ```text
+//! cargo run -q -p helicity-closure --example battery-report
+//! ```
+//!
+//! Exit code 1 if any row fails, which is what makes it a gate rather than a newsletter.
+
+use std::string::String;
+
+fn main() {
+    let mut out = String::new();
+    helicity_closure::write_report(&mut out).expect("the report writes to a String");
+
+    // Header prose, so a reader who finds this in a CI log knows what they are looking at.
+    println!("Helicity — physics closure, block B0 (metrology)");
+    println!(
+        "Each row: a published measurement, the dataset and revision it came from, a derivation that\n\
+         recomputes it, and the band it must agree within. d/sigma is the disagreement in units of the\n\
+         published uncertainty; gate is the band actually required (5x our propagated input sigma, for\n\
+         rows that consume measured constants).\n"
+    );
+    print!("{}", out);
+
+    let summary = helicity_closure::summarise();
+    if summary.failed > 0 {
+        eprintln!(
+            "\nbattery FAILED: {} of {} rows outside their gate.",
+            summary.failed, summary.total
+        );
+        std::process::exit(1);
+    }
+    println!("\nbattery passed: {}/{} rows within gate.", summary.passed, summary.total);
+}

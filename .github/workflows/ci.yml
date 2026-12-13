@@ -130,6 +130,12 @@ jobs:
           path: native-hash.txt
           if-no-files-found: ignore
 
+      # The battery: block B0's published measurements, recomputed from constants and compared. This is the
+      # first gate in the project that compares the world's physics to the real world's numbers, and it runs
+      # in the same job as the golden hash because both answer "is the arithmetic what we think it is?".
+      - name: battery report (B0 metrology)
+        run: cargo run -q -p helicity-closure --example battery-report
+
   build-wasm:
     name: build (wasm32)
     runs-on: ubuntu-latest

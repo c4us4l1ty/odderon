@@ -1,0 +1,11 @@
+[package]
+name = "helicity-closure"
+description = "The battery: published measurements the world must reproduce, and the harness that compares. See docs/BLOCKS.md."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+helicity-dmath = { path = "../helicity-dmath" }
+helicity-units = { path = "../helicity-units" }
