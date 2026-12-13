@@ -352,7 +352,14 @@ mod tests {
             let i = (at / H) as usize;
             let want = 1.0 / (i as f64 * H);
             let rel = fabs(v[i] - want) / want;
-            assert!(rel < 1e-4, "r {} v {} want {} rel {:e}", at, v[i], want, rel);
+            assert!(
+                rel < 1e-4,
+                "r {} v {} want {} rel {:e}",
+                at,
+                v[i],
+                want,
+                rel
+            );
         }
     }
 }
