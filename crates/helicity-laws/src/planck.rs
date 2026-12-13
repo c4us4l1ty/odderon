@@ -37,7 +37,11 @@ pub fn peak_x() -> f64 {
     let mut hi = 4.0;
     for _ in 0..80 {
         let m = 0.5 * (lo + hi);
-        if 3.0 * (1.0 - exp(-m)) - m < 0.0 {
+        // f(x) = 3(1 − e⁻ˣ) − x is *decreasing*: f(2) = +0.59, f(3) = −0.15. So f(m) > 0 puts the root above m.
+        // Getting this branch backwards moves `lo` past the root on every step and returns the top of the
+        // bracket — which is how this was found: the CMB peak row came out at exactly 4.0 k T / h and failed its
+        // gate by 41 per cent.
+        if 3.0 * (1.0 - exp(-m)) - m > 0.0 {
             lo = m;
         } else {
             hi = m;
