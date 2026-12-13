@@ -52,7 +52,8 @@
   <div id="boot">starting…</div>
   <button id="run">run full matrix</button>
   <button id="quick" title="six rows: baseline, floors, occlusion, shipped buffer, control">quick run</button>
-  <button id="features" title="baseline, both floors, the twelve ablations, and the control — at a long sample window">feature deltas</button>
+  <button id="profile" title="the frame in stages: baseline, both floors and the ladder — a short run that prints the decomposition">profile the frame</button>
+  <button id="features" title="baseline, both floors, the ablations, and the control — at a long sample window">feature deltas</button>
   <button id="copy" title="copy the whole report as tab-separated text">copy results</button>
   <table id="tbl">
     <thead><tr><th>variant</th><th>px</th><th>ms (median)</th><th>spread</th><th>ns/px</th><th></th></tr></thead>
@@ -65,10 +66,13 @@
     gap between it and <b>baseline</b> is this instrument's error bar, and no delta smaller than it is a
     finding. If that gap is over 10% the page refuses to print a verdict.
     <br><br>
-    <b>Slow device?</b> <code>?rows=quick</code> (or the button) measures six rows instead of eighteen, and
-    <code>?rounds=3&amp;sample=120</code> shortens each. <code>?rows=features</code> measures only the
-    ablations, at a 250 ms window, which is the schedule that can resolve a term worth 1 % of the frame —
-    that is a desktop run, not a phone one. The copied text records which schedule produced it.
+    <b>Where is the frame?</b> <b>profile the frame</b> is the short schedule: seven rows, one press, and the
+    report prints the frame in stages — each rung is the work between two early returns, and the steps add up
+    to the baseline. That question used to cost a twenty-row run and a reader doing subtraction.
+    <b>Slow device?</b> <code>?rows=quick</code> measures six rows instead of twenty, and
+    <code>?rounds=3&amp;sample=120</code> shortens each. <code>?rows=features</code> measures the ablations at a
+    250 ms window, which is the schedule that can resolve a term worth 1 % of the frame — a desktop run, not a
+    phone one. The copied text records which schedule produced it.
     <br><br>
     The copied text carries a <b>prime draws</b> column: how many untimed draws each row needed before the
     device stopped changing speed. Two is a settled device; eight is a stall worth distrusting the delta for.
@@ -118,7 +122,7 @@
   }, 4000);
   // Capture phase, so this sees the click before any handler the module attached -- and says nothing if
   // the module is up, because then the click is real work and the module's own handler does it.
-  for (const id of ['run', 'quick', 'features', 'copy']) {
+  for (const id of ['run', 'quick', 'profile', 'features', 'copy']) {
     const b = document.getElementById(id);
     if (!b) continue;
     b.addEventListener('click', () => {
@@ -391,6 +395,7 @@ const VARIANTS = [
   // bucket. These two rows take the bucket apart, in one run, with two early returns.
   {
     id: 'geometry_only', label: 'GEOMETRY ONLY · flat colour after the intersection, before the sky',
+    bracket: 2, step: 'furniture loop, outside props',
     apply: (s) => sub(s, '  if (id == 0) {',
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  if (id == 0) {', 'sky block'),
   },
@@ -399,6 +404,7 @@ const VARIANTS = [
     // plane and box tests, the furniture loop is 32, and the outside props (bicycle, laundry rail, plants,
     // maple) are another dozen. Four brackets, one run, and the 3.21 is in pieces instead of in a name.
     id: 'before_furniture', label: 'SHELL ONLY · flat colour before the furniture loop',
+    bracket: 1, step: 'shell, aperture, street, ground floor',
     apply: (s) => sub(s, "  // ---- the room's furniture ----------------------------------------------------------------",
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n' +
       "  // ---- the room's furniture ----------------------------------------------------------------",
@@ -406,6 +412,7 @@ const VARIANTS = [
   },
   {
     id: 'before_curtain', label: 'GEOMETRY + SKY · flat colour before the curtain',
+    bracket: 3, step: 'the sky',
     apply: (s) => sub(s, '  // ---- the curtain, as a surface in the opening ----------------------------------------------',
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n' +
       '  // ---- the curtain, as a surface in the opening ----------------------------------------------',
@@ -413,6 +420,7 @@ const VARIANTS = [
   },
   {
     id: 'intersection_only', label: 'EVERYTHING BEFORE THE LADDER · geometry + sky + curtain, flat',
+    bracket: 4, step: 'the curtain',
     apply: (s) => sub(s, '  vec3 albedo = vec3(0.55);',
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  vec3 albedo = vec3(0.55);', 'material ladder'),
   },
@@ -431,6 +439,7 @@ const VARIANTS = [
   },
   {
     id: 'material_only', label: 'MATERIAL ONLY · returns albedo before any light',
+    bracket: 5, step: 'the material ladder',
     apply: (s) => sub(s, '  vec3 diffuseLight = (uRadiosity > 0.5)',
       '  outColor = vec4(albedo, 1.0); return;\n  vec3 diffuseLight = (uRadiosity > 0.5)', 'lighting stage'),
   },
@@ -793,7 +802,14 @@ const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap
                      'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'no_street', 'no_wires',
                      'before_furniture', 'geometry_only', 'before_curtain', 'intersection_only', 'material_only',
                      'no_vnoise', 'no_spec'];
-const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
+// THE PROFILE IS THE SHORT SCHEDULE THAT ANSWERS THE QUESTION EVERYONE ACTUALLY ASKS: where is the frame?
+// Seven rows, one press, and the report prints the ladder. The twenty-row feature schedule answers "what does
+// this feature cost", which is a different question and used to be the only way to get a decomposition at
+// all -- five runs of arithmetic on a pasted table, on 2026-12-13.
+const PROFILE_IDS = ['baseline', 'floor', 'before_furniture', 'geometry_only', 'before_curtain',
+                     'intersection_only', 'material_only'];
+const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS
+  : ROWS_MODE === 'profile' ? PROFILE_IDS : null);
 const QUICK = !!scheduleIds();
 
 /// Yield to the browser so the panel actually repaints.
@@ -860,6 +876,11 @@ $('quick').addEventListener('click', () => {
     (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '') + '&auto=1';
 });
 
+$('profile').addEventListener('click', () => {
+  location.search = '?rows=profile&sample=' + Math.max(SAMPLE_TARGET_MS, 250) +
+    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '') + '&auto=1';
+});
+
 $('features').addEventListener('click', () => {
   location.search = '?rows=features&sample=' + Math.max(SAMPLE_TARGET_MS, 250) +
     (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '') + '&auto=1';
@@ -873,7 +894,8 @@ $('features').addEventListener('click', () => {
 if (ROWS_MODE) {
   const n = scheduleIds().length;   // counted, never written down: the last hard-coded count was already stale
   $('run').textContent = 'run ' + (ROWS_MODE === 'quick' ? 'the quick schedule (' + n + ' rows)'
-    : ROWS_MODE === 'features' ? 'the feature schedule (' + n + ' rows)' : 'this schedule (' + ROWS_MODE + ')');
+    : ROWS_MODE === 'features' ? 'the feature schedule (' + n + ' rows)'
+    : ROWS_MODE === 'profile' ? 'the profile (' + n + ' rows)' : 'this schedule (' + ROWS_MODE + ')');
 }
 if (new URLSearchParams(location.search).get('auto')) {
   if (window.__ablateBoot) {
@@ -889,7 +911,8 @@ if (new URLSearchParams(location.search).get('auto')) {
 }
 
 async function run() {
-  if (QUICK) { $('quick').textContent = 'this schedule (' + ROWS_MODE + ')'; $('quick').disabled = true; $('features').disabled = true; }
+  if (QUICK) { $('quick').textContent = 'this schedule (' + ROWS_MODE + ')'; $('quick').disabled = true;
+    $('features').disabled = true; $('profile').disabled = true; }
   const btn = $('run');
   btn.disabled = true;
   $('body').innerHTML = '';
@@ -1415,8 +1438,16 @@ function summarise(rows, compileMs, minFrames, tickOverride) {
   // Name the deltas that are indistinguishable from the instrument's own noise. This is the paragraph
   // that was missing when five feature deltas of ~1.5 ms were mistaken for findings.
   const baseMs = base.amortised;
-  const ablated = rows.filter((r) => r.ok && !r.resScale && r.id !== 'baseline' && r.id !== 'control' &&
+  const ablatedAll = rows.filter((r) => r.ok && !r.resScale && r.id !== 'baseline' && r.id !== 'control' &&
     !r.id.startsWith('floor'));
+  // A LADDER IS NOT A SET OF INDEPENDENT REMOVALS, and on 2026-12-13 12:22 the page did not know that. Four
+  // bracket rows plus material_only returned earlier and earlier, so their deltas against the baseline are
+  // CUMULATIVE BY CONSTRUCTION -- of course they sum to more than the frame, that is what a ladder is. The
+  // additivity rule below exists to catch ablations that all collapse onto a shared floor, and it fired on
+  // the one run whose numbers were internally consistent, telling the reader to discard all of them. Rows
+  // marked `bracket` are judged as steps between rungs instead, and never against that rule.
+  const bracketed = ablatedAll.filter((r) => r.bracket != null).sort((a, b) => a.bracket - b.bracket);
+  const ablated = ablatedAll.filter((r) => r.bracket == null);
   const noisy = [], real = [];
   // Each delta has to clear THREE bars: the relative error bar, the row's own timer floor, and the row's
   // own min-to-max spread.
@@ -1459,6 +1490,29 @@ function summarise(rows, compileMs, minFrames, tickOverride) {
       ' us can still be real.');
     if (real.length) lines.push('  CLEARS its own bar:        ' + real.join(', '));
     if (noisy.length) lines.push('  UNDER its own bar - NOT a finding: ' + noisy.join(', '));
+    lines.push('');
+  }
+
+  // THE LADDER. This paragraph is the whole reason the bracket rows exist: it hands the reader a
+  // decomposition of the frame instead of a table they have to subtract in their head -- which is what the
+  // agent and the user were doing by hand for five runs on 2026-12-13.
+  if (bracketed.length >= 2) {
+    lines.push('THE FRAME IN STAGES. This is a LADDER, not a set of independent removals: each rung returns');
+    lines.push('to flat colour earlier than the rung before it, so its total INCLUDES the rungs above. The');
+    lines.push('step is what that section adds. The steps plus the remainder sum to the baseline.');
+    lines.push('');
+    let prev = 0;
+    for (const r of bracketed) {
+      const step = r.amortised - prev;
+      prev = r.amortised;
+      lines.push('  ' + String(r.step || r.id).padEnd(38, '.') + ' ' +
+        (step >= 0 ? '+' : '') + step.toFixed(2) + ' ms  ' +
+        ((step / baseMs) * 100).toFixed(0).padStart(3) + '%');
+    }
+    const rest = baseMs - prev;
+    lines.push('  ' + 'light and tonemap'.padEnd(38, '.') + '  ' + rest.toFixed(2) + ' ms  ' +
+      ((rest / baseMs) * 100).toFixed(0).padStart(3) + '%');
+    lines.push('  ' + 'baseline'.padEnd(38, '.') + '  ' + baseMs.toFixed(2) + ' ms  100%');
     lines.push('');
   }
 

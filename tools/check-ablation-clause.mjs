@@ -76,16 +76,17 @@ async function open(query) {
   return { page, errors };
 }
 
-let full, quick, features;
+let full, quick, features, profile;
 try {
   full = await open("");
   quick = await open("?rows=quick&rounds=3&sample=120");
   features = await open("?rows=features&sample=250");
+  profile = await open("?rows=profile&sample=250");
 } finally {
   // (the browser is closed below, after the assertions, so a failure still prints its evidence)
 }
 
-for (const [name, a] of [["full", full], ["quick", quick], ["features", features]]) {
+for (const [name, a] of [["full", full], ["quick", quick], ["features", features], ["profile", profile]]) {
   if (a.errors.length) fail(`${name} schedule raised: ${a.errors[0]}`);
 }
 
@@ -182,6 +183,22 @@ if (features.page) {
   else fail("the feature schedule cannot be summarised: it is missing baseline or floor");
   if (f.smp === 250) ok("?rows=features runs a 250 ms window, which is the point of it");
   else fail(`?rows=features ran a ${f.smp} ms window`);
+}
+
+// ---- the profile is the short schedule that answers "where is the frame?" ---------------------------
+if (profile.page) {
+  const p = await profile.page.evaluate(() => ({ s: window.__ablate.schedule(), label: document.getElementById("run").textContent,
+    hasButton: !!document.getElementById("profile") }));
+  // VARIANTS order, which is where they were added; the report sorts them by `bracket`, so run order and
+  // print order are allowed to differ.
+  const wantProfile = ["baseline", "floor", "geometry_only", "before_furniture", "before_curtain",
+                       "intersection_only", "material_only"];
+  if (JSON.stringify(p.s) === JSON.stringify(wantProfile)) ok(`?rows=profile schedules the ladder: ${p.s.length} rows, no ablations`);
+  else fail(`?rows=profile scheduled ${p.s.join(", ")}`);
+  if (p.hasButton) ok("there is a button that starts it");
+  else fail("the profile schedule has no button, so nobody will find it");
+  if (/the profile/.test(p.label)) ok(`and the run button says so ("${p.label}")`);
+  else fail(`the run button says "${p.label}" on the profile schedule`);
 }
 
 // ---- a button press must lead to a RUN, not to another identical screen -----------------------------
