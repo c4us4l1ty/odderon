@@ -25,6 +25,7 @@
 pub mod battery;
 pub mod entanglement;
 pub mod gravity;
+pub mod matter;
 pub mod measures;
 pub mod rules;
 pub mod spectra;
