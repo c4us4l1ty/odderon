@@ -232,6 +232,33 @@ What it cannot do is stated as a number, not an apology: one determinant gives h
 24.587 measured, and the 0.39 eV is the correlation energy — −0.0416 Ha against a published −0.04204. Both rows are
 in the table, the correlation row *measuring* the gap rather than naming it and moving on.
 
+**B3.2 — several radial functions, and the coupling between them.** `rhf.rs` is a closed-shell Roothaan–Hartree–Fock
+loop over a basis of spherical Slater functions: overlap, kinetic and nuclear matrices, the generalised eigenproblem
+reduced with the Cholesky factor of `S`, $F = H + J - \tfrac12 K$ built from Poisson `Y`-functions of each pair, and
+the density matrix iterated with linear mixing. The kinetic matrix uses the *analytic* second derivative of the basis
+function, because a central difference on a cusped function misplaces about 2 per cent of `T` at `h = 0.01` — larger
+than every gate the block has.
+
+Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
+both occupied orbitals and exchanges with them. It comes out at −14.57268 Ha against the HF limit −14.57302 (2.3×10⁻⁵
+relative, 3.4×10⁻⁴ absolute — basis, not grid), with the 1s pair at −4.73 Ha as it should be. Helium from five
+functions lands at −2.86165 (1.2×10⁻⁵), so two methods with nothing in common — bisected shooting and a Roothaan
+expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.23617, and H⁻ comes out at −0.48746, *above* a
+proton plus a free electron: the single determinant cannot bind two electrons, and the anion chemistry knows is
+entirely the correlation the determinant leaves out. Correlations: helium −0.0421 against −0.04204 published,
+beryllium −0.0947 against −0.09433.
+
+The report also prints a fidelity table per system — energy against the exact non-relativistic value, the correlation,
+and the virial residual `|E + T|/|E|`, which is zero for the exact HF solution and therefore measures basis
+completeness directly rather than by assertion.
+
+Outstanding, and it is the honest ceiling of this rung: these are `l = 0` functions. Neon's ground state is
+1s²2s²2p⁶ and caesium's needs `l ≤ 3`, so their ionisation energies — 21.565 and 3.894 eV, the two numbers that
+motivated B3.2 — are **not** reachable here, whatever the exponents. What is missing is the angular `R^k` coupling
+between shells, which is B3.3's work; the SCF loop, the basis machinery and the fidelity table are what it inherits.
+Caesium additionally needs the spin–orbit and core-valence treatment that a four-component or pseudopotential
+calculation supplies, and that is a separate decision, not a longer exponent list.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
