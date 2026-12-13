@@ -53,6 +53,10 @@ measured. Chemical behaviour is computed.** That split is the whole of §4.
 
 ## 3. The primitives
 
+The layer above this one — what may be *authored at all*, and why the authored content of a universe fits on a
+page — is [`GENESIS.md`](GENESIS.md). Read it first if the question is "what should exist"; read this document
+if the question is "how does it compute".
+
 ### 3.1 State
 
 One partitioned state vector, bands from nuclear to astrophysical, every value carrying its provenance
