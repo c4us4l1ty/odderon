@@ -56,10 +56,10 @@ use helicity_units::constants::ELEMENTARY_CHARGE;
 use crate::hydrogen::hartree_joule;
 
 /// Grid intervals across [`R_MAX`].
-pub const POINTS: usize = 4000;
+pub const POINTS: usize = 1200;
 
 /// Outer edge of the grid, bohr radii. Set by the *diffuse* end of the basis, not the tight end.
-pub const R_MAX: f64 = 20.0;
+pub const R_MAX: f64 = 12.0;
 
 /// Grid step, bohr radii.
 pub const H: f64 = R_MAX / POINTS as f64;
