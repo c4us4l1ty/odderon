@@ -383,8 +383,36 @@ const VARIANTS = [
       'float x0 = float(i) * span + uPoleOffset;      // span i RUNS FROM POLE i TO POLE i+1\n        for (int k = 0; k < 8; k++) {',
       'float x0 = float(i) * span + uPoleOffset;\n        for (int k = 0; k < 0; k++) {', 'wire segments'),
   },
+  // THE ROW ABOVE WAS MISLABELLED, AND THE LABEL WAS LOAD-BEARING. "INTERSECTION ONLY" returns at the top of
+  // the MATERIAL LADDER -- but the ladder does not begin where the intersection ends. Between them sit two
+  // more blocks of per-pixel work that belong to neither: the SKY (id == 0: clouds, hills, sea, sun glow, and
+  // the window's whole emotional payload) and the CURTAIN in the opening. So the 3.21 ms this row reports is
+  // geometry + sky + curtain, and every conclusion drawn about "the intersection" from it was drawn about a
+  // bucket. These two rows take the bucket apart, in one run, with two early returns.
   {
-    id: 'intersection_only', label: 'INTERSECTION ONLY · flat colour before any material',
+    id: 'geometry_only', label: 'GEOMETRY ONLY · flat colour after the intersection, before the sky',
+    apply: (s) => sub(s, '  if (id == 0) {',
+      '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  if (id == 0) {', 'sky block'),
+  },
+  {
+    // ... and one more, because "geometry" is itself a bucket: the room shell and the ground floor are a few
+    // plane and box tests, the furniture loop is 32, and the outside props (bicycle, laundry rail, plants,
+    // maple) are another dozen. Four brackets, one run, and the 3.21 is in pieces instead of in a name.
+    id: 'before_furniture', label: 'SHELL ONLY · flat colour before the furniture loop',
+    apply: (s) => sub(s, "  // ---- the room's furniture ----------------------------------------------------------------",
+      '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n' +
+      "  // ---- the room's furniture ----------------------------------------------------------------",
+      'furniture section'),
+  },
+  {
+    id: 'before_curtain', label: 'GEOMETRY + SKY · flat colour before the curtain',
+    apply: (s) => sub(s, '  // ---- the curtain, as a surface in the opening ----------------------------------------------',
+      '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n' +
+      '  // ---- the curtain, as a surface in the opening ----------------------------------------------',
+      'curtain section'),
+  },
+  {
+    id: 'intersection_only', label: 'EVERYTHING BEFORE THE LADDER · geometry + sky + curtain, flat',
     apply: (s) => sub(s, '  vec3 albedo = vec3(0.55);',
       '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  vec3 albedo = vec3(0.55);', 'material ladder'),
   },
@@ -763,7 +791,8 @@ const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
 // `floor_tex`, which is what the R2 verdict quotes.
 const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze',
                      'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'no_street', 'no_wires',
-                     'intersection_only', 'material_only', 'no_vnoise', 'no_spec'];
+                     'before_furniture', 'geometry_only', 'before_curtain', 'intersection_only', 'material_only',
+                     'no_vnoise', 'no_spec'];
 const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
 const QUICK = !!scheduleIds();
 
