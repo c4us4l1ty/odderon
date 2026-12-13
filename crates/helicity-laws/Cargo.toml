@@ -1,0 +1,11 @@
+[package]
+name = "helicity-laws"
+description = "The laws and the observables that follow from them: the Coulomb spectrum solved, the hyperfine line, and (next) the ensembles that sample them. See docs/BLOCKS.md B2."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+helicity-dmath = { path = "../helicity-dmath" }
+helicity-units = { path = "../helicity-units" }

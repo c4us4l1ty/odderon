@@ -179,6 +179,24 @@ Decides it on: hydrogen Lyman-α 121.567 nm and Hα 656.28 nm from the Hamiltoni
 S ≈ 2.70 (2015 loophole-free) with the ideal 2√2; single-photon two-slit fringes at λL/d.
 Exit: spectra are *solved*, not looked up; distributions pass a KL gate against the analytic form.
 
+**Landed so far — B2.1, the spectrum half.** `crates/helicity-laws` exists for one claim: a spectrum is something
+the code computes. `hydrogen.rs` integrates the radial Coulomb equation in Hartree units, from a four-term series
+start at x = 10⁻³ a₀ out to 80 a₀, RK4 at 6000 steps, and takes the bound states from the sign changes of the
+decaying solution — nothing in it says where the levels are, and the closed form −1/(2n²) appears only as a test
+oracle. The solved energies land within 5×10⁻⁸ of −0.5, −0.125 and −1/18; Lyman-α comes out at 121.568 nm against
+the measured 121.567, Hα at 656.288 nm in air against 656.2725, with the reduced mass the only correction applied.
+`hyperfine.rs` assembles the 21 cm line from measured magnetic moments, μ₀ and |ψ(0)|² with the reduced-mass Bohr
+radius: **1420.485 MHz**, 80 kHz above the measured 1420.405 751 768 — 5.6×10⁻⁵, which is the scale of the recoil,
+radiative and finite-proton-size terms it omits, so the row gates at 2×10⁻⁴ and dropping the anomalous moment
+(1.65 MHz) fails it. The CMB row applies Stefan–Boltzmann to the measured 2.725 48 K: 0.2606 eV cm⁻³.
+
+The constants all of this needed are now in `helicity-units`: m_p, μ₀, μ_B, μ_N, μ_e and μ_p, CODATA 2022, each with
+its uncertainty and revision — measured, not derived, so no literals sneaked in (F11).
+
+Outstanding: sodium's D doublet (it needs a multi-electron solve, which is B3's ladder and not B2's substrate), the
+Planck spectrum as a *distribution* comparison instead of one number, the density operator and seeded sampler, the
+Bell test with sampled counts and its statistical gate, and the two-slit fringe.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

@@ -1,4 +1,4 @@
-//! Print the battery table, and fail the build if any row does.
+//! Print the tables, and fail the build if any row fails.
 //!
 //! Run by CI (`ci.yml`, "battery report") so the numbers are in the log of every push, and by hand while
 //! working on a block:
@@ -7,9 +7,12 @@
 //! cargo run -q -p helicity-closure --example battery-report
 //! ```
 //!
-//! Exit code 1 if any row fails, which is what makes it a gate rather than a newsletter.
+//! Exit code 1 if any row fails — in the B0 battery or in either block table — which is what makes it a gate
+//! rather than a newsletter.
 
 use std::string::String;
+
+use helicity_closure::rules::passes;
 
 fn main() {
     let mut out = String::new();
@@ -25,14 +28,32 @@ fn main() {
     );
     print!("{}", out);
 
+    let mut blocks = String::new();
+    helicity_closure::gravity::write_report(&mut blocks).expect("the report writes to a String");
+    blocks.push('\n');
+    helicity_closure::spectra::write_report(&mut blocks).expect("the report writes to a String");
+    println!("{blocks}");
+
     let summary = helicity_closure::summarise();
-    if summary.failed > 0 {
+    let mut block_failed = 0;
+    let mut block_total = 0;
+    let rows = helicity_closure::gravity::ROWS
+        .iter()
+        .chain(helicity_closure::spectra::ROWS.iter());
+    for row in rows {
+        block_total += 1;
+        if !passes(row) {
+            block_failed += 1;
+        }
+    }
+
+    let (passed, total) = (summary.passed, summary.total);
+    println!("passed {passed}/{total} metrology rows, {} block rows", block_total);
+    if summary.failed > 0 || block_failed > 0 {
         eprintln!(
-            "\nbattery FAILED: {} of {} rows outside their gate.",
-            summary.failed, summary.total
+            "\nFAILED: {} of {} metrology rows and {} of {} block rows outside their gate.",
+            summary.failed, summary.total, block_failed, block_total
         );
         std::process::exit(1);
     }
-    let (passed, total) = (summary.passed, summary.total);
-    println!("\npassed {passed}/{total} rows");
 }

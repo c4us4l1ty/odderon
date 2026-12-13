@@ -19,8 +19,11 @@
 
 use core::fmt;
 
-use helicity_dmath::{fabs, sqrt};
+use helicity_dmath::sqrt;
 use helicity_units::C;
+
+pub use crate::rules::{deviation, passes, Gate, Row};
+use crate::rules::write_table;
 
 /// Arcseconds per radian, `180/π × 3600`, written out so no constant evaluation stands between the reader and
 /// the number.
@@ -55,38 +58,6 @@ const TOWER_H: f64 = 22.5;
 
 /// The nominal GPS orbital radius, m (26 560 km), for a clock in a near-circular orbit.
 const GPS_A: f64 = 2.656_0e7;
-
-/// Which band a row must satisfy.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Gate {
-    /// Pass when the relative deviation is inside this band.
-    Relative(f64),
-    /// Pass when the deviation is inside this many published standard uncertainties.
-    Sigma(f64),
-}
-
-/// One B1 row.
-#[derive(Clone, Copy, Debug)]
-pub struct Row {
-    /// Stable identifier.
-    pub id: &'static str,
-    /// What physical quantity is being tested.
-    pub quantity: &'static str,
-    /// The model's value.
-    pub measure: fn() -> f64,
-    /// The published value.
-    pub published: f64,
-    /// The published standard uncertainty, which the gate needs even when the published value is zero.
-    pub sigma: f64,
-    /// The band the row must satisfy.
-    pub gate: Gate,
-    /// The dataset the published value comes from.
-    pub dataset: &'static str,
-    /// Its revision or year, so a stale comparison is a compile-time edit rather than a silent drift.
-    pub revision: &'static str,
-    /// Why the gate is what it is, in one sentence.
-    pub note: &'static str,
-}
 
 /// Mercury's anomalous perihelion advance, arcseconds per Julian century.
 ///
@@ -242,56 +213,17 @@ pub const ROWS: [Row; 8] = [
     },
 ];
 
-/// The deviation a row is judged on: relative for a quantitative row, in σ for a null row.
-pub fn deviation(row: &Row) -> f64 {
-    let computed = (row.measure)();
-    match row.gate {
-        Gate::Relative(_) => {
-            if row.published == 0.0 {
-                f64::INFINITY
-            } else {
-                (computed - row.published) / row.published
-            }
-        }
-        Gate::Sigma(_) => {
-            if row.sigma == 0.0 {
-                f64::INFINITY
-            } else {
-                (computed - row.published) / row.sigma
-            }
-        }
-    }
-}
-
-/// Whether a row is inside its gate.
-pub fn passes(row: &Row) -> bool {
-    let d = deviation(row);
-    match row.gate {
-        Gate::Relative(band) => fabs(d) <= band,
-        Gate::Sigma(sigmas) => fabs(d) <= sigmas,
-    }
-}
-
 /// Write the table.
 pub fn write_report<W: fmt::Write>(w: &mut W) -> fmt::Result {
     let head = "B1 - general relativity, weak field (published values pinned per row)";
-    writeln!(w, "{head}")?;
-    for row in &ROWS {
-        let computed = (row.measure)();
-        let d = deviation(row);
-        let verdict = if passes(row) { "pass" } else { "FAIL" };
-        writeln!(
-            w,
-            "{:<18} {:>14.6e} {:>14.6e} {:>8.1e} {}",
-            row.id, computed, row.published, d, verdict
-        )?;
-    }
-    Ok(())
+    write_table(w, head, &ROWS)
 }
 
 #[cfg(test)]
 mod tests {
     extern crate std;
+
+    use helicity_dmath::fabs;
 
     use super::*;
 
