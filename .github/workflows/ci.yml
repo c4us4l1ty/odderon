@@ -1069,6 +1069,17 @@ jobs:
       # `?ao=props`, `?ao=0`), reads pixels at points it projects itself, and requires the shipped shadow
       # side to darken while the sunlit end of the histogram does not. All behavioural -- shade counts,
       # buffer sizes, pixel values -- so a CPU rasteriser is a valid host; nothing here reads a timing.
+      # THE ABLATION PAGE HAS TO MEASURE THE FRAME THAT SHIPS. Its canvas used to be sized to
+      # `innerWidth * dpr` and ignore the pixel clause, so on the 2026-12-13 run (1246x662 at dpr 1.5) it
+      # reported 8.00 ms at 1.86 Mpx while `web/index.html` would have drawn 1.068 Mpx and upscaled -- a
+      # table of numbers about a frame nobody sees, missing the one number the resolution decision needs.
+      # The capped row is four lines of arithmetic, which is exactly the kind that drifts silently, so this
+      # asks the page for both buffers in a real browser on a hidpi viewport and checks the clause was READ
+      # out of web/index.html rather than defaulted. Behavioural only, no timing.
+      - name: the ablation matrix measures the buffer that ships
+        run: bash ci/annotate.sh "ablation clause" node tools/check-ablation-clause.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       - name: contact occlusion (furniture darkens the light, not the paint)
         run: bash ci/annotate.sh "contact occlusion" node tools/check-contact.mjs
         env:

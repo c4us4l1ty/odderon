@@ -37,6 +37,8 @@
   <h1>HELICITY · ABLATION MATRIX</h1>
   <div class="sub">Measures the shader in web/index.html, one feature removed at a time.</div>
   <button id="run">run full matrix</button>
+  <button id="quick" title="six rows: baseline, floors, occlusion, shipped buffer, control">quick run</button>
+  <button id="features" title="baseline, the seven ablated features, and the control — at a long sample window">feature deltas</button>
   <button id="copy" title="copy the whole report as tab-separated text">copy results</button>
   <table id="tbl">
     <thead><tr><th>variant</th><th>px</th><th>ms (median)</th><th>spread</th><th>ns/px</th><th></th></tr></thead>
@@ -48,6 +50,11 @@
     interleaved rounds over 18 rows. The <b>CONTROL</b> row is the baseline measured a second time — the
     gap between it and <b>baseline</b> is this instrument's error bar, and no delta smaller than it is a
     finding. If that gap is over 10% the page refuses to print a verdict.
+    <br><br>
+    <b>Slow device?</b> <code>?rows=quick</code> (or the button) measures six rows instead of eighteen, and
+    <code>?rounds=3&amp;sample=120</code> shortens each. <code>?rows=features</code> measures only the
+    ablations, at a 250 ms window, which is the schedule that can resolve a term worth 1 % of the frame —
+    that is a desktop run, not a phone one. The copied text records which schedule produced it.
     <br><br>
     <b>copy results</b> puts the whole run on the clipboard as tab-separated text — header, every row
     including the ones that failed and why, then the summary — so it can be pasted straight into a message
@@ -122,8 +129,32 @@ function resolvePlaceholders(html, frag) {
   return out;
 }
 
+// THE CLAUSE IS PART OF THE SHADER UNDER TEST. `web/index.html` caps its drawing buffer at
+// `MAX_PIXELS = CLAUSE_MPX · 1e6` and lets CSS upscale; this page used to size its canvas to
+// `innerWidth · dpr` and ignore the cap entirely. On a 1246x662 window at dpr 1.5 that is 1.86 Mpx -- so
+// the row labelled "resolution 1.00x (native)" measured a resolution the shipped page NEVER DRAWS, and
+// every number in the table was a cost for a frame nobody sees. Read the clause from the page, cap the
+// canvas to it, and report both.
+// A plain mutable object, not getters: `Object.assign(clause, clause.read(html))` below is a write, and a
+// getter without a setter throws on it in module strict mode -- which would have taken the whole page out
+// on load, in exchange for nothing.
+const clause = {
+  mpx: 1.068,
+  pixels: Math.round(1.068e6),
+  // The defaults above are the clause as currently documented; they are replaced by what the page under
+  // test actually says, and the copy text prints which one was used.
+  read(html) {
+    const hit = html.match(/const CLAUSE_MPX = ([\d.]+);\s*\nconst MAX_PIXELS = ([^;]+);/);
+    if (!hit) return { mpx: this.mpx, pixels: this.pixels };
+    const made = new Function('const CLAUSE_MPX = ' + hit[1] + ';\nconst MAX_PIXELS = ' + hit[2] +
+      ';\nreturn { CLAUSE_MPX, MAX_PIXELS };')();
+    return { mpx: made.CLAUSE_MPX, pixels: made.MAX_PIXELS };
+  },
+};
+
 async function realShader() {
   const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
+  Object.assign(clause, clause.read(html));
   const frag = html.match(/const FRAG = `([\s\S]*?)`;\s*\n/);
   const vert = html.match(/const VERT = `([\s\S]*?)`;\s*\n/);
   if (!frag || !vert) throw new Error('could not extract shaders from index.html');
@@ -131,6 +162,18 @@ async function realShader() {
 }
 
 const SRC = await realShader();
+
+// A DOOR FOR GATES, and only for gates: `tools/check-ablation-clause.mjs` has to be able to ask this page
+// what buffer it would allocate for a given row, on a hidpi viewport, without running a matrix that takes
+// minutes on a software rasteriser. Same reason `web/index.html` exposes `__helicity`: a number nothing can
+// query is a number nobody has checked.
+window.__ablate = {
+  clause: () => ({ mpx: clause.mpx, pixels: clause.pixels }),
+  schedule: () => { const ids = scheduleIds(); return (ids ? VARIANTS.filter((v) => ids.includes(v.id)) : VARIANTS).map((v) => v.id); },
+  rounds: () => ROUNDS,
+  sample: () => SAMPLE_TARGET_MS,
+  sizeFor: (v) => resizeFor(v),
+};
 $('out').textContent = 'shader extracted from index.html (' + SRC.frag.length + ' chars' +
   (SRC.frag.length === SRC.raw.length ? '' : ', ' + (SRC.frag.length - SRC.raw.length) + ' from the room-box generator)');
 
@@ -240,7 +283,13 @@ const VARIANTS = [
   // 1.5 ms on THIS device? That number is not a design preference, it is arithmetic on a
   // measurement, and it is what stops the resolution clause in R2 from being a guess.
   // ---------------------------------------------------------------------------------------------
-  { id: 'r100', label: 'resolution 1.00× (native)', apply: (s) => s, resScale: 1.00 },
+  // THE ROW THE DECISION ACTUALLY NEEDS. `r100` is the window's own resolution, which on a hidpi display
+  // is above the clause and therefore a frame the shipped page never draws. This row is the same shader at
+  // the buffer `web/index.html` would allocate: capped at MAX_PIXELS, CSS-upscaled. On a phone whose window
+  // is under the clause the two rows coincide, which is the point -- the instrument should not have a
+  // different opinion about "native" than the renderer does.
+  { id: 'clause', label: 'resolution 1.00× capped at the clause (what ships)', apply: (s) => s, capPixels: true },
+  { id: 'r100', label: 'resolution 1.00× (native window)', apply: (s) => s, resScale: 1.00 },
   { id: 'r071', label: 'resolution 0.71×', apply: (s) => s, resScale: 0.71 },
   { id: 'r050', label: 'resolution 0.50×  ← docs fallback', apply: (s) => s, resScale: 0.50 },
   { id: 'r035', label: 'resolution 0.35×', apply: (s) => s, resScale: 0.35 },
@@ -333,7 +382,14 @@ function assertLinked(p) {
 // So each sample targets ~60 ms of wall time whatever the variant costs. Frames are chosen by a short
 // probe, then clamped: fast variants get many frames, slow ones few, and no variant gets so many on a
 // phone that the run becomes the thirteen-minute wait this page just had.
-const SAMPLE_TARGET_MS = 60;
+// `?sample=ms` overrides it. A coarse timer (Firefox coarsens to 1 ms) divided by few frames is a quantised
+// answer: at 60 ms of work the resolution is ~1.6 % of the row, and on a device where the shader takes
+// 8 ms that is one frame -- which is why seven feature rows came back at exactly +-0.13 ms, i.e. one
+// quantum, i.e. "not a finding". A longer window resolves more, at the cost of time per row.
+const SAMPLE_TARGET_MS = (() => {
+  const n = Number(new URLSearchParams(location.search).get('sample'));
+  return Number.isFinite(n) && n >= 20 ? Math.min(400, n) : 60;
+})();
 const MIN_FRAMES = 8;
 const MAX_FRAMES = 400;
 
@@ -424,11 +480,18 @@ void main() {
 }`;
 }
 
-function resizeFor(scaleOrHalf) {
+function resizeFor(v) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const s = typeof scaleOrHalf === 'number' ? scaleOrHalf : (scaleOrHalf ? 0.5 : 1);
-  const w = Math.max(1, Math.round(window.innerWidth * dpr * s));
-  const h = Math.max(1, Math.round(window.innerHeight * dpr * s));
+  const s = typeof v === 'number' ? v : (v && typeof v === 'object' ? (v.resScale ?? (v.halfRes ? 0.5 : 1)) : 1);
+  let w = Math.max(1, Math.round(window.innerWidth * dpr * s));
+  let h = Math.max(1, Math.round(window.innerHeight * dpr * s));
+  // `capPixels` is the shipped page's own rule: fit the clause, keep the aspect, let CSS upscale. The
+  // rounding is the same as web/index.html's -- scale both axes by sqrt(cap / actual) -- so the row is the
+  // buffer that page would allocate, not an approximation of it.
+  if (v && typeof v === 'object' && v.capPixels) {
+    const over = Math.sqrt((w * h) / clause.pixels);
+    if (over > 1) { w = Math.max(1, Math.round(w / over)); h = Math.max(1, Math.round(h / over)); }
+  }
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
   return { w, h };
@@ -463,7 +526,29 @@ function resizeFor(scaleOrHalf) {
 //      disagrees with the baseline by more than a few percent, every other row is suspect and the page
 //      says so at the top instead of quietly printing numbers.
 
-const ROUNDS = 7;
+// `?rounds=N` overrides it (3..15). Seven rounds is what the interleaving needs to spread a clock ramp; a
+// device slow enough that seven of everything is the difference between "a minute" and "forever" can ask for
+// three, and the spread column then says how much that cost it.
+const ROUNDS = (() => {
+  const n = Math.round(Number(new URLSearchParams(location.search).get('rounds')));
+  return Number.isFinite(n) && n >= 3 ? Math.min(15, n) : 7;
+})();
+
+// `?rows=quick` measures the six rows that ANSWER THE QUESTION instead of the eighteen that describe it:
+// the baseline, the two floors, the furniture occlusion, the shipped-resolution buffer and the control.
+// The potato spent long enough on the full matrix that it produced nothing at all; a run that finishes is
+// worth more than a run that is complete.
+// A THIRD SCHEDULE, because the run on 2026-12-13 had a second problem the quick list does not fix: every
+// feature row came back at exactly one timer quantum (+-0.13 ms on an 8 ms baseline, i.e. +-1.6 %), so
+// `?rows=features` measures only the baseline, the seven ablations and the control, and pairs with a long
+// `?sample=` -- 250 ms of work per row instead of 60. That is the schedule that can resolve a 1 % term; it
+// is not the schedule that fits in a minute on a phone.
+const ROWS_MODE = new URLSearchParams(location.search).get('rows');
+const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
+const FEATURE_IDS = ['baseline', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze', 'no_sphere',
+                     'no_tonemap', 'no_sky_glow'];
+const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
+const QUICK = !!scheduleIds();
 
 /// Yield to the browser so the panel actually repaints.
 ///
@@ -516,7 +601,20 @@ function drawOnce(locs, w, h, mode) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
+// The quick button is the same schedule with most of the rows removed; the flag is the URL's, and the
+// button just re-enters the run with it set. A slow device can finish six rows when eighteen never end.
+$('quick').addEventListener('click', () => {
+  location.search = '?rows=quick&sample=' + Math.max(SAMPLE_TARGET_MS, 120) +
+    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '');
+});
+
+$('features').addEventListener('click', () => {
+  location.search = '?rows=features&sample=' + Math.max(SAMPLE_TARGET_MS, 250) +
+    (ROUNDS !== 7 ? '&rounds=' + ROUNDS : '');
+});
+
 async function run() {
+  if (QUICK) { $('quick').textContent = 'this schedule (' + ROWS_MODE + ')'; $('quick').disabled = true; $('features').disabled = true; }
   const btn = $('run');
   btn.disabled = true;
   $('body').innerHTML = '';
@@ -573,9 +671,11 @@ async function run() {
   const compiled = new Map();   // source -> { prog, locs, error }
   const jobs = [];
   let unique = 0;
+  const ids = scheduleIds();
+  const schedule = ids ? VARIANTS.filter((v) => ids.includes(v.id)) : VARIANTS;
 
-  for (let i = 0; i < VARIANTS.length; i++) {
-    const v = VARIANTS[i];
+  for (let i = 0; i < schedule.length; i++) {
+    const v = schedule[i];
     // Keep the drawing buffer small while compiling. We are not drawing, and a full-resolution buffer
     // makes the GPU carry a large allocation through a phase that can last minutes.
     resizeFor(0.25);
@@ -602,12 +702,12 @@ async function run() {
         compiled.set(src, entry);
         unique++;
       }
-      size = resizeFor(v.resScale ?? !!v.halfRes);
+      size = resizeFor(v);
       jobs.push({ v, prog: entry.prog, locs: entry.locs, size, samples: [], ok: true, shared: true });
     } catch (e) {
       jobs.push({ v, ok: false, err: String(e.message || e) });
     }
-    $('out').textContent = 'compiling ' + (i + 1) + ' of ' + VARIANTS.length + ' variants' +
+    $('out').textContent = 'compiling ' + (i + 1) + ' of ' + schedule.length + ' variants' +
       ' (' + unique + ' unique programs)\u2026  (' + ((performance.now() - t0) / 1000).toFixed(1) + ' s)';
     await paint();
   }
@@ -632,7 +732,7 @@ async function run() {
     const order = round % 2 === 0 ? live : live.slice().reverse();
     for (const j of order) {
       // Resolution changes per variant, so the viewport is restored each time.
-      resizeFor(j.v.resScale ?? !!j.v.halfRes);
+      resizeFor(j.v);
       // `blit` and `blitfb` were the same mode string until 2026-11-24, which is why the "blit" row
       // and the "texture read" row read within noise of each other: they were the same code path.
       const mode = j.v.blit ? 'blitfb' : j.v.floorBlit ? 'blit' : 'tex';
@@ -673,12 +773,19 @@ async function run() {
   });
 
   render(rows);
-  const summary = summarise(rows, compileMs);
+  const summary = summarise(rows, compileMs) + clauseNote(rows);
   $('out').textContent = summary;
   // KEEP THE RUN, not just its rendering. A screenshot of this table cannot be pasted into a database, and
   // "select all, copy" on a page whose numbers live in a <table> plus a <div> gets the CSS and the note
   // along with them. This is the same numbers in one string.
-  LAST = { rows, summary, compileMs, when: new Date().toISOString(), ua: navigator.userAgent };
+  // The conditions travel WITH the run. `reportText()` reads this object and nothing else, so a copy taken
+  // after a later change of flags cannot describe the run that produced these numbers as if it had used
+  // today's settings -- and the text can be tested outside the page, which `tools/check-ablation.mjs` does.
+  LAST = {
+    rows, summary, compileMs, when: new Date().toISOString(), ua: navigator.userAgent,
+    clauseMpx: clause.pixels / 1e6, rounds: ROUNDS, sample: SAMPLE_TARGET_MS, quick: QUICK,
+    schedule: rows.length,
+  };
   $('copy').disabled = false;
   btn.disabled = false;
   btn.textContent = 'run again';
@@ -701,6 +808,8 @@ function reportText() {
   lines.push('when\t' + LAST.when);
   lines.push('device\t' + LAST.ua);
   lines.push('viewport\t' + innerWidth + 'x' + innerHeight + ' css, dpr ' + (devicePixelRatio || 1).toFixed(2));
+  lines.push('clause\t' + (LAST.clauseMpx ?? 0).toFixed(3) + ' Mpx (read from web/index.html), ' +
+    LAST.rounds + ' rounds, sample target ' + LAST.sample + ' ms' + (LAST.quick ? ', quick rows' : ''));
   lines.push('');
   lines.push(['variant', 'px', 'ms (median)', 'spread', 'ns/px'].join('\t'));
   for (const r of LAST.rows) {
@@ -767,6 +876,30 @@ function render(rows) {
       <td style="width:34%"><span class="bar"><i style="width:${pct}%"></i></span></td>
     </tr>`;
   }).join('');
+}
+
+// THE SHIPPED BUFFER IS A SEPARATE FACT FROM THE SHADER'S COST, and the first hardware run on a hidpi
+// window made that impossible to ignore: the table said 8.00 ms at "native" 1.86 Mpx, while `web/index.html`
+// on that same window would have allocated 1.068 Mpx and upscaled. Both numbers are true and only one of
+// them is the frame the player sees. This says which, in the units the clause is written in.
+function clauseNote(rows) {
+  const r = rows.find((x) => x.id === 'clause' && x.ok);
+  const native = rows.find((x) => x.id === 'r100' && x.ok) || rows.find((x) => x.id === 'baseline' && x.ok);
+  const mpx = clause.pixels / 1e6;
+  const nativeMpx = native ? (native.w * native.h) / 1e6 : null;
+  const lines = [''];
+  if (!r) return '';
+  lines.push('THE SHIPPED BUFFER. `web/index.html` caps the drawing buffer at the clause, ' + mpx.toFixed(3) +
+    ' Mpx, and lets CSS upscale' +
+    (nativeMpx && nativeMpx > mpx + 0.001
+      ? ' -- this window is ' + nativeMpx.toFixed(2) + ' Mpx at native, so it draws ' +
+        ((mpx / nativeMpx) * 100).toFixed(0) + ' % of it, not all of it.'
+      : ' -- this window is under the cap, so native and clause are the same buffer.'));
+  lines.push('  full shade at the clause: ' + r.amortised.toFixed(2) + ' ms  (' +
+    r.w + 'x' + r.h + ', ' + ((r.amortised * 1e6) / (r.w * r.h)).toFixed(1) + ' ns/px)');
+  lines.push('  the same shader at native  : ' + (native ? native.amortised.toFixed(2) + ' ms' : 'not measured'));
+  lines.push('  Every number in this table above the clause describes a frame the renderer never draws.');
+  return lines.join('\n');
 }
 
 function summarise(rows, compileMs, minFrames, tickOverride) {
