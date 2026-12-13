@@ -1050,6 +1050,18 @@ jobs:
         run: bash ci/annotate.sh "temporal cache" node tools/check-cache.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # THE SETTLE FRAME IS ONE FRAME, AND THIS IS WHAT SAYS SO. `pixelBudget` is raised to 2.25x the
+      # clause when the page has been quiet for 240 ms, and the claim is that this costs exactly one full
+      # shade above the clause and then nothing until input. The first version of the feature resized
+      # `canvas.width` and got a NEAREST upscale of the cached image instead -- more pixels, no more
+      # information, and a screenshot that looked sharper than the frame before it. So the gate reads
+      # `gl.drawingBufferWidth` and a shade counter rather than the canvas element. Behavioural only
+      # (buffer sizes, shade counts, frames drawn), so a CPU rasteriser is a valid host; `?settle=force`
+      # bypasses the cost guard, which is a frame-time question this runner cannot answer.
+      - name: settle frame (one shade above the clause, then silence)
+        run: bash ci/annotate.sh "settle frame" node tools/check-settle.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       # The saved PNG's instrument panel has to be the panel a person sees. It was not: `capturePicture()`
       # serialised `#hud` without the document's stylesheet, so the panel was rasterised with no CSS at
       # all and values printed on top of their own labels -- in the artifact claim 5 is argued from, while
