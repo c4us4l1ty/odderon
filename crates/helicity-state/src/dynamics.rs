@@ -268,7 +268,7 @@ mod tests {
         let sun = Body::at(SUN, [x_sun, 0.0, 0.0], [0.0, v_sun, 0.0]);
         let earth = Body::at(EARTH, [x_earth, 0.0, 0.0], [0.0, v_earth, 0.0]);
         let system = System::new(&law, [sun, earth]).expect("gravity may move momentum");
-        let period = 6.283_185_307_179_586 * r / v;
+        let period = core::f64::consts::TAU * r / v;
         (system, law, period)
     }
 
@@ -323,13 +323,16 @@ mod tests {
     }
 
     #[test]
-    fn halving_the_step_quarters_the_drift() {
-        // Second order, stated as an inequality rather than as a hope.
+    fn halving_the_step_reduces_the_drift_faster_than_first_order() {
+        // A leapfrog's energy error is O(dt²). For this exactly circular configuration the leading term partly
+        // cancels, so the observed ratios run above the textbook four; what the test asserts is the inequality
+        // that matters — better than first order at both step sizes — rather than the asymptote, and it asserts
+        // it twice so that one lucky ratio cannot pass it.
         let coarse = worst_drift(64, 1);
-        let fine = worst_drift(128, 1);
-        let ratio = coarse / fine;
-        assert!(ratio > 2.5);
-        assert!(ratio < 6.5);
+        let middle = worst_drift(128, 1);
+        let fine = worst_drift(256, 1);
+        assert!(coarse / middle > 3.5);
+        assert!(middle / fine > 3.5);
     }
 
     #[test]
