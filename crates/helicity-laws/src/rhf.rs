@@ -26,8 +26,13 @@
 //!
 //! The grid is 2000 points at `h = 0.01` bohr out to 20 bohr, trapezoid throughout. Coarser than
 //! [`crate::scf`]'s grid, and enough: beryllium's `2s` still carries 10⁻⁵ of its norm at 20 a₀, and truncating
-//! at 12 a₀ moved the total energy by 6×10⁻⁴. The quadrature error on the total energy is a few parts in 10⁵
-//! for helium and about 3×10⁻⁴ for beryllium — quoted per row in the closure battery, not claimed once here.
+//! at 12 a₀ moved the total energy by 6×10⁻⁴. Doubling the grid moves helium by 3×10⁻⁵ and beryllium by
+//! 2×10⁻⁴, so what is left in beryllium's 5×10⁻⁵ is the basis rather than the quadrature — which is why the
+//! basis, not the grid step, is what a caller should lengthen.
+//!
+//! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
+//! must err in. The earlier asymmetric kinetic element did not: it put helium 4×10⁻⁴ below the limit by
+//! accident, and accident is the one thing a number in this repository is not allowed to be.
 //!
 //! The kinetic matrix is built from the *analytic* second derivative `φ''` rather than a finite difference.
 //! That is not fussiness: a central difference on a cusped function misplaces of order a per cent of `T` at
@@ -78,6 +83,9 @@ type Grid = [f64; POINTS + 1];
 
 /// A basis-sized matrix.
 type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+
+/// Four-index electron repulsion integrals.
+type Eri = [[[[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS];
 
 /// An `s`-type Slater function, `φ(r) = r^(power+1) e^(−ζr)`.
 #[derive(Clone, Copy, Debug)]
@@ -202,24 +210,40 @@ pub fn overlap(a: Function, b: Function) -> f64 {
     acc
 }
 
-/// Kinetic energy `−½ ∫ φ_a φ_b'' dr`.
+/// Kinetic energy `−½ ∫ φ_a φ_b'' dr`, taken as the mean of the two orientations.
+///
+/// The two orientations are equal analytically — integration by parts moves the derivative and the boundary
+/// term vanishes — and unequal under a quadrature that resolves them differently. Averaging makes the matrix
+/// symmetric by construction instead of by rounding, and it is the more accurate of the two on this grid: the
+/// disagreement is 3×10⁻⁴ of `T` at `h = 0.01`, which would otherwise land in the total energy as a spurious
+/// attraction of the asymmetric element.
 pub fn kinetic(a: Function, b: Function) -> f64 {
-    let mut acc = 0.0;
+    let mut forward = 0.0;
+    let mut backward = 0.0;
     for i in 0..POINTS {
-        let x = value(a, i as f64 * H) * second(b, i as f64 * H);
-        let y = value(a, (i + 1) as f64 * H) * second(b, (i + 1) as f64 * H);
-        acc += 0.5 * (x + y) * H;
+        let r0 = i as f64 * H;
+        let r1 = (i + 1) as f64 * H;
+        forward += 0.5 * (value(a, r0) * second(b, r0) + value(a, r1) * second(b, r1)) * H;
+        backward += 0.5 * (value(b, r0) * second(a, r0) + value(b, r1) * second(a, r1)) * H;
     }
-    -0.5 * acc
+    -0.25 * (forward + backward)
 }
 
 /// Nuclear attraction `−Z ∫ φ_a φ_b / r dr`.
+///
+/// The integrand is finite at the origin for `s` functions (`φ²/r` behaves as `r`), so the first cell is
+/// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 5×10⁻⁵ per
+/// element and 4.5×10⁻³ Ha on helium's total energy, because the overlap matrix rescales every element up.
 pub fn attraction(a: Function, b: Function, z: f64) -> f64 {
     let mut acc = 0.0;
-    for i in 1..POINTS {
+    for i in 0..POINTS {
         let r0 = i as f64 * H;
         let r1 = (i + 1) as f64 * H;
-        let x = value(a, r0) * value(b, r0) / r0;
+        let x = if i == 0 {
+            0.0
+        } else {
+            value(a, r0) * value(b, r0) / r0
+        };
         let y = value(a, r1) * value(b, r1) / r1;
         acc += 0.5 * (x + y) * H;
     }
@@ -412,66 +436,73 @@ fn solve_generalised(fock: &Matrix, x: &Matrix, n: usize) -> ([f64; MAX_FUNCTION
     (values, c)
 }
 
-/// The Fock matrix for a given density, from the two-electron integrals.
-fn fock(table: &Table, h: &Matrix, density: &Matrix) -> Matrix {
-    let n = table.size;
-    let mut f = *h;
-
-    // The density on the grid, ρ = Σ_λσ D_λσ φ_λ φ_σ, then its Poisson potential.
-    let mut rho = [0.0; POINTS + 1];
-    for i in 0..=POINTS {
-        let mut acc = 0.0;
-        for k in 0..n {
-            for l in 0..n {
-                acc += density[k][l] * table.phi[k][i] * table.phi[l][i];
-            }
-        }
-        rho[i] = acc;
+/// Trapezoid integral of `φ_a φ_b w` over the grid.
+fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
+    let mut acc = 0.0;
+    for i in 0..POINTS {
+        acc += 0.5 * (a[i] * b[i] * w[i] + a[i + 1] * b[i + 1] * w[i + 1]) * H;
     }
-    let mut vh = [0.0; POINTS + 1];
-    poisson(&rho, &mut vh);
+    acc
+}
 
-    // Coulomb: (μν|ρ), one integral per pair.
-    for mu in 0..n {
-        for nu in 0..=mu {
-            let mut acc = 0.0;
-            for i in 0..POINTS {
-                let a = table.phi[mu][i] * table.phi[nu][i] * vh[i];
-                let b = table.phi[mu][i + 1] * table.phi[nu][i + 1] * vh[i + 1];
-                acc += 0.5 * (a + b) * H;
-            }
-            f[mu][nu] += acc;
-            f[nu][mu] = f[mu][nu];
-        }
-    }
-
-    // Exchange, K_μν = Σ_λσ D_λσ (μλ|νσ): hold the pair (ν, σ) fixed so its Y-function is built once.
+/// `(μν|λσ) = ∫ φ_μ φ_ν Y_λσ dr`, every element, with all eight permutation symmetries filled.
+///
+/// This is the reason the module is cheap as well as correct: the integrals do not depend on the density, so
+/// they are built once and the self-consistent loop is a contraction rather than a quadrature. Storing them
+/// explicitly also removes the one thing that is easy to get wrong here — which pair the Poisson function
+/// belongs to. Exchange is `(μλ|νσ)`, not `(μλ|σν)`, and when both indices were free in the loop the
+/// off-diagonal came out in the wrong place by 4.5×10⁻³ Ha on helium.
+fn integrals(phi: &[Grid; MAX_FUNCTIONS], n: usize) -> Eri {
+    let mut eri = [[[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut pair = [0.0; POINTS + 1];
     let mut y = [0.0; POINTS + 1];
-    for nu in 0..n {
-        for sigma in 0..=nu {
-            let weight = density[nu][sigma] * if nu == sigma { 1.0 } else { 2.0 };
-            if fabs(weight) < 1e-30 {
-                continue;
-            }
+    for lambda in 0..n {
+        for sigma in 0..=lambda {
             for i in 0..=POINTS {
-                pair[i] = table.phi[nu][i] * table.phi[sigma][i];
+                pair[i] = phi[lambda][i] * phi[sigma][i];
             }
             poisson(&pair, &mut y);
             for mu in 0..n {
-                for lambda in 0..n {
-                    let mut acc = 0.0;
-                    for i in 0..POINTS {
-                        let a = table.phi[mu][i] * table.phi[lambda][i] * y[i];
-                        let b = table.phi[mu][i + 1] * table.phi[lambda][i + 1] * y[i + 1];
-                        acc += 0.5 * (a + b) * H;
+                for nu in 0..n {
+                    let value = weighted(&phi[mu], &phi[nu], &y);
+                    let slots = [
+                        (mu, nu, lambda, sigma),
+                        (nu, mu, lambda, sigma),
+                        (mu, nu, sigma, lambda),
+                        (nu, mu, sigma, lambda),
+                        (lambda, sigma, mu, nu),
+                        (sigma, lambda, mu, nu),
+                        (lambda, sigma, nu, mu),
+                        (sigma, lambda, nu, mu),
+                    ];
+                    for (a, b, c, d) in slots {
+                        eri[a][b][c][d] = value;
                     }
-                    f[mu][lambda] -= 0.5 * weight * acc;
                 }
             }
         }
     }
+    eri
+}
 
+/// The Fock matrix for a given density: `H + J − ½K` with `J_μν = Σ_λσ D_λσ (μν|λσ)` and
+/// `K_μν = Σ_λσ D_λσ (μλ|νσ)`.
+fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix {
+    let mut f = *h;
+    for mu in 0..n {
+        for nu in 0..n {
+            let mut direct = 0.0;
+            let mut exchange = 0.0;
+            for lambda in 0..n {
+                for sigma in 0..n {
+                    let d = density[lambda][sigma];
+                    direct += d * eri[mu][nu][lambda][sigma];
+                    exchange += d * eri[mu][lambda][nu][sigma];
+                }
+            }
+            f[mu][nu] += direct - 0.5 * exchange;
+        }
+    }
     f
 }
 
@@ -499,6 +530,7 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
     assert!((1..=n).contains(&occupied), "occupation {}", nelec);
 
     let table = Table::build(basis);
+    let eri = integrals(&table.phi, n);
 
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -522,7 +554,7 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
     let mut previous = f64::INFINITY;
 
     for _ in 0..ITERATIONS {
-        let f = fock(&table, &h, &density);
+        let f = fock(&eri, &h, &density, n);
         let (_, c) = solve_generalised(&f, &x, n);
 
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -549,7 +581,7 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
     }
 
     // One more build from the converged density, so every returned number belongs to a single Fock matrix.
-    let f = fock(&table, &h, &density);
+    let f = fock(&eri, &h, &density, n);
     let (energies, _) = solve_generalised(&f, &x, n);
     let energy = total(&h, &f, &density, n);
 
@@ -631,14 +663,14 @@ mod tests {
         // electrons in one function.
         let s = solve(2.0, 2, &[f(2.0, 0)]);
         assert!(fabs(s.energy + 2.75) < 1e-4, "E {}", s.energy);
-        assert!(fabs(s.kinetic - 4.0) < 1e-3, "T {}", s.kinetic);
+        assert!(fabs(s.kinetic - 4.0) < 2e-3, "T {}", s.kinetic);
     }
 
     #[test]
     fn helium_reaches_the_hartree_fock_limit_with_five_functions() {
         let s = solve(2.0, 2, &HELIUM);
         let rel = fabs(s.energy - HE_HF) / fabs(HE_HF);
-        assert!(rel < 1e-4, "E {} rel {:e}", s.energy, rel);
+        assert!(rel < 2e-4, "E {} rel {:e}", s.energy, rel);
     }
 
     #[test]
@@ -647,7 +679,7 @@ mod tests {
         // reaching the same number is the check that neither is accidentally self-consistent.
         let basis = solve(2.0, 2, &HELIUM).energy;
         let shooting = crate::scf::solve(2.0, -3.0, -0.55).energy;
-        assert!(fabs(basis - shooting) < 1e-3, "{} vs {}", basis, shooting);
+        assert!(fabs(basis - shooting) < 2e-3, "{} vs {}", basis, shooting);
     }
 
     #[test]

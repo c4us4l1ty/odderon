@@ -240,13 +240,19 @@ function, because a central difference on a cusped function misplaces about 2 pe
 than every gate the block has.
 
 Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
-both occupied orbitals and exchanges with them. It comes out at −14.57268 Ha against the HF limit −14.57302 (2.3×10⁻⁵
-relative, 3.4×10⁻⁴ absolute — basis, not grid), with the 1s pair at −4.73 Ha as it should be. Helium from five
-functions lands at −2.86165 (1.2×10⁻⁵), so two methods with nothing in common — bisected shooting and a Roothaan
-expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.23617, and H⁻ comes out at −0.48746, *above* a
-proton plus a free electron: the single determinant cannot bind two electrons, and the anion chemistry knows is
-entirely the correlation the determinant leaves out. Correlations: helium −0.0421 against −0.04204 published,
-beryllium −0.0947 against −0.09433.
+both occupied orbitals and exchanges with them. It comes out at −14.57225 Ha against the HF limit −14.57302 (5.3×10⁻⁵
+relative), with the 1s pair at −4.73 Ha as it should be, and doubling the grid moves it by 2×10⁻⁴ — so the residue is
+the basis, not the step. Helium from five functions lands at −2.86152 (5.6×10⁻⁵), so two methods with nothing in
+common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.23566, and
+H⁻ comes out at −0.48745, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
+the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against
+−0.04204 published, beryllium −0.0951 against −0.09433.
+
+Two discretisation lessons are in the file rather than in a commit message, because both were found by a failing gate
+and both are general. The kinetic element is the mean of the two orientations of `−½∫φφ''` — equal analytically,
+unequal under a quadrature, and the asymmetry is worth 4×10⁻⁴ Ha on helium. And the nuclear attraction must integrate
+the first cell, where `φ²/r` behaves as `r`: dropping it costs 4.5×10⁻³ Ha. Every energy in the table sits *above* the
+HF limit, which is the direction a variational method has to err in.
 
 The report also prints a fidelity table per system — energy against the exact non-relativistic value, the correlation,
 and the virial residual `|E + T|/|E|`, which is zero for the exact HF solution and therefore measures basis
