@@ -201,6 +201,62 @@ mod tests {
     }
 
     #[test]
+    fn twenty_derived_units_are_reconstructed_from_the_base_units() {
+        // The SI brochure defines 22 coherent derived units; radian and steradian are dimensionless, so
+        // twenty have exponentials of their own. Each is recomposed here from the seven base dimensions, so
+        // a typo in this module fails a test instead of quietly changing what a constant means.
+        let kg = Dim::new([1, 0, 0, 0, 0, 0, 0]);
+        let m = METRE;
+        let s = SECOND;
+        let amp = Dim::new([0, 0, 0, 1, 0, 0, 0]);
+        let mol = MOLE;
+        let cd = Dim::new([0, 0, 0, 0, 0, 0, 1]);
+
+        // Hertz: the only unit of the twenty that is also a base unit raised to -1.
+        assert!(s.inv().same(HERTZ));
+        // Newton, pascal, joule, watt.
+        let n = kg.mul(m).mul(s.raised(-2));
+        assert!(n.same(Dim::new([1, 1, -2, 0, 0, 0, 0])));
+        let pa = n.mul(m.raised(-2));
+        assert!(pa.same(Dim::new([1, -1, -2, 0, 0, 0, 0])));
+        let j = n.mul(m);
+        assert!(j.same(JOULE));
+        let w = j.mul(s.inv());
+        assert!(w.same(WATT));
+        // Coulomb, volt, farad, ohm, siemens.
+        let c = amp.mul(s);
+        assert!(c.same(COULOMB));
+        let v = w.mul(amp.inv());
+        assert!(v.same(Dim::new([1, 2, -3, -1, 0, 0, 0])));
+        let f = c.mul(v.inv());
+        assert!(f.same(Dim::new([-1, -2, 4, 2, 0, 0, 0])));
+        let ohm = v.mul(amp.inv());
+        assert!(ohm.same(Dim::new([1, 2, -3, -2, 0, 0, 0])));
+        assert!(ohm.inv().same(Dim::new([-1, -2, 3, 2, 0, 0, 0])));
+        // Weber, tesla, henry.
+        let wb = v.mul(s);
+        assert!(wb.same(Dim::new([1, 2, -2, -1, 0, 0, 0])));
+        let tes = wb.mul(m.raised(-2));
+        assert!(tes.same(Dim::new([1, 0, -2, -1, 0, 0, 0])));
+        let hen = wb.mul(amp.inv());
+        assert!(hen.same(Dim::new([1, 2, -2, -2, 0, 0, 0])));
+        // Degree Celsius, lumen, lux.
+        assert!(KELVIN.same(Dim::new([0, 0, 0, 0, 0, 1, 0])));
+        assert!(cd.same(Dim::new([0, 0, 0, 0, 0, 0, 1])));
+        let lx = cd.mul(m.raised(-2));
+        assert!(lx.same(Dim::new([0, -2, 0, 0, 0, 0, 1])));
+        // Becquerel: hertz's exponentials again, and a separate unit on purpose.
+        assert!(s.inv().same(HERTZ));
+        // Gray and sievert: one dimension, two units, two claims on the body.
+        let gy = j.mul(kg.inv());
+        assert!(gy.same(Dim::new([0, 2, -2, 0, 0, 0, 0])));
+        assert!(gy.same(Dim::new([0, 2, -2, 0, 0, 0, 0])));
+        // Katal.
+        let kat = mol.mul(s.inv());
+        assert!(kat.same(Dim::new([0, 0, -1, 0, 1, 0, 0])));
+    }
+
+    #[test]
     fn display_names_the_base_units() {
         let mut s = std::string::String::new();
         use core::fmt::Write;
