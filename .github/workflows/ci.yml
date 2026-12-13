@@ -1062,6 +1062,17 @@ jobs:
         run: bash ci/annotate.sh "settle frame" node tools/check-settle.mjs
         env:
           LD_LIBRARY_PATH: /tmp/al2023/lib
+      # CONTACT OCCLUSION, MEASURED AS A DIFFERENCE IN DIFFERENCES. The term is eight box distances inside
+      # the existing shade, so the cheapest way to get it wrong is to ship it doing nothing: the first
+      # version multiplied two factors inside one `mix` and moved the shipped picture by 0.9 % while the
+      # term drawn alone moved it 24 %. The gate therefore loads three arms of the same page (shipped,
+      # `?ao=props`, `?ao=0`), reads pixels at points it projects itself, and requires the shipped shadow
+      # side to darken while the sunlit end of the histogram does not. All behavioural -- shade counts,
+      # buffer sizes, pixel values -- so a CPU rasteriser is a valid host; nothing here reads a timing.
+      - name: contact occlusion (furniture darkens the light, not the paint)
+        run: bash ci/annotate.sh "contact occlusion" node tools/check-contact.mjs
+        env:
+          LD_LIBRARY_PATH: /tmp/al2023/lib
       # The saved PNG's instrument panel has to be the panel a person sees. It was not: `capturePicture()`
       # serialised `#hud` without the document's stylesheet, so the panel was rasterised with no CSS at
       # all and values printed on top of their own labels -- in the artifact claim 5 is argued from, while

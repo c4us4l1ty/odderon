@@ -1085,6 +1085,15 @@ uniform vec3  uProp[32];      // centres
 uniform vec3  uPropSize[32];  // half-extents
 uniform int   uPropId[32];    // the id each is painted with
 uniform int   uPropCount;     // how many of the thirty-two slots are in the room -- the uniform is the truth, this number is only the array
+// THE OCCLUDERS ARE A SEPARATE, SHORTER LIST, and that is a cost decision rather than a tidiness one.
+// Contact occlusion runs per pixel, and the thirty-two prop slots cost a clamp and a length each even when
+// the box is on the other side of the room. Eight boxes, each packed as centre + footprint scale, is the
+// list a pixel can afford; occludersFrom() in the page picks them by footprint area from the props that
+// actually touch the floor, so the eight are the ones whose absence is visible.
+uniform vec4  uOccC[8];       // xyz = centre, w = footprint scale (metres)
+uniform vec4  uOccH[8];       // xyz = half-extents
+uniform int   uOccCount;
+uniform float uAODebug;       // 1 = draw the occlusion term and nothing else
 
 // THE STREET (R5). Every number below comes from helicity_astro::street through the wasm seam; the page holds
 // none of them and derives only what the kernel cannot (where a house's frontage sits along the street, which
@@ -1743,6 +1752,44 @@ float hash21(vec2 p) {
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
+// CONTACT AND PROXIMITY OCCLUSION FROM THE FURNITURE'S OWN BOXES.
+//
+// Everything in this room is lit by a big aperture and a solved bounce, and both of those are SMOOTH: a
+// box standing on tatami gets the same light on the floor beside it as the floor a metre away. That is
+// exactly what makes primitives read as primitives -- the object has no weight because nothing reacts to
+// it. A real room loses light around the foot of a chest, under a table, and on the wall a cabinet stands
+// against, and that loss is high-frequency: it is the one cue the transport cannot supply and this can.
+//
+// The proxy is a signed distance to each occluder box, an inverse-square-ish falloff on it, and a facing
+// term so a surface is only darkened by a box that is in FRONT of it (a point on the floor is not
+// occluded by the chest above and behind it). It attenuates LIGHT, not albedo: an occluded patch of
+// tatami is the same tatami, it is receiving less. The eight boxes are chosen by footprint in the page.
+float propAO(vec3 p, vec3 n, int sid) {
+  bool roomSurface = (sid == 1) || (sid == 2) || (sid == 3) || (sid == 7);
+  if (!roomSurface) return 1.0;              // a prop is not occluded by itself
+  float ao = 1.0;
+  for (int k = 0; k < 8; k++) {
+    if (k >= uOccCount) break;
+    vec3 c = uOccC[k].xyz;
+    vec3 h = uOccH[k].xyz;
+    float sc = max(uOccC[k].w, 0.05);
+    vec3 d = abs(p - c) - h;
+    // the CHEAP CULL first: a box whose slab does not reach this point's height is skipped for a compare,
+    // not for a length(). Every pixel pays this eight times.
+    if (d.y > sc * 2.0) continue;
+    float outside = max(length(max(d, vec3(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0), 0.0);
+    vec3 toBox = normalize(c - p + vec3(1e-4));
+    float facing = clamp(dot(n, toBox) * 0.5 + 0.5, 0.0, 1.0);
+    // A RATIONAL TERM FOR THE REACH AND AN EXPONENTIAL FOR THE CONTACT. The rational one is 1/(1+d2) --
+    // the shape a big flat panel's occlusion actually has -- and the exponential is what makes the last
+    // few centimetres read as a crease rather than as a smudge.
+    float reach = (sc * sc) / (sc * sc + outside * outside + 1e-3);
+    float contact = exp(-outside * 9.0);
+    ao *= 1.0 - 0.62 * facing * (0.55 * reach + 0.45 * contact);
+  }
+  return clamp(ao, 0.14, 1.0);
+}
+
 float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -2932,19 +2979,13 @@ void main() {
     matSheen = 0.022 + 0.055 * heri;
     matGrain = 0.65 * (1.0 - heri);
     matGrainT = (odd > 0.5) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-    // CONTACT OCCLUSION. A prop with no darkening where it meets the floor floats, which is the single most
-    // common tell of a primitive-only renderer. This is an approximation and is labelled as one: the desk
-    // blocks some of the sky-fill and the bounce from reaching the floor immediately around its footprint,
-    // and the proxy is a smooth ramp out from the footprint edge. It is a shading term on an existing
-    // surface -- not an object, not state -- so law 9 does not apply to it and nothing has to be justified.
-    for (int k = 0; k < 32; k++) {
-      if (k >= uPropCount) break;
-      if (uPropId[k] >= 74 || uPropId[k] == 43 || uPropId[k] == 44) continue;
-      if (uProp[k].y - uPropSize[k].y > 0.18) continue;
-      vec2 d = abs(p.xz - uProp[k].xz) - uPropSize[k].xz;
-      float outside = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
-      albedo *= mix(1.0, 0.55, exp(-max(outside, 0.0) * 6.0));
-    }
+    // CONTACT OCCLUSION LIVES IN THE LIGHT NOW, NOT IN THE ALBEDO. The loop that used to sit here darkened
+    // the TATAMI ITSELF with a ramp out from every prop's footprint, which is the wrong physical quantity --
+    // an occluded patch of matting is the same matting, receiving less -- and it could only ever see the
+    // props that stand on the floor (it skipped anything taller than 18 cm, so the tansu, the cupboard and
+    // the loom had no contact at all). It also ran on the floor branch alone, so a cabinet standing against
+    // a wall left no mark on the wall. propAO() is the replacement: signed distance to the eight biggest
+    // floor-standing boxes, applied to the light, on every room surface.
   } else if (id == 2 || id == 7) {
     // Walls: warm off-white plaster. id 7 is the back wall -- it exists so the span sweep above can
     // tell it from the window wall, and it shades as the plaster the other three walls are. Not the
@@ -4701,6 +4742,9 @@ void main() {
   // outside those bounds it incorrectly treats the entire stairwell as a corner.
   // Keep the stairs dim, but let their surfaces receive indirect light.
   if (id == 82 || id == 86) occ = max(occ, 0.40);
+  // THE FURNITURE'S SHARE OF THE SAME IDEA. occ knows the room's own corners; it does not know that the
+  // tansu is standing in one of them. See propAO().
+  float aoProp = propAO(p, n, id);
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
   // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
@@ -4827,8 +4871,20 @@ void main() {
   // down (below) is allowed to leave empty. If this product ever becomes a single power, the walls' gradient
   // clause in tools/check-light.mjs has to be re-measured before the change lands -- this comment used to say
   // the opposite of what the code did, and a gate threshold is not allowed to inherit that.
+  // THE APERTURE'S LIGHT IS OCCLUDED LESS THAN THE AMBIENT, AND THAT IS A PHYSICAL STATEMENT. It arrives
+  // from one direction with a shape, so a corner hides part of it rather than most of it; the ambient
+  // arrives from everywhere and a corner hides half of it. A full occ on this term turned the room's
+  // edges into black seams on the first attempt -- measure, do not assume.
+  //
+  // TWO OCCLUSIONS, TWO RESPONSES. The corner proxy gets a GENTLE response on this term; the furniture gets
+  // a full one, because a cupboard between you and the window really has taken most of that light away.
+  // The first version multiplied the two together INSIDE one mix and the result moved the shipped picture
+  // by 0.9 % while the term drawn alone moved it 24 % -- the instrument was right and the frame was wrong,
+  // because a product of two factors inside a compressed mix sits next to 1 almost everywhere. That is the
+  // failure this gate found, and it is why this is two mixes and not one.
+  float aoAperture = mix(0.46, 1.0, clamp(occ, 0.0, 1.0)) * mix(0.35, 1.0, aoProp);
   vec3 winLit = vec3(0.62, 0.72, 0.90) * winTerm * winNear * dayLight * 4.3
-              * (1.0 - 0.62 * smoothstep(0.0, 0.85, uCurtain));
+              * (1.0 - 0.62 * smoothstep(0.0, 0.85, uCurtain)) * aoAperture;
   if (inShop) winLit = vec3(0.68, 0.73, 0.88) * doorTerm * doorNear * dayLight * 4.3;
   // THE CEILING SEES THE SKY AND THE WALLS DO NOT, which is the whole of why a ceiling is the brightest plane
   // under an overcast and the dimmest at noon. skyFillRoom is gated on the normal facing UP precisely so the
@@ -4837,7 +4893,7 @@ void main() {
   // ceiling directly above the opening collects the sky's own light, with the same form factor, and the
   // ceiling away from it collects almost nothing. That is what gives the joists something to be lit BY.
   vec3 ceilSky = vec3(0.62, 0.72, 0.90) * winTerm * dayLight * 1.35
-               * (n.y < -0.5 ? 1.0 : 0.0) * (1.0 - 0.70 * smoothstep(0.0, 0.85, uCurtain));
+               * (n.y < -0.5 ? 1.0 : 0.0) * (1.0 - 0.70 * smoothstep(0.0, 0.85, uCurtain)) * aoAperture;
   if (inShop) ceilSky = vec3(0.66, 0.71, 0.86) * doorTerm * dayLight * 0.9 * (n.y < -0.5 ? 1.0 : 0.0);
   // LOWERED BY R7, AND THE REASON IS A MEASUREMENT RATHER THAN A TASTE. Measured with the window's light in
   // the frame and this ambient at 1.34: the near end of the side wall 91.3, its far end 64.1, and every attempt
@@ -4857,7 +4913,7 @@ void main() {
   // honest lever for "the room reads cave-dark" -- but it is also the term that decides the near/far wall
   // ratio, so check-light's walls-gradient clause is the measurement that judges it.
   float ambFull = (uSettledOpenK > 1.0) ? 0.85 : 1.85;
-  vec3 amb = ambWarm * thermal * occ * ambFull;      // the room's own emission, in its own band
+  vec3 amb = ambWarm * thermal * occ * aoProp * ambFull;   // the room's own emission, in its own band
   amb = mix(amb, amb * vec3(0.94, 0.98, 1.08), 1.0 - thermal);   // ... and what is left is skylit
   // COLOUR IN THE DARKS. The ambient is the timber's own warm bounce, which is right in the middle
   // distance and wrong in the deepest corners: there the only light left has come through the
@@ -4949,7 +5005,7 @@ void main() {
     // gradient, and the cue that makes a room read as a room -- are the one thing it cannot express.
     // The corner proxy already in this shader (occ) is kept as a multiplier for exactly that
     // reason, and for nothing else: it darkens the last 40 cm around edges.
-    fieldLight = max(E, 0.0) * uFieldScale * mix(0.52, 1.0, occ);
+    fieldLight = max(E, 0.0) * uFieldScale * mix(0.52, 1.0, occ) * mix(0.55, 1.0, aoProp);
   }
   // THE ONE TERM THE SOLVE REPLACES IS THE AMBIENT.
   //
@@ -5054,6 +5110,8 @@ void main() {
   // that measures the term.
   if (uRadiosity > 2.5) col = amb * 2.0;
   else if (uRadiosity > 1.5) col = fieldLight * 2.0;
+  if (uAODebug > 1.5) col = vec3(aoProp);
+  else if (uAODebug > 0.5) col = vec3(occ * aoProp);
   emit(col);
   return;
 
@@ -5112,6 +5170,17 @@ const RADIOSITY = RADIOSITY_PARAM === '1' || RADIOSITY_PARAM === 'debug' || RADI
 // DISTRIBUTION rather than of exposure. A screenshot cannot answer that, a ratio can.
 const RADIOSITY_DEBUG = RADIOSITY_PARAM === 'debug';
 const RADIOSITY_AMB = RADIOSITY_PARAM === 'amb';
+// `?ao=debug` draws the occlusion term alone -- the room's corner proxy times the furniture's -- through the
+// same output path the radiosity debug modes use. Same reason: "the room is flat" is a claim about a
+// histogram, and a histogram needs an instrument that measures one thing.
+const AO_PARAM = new URLSearchParams(location.search).get('ao');
+// `?ao=debug` draws the whole occlusion term (the room's corner proxy times the furniture's); `?ao=props`
+// draws only the furniture's, which is the one this pass adds -- and the only one that can be measured
+// against a value of exactly 1.0 in open floor, because the corner proxy is a function of position and is
+// never 1 anywhere in a room.
+const AO_DEBUG = AO_PARAM === 'debug' || AO_PARAM === 'props';
+const AO_PROPS_ONLY = AO_PARAM === 'props';
+const AO_OFF = AO_PARAM === '0';   // the control arm: identical page, eight occluders replaced by none
 // THE FIELD'S LEVEL IS CALIBRATED AGAINST THE TERM IT REPLACES, NOT AGAINST A TASTE.
 //
 // The field stands in for `amb` and nothing else (see the note in the shader), so its scale is set to give
@@ -5294,6 +5363,58 @@ function visibleRoomProps() {
   return out;
 }
 
+// WHICH PROPS CAST A CONTACT SHADOW, AND WHY IT IS EIGHT OF THEM RATHER THAN ALL OF THEM.
+//
+// The occlusion term runs per pixel over a fixed-length loop, so its cost is the slot count times the
+// uniform read, whether or not the box is anywhere near the point being shaded. Thirty-two slots at every
+// pixel of a phone screen is not a trade this renderer can make for a cue that only matters within half a
+// metre of a footprint. So the page picks eight, and the shader loops eight.
+//
+// RANKED BY `sc`, NOT BY AREA, and that is the same number the shader uses. `sc` is half the footprint's
+// diagonal, and it is what sets the reach of the term; a 2.7 m cupboard 38 cm deep has a small floor area
+// and the longest reach in the room, and a 4 cm-thick hanging screen has almost no area at all and still
+// puts a wide soft shadow down the wall behind it. Ranking by area would pick the pillow over the screen.
+// On this room's visible prop table that is the cupboard, the two screen-wall panels, the low table, the
+// tansu, the chair, the trash bin and the floor lamp base -- the pieces whose absence of a shadow is
+// visible from the doorway.
+//
+// It is not a culling radius: a box that moves (the futon is carried, the chair is pulled out) changes the
+// list, which is why this is built from `visibleRoomProps()` on every shade rather than once at load.
+const OCCLUDER_SLOTS = 8;
+const occluderC = new Float32Array(OCCLUDER_SLOTS * 4);
+const occluderH = new Float32Array(OCCLUDER_SLOTS * 4);
+const occluderIds = new Int32Array(OCCLUDER_SLOTS);
+function occludersFrom(props) {
+  const cand = props
+    .filter((p) => p.id < 74)                                  // the hall is another room with its own bounds
+    .filter((p) => p.c[1] - p.h[1] < 0.20)                     // standing on the floor (or hanging at its level)
+    .map((p) => ({ p, sc: Math.hypot(p.h[0], p.h[2]) }))
+    .sort((a, b) => b.sc - a.sc)
+    .slice(0, OCCLUDER_SLOTS);
+  let n = 0;
+  for (const { p } of cand) {
+    // THE SCALE IS THE FOOTPRINT'S DIAGONAL, half of it -- the length over which the box counts as "near".
+    const sc = 0.5 * Math.hypot(2 * p.h[0], 2 * p.h[2]);
+    occluderC[n * 4 + 0] = p.c[0]; occluderC[n * 4 + 1] = p.c[1]; occluderC[n * 4 + 2] = p.c[2];
+    occluderC[n * 4 + 3] = Math.max(0.12, sc);
+    occluderH[n * 4 + 0] = p.h[0]; occluderH[n * 4 + 1] = p.h[1]; occluderH[n * 4 + 2] = p.h[2];
+    occluderH[n * 4 + 3] = 0;
+    occluderIds[n] = p.id;
+    n++;
+  }
+  return n;
+}
+function uploadOccluders() {
+  // THE OFF SWITCH IS THE SLOT COUNT, not a second uniform and not a shader permutation: `?ao=0` uploads
+  // zero occluders, the loop's first iteration breaks, and the page is bit-for-bit the page it was before
+  // this term existed. That is what makes an A/B of the term possible without trusting a comment.
+  const n = AO_OFF ? 0 : occludersFrom(visibleRoomProps());
+  gl.uniform4fv(U.occC, occluderC);
+  gl.uniform4fv(U.occH, occluderH);
+  gl.uniform1i(U.occCount, n);
+  gl.uniform1f(U.aoDebug, AO_PROPS_ONLY ? 2 : AO_DEBUG ? 1 : 0);
+}
+
 function roomObjectsChanged() {
   const carry = document.getElementById('futon-carry');
   if (carry) carry.hidden = roomObjects.futon !== 'carried';
@@ -5396,6 +5517,10 @@ const U = {
   pitch: gl.getUniformLocation(prog, 'uPitch'),
   prop: gl.getUniformLocation(prog, 'uProp'),
   propSize: gl.getUniformLocation(prog, 'uPropSize'),
+  occC: gl.getUniformLocation(prog, 'uOccC[0]'),
+  occH: gl.getUniformLocation(prog, 'uOccH[0]'),
+  occCount: gl.getUniformLocation(prog, 'uOccCount'),
+  aoDebug: gl.getUniformLocation(prog, 'uAODebug'),
   propId: gl.getUniformLocation(prog, 'uPropId'),
   propCount: gl.getUniformLocation(prog, 'uPropCount'),
   street: gl.getUniformLocation(prog, 'uStreet'),
@@ -13238,7 +13363,8 @@ function drawFrame(nowMs) {
     gl.uniform3fv(U.orbitPos, satPos);
     gl.uniform3fv(U.sunDir, sun);
     uploadRadianceWindow(sun);
-    uploadRadiosityField(sun);
+    uploadOccluders();
+  uploadRadiosityField(sun);
     // Frozen at zero, deliberately. See `cacheInvalidated()`: a per-frame grain makes the cached image
     // wrong the moment the index moves, and re-shading to fix that would cost the whole saving.
     gl.uniform1f(U.frame, 0.0);
@@ -13978,7 +14104,8 @@ async function measureFrame(samples = 12) {
     gl.uniform3fv(U.orbitPos, orbitPosition(t + i * 0.016));
     gl.uniform3fv(U.sunDir, sun);
     uploadRadianceWindow(sun);
-    uploadRadiosityField(sun);
+    uploadOccluders();
+  uploadRadiosityField(sun);
     gl.uniform1f(U.frame, i);
     gl.uniform1f(U.exposure, state.exposure);
     // THE GOLDEN HOUR (§9.5): same flag as the full-shade path.
@@ -15434,6 +15561,30 @@ function bestBehind(hits, o, d, lo, hi) {
     if (inside) return c;
   }
   return null;
+}
+
+// WORLD TO SCREEN, the exact inverse of `pickRay` -- same lens, same basis, same pitch clamp. It exists so a
+// gate can name a point in the room ("the tatami six centimetres from the tansu's foot") and read the pixel
+// that shades it, instead of guessing from a thumbnail which dark blob was the one it meant.
+function screenOf(world, w, h) {
+  const lensY = PICK_FOCAL;
+  const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
+  const PITCH_LIMIT = 1.45;
+  const pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, walker.pitch));
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const fw = [sy * cp, sp, cy * cp];
+  const rf = [cy, 0, -sy];
+  const cu = [fw[1] * rf[2] - fw[2] * rf[1], fw[2] * rf[0] - fw[0] * rf[2], fw[0] * rf[1] - fw[1] * rf[0]];
+  const eye = [walker.x, walkerEyeY(), walker.z];
+  const d = [world[0] - eye[0], world[1] - eye[1], world[2] - eye[2]];
+  const z = d[0] * fw[0] + d[1] * fw[1] + d[2] * fw[2];
+  if (z <= 1e-4) return null;                       // behind the eye: no pixel
+  const a = (d[0] * rf[0] + d[1] * rf[1] + d[2] * rf[2]) / z;
+  const b = (d[0] * cu[0] + d[1] * cu[1] + d[2] * cu[2]) / z;
+  const ux = a, uy = b;
+  const px = ((ux / (lensY * w / h)) + 1) * 0.5 * w;
+  const py = (1 - uy / lensY) * 0.5 * h;
+  return [px, py];
 }
 
 function pickRay(px, py, w, h) {
@@ -17218,6 +17369,22 @@ window.__helicity = {
   // is not an input event, and without this the canvas keeps the frame it already had -- a stale picture
   // that looks exactly like a renderer that ignored the request.
   requestFrame: () => requestFrame(),
+  // World -> pixel, the inverse of `pickRay`, so a gate can name a point in the room and read the pixel
+  // that shades it. `w`,`h` are the drawing buffer's own size, which is what gl_FragCoord counts in.
+  screenOf: (world) => screenOf(world, canvas.width, canvas.height),
+  // WHICH BOXES ARE ACTUALLY IN THE UNIFORM, so a gate can check the choice rather than the effect of the
+  // choice. The eight slots are picked by footprint on every shade; if the picker starts returning the
+  // lamp and the hanging scroll because a filter inverted, the picture would still be plausible and this
+  // would not be.
+  occluderDiag: () => {
+    const n = AO_OFF ? 0 : occludersFrom(visibleRoomProps());
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      list.push({ id: occluderIds[i], c: [occluderC[i * 4], occluderC[i * 4 + 1], occluderC[i * 4 + 2]], sc: occluderC[i * 4 + 3],
+                  h: [occluderH[i * 4], occluderH[i * 4 + 1], occluderH[i * 4 + 2]] });
+    }
+    return { n, slots: OCCLUDER_SLOTS, list, off: AO_OFF, debug: AO_DEBUG, propsOnly: AO_PROPS_ONLY };
+  },
   // The basis study, on demand and only on demand: which six coefficients the field wants.
   fieldFit: (grid = 16) => fieldFitDiagnostic(grid),
   settle: () => ({

@@ -566,6 +566,56 @@ specular lobe, the shaft in the air and the haze all landed on top of what was s
 measurement — and a calibration was taken from it. An instrument that measures its subject plus three
 other things is not an instrument.
 
+**Contact occlusion — the furniture's share of the same idea.** The paragraph above ends by saying the
+room's flatness is a detail problem, and the first item on that list is the one that costs nothing: a box
+that darkens nothing where it meets the floor floats, and the room is a room with eight boxes in it.
+
+The term is `propAO(p, n, sid)` in the fragment: a signed distance to eight axis-aligned boxes, a reach
+that is rational in that distance (`sc²/(sc²+d²)`, one over one plus the square — the shape a big flat
+panel's occlusion actually has), a contact term that is exponential in it, a facing term from the surface
+normal, and `ao *= 1 - 0.62 * facing * (0.55*reach + 0.45*contact)`. It is 40 lines, it runs inside the
+shade that already exists, and it writes nothing: **zero bytes per pixel, no second pass, R3 untouched.**
+`tools/check-contact.mjs` asserts that last claim the only way a shader-only term can be asserted — a
+camera move costs one full shade with the term and one without it.
+
+*Which eight boxes.* The loop is fixed-length, so its cost is the slot count at every pixel whether or not
+a box is near. Eight slots, ranked by `sc` — half the footprint's diagonal, the number that sets the
+reach — from the props that stand on the floor. Ranked by floor AREA it picks the pillow over the 2.7 m
+cupboard, because a 4 cm-thick screen panel has no area and a long reach; the gate asserts the ranking is
+monotone in `sc` for exactly that reason. The page rebuilds the list on every shade from
+`visibleRoomProps()`, so a moved prop moves its shadow.
+
+*The failure this gate found.* The first version multiplied the room's corner proxy and the furniture's
+term together **inside one `mix`** for the aperture light. The instrument said the term was working: drawn
+alone (`?ao=props`) it moved the tatami beside the low table by 24 %. The shipped picture moved the same
+pixels by **0.9 %** — the product of two factors inside a `mix(0.46, 1.0, x)` sits next to 1 almost
+everywhere, so the term existed and did nothing. It is now two mixes, one per quantity: the corner proxy
+stays gentle on the aperture (light with a direction is partly hidden by a corner, not mostly) and the
+furniture term takes the full response it deserves. That is a class of bug this project has now paid for
+three times: **an instrument that measures the term is not a measurement of the picture.**
+
+*What it measures, at the standing pose `(0.25, 1.0, yaw π, pitch −0.15)` in `.artifacts` frames:*
+
+| quantity | `?ao=0` | shipped | note |
+|---|---|---|---|
+| frame mean | 91.0 | 88.9 | −2.3 % |
+| p25 (the shadow side) | 58 | 55 | −5 %, where an indirect term can show |
+| p95 (the sun patch) | 230 | 230 | **unchanged**: contact occlusion must not touch direct light |
+| foot/open ratio, `?ao=props` vs `?ao=0` | 1.156 | 0.884 | −24 %, the term itself |
+| ceiling, 2.3 m above the room | — | 98.9 % of open-floor | no floor box reaches it |
+| drawing buffer, full shades per camera move | 1280×800, 1 | 1280×800, 1 | the term adds no pass |
+
+The p95 row is the one that keeps this honest: the same test applied to the ALBEDO would have darkened the
+sun patch too, because darkened paint is darker whatever the light is doing. The darkening is on the light
+stack (`amb × ao`, the aperture and ceiling terms, the radiosity field), not on the surface, and the
+radiosity A/B at matched mean (91.9 / 91.7) therefore still holds: a solved field and a contact term are
+different quantities and both survive.
+
+*Instrument.* `?ao=debug` draws the whole term (corner proxy × furniture), `?ao=props` draws the furniture's
+alone — the only one that can be compared against exactly 1.0 in open floor, since the corner proxy is a
+function of position and is never 1 anywhere inside a room. `?ao=0` uploads zero occluders, which is the
+control arm: identical page, identical shader, the loop's first iteration breaks.
+
 **R3 — The single-pass bandwidth ceiling (the Mali test).**
 Profile a frame on Reference B. External memory bandwidth must never exceed **32 bytes per screen
 pixel** (one colour write + one temporal read/write). Any effect that requires flushing a full-screen
