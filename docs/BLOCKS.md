@@ -153,12 +153,16 @@ is the seed of the ledger, not the ledger.
 
 ### B1 — Ledger and propagator
 
+**Started.** The ledger and the clock have landed in `helicity-state`; the laws and the propagator are next.
+
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.
 Fixes: F9, F7.
 Decides it on: Mercury 42.98″/century; Pound–Rebka 2.5×10⁻¹⁵; Gravity Probe B 37.2 ± 7.2 mas/yr; GPS net
-38.6 µs/day; light deflection 1.75″ at the solar limb; Cassini's γ test at 2.3×10⁻⁵; lunar-laser Ġ/G bound
-≈10⁻¹³/yr. Internal: books close to 1×10⁻¹⁵ relative over 10⁴ orbits; redshift 1+z = a₀/a₁ to 10⁻¹².
+38.6 µs/day; light deflection 1.75″ at the solar limb; Cassini's γ = 1 + (2.1 ± 2.3)×10⁻⁵; lunar-laser
+Ġ/G = (−5.0 ± 9.6)×10⁻¹⁵/yr (Biskupek et al. 2021, *Universe* 7, 34 — the 2018 Hofmann–Müller value was
+(7.1 ± 7.6)×10⁻¹⁴/yr, and quoting the older one as current is exactly the revision drift F11 is about).
+Internal: books close to 1×10⁻¹⁵ relative over 10⁴ orbits; redshift 1+z = a₀/a₁ to 10⁻¹².
 Exit: every conserved quantity closes locally; the expanding frame shows its non-conservation as a named term.
 
 ### B2 — The quantum substrate
