@@ -206,7 +206,8 @@ impl Ledger {
         self.entropy.value()
     }
 
-    /// The declared non-conservation, in energy units.
+    /// The declared non-conservation, in energy units: the signed correction that reconciles the books with the
+    /// state, so that `energy + open` is what the system actually holds.
     pub fn open(&self) -> f64 {
         self.open.value()
     }

@@ -5,8 +5,10 @@
 //!
 //! In the books it is a *loss*. Energy is not conserved in an expanding universe, and F9 is about the habit of
 //! pretending otherwise — of writing "energy is conserved" and then quietly rescaling. So the loss is neither
-//! hidden nor absorbed: it is booked to the open book under the cause `"expansion"`. After a stretch, `energy`
-//! alone does not close, and `energy + open` does, to rounding. That difference is the physics, stated.
+//! hidden nor absorbed: it is booked to the open book under the cause `"expansion"`, with a negative sign,
+//! because the open book holds the correction that reconciles the books with the state. The invariant is
+//! `energy + open == the state`: after a stretch it still holds, while `energy` alone no longer does. That
+//! difference is the physics, stated.
 
 use crate::ledger::{Books, Ledger, Refusal};
 
@@ -17,9 +19,10 @@ pub fn one_plus_z(a_emit: f64, a_observe: f64) -> f64 {
 
 /// Carry a photon's energy from one scale factor to another, booking what the expansion takes.
 ///
-/// Returns the observed energy. The ledger is left holding it, with the difference booked to the open book, so
-/// `energy + open` is what the photon started with. `mask` is the caller's grant: a ledger that has not been
-/// granted the open book refuses the stretch rather than letting the energy evaporate.
+/// Returns the observed energy. The energy book is left alone — it still holds what was emitted — and the
+/// difference is booked to the open book, so `energy + open` is what the photon has now. `mask` is the caller's
+/// grant: a ledger that has not been granted the open book refuses the stretch rather than letting the energy
+/// evaporate.
 pub fn stretch(
     ledger: &mut Ledger,
     energy: f64,
@@ -29,8 +32,7 @@ pub fn stretch(
 ) -> Result<f64, Refusal> {
     let observed = energy * a_emit / a_observe;
     let lost = energy - observed;
-    ledger.book_open(lost, "expansion", mask)?;
-    ledger.move_energy(-lost, mask)?;
+    ledger.book_open(-lost, "expansion", mask)?;
     Ok(observed)
 }
 
@@ -59,8 +61,9 @@ mod tests {
             .expect("energy is granted");
         let observed = stretch(&mut ledger, 1.0, 0.5, 1.0, mask).expect("the loss is booked");
         assert_eq!(observed, 0.5);
-        assert_eq!(ledger.energy(), 0.5);
-        assert_eq!(ledger.open(), 0.5);
+        // The book still says one; the correction says minus a half; the photon has a half.
+        assert_eq!(ledger.energy(), 1.0);
+        assert_eq!(ledger.open(), -0.5);
         assert_eq!(ledger.open_cause(), "expansion");
         let audit = ledger.audit(0.5);
         assert!(audit.passes(1e-15));
@@ -74,7 +77,6 @@ mod tests {
         let refusal = stretch(&mut ledger, 1.0, 0.5, 1.0, Books::ENERGY);
         assert_eq!(refusal, Err(Refusal::NotInMask(Books::OPEN)));
         // And nothing moved: a refused booking is not a partial one.
-        assert_eq!(ledger.energy(), 1.0);
         assert_eq!(ledger.open(), 0.0);
     }
 }
