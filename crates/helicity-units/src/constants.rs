@@ -92,10 +92,11 @@ pub const H_BAR: f64 = 1.054_571_817_646_156_5e-34;
 // -----------------------------------------------------------------------------------------------
 
 /// Inverse fine-structure constant, CODATA 2022: 137.035 999 177(21).
-pub const ALPHA_INV: Measured = Measured::new(137.035_999_177, 0.000_000_021, "codata-2022", "2022");
+pub const ALPHA_INV: Measured =
+    Measured::new(137.035_999_177, 0.000_000_021, "codata-2022", "2022");
 
 /// Electron mass, kg, CODATA 2022: 9.109 383 7139(28) × 10⁻³¹.
-pub const M_E: Measured = Measured::new(9.109_383_7139e-31, 2.8e-40, "codata-2022", "2022");
+pub const M_E: Measured = Measured::new(9.109_383_713_9e-31, 2.8e-40, "codata-2022", "2022");
 
 /// Newtonian constant of gravitation, m³ kg⁻¹ s⁻², CODATA 2022: 6.674 30(15) × 10⁻¹¹.
 ///

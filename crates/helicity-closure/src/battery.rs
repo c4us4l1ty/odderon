@@ -335,7 +335,12 @@ mod tests {
         // A row that asks for 1% agreement is not testing physics, it is testing that nothing crashed.
         for row in ROWS {
             assert!(row.gate_rel > 0.0, "{}: gate must be positive for a non-exact row", row.id);
-            assert!(row.gate_rel <= 1e-8, "{}: gate {} is too wide to mean anything", row.id, row.gate_rel);
+            assert!(
+                row.gate_rel <= 1e-8,
+                "{}: gate {} is too wide to mean anything",
+                row.id,
+                row.gate_rel
+            );
         }
     }
 

@@ -155,7 +155,7 @@ pub fn write_report<W: fmt::Write>(w: &mut W) -> fmt::Result {
             if !e.passed {
                 writeln!(
                     w,
-                    "  {} [{}] computed {:.12e}, published {:.12e}, rel {:+.3e} beyond gate {:.1e} — {}",
+                    "  {} [{}] computed {:.12e}, published {:.12e}, rel {:+.3e}, gate {:.1e}: {}",
                     row.id, row.dataset, e.computed, e.published, e.rel, e.gate, row.note
                 )?;
             }
@@ -184,7 +184,10 @@ mod tests {
         // The gate itself. A red build here means a constant, an identity or the arithmetic has moved — which
         // is exactly what B0 is for, because every later block inherits these numbers.
         let s = summarise();
-        assert_eq!(s.failed, 0, "battery failures: run `cargo run -p helicity-closure --example battery-report`");
+        assert_eq!(
+            s.failed, 0,
+            "battery failures: cargo run -p helicity-closure --example battery-report"
+        );
     }
 
     #[test]

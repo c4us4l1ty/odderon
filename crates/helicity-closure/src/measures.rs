@@ -20,6 +20,32 @@ fn h_bar() -> f64 {
     constants::H / (2.0 * PI)
 }
 
+/// `c` with its dimension. One place to get the speed of light's units wrong, not four.
+fn speed_of_light() -> Q {
+    Q::new(constants::C, dim::METRE_PER_SECOND)
+}
+
+/// `c²`.
+fn c_squared() -> Q {
+    speed_of_light().raised(2)
+}
+
+/// `k_B` with its dimension: `J K⁻¹`, not `K`. The distinction is the one that B0's first dimension
+/// assertion caught, on the first formula it ever saw.
+fn boltzmann() -> Q {
+    Q::new(constants::K_B, dim::JOULE_PER_KELVIN)
+}
+
+/// `h` with its dimension.
+fn planck() -> Q {
+    Q::new(constants::H, dim::JOULE_SECOND)
+}
+
+/// `e` with its dimension.
+fn elementary_charge() -> Q {
+    Q::new(constants::ELEMENTARY_CHARGE, dim::COULOMB)
+}
+
 /// `α = 1/α⁻¹`, using the measured inverse.
 fn alpha() -> f64 {
     1.0 / constants::ALPHA_INV.value()
@@ -35,31 +61,26 @@ fn alpha() -> f64 {
 /// constants in, one published constant out, no free parameter anywhere. If this row fails, the algebra is
 /// wrong — there is nothing else it could be.
 pub fn stefan_boltzmann() -> f64 {
-    let k4 = Q::new(constants::K_B, dim::KELVIN).raised(4);
+    let k4 = Q::new(constants::K_B, dim::JOULE_PER_KELVIN).raised(4);
     let h3 = Q::new(h_bar(), dim::JOULE_SECOND).raised(3);
     let c2 = Q::new(constants::C, dim::METRE_PER_SECOND).raised(2);
     let ratio = k4 / h3 / c2;
-    (ratio * (PI * PI / 60.0))
-        .expect(dim::W_PER_M2_K4, "stefan-boltzmann")
-        .value()
+    let sigma = ratio * (PI * PI / 60.0);
+    sigma.expect(dim::W_PER_M2_K4, "stefan-boltzmann").value()
 }
 
 /// **First radiation constant**, `2πhc²`, in `W m²`.
 pub fn first_radiation_constant() -> f64 {
-    let hc2 = Q::new(constants::H, dim::JOULE_SECOND)
-        * Q::new(constants::C, dim::METRE_PER_SECOND).raised(2);
-    (hc2 * (2.0 * PI))
-        .expect(dim::WATT_SQUARE_METRE, "c1")
-        .value()
+    let hc2 = Q::new(constants::H, dim::JOULE_SECOND) * c_squared();
+    let c1 = hc2 * (2.0 * PI);
+    c1.expect(dim::WATT_SQUARE_METRE, "c1").value()
 }
 
 /// **Second radiation constant**, `hc/k`, in `m K`.
 pub fn second_radiation_constant() -> f64 {
-    let hc = Q::new(constants::H, dim::JOULE_SECOND)
-        * Q::new(constants::C, dim::METRE_PER_SECOND);
-    (hc / Q::new(constants::K_B, dim::JOULE_PER_KELVIN))
-        .expect(dim::METRE_KELVIN, "c2")
-        .value()
+    let hc = Q::new(constants::H, dim::JOULE_SECOND) * speed_of_light();
+    let c2 = hc / boltzmann();
+    c2.expect(dim::METRE_KELVIN, "c2").value()
 }
 
 /// **Wien wavelength displacement constant**, `hc/(kx)` where `x` solves `x = 5(1 − e⁻ˣ)`.
@@ -69,12 +90,10 @@ pub fn second_radiation_constant() -> f64 {
 /// through `helicity-dmath` and still land on NIST's digits.
 pub fn wien_displacement() -> f64 {
     let x = wien_root();
-    let hc = Q::new(constants::H, dim::JOULE_SECOND)
-        * Q::new(constants::C, dim::METRE_PER_SECOND);
-    let c2 = hc / Q::new(constants::K_B, dim::JOULE_PER_KELVIN);
-    (c2 * (1.0 / x))
-        .expect(dim::METRE_KELVIN, "wien-b")
-        .value()
+    let hc = Q::new(constants::H, dim::JOULE_SECOND) * speed_of_light();
+    let c2 = hc / boltzmann();
+    let b = c2 * (1.0 / x);
+    b.expect(dim::METRE_KELVIN, "wien-b").value()
 }
 
 /// The root of `x = 5(1 − e⁻ˣ)`, by bisection on `[4, 6]`.
@@ -102,19 +121,19 @@ pub fn wien_root() -> f64 {
 
 /// **Faraday constant**, `N_A e`, in `C mol⁻¹`.
 pub fn faraday() -> f64 {
-    let f = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::ELEMENTARY_CHARGE, dim::COULOMB);
+    let f = Q::new(constants::N_A, dim::PER_MOLE) * elementary_charge();
     f.expect(dim::COULOMB_PER_MOLE, "faraday").value()
 }
 
 /// **Molar gas constant**, `N_A k`, in `J mol⁻¹ K⁻¹`.
 pub fn molar_gas_constant() -> f64 {
-    let r = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::K_B, dim::JOULE_PER_KELVIN);
+    let r = Q::new(constants::N_A, dim::PER_MOLE) * boltzmann();
     r.expect(dim::JOULE_PER_MOLE_KELVIN, "R").value()
 }
 
 /// **Molar Planck constant**, `N_A h`, in `J s mol⁻¹`.
 pub fn molar_planck() -> f64 {
-    let n = Q::new(constants::N_A, dim::PER_MOLE) * Q::new(constants::H, dim::JOULE_SECOND);
+    let n = Q::new(constants::N_A, dim::PER_MOLE) * planck();
     n.expect(dim::JOULE_SECOND.mul(dim::PER_MOLE), "N_A h").value()
 }
 
@@ -134,7 +153,8 @@ pub fn reduced_planck() -> f64 {
 pub fn hartree_joule() -> f64 {
     let a2 = alpha() * alpha();
     let mc2 = constants::M_E.value() * constants::C * constants::C;
-    Q::new(a2 * mc2, dim::JOULE).expect(dim::JOULE, "E_h").value()
+    let e = Q::new(a2 * mc2, dim::JOULE);
+    e.expect(dim::JOULE, "E_h").value()
 }
 
 /// **Hartree energy**, in eV — the same quantity through `E_h/e`, which is also the check that the electron
@@ -151,40 +171,43 @@ pub fn rydberg_energy() -> f64 {
 /// **Rydberg constant**, `α²m_ec/(2h)`, in `m⁻¹`.
 pub fn rydberg_constant() -> f64 {
     let r = alpha() * alpha() * constants::M_E.value() * constants::C / (2.0 * constants::H);
-    Q::new(r, dim::PER_METRE).expect(dim::PER_METRE, "R_inf").value()
+    let q = Q::new(r, dim::PER_METRE);
+    q.expect(dim::PER_METRE, "R_inf").value()
 }
 
 /// **Rydberg frequency** `cR∞`, in Hz.
 pub fn rydberg_frequency() -> f64 {
-    let nu = Q::new(rydberg_constant(), dim::PER_METRE) * Q::new(constants::C, dim::METRE_PER_SECOND);
+    let nu = Q::new(rydberg_constant(), dim::PER_METRE) * speed_of_light();
     nu.expect(dim::HERTZ, "cR_inf").value()
 }
 
 /// **Bohr radius**, `ħ/(αm_ec)`, in m.
 pub fn bohr_radius() -> f64 {
     let a = h_bar() / (alpha() * constants::M_E.value() * constants::C);
-    Q::new(a, dim::METRE).expect(dim::METRE, "a_0").value()
+    let q = Q::new(a, dim::METRE);
+    q.expect(dim::METRE, "a_0").value()
 }
 
 /// **Compton wavelength**, `h/(m_ec)`, in m.
 pub fn compton_wavelength() -> f64 {
     let l = constants::H / (constants::M_E.value() * constants::C);
-    Q::new(l, dim::METRE).expect(dim::METRE, "lambda_C").value()
+    let q = Q::new(l, dim::METRE);
+    q.expect(dim::METRE, "lambda_C").value()
 }
 
 /// **Classical electron radius**, `αħ/(m_ec)`, in m.
 pub fn classical_electron_radius() -> f64 {
     let r = alpha() * h_bar() / (constants::M_E.value() * constants::C);
-    Q::new(r, dim::METRE).expect(dim::METRE, "r_e").value()
+    let q = Q::new(r, dim::METRE);
+    q.expect(dim::METRE, "r_e").value()
 }
 
 /// **Thomson cross-section**, `(8π/3)r_e²`, in m².
 pub fn thomson_cross_section() -> f64 {
     let r = classical_electron_radius();
     let s = 8.0 * PI / 3.0 * r * r;
-    Q::new(s, dim::SQUARE_METRE)
-        .expect(dim::SQUARE_METRE, "sigma_e")
-        .value()
+    let q = Q::new(s, dim::SQUARE_METRE);
+    q.expect(dim::SQUARE_METRE, "sigma_e").value()
 }
 
 // -----------------------------------------------------------------------------------------------
