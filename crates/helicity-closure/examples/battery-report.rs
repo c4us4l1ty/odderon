@@ -33,5 +33,6 @@ fn main() {
         );
         std::process::exit(1);
     }
-    println!("\npassed {summary.passed}/{summary.total} rows");
+    let (passed, total) = (summary.passed, summary.total);
+    println!("\npassed {passed}/{total} rows");
 }
