@@ -628,6 +628,56 @@ check("the page can hand its numbers over as text",
 check("and it falls back when the clipboard API is not a secure context",
   /execCommand\('copy'\)/.test(ablatePage), "no execCommand fallback: on a LAN http address navigator.clipboard is undefined");
 
+// ---------------------------------------------------------------------------------------------
+// STATIONARITY. The 2026-12-13 run reported medians that agreed to 1.5 % and spreads of 92 % and 122 % on
+// exactly the two rows that can sit first in an interleaved round -- a device changing speed, sampled as if
+// it were a shader. The sampler now primes each row with untimed draws until two consecutive ones agree;
+// `stationary()` is the rule, and it is pure, so it can be tested here without a GPU.
+// ---------------------------------------------------------------------------------------------
+
+console.log("case S: the priming rule stops on a settled device and keeps going on a moving one");
+{
+  const page2 = readFileSync(resolve(root, "web/ablate.html"), "utf8");
+  const startS = page2.indexOf("function stationary(");
+  if (startS < 0) throw new Error("stationary() not found in web/ablate.html - did it get renamed?");
+  let d2 = 0, endS = -1;
+  for (let k = page2.indexOf("{", startS); k < page2.length; k++) {
+    if (page2[k] === "{") d2++;
+    else if (page2[k] === "}" && --d2 === 0) { endS = k + 1; break; }
+  }
+  // The tolerance is read from the page, not restated here: a test that hard-codes 15 % would go on
+  // passing after the page changed it, which is the class of stale-copy failure this suite exists to stop.
+  const tol = Number((page2.match(/const PRIME_TOLERANCE = ([\d.]+);/) || [])[1]);
+  const stationary = new Function("PRIME_TOLERANCE", page2.slice(startS, endS) + "\nreturn stationary;")(tol);
+
+  check("two steady draws settle it (8.00 then 8.05 ms)", stationary(8.0, 8.05, 1) === true);
+  check("a draw that halved does not (16.0 then 8.0 ms)", stationary(16.0, 8.0, 1) === false);
+  check("a draw that doubled does not (8.0 then 16.0 ms)", stationary(8.0, 16.0, 1) === false);
+  check("the first draw is never enough to judge", stationary(null, 8.0, 1) === false);
+  check("a row too fast for the clock is accepted rather than primed forever",
+    stationary(0.4, 0.05, 1) === true, "0.05 ms is under four ticks");
+  check(`and the shipped tolerance is ${tol} (a 19 % jump is a moving device)`, stationary(8.0, 9.5, 1) === false,
+    "9.5 ms after 8.0 ms was accepted as stationary");
+
+  // The loop itself: bounded, and it counts what it spent.
+  check("the priming loop is bounded and counted",
+    /const PRIME_LIMIT = \d+;/.test(page2) && /const PRIME_BUDGET_MS = \d+;/.test(page2) &&
+      /primes \+= 2/.test(page2) && /return \{ ms:.*primes/.test(page2),
+    "no bounded, counted prime loop");
+  check("it primes in pairs, because one draw is inside the tolerance",
+    /drawOnce\(locs\);\s*\n\s*drawOnce\(locs\);/.test(page2), "primes are single draws");
+  check("the sample says how many primes each round needed",
+    /primes: j\.primes \? Math\.max/.test(page2), "rows do not carry their worst prime count");
+}
+
+// And the copy text must carry it, or the run cannot be quoted with its own caveat.
+{
+  const fake = { ...fakeRun, rows: fakeRun.rows.map((r, i) => ({ ...r, primes: i === 0 ? 9 : 2 })) };
+  const txt = loadReportText()(() => ({ LAST: fake }), 390, 700, 2.75)();
+  check("the copied rows carry their prime count", /\t9$/m.test(txt) && /\t2$/m.test(txt), txt.split("\n").find((l) => l.startsWith("baseline")));
+  check("the copied header names the column", /prime draws/.test(txt), "");
+}
+
 console.log("");
 if (failures) {
   console.log(`${failures} failure(s)`);
