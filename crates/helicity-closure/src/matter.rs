@@ -200,7 +200,7 @@ fn write_basis_table<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
     basis_line(w, "H-", &hm, -0.527_751)?;
     writeln!(
         w,
-        "note: H- has no bound anion, so its -epsilon is a virtual level, not an ionisation energy"
+        "note: H- is above -0.5 at the HF level, so its -epsilon is a virtual level, not an ionisation energy"
     )
 }
 

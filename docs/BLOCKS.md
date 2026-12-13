@@ -246,8 +246,8 @@ in the table, the correlation row *measuring* the gap rather than naming it and 
 loop over a basis of spherical Slater functions: overlap, kinetic and nuclear matrices, the generalised eigenproblem
 reduced with the Cholesky factor of `S`, $F = H + J - \tfrac12 K$ built from Poisson `Y`-functions of each pair, and
 the density matrix iterated with linear mixing. The kinetic matrix uses the *analytic* second derivative of the basis
-function, because a central difference on a cusped function misplaces about 2 per cent of `T` at `h = 0.01` — larger
-than every gate the block has.
+function: a central difference on a cusped function is only `O(h²)` where the cusp is, which is exactly where the
+density is, and no gate in the block can absorb that.
 
 Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
 both occupied orbitals and exchanges with them. It comes out at −14.5722 Ha against the HF limit −14.5730 (5×10⁻⁵
