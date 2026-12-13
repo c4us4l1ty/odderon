@@ -102,17 +102,17 @@ mod tests {
     #[test]
     fn every_dataset_carries_a_revision_and_a_licence() {
         // A dataset with no revision is a claim that cannot be re-checked; one with no licence cannot ship.
-        for d in [CODATA_2022] {
-            assert!(!d.revision.is_empty(), "{}: no revision", d.id);
-            assert!(!d.licence.is_empty(), "{}: no licence", d.id);
-            assert!(d.url.starts_with("https://"), "{}: no reachable source", d.id);
-        }
+        let d = CODATA_2022;
+        assert!(!d.revision.is_empty());
+        assert!(!d.licence.is_empty());
+        assert!(d.url.starts_with("https://"));
     }
 
     #[test]
     fn tiers_and_classes_render_as_the_documents_name_them() {
         assert_eq!(std::format!("{}", Tier::Measured), "T1");
         assert_eq!(std::format!("{}", Tier::Speculative), "T3");
-        assert_eq!(std::format!("{}", Class::ExactDerived), "derived");
+        let derived = std::format("{}", Class::ExactDerived);
+        assert_eq!(derived, "derived");
     }
 }

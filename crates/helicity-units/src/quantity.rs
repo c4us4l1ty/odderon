@@ -184,7 +184,8 @@ mod tests {
         assert_eq!(pow_f64(2.0, 4), 16.0);
         assert_eq!(pow_f64(2.0, 0), 1.0);
         assert_eq!(pow_f64(2.0, -2), 0.25);
-        assert!(Q::new(2.0, METRE).raised(2).dim().same(SQUARE_METRE));
+        let sq = Q::new(2.0, METRE).raised(2);
+        assert!(sq.dim().same(SQUARE_METRE));
     }
 
     #[test]

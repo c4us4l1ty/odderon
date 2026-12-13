@@ -16,7 +16,7 @@ fn main() {
     helicity_closure::write_report(&mut out).expect("the report writes to a String");
 
     // Header prose, so a reader who finds this in a CI log knows what they are looking at.
-    println!("Helicity — physics closure, block B0 (metrology)");
+    println!("Helicity - physics closure, B0 metrology");
     println!(
         "Each row: a published measurement, the dataset and revision it came from, a\n\
          derivation that recomputes it, and the band it must agree within. d/sigma is the\n\
@@ -33,5 +33,5 @@ fn main() {
         );
         std::process::exit(1);
     }
-    println!("\nbattery passed: {}/{} rows within gate.", summary.passed, summary.total);
+    println!("\npassed {summary.passed}/{summary.total} rows");
 }

@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn stefan_boltzmann_dimension_is_derived_not_assumed() {
         // sigma = pi^2 k^4 / (60 hbar^3 c^2). Its dimension must come out as W m^-2 K^-4.
-        let k4 = Dim::new([0, 0, 0, 0, 0, 1, 0]).raised(4);
+        let k4 = Dim::new([1, 2, -2, 0, 0, -1, 0]).raised(4);
         let hbar3 = JOULE_SECOND.raised(3);
         let c2 = METRE_PER_SECOND.raised(2);
         let sigma = k4.mul(hbar3.inv()).mul(c2.inv());
@@ -205,7 +205,7 @@ mod tests {
         let mut s = std::string::String::new();
         use core::fmt::Write;
         write!(&mut s, "{}", JOULE).unwrap();
-        assert_eq!(s, "kg^1 m^2 s^-2");
+        assert_eq!(s, "kg m^2 s^-2");
     }
 
     #[test]

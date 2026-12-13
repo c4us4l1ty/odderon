@@ -32,8 +32,13 @@ impl Measured {
         dataset: &'static str,
         revision: &'static str,
     ) -> Measured {
-        assert!(sigma > 0.0, "a measured constant needs a non-zero sigma");
-        Measured { value, sigma, dataset, revision }
+        assert!(sigma > 0.0, "a measured constant needs sigma > 0");
+        Measured {
+            value,
+            sigma,
+            dataset,
+            revision,
+        }
     }
 
     /// The central value.
@@ -120,10 +125,12 @@ mod tests {
         // representations, not of measurements — and it is why B0's "exact" class can fail on one ulp.
         assert_eq!(C.to_bits(), 299_792_458.0f64.to_bits());
         assert_eq!(H.to_bits(), 6.626_070_15e-34f64.to_bits());
-        assert_eq!(ELEMENTARY_CHARGE.to_bits(), 1.602_176_634e-19f64.to_bits());
+        let e = ELEMENTARY_CHARGE.to_bits();
+        assert_eq!(e, 1.602_176_634e-19f64.to_bits());
         assert_eq!(K_B.to_bits(), 1.380_649e-23f64.to_bits());
         assert_eq!(N_A.to_bits(), 6.022_140_76e23f64.to_bits());
-        assert_eq!(DELTA_NU_CS.to_bits(), 9_192_631_770.0f64.to_bits());
+        let cs = DELTA_NU_CS.to_bits();
+        assert_eq!(cs, 9_192_631_770.0f64.to_bits());
         assert_eq!(K_CD.to_bits(), 683.0f64.to_bits());
     }
 

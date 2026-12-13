@@ -115,7 +115,8 @@ pub fn summarise() -> Summary {
 /// Write the whole table. `Ok` even when rows fail — the caller decides what a failure means, and the example
 /// turns it into an exit code.
 pub fn write_report<W: fmt::Write>(w: &mut W) -> fmt::Result {
-    writeln!(w, "battery — B0 metrology, CODATA 2022 (revision pinned per row)")?;
+    const HEAD: &str = "battery - B0 metrology, CODATA 2022, revision pinned per row";
+    writeln!(w, "{HEAD}")?;
     writeln!(
         w,
         "{:<16} {:<12} {:<9} {:<3} {:>15} {:>15} {:>8} {:>9}  {}",
@@ -175,7 +176,7 @@ mod tests {
     fn every_row_is_scored_and_the_report_renders() {
         let mut s = String::new();
         write_report(&mut s).expect("report writes");
-        assert!(s.contains("B0 metrology"), "report has its header");
+        assert!(s.contains("B0 metrology"));
         assert_eq!(summarise().total, battery::ROWS.len());
     }
 

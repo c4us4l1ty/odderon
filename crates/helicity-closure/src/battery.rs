@@ -316,7 +316,7 @@ mod tests {
     fn identifiers_are_unique() {
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         for row in ROWS {
-            assert!(seen.insert(row.id), "duplicate battery id: {}", row.id);
+            assert!(seen.insert(row.id), "duplicate id: {}", row.id);
         }
     }
 
@@ -324,9 +324,9 @@ mod tests {
     fn every_row_names_a_dataset_and_a_revision() {
         for row in ROWS {
             assert!(!row.dataset.is_empty(), "{}: no dataset", row.id);
-            assert!(!row.revision.is_empty(), "{}: no revision", row.id);
-            assert!(!row.note.is_empty(), "{}: no justification for the gate", row.id);
-            assert!(row.published != 0.0, "{}: published value is zero", row.id);
+            assert!(!row.revision.is_empty(), "{} revision", row.id);
+            assert!(!row.note.is_empty(), "{} gate note", row.id);
+            assert!(row.published != 0.0, "{} published is 0", row.id);
         }
     }
 
@@ -334,7 +334,7 @@ mod tests {
     fn no_gate_is_a_discount() {
         // A row that asks for 1% agreement is not testing physics, it is testing that nothing crashed.
         for row in ROWS {
-            assert!(row.gate_rel > 0.0, "{}: gate must be positive for a non-exact row", row.id);
+            assert!(row.gate_rel > 0.0, "{} gate not positive", row.id);
             assert!(
                 row.gate_rel <= 1e-8,
                 "{}: gate {} is too wide to mean anything",
@@ -367,6 +367,6 @@ mod tests {
         let n = names.len();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), n, "two rows claim the same quantity");
+        assert_eq!(names.len(), n, "duplicate quantity");
     }
 }
