@@ -2946,9 +2946,18 @@ void main() {
     // under different draw coverage and the detail faded in and out with the tiling. See gradBump.
     float fpS = length(p - ro) * (2.0 * lensY / uRes.y) / max(abs(rd.y), 0.05);
     float fibK = 6.2831 * 190.0;
-    float fibArg = (odd > 0.5) ? (p.x * fibK + slatPhase * 2.0) : (p.z * fibK + slatPhase * 2.0);
-    float fibre = sin(fibArg) * (1.0 - smoothstep(0.002, 0.010, fpS));
-    tatami *= 1.0 + 0.035 * fibre;
+    // THE FIBRE IS SKIPPED, NOT COMPUTED AND MULTIPLIED BY ZERO. Past a centimetre of footprint this term
+    // is exactly zero -- the smoothstep is saturated -- so its sine, its cosine (in the gradient) and the
+    // divides inside them were paying full price for a result that the multiply then threw away. The fade
+    // is a pure function of the footprint, which changes slowly across the mat, so the branch is coherent
+    // over a quad almost everywhere and the skipping is real. Image-neutral by construction: below the
+    // threshold nothing changes, above it the term already contributed exactly 1.0 and 0.0.
+    float fibFade = 1.0 - smoothstep(0.002, 0.010, fpS);
+    vec3 fibAxis  = (odd > 0.5) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    if (fibFade > 0.0) {
+      float fibArg = (odd > 0.5) ? (p.x * fibK + slatPhase * 2.0) : (p.z * fibK + slatPhase * 2.0);
+      tatami *= 1.0 + 0.035 * (sin(fibArg) * fibFade);
+    }
     tatami *= 0.94 + 0.06 * vnoise(p.xz * 1.7 + vec2(mRow, mCol));
     // the heri -- a 2.6 cm cloth band along each long side of every mat
     float heriW = 0.026 + clamp(fwidth(mU) * 1.4, 0.004, 0.06);
@@ -2971,9 +2980,11 @@ void main() {
     // albedo (their edges are already strong); the relief the eye reads under a raking light is the
     // weave, and the weave is exactly what has a clean derivative.
     vec3 slatAxis = (odd > 0.5) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-    vec3 fibAxis  = (odd > 0.5) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
     matGrad += slatAxis * (0.0025 * slatK * cos(slatArg));
-    matGrad += fibAxis  * (0.00040 * fibK * cos(fibArg)) * (1.0 - smoothstep(0.002, 0.010, fpS));
+    if (fibFade > 0.0) {
+      float fibArg2 = (odd > 0.5) ? (p.x * fibK + slatPhase * 2.0) : (p.z * fibK + slatPhase * 2.0);
+      matGrad += fibAxis * (0.00040 * fibK * cos(fibArg2)) * fibFade;
+    }
     matRough = mix(0.46, 0.92, heri);   // rush is waxy; the heri is cloth and stays matte
     matF0 = mix(0.038, 0.030, heri);
     matSheen = 0.022 + 0.055 * heri;
