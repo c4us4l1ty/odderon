@@ -8,4 +8,5 @@ license.workspace = true
 
 [dependencies]
 helicity-dmath = { path = "../helicity-dmath" }
+helicity-laws = { path = "../helicity-laws" }
 helicity-units = { path = "../helicity-units" }

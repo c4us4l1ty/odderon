@@ -109,6 +109,29 @@ pub const M_E: Measured = Measured::new(9.109_383_713_9e-31, 2.8e-40, "codata-20
 /// keeping it visible at the bottom of the ledger is the habit that stops it being quietly treated as exact.
 pub const G: Measured = Measured::new(6.674_30e-11, 0.000_15e-11, "codata-2022", "2022");
 
+/// Proton mass, kg, CODATA 2022: 1.672 621 925 95(52) × 10⁻²⁷.
+pub const M_P: Measured = Measured::new(1.672_621_925_95e-27, 5.2e-37, "codata-2022", "2022");
+
+/// Vacuum magnetic permeability, N A⁻², CODATA 2022: 1.256 637 061 27(20) × 10⁻⁶.
+///
+/// Measured since 2019, not exact: `μ₀ = 4παħ/e²c` and the fine-structure constant is measured. The hyperfine
+/// row in B2 is the one place in this project where that matters at the 10⁻¹⁰ level.
+pub const MU_0: Measured = Measured::new(1.256_637_061_27e-6, 2.0e-16, "codata-2022", "2022");
+
+/// Bohr magneton, J T⁻¹, CODATA 2022: 9.274 010 0657(29) × 10⁻²⁴.
+pub const MU_B: Measured = Measured::new(9.274_010_065_7e-24, 2.9e-33, "codata-2022", "2022");
+
+/// Nuclear magneton, J T⁻¹, CODATA 2022: 5.050 783 7393(16) × 10⁻²⁷.
+pub const MU_N: Measured = Measured::new(5.050_783_739_3e-27, 1.6e-36, "codata-2022", "2022");
+
+/// Electron magnetic moment magnitude, J T⁻¹, CODATA 2022: 9.284 764 6917(29) × 10⁻²⁴.
+///
+/// The magnitude: the moment itself is negative, and the sign convention belongs in the formula that uses it.
+pub const MU_E: Measured = Measured::new(9.284_764_691_7e-24, 2.9e-33, "codata-2022", "2022");
+
+/// Proton magnetic moment, J T⁻¹, CODATA 2022: 1.410 606 795 45(60) × 10⁻²⁶.
+pub const MU_P: Measured = Measured::new(1.410_606_795_45e-26, 6.0e-36, "codata-2022", "2022");
+
 /// Atomic mass constant, kg, CODATA 2022: 1.660 539 068 92(52) × 10⁻²⁷.
 pub const ATOMIC_MASS_UNIT: Measured =
     Measured::new(1.660_539_068_92e-27, 5.2e-37, "codata-2022", "2022");

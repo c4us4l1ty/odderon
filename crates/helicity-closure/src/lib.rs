@@ -25,6 +25,8 @@
 pub mod battery;
 pub mod gravity;
 pub mod measures;
+pub mod rules;
+pub mod spectra;
 
 use battery::Row;
 use core::fmt;
