@@ -171,9 +171,9 @@ if (features.page) {
   // The three 2026-12-13 material rows sit ahead of material_only: intersection_only and material_only bound
   // the ladder from both sides, and no_vnoise / no_spec price the two largest classes of arithmetic inside it.
   const want = ["baseline", "floor", "floor_tex", "no_shadow", "shadow_4tap", "no_contact_ao", "no_haze",
-                "intersection_only", "no_vnoise", "no_spec",
+                "no_street", "no_wires", "intersection_only", "no_vnoise", "no_spec",
                 "material_only", "no_props", "no_sphere", "no_tonemap", "no_sky_glow"];
-  if (JSON.stringify(f.s) === JSON.stringify(want)) ok(`?rows=features schedules the baseline, both floors and the twelve ablations`);
+  if (JSON.stringify(f.s) === JSON.stringify(want)) ok(`?rows=features schedules the baseline, both floors and the fourteen ablations`);
   else fail(`?rows=features scheduled ${f.s.join(", ")}`);
   // THE 2026-12-13 FAULT: a schedule with no floor row printed "incomplete" after a quarter of an hour.
   if (f.s.includes("baseline") && f.s.includes("floor")) ok("the feature schedule anchors its own report (baseline + floor)");

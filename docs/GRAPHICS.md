@@ -731,6 +731,49 @@ per pixel — as the only place with 5.5 ms to give back. It also means the two 
 document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
 are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
 
+### 2026-12-13 12:02 — the intersection is the largest stage, and the ladder is not
+
+The three rows added for this pass were run on the Firefox device at 1.86 Mpx, 7 rounds, 250 ms window,
+baseline **7.80 ms** against a control of 7.84 (0.5 % disagreement — the instrument agreed with itself that
+morning). The result is not the one this pass was looking for:
+
+| row | ms | what it leaves |
+|---|---|---|
+| full shader | 7.80 | — |
+| FLOOR (shades nothing) | 0.12 | the fixed cost |
+| **INTERSECTION ONLY** | **3.21** | ray setup + shell + props + street, painted flat |
+| **MATERIAL ONLY** | **5.62** | that, plus the whole material ladder |
+| − value noise (all 84 sites) | 7.06 | — |
+| − microfacet specular (both lobes) | 7.60 | — |
+| − the street | *this run* | — |
+| − prop loop / body sphere | 7.52 / 7.79 | — |
+
+Read as a decomposition of the 7.80: **intersection 3.21 (41 %), ladder 2.41 (31 %), light and tonemap
+2.18 (28 %), fixed 0.12.** The material stage this pass set out to optimise is real, but it is the *second*
+largest stage, and the intersection that feeds it is the first.
+
+The noise question is answered and the answer is **no**. `no_vnoise` — which deletes *every* value-noise
+evaluation in the shader, all 84 call sites, visually destroying every material — buys **0.74 ms**, the only
+material-side row that clears the error bar. A footprint LOD cannot collect more than a fraction of that,
+because it only fires where detail is sub-pixel, so its ceiling is the 0.2–0.3 ms band that this instrument
+resolves as noise (the row deltas it reports as sub-bar in this very run: 0.06–0.28 ms). **I was one commit
+away from rewriting 84 call sites for a number the instrument would not have been able to see.** The rows
+were worth their four minutes for that alone. `no_spec` (0.20 ms) closes the same door on the BRDF.
+
+So the target moved: the 3.21 ms intersection, of which `no_props` accounts for 0.28 and the body sphere 0.01,
+leaving ~2.9 ms in the room shell and the street. The street is the suspect, for a structural reason rather
+than a stylistic one: it is guarded by `throughWindow`, so it runs only on the quads that contain window
+pixels — and its wire loop is 7 spans × 8 segments = 56 `iPlane` calls, with
+
+```glsl
+float thick = 0.020 + fwidth(q.y) * 0.5;   // a derivative, inside a branch, in non-uniform control flow
+```
+
+which is the exact hazard `gradBump`'s note in this document is about: a screen-space derivative whose value
+depends on which pixels of the quad took the branch. Two rows now divide it — `no_street` (the whole outside
+world: roofs, poles, wires, ground, sea) and `no_wires` (the 56-segment loop alone). If `no_wires` carries a
+large share, the fix is the computed footprint that the tatami already uses, not a cheaper wire.
+
 ### The first material-stage saving, and it is image-identical by construction
 
 The tatami's rush fibre — the individual strands a mat is woven from, 190 per metre — was computed and then

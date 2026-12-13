@@ -361,6 +361,28 @@ const VARIANTS = [
   //
   // They exist because the alternative is rewriting the material evaluators on a guess. 84 call sites is a
   // morning's work if noise is a third of the frame and a waste of a morning if it is 200 us.
+  // THE RUN OF 2026-12-13 12:02 PUT THE COST IN THE INTERSECTION, NOT THE LADDER. It read: baseline 7.80,
+  // INTERSECTION ONLY 3.21, MATERIAL ONLY 5.62 -- so the whole material ladder this pass was hunting is
+  // 2.41 ms and the intersection that feeds it is 3.21, the largest single stage in the frame. Neither
+  // existing row can divide that 3.21: no_props is 0.28 and the body sphere 0.01. The rest is the room
+  // shell plus the street, and the street is 7 spans x 8 segments of wire, roofs, poles, sea and ground --
+  // executed only on rays that leave through the aperture, which is to say executed on the quads that
+  // contain window pixels and paid for by all of them.
+  {
+    id: 'no_street', label: '− the street (roofs, poles, wires, ground, sea)',
+    apply: (s) => sub(s, 'if (throughWindow || ((throughDoor || outsideCamera) && uStreetDim2.w > 0.5)) {',
+      'if (false) {', 'street block'),
+  },
+  {
+    // 7 spans x 8 segments = 56 iPlane calls per window pixel, and the thickness inside them is
+    // `0.020 + fwidth(q.y) * 0.5` -- a screen-space DERIVATIVE in non-uniform control flow, which is the
+    // fault gradBump documents at length. If this row is large the fix is a computed footprint, not a
+    // cheaper wire.
+    id: 'no_wires', label: '− tram wires (7 spans × 8 segments, both conductors)',
+    apply: (s) => sub(s,
+      'float x0 = float(i) * span + uPoleOffset;      // span i RUNS FROM POLE i TO POLE i+1\n        for (int k = 0; k < 8; k++) {',
+      'float x0 = float(i) * span + uPoleOffset;\n        for (int k = 0; k < 0; k++) {', 'wire segments'),
+  },
   {
     id: 'intersection_only', label: 'INTERSECTION ONLY · flat colour before any material',
     apply: (s) => sub(s, '  vec3 albedo = vec3(0.55);',
@@ -740,8 +762,8 @@ const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
 // shader on the page; it costs nothing to carry and it is the row every delta is expressed against. Same for
 // `floor_tex`, which is what the R2 verdict quotes.
 const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze',
-                     'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'intersection_only', 'material_only',
-                     'no_vnoise', 'no_spec'];
+                     'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'no_street', 'no_wires',
+                     'intersection_only', 'material_only', 'no_vnoise', 'no_spec'];
 const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
 const QUICK = !!scheduleIds();
 
@@ -820,8 +842,9 @@ $('features').addEventListener('click', () => {
 // takes the whole module with it, which is exactly how this was found) and above run(), whose body below is
 // a hoisted declaration.
 if (ROWS_MODE) {
-  $('run').textContent = 'run ' + (ROWS_MODE === 'quick' ? 'the quick schedule (5 rows)'
-    : ROWS_MODE === 'features' ? 'the feature schedule (12 rows)' : 'this schedule (' + ROWS_MODE + ')');
+  const n = scheduleIds().length;   // counted, never written down: the last hard-coded count was already stale
+  $('run').textContent = 'run ' + (ROWS_MODE === 'quick' ? 'the quick schedule (' + n + ' rows)'
+    : ROWS_MODE === 'features' ? 'the feature schedule (' + n + ' rows)' : 'this schedule (' + ROWS_MODE + ')');
 }
 if (new URLSearchParams(location.search).get('auto')) {
   if (window.__ablateBoot) {
