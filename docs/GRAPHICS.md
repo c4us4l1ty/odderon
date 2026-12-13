@@ -731,6 +731,56 @@ per pixel — as the only place with 5.5 ms to give back. It also means the two 
 document's most recent passes cost, between them, under 0.1 ms: contact occlusion and the radiosity field
 are free at 1.86 Mpx on a desktop GPU, which is worth knowing before anyone trades them away.
 
+### The first material-stage saving, and it is image-identical by construction
+
+The tatami's rush fibre — the individual strands a mat is woven from, 190 per metre — was computed and then
+multiplied by a footprint fade:
+
+```glsl
+float fibre = sin(fibArg) * (1.0 - smoothstep(0.002, 0.010, fpS));   // 1 cm footprint kills it
+```
+
+Past a centimetre of footprint that smoothstep is **saturated**, so the term contributes exactly `1.0` to the
+albedo multiply and exactly `0.0` to the gradient — and the sine, the cosine in the gradient, and the divides
+inside them were paying full price for both. The fade and the work now share one branch:
+
+```glsl
+float fibFade = 1.0 - smoothstep(0.002, 0.010, fpS);
+if (fibFade > 0.0) { ... sin ... }
+if (fibFade > 0.0) { ... cos ... }   // in the mat gradient, below
+```
+
+The fade is a pure function of the computed footprint and changes slowly across the mat, so the branch is
+coherent over a quad almost everywhere. **Verified image-identical, not eyeballed**: the same pose
+(`tools/.radpose.mjs`) rendered twice from the unmodified shader is bit-for-bit identical (`0` of 3,072,000
+bytes differ), and rendered again after this change is identical to both again — because below the threshold
+nothing moved and above it the removed terms were already multiplying zero. This is the cheapest possible
+kind of optimisation and the only kind this document accepts without a device number: it cannot change the
+picture, so it does not need one.
+
+It is also the pattern the rest of the material stage would follow — detail that has been faded to nothing
+should not be computed — and why the next two paragraphs exist rather than 84 speculative edits.
+
+### Three rows that will price the material ladder
+
+`MATERIAL ONLY` says the intersection and the ladder together are 5.51 ms. It cannot say how the 5.51 divides,
+and the census says the answer matters: across the ~600-line ladder there are **84 `vnoise` calls, no `fbm`,
+and three `pow`** — so the material cost is *breadth* (many branches, each doing a few single-octave noise
+evaluations), not octave depth. Rewriting 84 call sites to add a frequency-aware noise LOD is a morning's work
+if noise is a third of the frame and a wasted one if it is 200 µs. Three rows settle it in a single run:
+
+| row | what it removes | what its delta means |
+|---|---|---|
+| `intersection_only` | everything after the first line of the ladder | `material_only − this` **is** the ladder: shading vs intersection |
+| `no_vnoise` | `vnoise`, one function, all 84 call sites | the entire value-noise bill, in one number |
+| `no_spec` | `microSpec` + `microSpecAniso` | both GGX NDF/Smith lobes, where every `pow` lives |
+
+`no_vnoise` returns `0.5` (the noise mean) from the first statement, so the image goes flat-but-correct rather
+than black, which keeps the row a valid timing rather than a speculatively-fast one. The readings to act on:
+if `no_vnoise` is ≥ 1.5 ms, the noise LOD is worth the morning and the branch-skip above is its template; if
+it is under 0.5 ms, the ladder's cost is its own arithmetic and the lever is the number of *branches* a pixel
+walks, i.e. an early-out on screen coverage, which is a different change with a different risk profile.
+
 **Two more instrument faults, both from that run.** It printed `incomplete` after finishing nine rows,
 because the features schedule had no `floor` row and `summarise()` anchors every number against baseline
 *and* floor — the schedule now carries both floors, and an incomplete report says which row it is missing.

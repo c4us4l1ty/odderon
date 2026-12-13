@@ -350,6 +350,34 @@ const VARIANTS = [
   // at it. `material_only` returns the painted albedo before a single light is evaluated, so it separates
   // the intersection + material stage from the lighting stage in one number; `no_props` empties the
   // 32-box prop loop in the intersection, which is the largest per-pixel loop in the shader.
+  // THE MATERIAL STAGE IS 5.51 ms OF A 7.73 ms FRAME, and 'material_only' cannot say how much of that is
+  // the ladder and how much is the intersection that feeds it. These three rows can, in one run:
+  //
+  //   intersection_only  returns before the ladder, so the difference from `material_only` IS the ladder
+  //   no_vnoise          one function, 84 call sites: every value-noise evaluation in the shader, which is
+  //                      the largest single class of arithmetic in the paint (4 hashes + interpolation each)
+  //   no_spec            both microfacet lobes, the only place a GGX NDF and a Smith visibility are computed
+  //
+  // They exist because the alternative is rewriting the material evaluators on a guess. 84 call sites is a
+  // morning's work if noise is a third of the frame and a waste of a morning if it is 200 us.
+  {
+    id: 'intersection_only', label: 'INTERSECTION ONLY · flat colour before any material',
+    apply: (s) => sub(s, '  vec3 albedo = vec3(0.55);',
+      '  outColor = vec4(0.5, 0.5, 0.5, 1.0); return;\n  vec3 albedo = vec3(0.55);', 'material ladder'),
+  },
+  {
+    id: 'no_vnoise', label: '− value noise (84 call sites, one function)',
+    apply: (s) => sub(s, '  vec2 i = floor(p);\n  vec2 f = fract(p);',
+      '  return 0.5;\n  vec2 i = floor(p);\n  vec2 f = fract(p);', 'value noise'),
+  },
+  {
+    id: 'no_spec', label: '− microfacet specular (both lobes)',
+    apply: (s) => sub(sub(s, 'float microSpec(vec3 n, vec3 v, vec3 l, float rough) {',
+      'float microSpec(vec3 n, vec3 v, vec3 l, float rough) {\n  return 0.0;', 'spec lobe'),
+      'float microSpecAniso(vec3 n, vec3 v, vec3 l, float rough, float aniso, vec2 grainXZ) {',
+      'float microSpecAniso(vec3 n, vec3 v, vec3 l, float rough, float aniso, vec2 grainXZ) {\n  return 0.0;',
+      'aniso lobe'),
+  },
   {
     id: 'material_only', label: 'MATERIAL ONLY · returns albedo before any light',
     apply: (s) => sub(s, '  vec3 diffuseLight = (uRadiosity > 0.5)',
@@ -711,7 +739,8 @@ const QUICK_IDS = ['baseline', 'floor', 'floor_tex', 'no_contact_ao', 'clause'];
 // shader on the page; it costs nothing to carry and it is the row every delta is expressed against. Same for
 // `floor_tex`, which is what the R2 verdict quotes.
 const FEATURE_IDS = ['baseline', 'floor', 'floor_tex', 'no_shadow', 'shadow_4tap', 'no_contact_ao', 'no_haze',
-                     'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'material_only'];
+                     'no_sphere', 'no_tonemap', 'no_sky_glow', 'no_props', 'intersection_only', 'material_only',
+                     'no_vnoise', 'no_spec'];
 const scheduleIds = () => (ROWS_MODE === 'quick' ? QUICK_IDS : ROWS_MODE === 'features' ? FEATURE_IDS : null);
 const QUICK = !!scheduleIds();
 
