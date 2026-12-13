@@ -134,7 +134,8 @@ pub fn molar_gas_constant() -> f64 {
 /// **Molar Planck constant**, `N_A h`, in `J s mol⁻¹`.
 pub fn molar_planck() -> f64 {
     let n = Q::new(constants::N_A, dim::PER_MOLE) * planck();
-    n.expect(dim::JOULE_SECOND.mul(dim::PER_MOLE), "N_A h").value()
+    n.expect(dim::JOULE_SECOND.mul(dim::PER_MOLE), "N_A h")
+        .value()
 }
 
 /// **Reduced Planck constant**, `h/2π`, in `J s`.

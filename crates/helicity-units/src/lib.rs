@@ -38,4 +38,4 @@ pub use constants::{Measured, ALPHA_INV, ATOMIC_MASS_UNIT, G, M_E};
 pub use constants::{C, DELTA_NU_CS, ELEMENTARY_CHARGE, H, K_B, K_CD, N_A};
 pub use dataset::{Class, Dataset, Tier, CODATA_2022};
 pub use dim::Dim;
-pub use quantity::{Q, DIMENSIONLESS};
+pub use quantity::{DIMENSIONLESS, Q};

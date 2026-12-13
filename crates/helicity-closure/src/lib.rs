@@ -119,8 +119,8 @@ pub fn write_report<W: fmt::Write>(w: &mut W) -> fmt::Result {
     writeln!(w, "{HEAD}")?;
     writeln!(
         w,
-        "{:<16} {:<12} {:<9} {:<3} {:>15} {:>15} {:>8} {:>9}  {}",
-        "id", "quantity", "class", "tier", "published", "computed", "d/sigma", "gate", "verdict"
+        "{:<16} {:<12} {:<9} {:<3} {:>15} {:>15} {:>8} {:>9}  verdict",
+        "id", "quantity", "class", "tier", "published", "computed", "d/sigma", "gate"
     )?;
     for row in battery::ROWS {
         let e = evaluate(row);

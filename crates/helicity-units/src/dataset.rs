@@ -112,7 +112,7 @@ mod tests {
     fn tiers_and_classes_render_as_the_documents_name_them() {
         assert_eq!(std::format!("{}", Tier::Measured), "T1");
         assert_eq!(std::format!("{}", Tier::Speculative), "T3");
-        let derived = std::format("{}", Class::ExactDerived);
+        let derived = std::format!("{}", Class::ExactDerived);
         assert_eq!(derived, "derived");
     }
 }
