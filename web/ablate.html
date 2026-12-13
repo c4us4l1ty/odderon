@@ -335,7 +335,9 @@ const VARIANTS = [
     // exists, and the honest thing to do with the row is delete it rather than repoint it at something
     // else and keep a label about ribs. The slot is filled below by the newest per-pixel cost instead.
     id: 'no_contact_ao', label: '− contact occlusion (8 boxes)',
-    apply: (s) => sub(s, 'float aoProp = propAO(p, n, id);', 'float aoProp = 1.0;', 'contact occlusion'),
+    // the anchor carries matOcc: the prop's OWN occlusion was added to the same expression on 2026-12-13,
+    // and this row must keep ablating both or it would silently stop measuring the room's half.
+    apply: (s) => sub(s, 'float aoProp = propAO(p, n, id) * matOcc;', 'float aoProp = 1.0;', 'contact occlusion'),
   },
   {
     // The ground grain this row used to ablate was DELETED from the shader on aliasing grounds, so

@@ -2896,6 +2896,13 @@ void main() {
   float matF0 = 0.030;     // dielectric reflectance at normal incidence
   float matSheen = 0.0;    // cloth/paper retro-reflection at the grazing angle
   float matGrain = 0.0;    // anisotropy 0..1 along matGrainT: the highlight stretches with the grain
+  // SELF-OCCLUSION, and it had no channel at all. propAO() returns 1.0 for every prop -- "a prop is not
+  // occluded by itself" -- which is true of the room's contact occlusion and false of the object: a drawer
+  // reveal, a panel recess, the strip of case under a proud top board, and the gap under a leg are all
+  // occluded by the thing they are cut into, and they were receiving full light. That is why the furniture
+  // read as flat brown with lines drawn on it while the light stage was already producing proper contact
+  // occlusion around its feet. A material now declares its own occluded fraction, and the light honours it.
+  float matOcc = 1.0;
   vec2 matGrainT = vec2(0.0, 1.0);
   if (id == 1 && rd.y > 0.0) {
     // THE 1F CEILING: the underside of the intact upper-floor slab. Dark boards and joists.
@@ -4172,6 +4179,70 @@ void main() {
       wood = wood * 1.35 + vec3(0.050, 0.036, 0.019);   // the dusted top board, sun-bleached
       matRough = 0.34; matF0 = 0.042;                    // oak, wiped: a low, wide sheen, not a mirror
     }
+    // THE TANSU'S RESPONSE, AND WHY IT HAD NONE.
+    //
+    // Everything above paints. None of it tilts a normal, so at arm's length the case was a flat brown
+    // rectangle with drawer outlines drawn on it -- which is precisely the failure ART-DIRECTION 9 exists to
+    // prevent: "a room of careful procedural albedo reads as painted cardboard, because an eye reads a
+    // material from its RESPONSE". The seams, the proud faces, the panel frames and the pulls were all
+    // invented as albedo gradients, and albedo does not bend light.
+    //
+    // So the relief is written here, in closed form, beside the paint and from the same numbers: the seams
+    // are V-grooves (each shoulder tilts toward the gap, so the light rakes in from both sides), the drawer
+    // fronts are steps, the panel frames are chamfers, the pulls are holes with a wall, and the grain is a
+    // fine corrugation along its own run. Every term is a pure function of p and rc -- no derivatives, per
+    // the determinism rule that the dFdx blotches cost this project.
+    {
+      vec3 g = vec3(0.0);
+      // the pull's centre in metres, at branch scope: the wear term below needs it outside the front test
+      float cyM2 = my > 0.0736 ? 0.276 : (my > -0.2024 ? -0.064 : -0.313);
+      // the drawer zone the pixel is in: centre and half-height in rc.y, needed by the relief AND the
+      // occlusion, so they live at branch scope rather than inside the front test
+      float cy2 = rc.y > 0.16 ? 0.54 : (rc.y > -0.44 ? -0.14 : -0.68);
+      float hh2 = rc.y > 0.16 ? 0.270 : (rc.y > -0.44 ? 0.235 : 0.165);
+      if (front) {
+        float d1 = rc.y - 0.16, d2 = rc.y + 0.44;
+        g.y -= sign(d1) * exp(-d1 * d1 * 900.0) * 1.25;          // the fingernail gaps
+        g.y -= sign(d2) * exp(-d2 * d2 * 900.0) * 1.25;
+        g.y += (1.0 - smoothstep(0.004, 0.030, abs(abs(d1) - 0.036))) * 0.50 * sign(d1);   // proud shoulders
+        g.y += (1.0 - smoothstep(0.004, 0.030, abs(abs(d2) - 0.036))) * 0.50 * sign(d2);
+        float dy2 = rc.y - cy2;
+        float inZ2 = 1.0 - smoothstep(0.500, 0.600, abs(rc.z));
+        float inY2 = smoothstep(hh2, hh2 - 0.085, abs(dy2));
+        float eY = 1.0 - smoothstep(0.0, 0.028, abs(abs(dy2) - (hh2 - 0.048)));
+        float eZ = 1.0 - smoothstep(0.0, 0.016, abs(abs(rc.z) - 0.545));
+        g.y += eY * inZ2 * 0.70 * -sign(dy2);                     // the panel frame's chamfer
+        g.z += eZ * inY2 * 0.70 * sign(rc.z);
+        vec2 dd2 = vec2(mz - 0.220, my - cyM2);
+        float r2 = length(dd2) + 1e-5;
+        vec2 dir2 = dd2 / r2;
+        float ringW = 1.0 - smoothstep(0.018, 0.036, r2);         // the ring stands off the plate
+        g.y -= dir2.y * ringW * 1.50;
+        g.z -= dir2.x * ringW * 1.50;
+        g.y += 0.16 * 55.0 * 0.004 * cos(p.y * 55.0 + vnoise(vec2(p.z * 3.1, 5.2)) * 2.2);   // sawn grain
+      } else {
+        g.z += 0.16 * 30.0 * 0.004 * cos(p.z * 30.0 + vnoise(vec2(1.7, p.y * 2.1)) * 3.4);   // case grain
+      }
+      if (rc.y > 0.90) g.x += 0.0012 * 26.0 * cos(p.z * 26.0);    // the top board's planks
+      // WEAR. The pulls are where every hand goes: the case is polished around them and dusted elsewhere.
+      // It is the small tonal story that reads as USE -- the thing a texture atlas would have baked, and the
+      // thing a perfectly uniform brown answers with nothing.
+      // THE CASE OCCLUDES ITSELF, from the same masks that painted it: the fingernail gaps between the
+      // drawer fronts, the recessed panels, the underside of the proud top board, and the shadow line where
+      // the case ends above the mat. Each is a place the object is looking at its own mass, and each was
+      // receiving the full ambient and the full aperture fill.
+      float occSeam = (1.0 - smoothstep(0.004, 0.030, seam)) * 0.82;
+      float occPanel = front ? (1.0 - smoothstep(hh2, hh2 - 0.085, abs(rc.y - cy2))) *
+                               (1.0 - smoothstep(0.500, 0.600, abs(rc.z))) : 0.0;
+      float occTop  = (1.0 - smoothstep(0.0, 0.10, abs(rc.y - 0.90))) * 0.85;   // under the overhanging top
+      float occFoot = (1.0 - smoothstep(-0.98, -0.72, rc.y)) * 0.6;             // the legs' own shadow
+      matOcc = clamp(1.0 - (occSeam * 0.62 + occPanel * 0.50 + occTop * 0.55 + occFoot * 0.35), 0.20, 1.0);
+      float handW = 1.0 - smoothstep(0.030, 0.115, length(vec2(mz - 0.220, my - cyM2)));
+      wood *= 1.0 + 0.10 * handW * (front ? 1.0 : 0.0);
+      matRough = mix(matRough, 0.38, handW * (front ? 0.7 : 0.0));
+      matF0 = mix(matF0, 0.046, handW * (front ? 0.7 : 0.0));
+      matGrad += g;
+    }
     albedo = wood;
 
   } else if (id == 15) {
@@ -4779,7 +4850,7 @@ void main() {
   if (id == 82 || id == 86) occ = max(occ, 0.40);
   // THE FURNITURE'S SHARE OF THE SAME IDEA. occ knows the room's own corners; it does not know that the
   // tansu is standing in one of them. See propAO().
-  float aoProp = propAO(p, n, id);
+  float aoProp = propAO(p, n, id) * matOcc;   // the room's occlusion of a prop, times the prop's own
   // The ceiling sees even less: it faces down into the room and never sees the sky.
   if (n.y < -0.5) occ *= 0.82;
   // A FLOOR UNDER THE AMBIENT, INDEPENDENT OF THE KERNEL. 0.34 of the term: enough that a missing module
