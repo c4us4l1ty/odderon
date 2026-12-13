@@ -70,7 +70,7 @@ pub const ROWS: [Row; 3] = [
         id: "bell-threshold",
         quantity: "visibility threshold",
         measure: threshold,
-        published: 0.707_106_781_186_547_6,
+        published: core::f64::consts::FRAC_1_SQRT_2,
         sigma: 1e-12,
         gate: Gate::Relative(1e-6),
         dataset: "chsh-1969",

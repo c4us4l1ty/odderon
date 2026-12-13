@@ -42,8 +42,11 @@ pub fn correlator(rho: &Density, a: f64, b: f64) -> f64 {
 
 /// `|E(a,b) − E(a,b′) + E(a′,b) + E(a′,b′)|`.
 pub fn chsh(rho: &Density, a: f64, ap: f64, b: f64, bp: f64) -> f64 {
-    fabs(correlator(rho, a, b) - correlator(rho, a, bp) + correlator(rho, ap, b)
-        + correlator(rho, ap, bp))
+    fabs(
+        correlator(rho, a, b) - correlator(rho, a, bp)
+            + correlator(rho, ap, b)
+            + correlator(rho, ap, bp),
+    )
 }
 
 /// The CHSH combination at [`ANGLES`].
@@ -182,7 +185,7 @@ mod tests {
     #[test]
     fn the_sampled_state_violates_only_when_the_state_does() {
         // v = 0.5 is below the threshold. The sampled S must not exceed 2 beyond its own error bar.
-        let mut rng = Rng::new(0xDEAD_0B);
+        let mut rng = Rng::new(0x00DE_AD0B);
         let (s, se) = sampled_chsh(&Density::singlet().with_visibility(0.5), &mut rng, 100_000);
         assert!(s < LHV_BOUND + 3.0 * se, "S {} se {}", s, se);
     }

@@ -33,7 +33,8 @@ fn main() {
     blocks.push('\n');
     helicity_closure::spectra::write_report(&mut blocks).expect("the report writes to a String");
     blocks.push('\n');
-    helicity_closure::entanglement::write_report(&mut blocks).expect("the report writes to a String");
+    helicity_closure::entanglement::write_report(&mut blocks)
+        .expect("the report writes to a String");
     println!("{blocks}");
 
     let summary = helicity_closure::summarise();
