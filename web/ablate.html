@@ -1047,7 +1047,7 @@ async function run() {
   // today's settings -- and the text can be tested outside the page, which `tools/check-ablation.mjs` does.
   LAST = {
     rows, summary, compileMs, when: new Date().toISOString(), ua: navigator.userAgent,
-    clauseMpx: clause.pixels / 1e6, rounds: ROUNDS, sample: SAMPLE_TARGET_MS, quick: QUICK,
+    clauseMpx: clause.pixels / 1e6, rounds: ROUNDS, sample: SAMPLE_TARGET_MS, mode: ROWS_MODE || 'full',
     burnin: burnin.slice(),
     schedule: rows.length,
   };
@@ -1074,7 +1074,8 @@ function reportText() {
   lines.push('device\t' + LAST.ua);
   lines.push('viewport\t' + innerWidth + 'x' + innerHeight + ' css, dpr ' + (devicePixelRatio || 1).toFixed(2));
   lines.push('clause\t' + (LAST.clauseMpx ?? 0).toFixed(3) + ' Mpx (read from web/index.html), ' +
-    LAST.rounds + ' rounds, sample target ' + LAST.sample + ' ms' + (LAST.quick ? ', quick rows' : ''));
+    LAST.rounds + ' rounds, sample target ' + LAST.sample + ' ms, ' +
+    (LAST.mode === 'full' ? 'full matrix' : LAST.mode + ' schedule'));
   if (LAST.burnin && LAST.burnin.length) {
     const b = LAST.burnin;
     const med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
