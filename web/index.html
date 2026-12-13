@@ -17164,6 +17164,10 @@ window.__helicity = {
   // The settle frame, exposed so a gate can prove the drawing buffer actually grows and then shrinks
   // again -- reading the canvas element only proves the element's size, which CSS also sets. `buffer`
   // is the renderer's own view of what it has to fill, and that is the number the claim is about.
+  // A frame request with nothing else attached. Gates and probes set the camera through `walker`, which
+  // is not an input event, and without this the canvas keeps the frame it already had -- a stale picture
+  // that looks exactly like a renderer that ignored the request.
+  requestFrame: () => requestFrame(),
   // The basis study, on demand and only on demand: which six coefficients the field wants.
   fieldFit: (grid = 16) => fieldFitDiagnostic(grid),
   settle: () => ({
