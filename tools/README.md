@@ -47,6 +47,7 @@ CI** until 2026-11-24. The table below is the answer to "is this enforced, or is
 | `check-settle.mjs` | the settle frame: one shade above the clause, buffer grows, input restores it | `shell-claims` |
 | `check-contact.mjs` | contact occlusion: eight boxes, no extra pass, shadows darken and the sun patch does not | `shell-claims` |
 | `check-ablation.mjs` | the ablation report's judgement, its anchors, and the shader it measures (no `${...}` reaches a driver) | `shell-claims` |
+| `check-ablation-clause.mjs` | the matrix measures the buffer the renderer draws (clause read from the page, `?rows=` schedules) | `shell-claims` |
 | `screenshot.mjs` | claim 5 artifact (uploaded, never committed) | `shell-claims` |
 | `check-classes.mjs` + `-selftest` | licence classification | `class-certification` |
 | `determinism.mjs` | native↔wasm agreement | step inside `test (native)` |

@@ -635,7 +635,46 @@ be a fabrication:
 | `web/ablate.html` | which feature costs what, and at what resolution R2 fits | removes one feature at a time from the *real* shader, extracting it at runtime so a copy cannot drift. **Interleaves the variants over 7 rounds, reports a median and a spread, and re-measures the baseline as a control row whose disagreement with the baseline is the error bar.** Refuses to print a resolution verdict when that error bar exceeds 10%. Resolves the shader's own template interpolations from the page's own generators (§5.4) and hands the run out as tab-separated text. |
 | `web/shadow-check.html` | whether the soft shadow agrees with physics | brute-force 256-ray sun as the reference; measures the penumbra rather than deriving it; chooses the tap count from a sweep |
 
-A fourth finding belongs to the *instrument* rather than to the image, and it cost a whole phone run on
+**The first run that produced numbers, and what it says.** Firefox 160 on an X11 desktop, 1246×662 CSS at
+dpr 1.5 — a 1.86 Mpx drawing buffer, i.e. *above* the clause, which is itself the finding below the table.
+Seven interleaved rounds, 18 rows, 29.9 s of shader compilation, control agreeing with the baseline to
+better than one timer tick.
+
+| row | px | ms (median) | ns/px |
+|---|---|---|---|
+| full shader (as shipped) | 1.86 M | **8.00** | 4.3 |
+| floor — shades nothing | 1.86 M | 0.13 | 0.1 |
+| floor — one texture read | 1.86 M | 0.25 | 0.1 |
+| floor — blitFramebuffer | 1.86 M | 0.24 | 0.1 |
+| resolution 0.71× | 0.94 M | 4.00 | 4.3 |
+| resolution 0.50× | 0.46 M | 2.00 | 4.3 |
+| resolution 0.35× | 0.23 M | 1.00 | 4.4 |
+| resolution 0.25× | 0.12 M | 0.51 | 4.4 |
+
+Three things follow, and only the third was new.
+
+1. **The cost model is linear through the origin at 4.25 ms/Mpx.** Five points spanning a factor of 15 in
+   pixel count, all within 3 % of one slope. 1.5 ms therefore buys 0.353 Mpx on this device, and the full
+   shade at the 1.068 Mpx clause would cost ~4.5 ms — three times the clause, on a desktop.
+2. **R2 is met on the shipped path.** A cached static frame is the texture read (0.25 ms), not the blit
+   (0.24 ms) — the two agree within 20 µs here, which retires the argument that the blit was buying
+   anything. 0.25 ms against 1.5 ms leaves 83 % of the budget.
+3. **No individual term in the shader is measurable on this device, and that is a result.** Every one of the
+   seven feature rows landed at exactly ±0.13 ms — one quantum, since the timer ticks at 1 ms and a row
+   spans 8 frames (125 µs). At 1.6 % of an 8 ms baseline, `− shadow`, `− contact occlusion`, `− haze`,
+   `− tonemap` and the rest are all inside the instrument's own step. So the shader is uniformly
+   ALU-bound: the only lever this device has is pixels, not features. The instrument now says so rather
+   than printing `0.13 ms` seven times (`?rows=features&sample=250` is the schedule that can resolve 1 %).
+
+**And the instrument was measuring the wrong buffer.** That canvas was sized to `innerWidth · dpr` and
+ignored `MAX_PIXELS`, so "resolution 1.00× (native)" meant "the window", not "the frame `web/index.html`
+draws". On this window those are 1.86 Mpx and 1.068 Mpx. The table above is therefore a table about a frame
+the renderer never draws — true, and not the question. There is now a row capped at the clause (read out of
+`web/index.html` at load, not hard-coded: a hard-coded 1.068 would go stale the day the clause moves, which
+is the failure this document has recorded four times), and `tools/check-ablation-clause.mjs` asks the page
+for both buffers on a hidpi viewport in CI.
+
+A fifth finding belongs to the *instrument* rather than to the image, and it cost a whole phone run on
 2026-12-13: `ablate.html` read the **source text** of `FRAG`, which is a template literal containing
 `${OTHER_ROOM_GLSL}` and `${GROUND_ROOM_GLSL}` — the boxes of the room opposite and the floor below,
 generated from the same arrays the picker uses. Every variant therefore shipped a literal `$` to the
