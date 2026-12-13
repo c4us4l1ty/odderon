@@ -598,7 +598,9 @@ function loadReportText() {
 const fakeRun = {
   when: "2026-12-13T10:00:00.000Z",
   ua: "Mali-G51 test agent",
-  clauseMpx: 1.068, rounds: 7, sample: 60, quick: false,
+  // mode, not a boolean: the 12:02 run was a FEATURE schedule whose copied header said "quick rows",
+  // because the flag was `!!scheduleIds()` -- true for every schedule but the full matrix.
+  clauseMpx: 1.068, rounds: 7, sample: 60, mode: "features",
   rows: [
     { id: "baseline", label: "baseline: full shader (as shipped)", ok: true, w: 1307, h: 817, amortised: 3.004, spread: 0.12 },
     { id: "no_shadow", label: "- solar-disc shadow (8 taps)", ok: true, w: 1307, h: 817, amortised: 2.101, spread: 0.08 },
@@ -613,6 +615,11 @@ check("the copy text names the page and the run", lines[0].includes("HELICITY") 
 check("it carries the device, because a timing without a device is a rumour", reportText.includes("Mali-G51 test agent"), "");
 check("it says which clause and schedule the numbers came from",
   reportText.includes("1.068 Mpx") && reportText.includes("7 rounds") && reportText.includes("sample target 60 ms"),
+  lines.find((l) => l.startsWith("clause")) ?? "(no clause line)");
+// THE SCHEDULE NAMED MUST BE THE ONE THAT RAN. A header that calls a sixteen-row feature run "quick rows" is
+// the same class of fault as a button that does not do what its label says.
+check("and names the schedule that produced it, not a blanket 'quick'",
+  /features schedule/.test(reportText) && !/quick rows/.test(reportText),
   lines.find((l) => l.startsWith("clause")) ?? "(no clause line)");
 check("its rows are tab-separated with the on-screen columns", reportText.includes(["baseline: full shader (as shipped)", "1.07M", "3.00", "12%", "2.8"].join("\t")),
   lines.find((l) => l.startsWith("baseline")) ?? "(no baseline line)");
