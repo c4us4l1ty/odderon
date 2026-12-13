@@ -94,7 +94,7 @@ pub struct Row {
 /// The period is derived from `a` and `GM` rather than taken from a table, so the row has two inputs, not three.
 pub fn mercury_precession_arcsec_per_century() -> f64 {
     let a = MERCURY_A;
-    let c = C.value();
+    let c = C;
     let p = a * (1.0 - MERCURY_E * MERCURY_E);
     let per_orbit = 6.0 * core::f64::consts::PI * GM_SUN / (c * c * p);
     let period = core::f64::consts::TAU * sqrt(a * a * a / GM_SUN);
@@ -107,20 +107,20 @@ pub fn mercury_precession_arcsec_per_century() -> f64 {
 /// `Δθ = 4GM/(c²b)` with `b = R☉`, which is the γ = 1 value; the γ = 0 value is half of it, which is why this
 /// row is a test of γ and not merely of gravity.
 pub fn limb_deflection_arcsec() -> f64 {
-    let c = C.value();
+    let c = C;
     4.0 * GM_SUN / (c * c * R_SUN) * ARCSEC
 }
 
 /// The Pound–Rebka fractional frequency shift, `g h / c²`, for the 22.5 m tower.
 pub fn pound_rebka_shift() -> f64 {
-    let c = C.value();
+    let c = C;
     let g = GM_EARTH / (R_EARTH * R_EARTH);
     g * TOWER_H / (c * c)
 }
 
 /// The gravitational part of the GPS clock offset, microseconds per day.
 pub fn gps_gravitational_microseconds_per_day() -> f64 {
-    let c = C.value();
+    let c = C;
     let frac = GM_EARTH / (c * c) * (1.0 / R_EARTH - 1.0 / GPS_A);
     frac * DAY_S * 1e6
 }
@@ -128,7 +128,7 @@ pub fn gps_gravitational_microseconds_per_day() -> f64 {
 /// The kinematic (special-relativistic) part of the GPS clock offset, microseconds per day. Negative: the
 /// satellite clock runs slow.
 pub fn gps_kinematic_microseconds_per_day() -> f64 {
-    let c = C.value();
+    let c = C;
     let v = sqrt(GM_EARTH / GPS_A);
     let frac = v * v / (2.0 * c * c);
     -frac * DAY_S * 1e6
