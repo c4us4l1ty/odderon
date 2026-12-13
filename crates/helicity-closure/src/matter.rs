@@ -1,19 +1,30 @@
-//! B3.1: two-electron atoms, and the size of what one determinant cannot reach.
+//! B3.1 and B3.2: two-electron atoms, then shells — and the size of what one determinant cannot reach.
 //!
-//! Four rows, and the last two matter more than the first two:
+//! B3.1 solved helium and Li⁺ with a single doubly occupied orbital ([`helicity_laws::scf`]). B3.2 adds
+//! beryllium, which needs two shells and the exchange between them ([`helicity_laws::rhf`]). The rows keep both
+//! answers, because they answer different questions: B3.1's rows say the shooting solver is right, B3.2's say a
+//! basis expansion of *several* functions agrees with it.
+//!
+//! Eight rows:
 //!
 //! * **`helium-hf-energy`** — the self-consistent two-electron energy against the analytic Hartree–Fock limit,
 //!   gated at 5×10⁻⁴. Our value sits 1.5×10⁻⁴ *below* the limit, because the discretized functional is not
 //!   variational even though the exact one is; that is the declared grid error, not a bug.
 //! * **`lithium-plus-hf`** — the same code at Z = 3. A Z-scaling error that cancelled at Z = 2 would show here.
 //! * **`helium-correlation`** — the exact non-relativistic energy minus ours: −0.0416 Ha against a published
-//!   −0.04204, 1 per cent small because our HF energy is 1.5×10⁻⁴ low. This is the whole of B3's remaining
-//!   problem, stated as a number instead of an apology.
+//!   −0.04204, 1 per cent small because our HF energy is 1.5×10⁻⁴ low.
 //! * **`helium-ie`** — Koopmans' ionisation energy, 24.98 eV, against the measured 24.587. The 1.6 per cent is
-//!   *the same quantity* as the row above, viewed from the other end; the gate is deliberately loose enough to
-//!   pass, and the note says why rather than letting a reader think the method is better than it is.
+//!   *the same quantity* as the row above, viewed from the other end.
+//! * **`helium-basis-energy`** — helium again, but from five Slater functions and a Roothaan loop. Two methods
+//!   with nothing in common landing on the same limit is the check that neither is self-consistently wrong.
+//! * **`beryllium-hf-energy`** — four electrons, two shells, and the exchange coupling between them: the number
+//!   B3.1 could not produce at all.
+//! * **`beryllium-correlation`** — its counterpart, measured the same way.
+//! * **`hydrogen-anion-hf`** — H⁻, where the single determinant is *unbound*: −0.4875 Ha against the proton's
+//!   −0.5, so one determinant cannot hold two electrons, and the real anion is a correlation effect. It is in the
+//!   battery because a method that gets every bound system right and misses this would look complete.
 
-use helicity_laws::scf;
+use helicity_laws::{rhf, scf};
 
 use crate::rules::{write_table, Gate, Row};
 
@@ -21,7 +32,10 @@ use crate::rules::{write_table, Gate, Row};
 /// row is measured against, never inside the solve.
 pub const HELIUM_EXACT: f64 = -2.903_724_377;
 
-/// The self-consistent helium solution (Z = 2).
+/// The exact non-relativistic energy of beryllium, Hartree.
+pub const BERYLLIUM_EXACT: f64 = -14.667_356;
+
+/// The self-consistent helium solution (Z = 2), one orbital, shooting.
 pub fn helium_energy() -> f64 {
     scf::solve(2.0, -3.0, -0.55).energy
 }
@@ -41,8 +55,28 @@ pub fn helium_ionisation_ev() -> f64 {
     scf::solve(2.0, -3.0, -0.55).ionisation_ev()
 }
 
-/// The B3.1 rows.
-pub const ROWS: [Row; 4] = [
+/// Helium from the five-function basis expansion, Hartree.
+pub fn helium_basis_energy() -> f64 {
+    rhf::solve(2.0, 2, &rhf::HELIUM).energy
+}
+
+/// Beryllium, two shells and four electrons, Hartree.
+pub fn beryllium_energy() -> f64 {
+    rhf::solve(4.0, 4, &rhf::BERYLLIUM).energy
+}
+
+/// Beryllium's correlation energy, Hartree.
+pub fn beryllium_correlation() -> f64 {
+    rhf::solve(4.0, 4, &rhf::BERYLLIUM).correlation(BERYLLIUM_EXACT)
+}
+
+/// The hydrogen anion's single-determinant energy, Hartree.
+pub fn hydrogen_anion_energy() -> f64 {
+    rhf::solve(1.0, 2, &rhf::HYDROGEN_MINUS).energy
+}
+
+/// The B3.1 and B3.2 rows.
+pub const ROWS: [Row; 8] = [
     Row {
         id: "helium-hf-energy",
         quantity: "He Hartree-Fock energy, Ha",
@@ -87,12 +121,107 @@ pub const ROWS: [Row; 4] = [
         revision: "2024",
         note: "Koopmans' -epsilon; the 1.6 per cent is correlation, i.e. the row above seen from the other end",
     },
+    Row {
+        id: "helium-basis-energy",
+        quantity: "He Hartree-Fock energy, Ha",
+        measure: helium_basis_energy,
+        published: -2.861_679_996,
+        sigma: 1e-6,
+        gate: Gate::Relative(2e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "same limit, five Slater functions and a Roothaan loop: method-independent; above the limit, as variational",
+    },
+    Row {
+        id: "beryllium-hf-energy",
+        quantity: "Be Hartree-Fock energy, Ha",
+        measure: beryllium_energy,
+        published: -14.573_023,
+        sigma: 1e-6,
+        gate: Gate::Relative(5e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "two shells, four electrons: the coupling B3.1 could not produce; the residue is basis, not grid",
+    },
+    Row {
+        id: "beryllium-correlation",
+        quantity: "Be correlation energy, Ha",
+        measure: beryllium_correlation,
+        published: -0.094_333,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-2),
+        dataset: "drake-1999",
+        revision: "1999",
+        note: "exact minus ours; the 0.4 per cent residue is our HF energy being 3.4e-4 high",
+    },
+    Row {
+        id: "hydrogen-anion-hf",
+        quantity: "H- Hartree-Fock energy, Ha",
+        measure: hydrogen_anion_energy,
+        published: -0.487_930,
+        sigma: 1e-6,
+        gate: Gate::Relative(2e-3),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "above -0.5: one determinant cannot bind two electrons, so the bound anion is correlation",
+    },
 ];
 
-/// Write the table.
+/// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1 - two-electron atoms (published values pinned per row)";
-    write_table(w, head, &ROWS)
+    let head = "B3.1/B3.2 - atoms (published values pinned per row)";
+    write_table(w, head, &ROWS)?;
+    write_basis_table(w)
+}
+
+/// The fidelity table: what each basis delivers against the exact non-relativistic energy, and how far the
+/// basis is from the virial theorem it should satisfy exactly.
+///
+/// Only the four systems with a published reference are here. The Be-like isoelectronic series — B⁺, C²⁺,
+/// N³⁺, which the same code computes — is left out on purpose: those would need basis sets scaled per Z, and a
+/// table of numbers with no reference to be measured against is a newsletter, not a gate.
+fn write_basis_table<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
+    writeln!(
+        w,
+        "\nB3.2 - basis against the exact non-relativistic energy, per system"
+    )?;
+    writeln!(
+        w,
+        "{:<4} {:>13} {:>13} {:>11} {:>9} {:>9} {:>8}",
+        "sys", "E_rhf (Ha)", "E_exact (Ha)", "corr (Ha)", "virial", "IE (eV)", "fns"
+    )?;
+    let he = rhf::solve(2.0, 2, &rhf::HELIUM);
+    basis_line(w, "He", &he, HELIUM_EXACT)?;
+    let be = rhf::solve(4.0, 4, &rhf::BERYLLIUM);
+    basis_line(w, "Be", &be, BERYLLIUM_EXACT)?;
+    let li = rhf::solve(3.0, 2, &rhf::LITHIUM_PLUS);
+    basis_line(w, "Li+", &li, -7.279_913)?;
+    let hm = rhf::solve(1.0, 2, &rhf::HYDROGEN_MINUS);
+    basis_line(w, "H-", &hm, -0.527_751)?;
+    writeln!(
+        w,
+        "note: H- has no bound anion, so its -epsilon is a virtual level, not an ionisation energy"
+    )
+}
+
+/// One line of the fidelity table.
+fn basis_line<W: core::fmt::Write>(
+    w: &mut W,
+    label: &str,
+    s: &rhf::Solution,
+    exact: f64,
+) -> core::fmt::Result {
+    writeln!(
+        w,
+        "{:<4} {:>13.9} {:>13.9} {:>11.6} {:>9.1e} {:>9.3} {:>8}",
+        label,
+        s.energy,
+        exact,
+        s.correlation(exact),
+        s.virial_residual(),
+        s.ionisation_ev(),
+        s.count
+    )
 }
 
 #[cfg(test)]
@@ -104,7 +233,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_b3_1_row_is_inside_its_gate() {
+    fn every_b3_row_is_inside_its_gate() {
         for row in &ROWS {
             let d = deviation(row);
             assert!(passes(row), "{} deviates by {:e}", row.id, d);
@@ -127,11 +256,31 @@ mod tests {
     }
 
     #[test]
+    fn the_two_methods_agree_across_atoms() {
+        // Shooting and the basis expansion share no code path beyond the grid step; both must reach the same
+        // limit for helium, and beryllium must land below it by more than helium does.
+        let gap = scf::solve(2.0, -3.0, -0.55).energy - helium_basis_energy();
+        assert!((-2e-3..2e-3).contains(&gap), "gap {:e}", gap);
+        assert!(beryllium_energy() < -14.0);
+        assert!(beryllium_correlation() < helium_correlation());
+    }
+
+    #[test]
+    fn the_hydrogen_anion_row_records_an_unbound_determinant() {
+        // The physical statement, at the closure level: one determinant puts H- above a proton plus a free
+        // electron, so the anion that chemistry knows is entirely a correlation effect.
+        assert!(hydrogen_anion_energy() > -0.5);
+    }
+
+    #[test]
     fn the_table_renders_every_row() {
         let mut out = std::string::String::new();
         write_report(&mut out).expect("writes to a String");
         for row in &ROWS {
             assert!(out.contains(row.id));
+        }
+        for label in ["He", "Be", "Li+", "H-"] {
+            assert!(out.contains(label), "missing {}", label);
         }
     }
 }
