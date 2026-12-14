@@ -746,6 +746,77 @@ contribution to MP2 are **B3.10b**, and they need the m-summed ERI whose formula
 B_m(ij)B_m(kl)] × K_m` with `A_m = ∫cos(mφ)·az_i·az_j dφ` — and whose m = 0 special case already reproduces the
 existing σ ERIs to 1e−13.
 
+**B3.10b — the m-summed two-electron integral.** B3.10a left `eri` asserting that all four functions were σ, which
+is the honest state of an `m = 0` kernel and no way to compute a π Coulomb integral. The sum that replaces the
+assertion is
+
+```text
+(ab|cd) = Σ_m [A_m(ab) A_m(cd) + B_m(ab) B_m(cd)] K_m(ab, cd),     m = 0, 1, 2
+```
+
+with `A_m = ∫cos(mφ) az_a az_b dφ` and `B_m = ∫sin(mφ) az_a az_b dφ` exact — **six entries in the cosine table and
+two in the sine**, with `4π²` as the `m = 0, σσ` one — and `K_m` the kernel of `neumann_m` integrated against the two
+pair densities, carrying `c_m = 2` above `m = 0` and the `[(l−m)!/(l+m)!]²` weight. `m` stops at two for a reason, not for
+a budget: a π factor is a Cartesian power, so the highest frequency in any product of two basis factors is
+`cos 2φ`.
+
+**The `m = 0` half is checked against the ladder itself.** The coefficient there is `A_0(σσ)² = 4π²`, exactly the
+constant the old code carried, so the σ ERIs must not move — and they do not, to 1e−9:
+`(aa|aa) 2.584 907 407`, `(aa|ab) 1.537 889 364`, `(aa|bb) 1.937 740 470`, `(ab|ab) 1.057 056 588`. That is what makes
+this a generalisation rather than a rewrite, and it is a gate over the four numbers every H₂ energy since B3.5 was
+built from.
+
+**The `m ≠ 0` half has no published value behind it, so it needed a second oracle.** The honest answer would be an
+external table of π Coulomb integrals; there is none, so the second route is the *other* expansion of the same
+physics. Put all four functions on one centre and expand in spherical harmonics about it: with
+`1/r₁₂ = Σ_l r_<^l r_>^{−l−1} P_l(cos γ)`, each density touches only its own `l`, and for the three factors that
+appear here (`1`, `sinθcosφ`, `sin²θcos²φ`) the angular content collapses to three numbers —
+
+| pair of angular factors | channel | coefficient |
+|---|---|---|
+| `x e^{−2ζr}` against `x e^{−2ζr}` | `l = 1` | `16π²/9` |
+| `x²` against `x²` | `l = 2` | `64π²/225` |
+| `x²` against `y²` | `l = 2` | `−32π²/225` |
+
+— with the radial factors 2-D quadratures split at `r₁ = r₂`, where the kernel has its kink. That oracle first
+reproduces the one-centre **σ** element from `π²·5/(8ζ⁵)` to 1e−10, which is the only thing that makes it usable as
+the other side of a comparison. It then gives
+
+| integral | our series | channel sum | rel. |
+|---|---|---|---|
+| `(π_x π_x\|π_x π_x)` | 0.807 246 537 | 0.807 244 043 | 3.1e−6 |
+| `(π_x π_x\|π_y π_y)` | 0.720 237 800 | 0.720 235 703 | 2.9e−6 |
+| `(π_x π_y\|π_x π_y)` | 0.043 504 368 | 0.043 504 170 | 4.6e−6 |
+| `(π_x σ\|π_x σ)` | 0.212 959 618 | 0.212 959 894 | 1.3e−6 |
+| `(π_x π_x\|σσ)` | 1.277 758 573 | 1.277 759 366 | 6.2e−7 |
+| `(σσ\|σσ)` | 2.584 907 407 | 2.584 907 197 | 8.1e−8 |
+
+The rows are chosen to cover `m` exhaustively rather than conveniently: `(σπ|σπ)` has `A_0 = 0` and is *entirely*
+`m = 1`; `(ππ|σσ)` is `m = 0` alone; `(π_xπ_x|π_xπ_x)` is `m = 0` and `m = 2` together; and `(π_xπ_y|π_xπ_y)` is the
+only one of the six that is nonzero through the **sine** half of the theorem. The gate is 2e−5 because the
+quadrature, not the formula, is what limits it: the σ row is already 8e−8 off with nothing π in it.
+
+**The mistake this rung shipped, and the gate that caught it.** The cosine table got the `σ·π_x` entry —
+`∫cos φ·cos φ dφ = π` — and the sine table got only the `x·y` one. But `σ·π_y` has *no* cosine content at all: its
+whole `m = 1` value is `∫sin φ·sin φ dφ = π`, sitting in the sine half. So `(π_x σ|π_x σ)` was right and
+`(π_y σ|π_y σ)` came back *exactly zero*, for a pair of integrals that a quarter turn of the molecule makes equal.
+Every one-centre value in the test was π_x, so none of them could see it; the x→y symmetry gate on the two-centre
+element failed by 0.12 Ha, which is precisely what a symmetry test is for and precisely why it is not decoration.
+The tables are now the complete ones — six cosine entries, two sine — read off a 200-node azimuthal quadrature
+rather than off the algebra, and the π_y version of `(π σ|π σ)` is a row in the one-centre test.
+
+**A NaN that the prototype caught and the compiler would not.** The λ nodes are built as `1 + r − sr`, which
+cancels to one *ulp below* one when `r` is small — and `(λ² − 1)^{m/2}`, which is exactly zero there, came out as
+the square root of a negative number. In Python that is a `math domain error`; in Rust it is a NaN that only the
+quadrature orders that happen to land on such a node would ever see. The clamp is `√max(λ² − 1, 0)`. This is the
+one place in this rung where writing the prototype first paid for itself directly, and it is worth remembering that
+the existing `m = 0` code was already carrying the same one-ulp-below-one nodes and surviving only because `P_l`'s
+recurrence never takes that square root.
+
+**What B3.10b does not do** is use the integrals. `(ππ|ππ)`, `(σ_gσ_g|π_gπ_g)` and the π virtual's contribution to
+MP2 are the next rung — the functions exist, the one-electron block exists, and the ERI now exists; what is missing
+is the orbital transformation and the MP2 sum over the π space.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

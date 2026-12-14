@@ -202,16 +202,20 @@ pub fn azimuthal_cos(a: u8, b: u8, m: usize) -> f64 {
     }
 }
 
-/// `∫₀^{2π} sin(mφ) az_a az_b dφ`. Nonzero only for one `x` and one `y`, where the product is `½sin 2φ`.
+/// `∫₀^{2π} sin(mφ) az_a az_b dφ`. Two entries, and both of them matter.
 ///
-/// This is not a symmetry of the cosine table reflected into a symmetry of its own: `x·y` is the one product whose
-/// azimuth is odd, and it is why `(π_x π_y|π_x π_y)` — a genuine Coulomb integral — is not zero.
+/// `σ·y` is the entire `m = 1` content of a σ–π_y pair — the cosine table is zero there, because `sin φ` has no
+/// `cos(mφ)` component at all — so a π_y density reaches the two-electron integral through this table alone, while
+/// its π_x twin reaches it through [`azimuthal_cos`]. Missing that entry is the mistake B3.10b shipped and its
+/// symmetry gate caught: the x and y versions of one integral differed by a fifth of a hartree.
+///
+/// `x·y` is `½sin 2φ`, which is why `(π_x π_y|π_x π_y)` — a genuine Coulomb integral — is not zero.
 pub fn azimuthal_sin(a: u8, b: u8, m: usize) -> f64 {
-    let mixed = (a == 1 && b == 2) || (a == 2 && b == 1);
-    if mixed && m == 2 {
-        0.5 * PI
-    } else {
-        0.0
+    let (first, second) = if a <= b { (a, b) } else { (b, a) };
+    match (first, second, m) {
+        (0, 2, 1) => PI,
+        (1, 2, 2) => 0.5 * PI,
+        _ => 0.0,
     }
 }
 
@@ -1119,6 +1123,8 @@ mod tests {
             ((pi_x, pi_x, sigma, sigma), 1.277_759_365_9),
             ((sigma, sigma, pi_x, pi_x), 1.277_759_365_9),
             ((pi_x, sigma, pi_x, sigma), 0.212_959_894_3),
+            // the same integral through the sine half: `σ·π_y` has no cosine content at all
+            ((pi_y, sigma, pi_y, sigma), 0.212_959_894_3),
         ];
         for ((i, j, k, l), anchor) in rows {
             let value = spheroid.eri(i, j, k, l);
@@ -1140,7 +1146,8 @@ mod tests {
         // A σ–π pair has no m = 0 content at all, so the whole of `(π_x σ|π_x σ)` is the m = 1 kernel: if the sum
         // over m were wired to m = 0 only, this would be exactly zero rather than a fifth of a hartree.
         assert_eq!(azimuthal_cos(pi_x.w, sigma.w, 0), 0.0);
-        assert!(fabs(spheroid.kernel(pi_x, sigma, pi_x, sigma, 1)) > 0.1);
+        // The coefficient is `A_1² = π²`, so the kernel itself is a fortieth of the integral.
+        assert!(fabs(spheroid.kernel(pi_x, sigma, pi_x, sigma, 1)) > 1e-3);
     }
 
     /// The symmetries the m-summed integral has to keep: the two functions of a pair enter only through their

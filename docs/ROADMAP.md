@@ -87,6 +87,9 @@ solver stack "large *once*"). Its rungs, each landed with a gate:
 | **B3.6** | polarization | **D_e 349.3 kJ/mol, r_e 1.379 bohr (73.0 pm)** |
 | **B3.7** | MP2 on two centres | **D_e 386.8 kJ/mol** (E_HF −1.133 040, E₂ −0.014 274) |
 | **B3.8** | the `m ≠ 0` kernel, gated by the φ-Fourier of `1/r₁₂` | 6 rows to **1e−14**; `m = 1` ready, `m = 2` not |
+| **B3.9** | general `m`, and the identity B3.8 said was missing | `m ≤ 3` to **6e−12**, where the oracle is the limit |
+| **B3.10a** | π functions: a transverse Cartesian power, not a `cos φ` | `S = π/ζ⁵`, `T/S = ζ²/2`, `⟨1/r⟩/S = −ζ/2`; π_g −0.4178, π_u +0.2013 |
+| **B3.10b** | the m-summed ERI (`m = 0, 1, 2`) | six one-centre π Coulomb integrals to **3e−6** of the spherical channel sum |
 
 The ladder against the exact answer, which is the honest scoreboard for the whole block:
 
@@ -97,9 +100,11 @@ r_e                                                   73.0 │ 74.14 pm  (98.5 %
 
 **What is left inside B3**, in dependency order:
 
-1. **B3.9 — general `m`.** `m = 2` is what `(ππ|ππ)` needs, and it is the one table with no one-line identity
-   behind it (`Q_l²`). Then the π virtual, and the 71 kJ/mol it is worth.
-2. **B3.10 — the π virtual's MP2**, plus the H₂ rows into the battery (§7: they are not there yet).
+1. ~~**B3.9 — general `m`.**~~ **Landed**, and the identity B3.8 said did not exist was there in a line of algebra
+   — `Q_l^{m+1}` from the derivative identity. `m ≤ 3` now gates to 6e−12.
+2. ~~**B3.10a — π functions.**~~ **Landed**: `x e^{−ζr}`, with closed forms as its gate. ~~**B3.10b — the
+   m-summed ERI.**~~ **Landed**: `Σ_m [A_m A_m + B_m B_m] K_m`, σ anchors unmoved, π checked against a spherical
+   channel sum. **What is left of B3.10 is the π virtual's MP2** — the 71 kJ/mol.
 3. **B3.11 — the fork in the road.** Everything after this needs a *many-centre, many-electron* solver. The
    spheroidal two-centre basis is an H₂-shaped instrument; water, benzene, NaCl and gold are not H₂-shaped.
    `PHYSICS.md` §11 says the answer is a solver stack vendored from a permissive project (PySCF, BSD-3) rather
@@ -132,7 +137,7 @@ energies are battery rows)**. Nine of ten groups are untouched, and eight of tho
 
 | # | Rung | Why here |
 | --- | --- | --- |
-| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~ **landed**; **B3.10b = the m-summed ERI** (then the π virtual's MP2) | the m = 0 special case already reproduces every σ ERI to 1e−13, so the formula is settled |
+| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~ **landed**; **next is the π virtual's MP2** — the orbitals, the transformation and the sum over the π space | every integral it needs now exists; what is missing is the bookkeeping, which is where the last 71 kJ/mol sits |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
