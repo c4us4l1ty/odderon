@@ -583,6 +583,51 @@ What the remaining 71 kJ/mol needs is named rather than mysterious: a π virtual
 machinery is wrong for that; the kernel itself has to grow a second index. Also absent: more than one exponent per
 shell, coupled cluster, and any geometry beyond the 1D scan.
 
+**B3.8 — the m ≠ 0 kernel, and the Fourier gate that says what it is.** Every two-electron integral in B3.5 to
+B3.7 leaned on one sentence: the densities are φ-independent, so the `m = 0` term of the addition theorem is the
+whole answer. A π function breaks the sentence. `x e^(−ζr)` has an `m = 1` density, `cos²φ = ½ + ½cos 2φ` has
+`m = 0` and `m = ±2`, and an integral like `(σ_g π_x | σ_g π_x)` — which is what a π virtual contributes to MP2 —
+exists *only* through the `m = ±1` terms, because the `m = 0` average annihilates both `cos φ` factors.
+
+The component is the same theorem with a second index,
+
+```text
+K_m = (2/R) Σ_l c_m (2l + 1) [(l − m)!/(l + m)!]² P_l^m(λ_<) Q_l^m(λ_>) P_l^m(μ₁) P_l^m(μ₂),
+```
+
+`c₀ = 1`, `c₁ = 2`, and it needs three new tables. Two of them cost nothing, because
+`(x² − 1) P_l′ = l(P_{l−1} − x P_l)` turns `P_l^1` and `Q_l^1` into one line each over the `P_l` and `Q_l` already
+trusted. The third is a phase bookkeeping question with only two possible answers and no way to argue it out: the
+λ axis is the continuation past `λ = 1` and takes **no** Condon–Shortley sign, while the μ axis is the `cos θ` of
+the usual spherical harmonic and takes it. Which combination, and whether the coefficient carries a `(−1)^m`, is
+settled by a gate that has never heard of a Legendre function:
+
+| point pair (`λ₁,μ₁ | λ₂,μ₂`) | `m` | kernel | φ-Fourier of the exact distance | gap |
+|---|---|---|---|---|
+| 1.70, 0.35 \| 2.40, −0.55 | 0 | 0.518 148 901 475 | 0.518 148 901 502 | 5e−11 |
+| 1.70, 0.35 \| 2.40, −0.55 | 1 | 0.154 611 732 123 | 0.154 611 731 084 | 7e−9 |
+| 1.15, −0.90 \| 1.90, 0.20 | 0 | 0.672 070 091 267 | 0.672 070 091 267 | 2e−15 |
+| 1.15, −0.90 \| 1.90, 0.20 | 1 | 0.058 118 938 990 | 0.058 118 938 990 | 7e−14 |
+| 3.00, 0.70 \| 1.25, 0.10 | 0 | 0.501 202 127 551 | 0.501 202 127 551 | 0 |
+| 3.00, 0.70 \| 1.25, 0.10 | 1 | 0.091 821 212 145 | 0.091 821 212 145 | 2e−15 |
+
+The right-hand column is `(1/π)∫ dΔφ cos(mΔφ)/r₁₂` computed from Cartesian distances, which is the coefficient of
+`cos(mΔφ)` in the Fourier series of `1/r₁₂` and involves no special function at all. Agreement to 1e−8 or better
+across three geometries and both `m` is what pins `P_l^1` on both axes, `Q_l^1`, and the coefficient — and it
+answered the sign question: the `(−1)^m` is *not* in the coefficient once the two axes disagree about phase, and
+the first version, which had it, was out by exactly that minus sign on every `m = 1` row.
+
+One dead end, recorded because it looks so reasonable: `Q_l^1` was first computed by carrying `Q_l`, `Q_l′` and
+`Q_l″` down Miller's recurrence together. The derivative components are *driven* by the value component, so
+starting them at zero leaves a contamination that decays only like the subdominant solution — the table comes out
+plausible and wrong by an `l`-dependent factor, which is exactly what the Fourier gate caught. The derivative
+identity is exact and free; the recurrence is neither.
+
+What this rung does **not** yet do is the integral. The kernel is the hard part and it is now verified; the
+`m ≠ 0` two-electron integral, the π basis functions and the π virtual's contribution to MP2 — which is where the
+remaining 71 kJ/mol starts — are the next step. `m = 2` is also not implemented, and it is what `(π_x π_x|π_x π_x)`
+needs: `Q_l^2` is the one table with no one-line identity behind it.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

@@ -21,7 +21,9 @@
 //! ```
 //!
 //! and that average is exactly what a two-electron integral needs: the densities are φ-independent, so the two φ
-//! integrations annihilate every m ≠ 0 term. It is *not* the pointwise distance — at Δφ = 0 every m contributes, and
+//! integrations annihilate every m ≠ 0 term. The sentence is conditional on that φ-independence, and B3.8 removes
+//! the condition: a π density is not axisymmetric, and the m = 1 component of the same theorem — [`neumann_m`] —
+//! is what its integrals need. It is *not* the pointwise distance — at Δφ = 0 every m contributes, and
 //! comparing the series to `1/|r₁ − r₂|` there is a mistake this file made once. Compared after averaging over Δφ,
 //! the two agree to the last bit, and that is what `the_kernel_is_the_angle_average` tests. The series is then
 //! converged to 1e−12 by `L_MAX`; it is the quadrature, never the sum, that sets the accuracy here.
@@ -498,6 +500,121 @@ pub fn neumann(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, lmax: usize) ->
     2.0 * total / r
 }
 
+/// `P_l^1(λ)` for `λ > 1`: the continuation the addition theorem uses on the λ axis, with no Condon–Shortley phase.
+///
+/// `(λ² − 1) P_l′ = l (P_{l−1} − λ P_l)` gives it straight from the plain `P_l` table, so nothing new is
+/// tabulated. The two axes carry *different* phase conventions, and that is not a choice: the μ axis needs the
+/// Condon–Shortley sign because it is the `cos θ` of the usual spherical harmonic, and the λ axis does not because
+/// it is the analytic continuation past `λ = 1`. Which combination is right is settled by the Fourier gate below,
+/// not by argument.
+pub fn legendre_p_lambda_1(x: f64, lmax: usize, out: &mut [f64]) {
+    let mut p = [0.0; L_MAX + 1];
+    legendre_p(x, lmax, &mut p);
+    let rad = sqrt(x * x - 1.0);
+    out[0] = 0.0;
+    for l in 1..=lmax {
+        out[l] = l as f64 * (p[l - 1] - x * p[l]) / rad;
+    }
+}
+
+/// `P_l^1(μ)` for `|μ| ≤ 1`, with the Condon–Shortley phase: `−√(1 − μ²) P_l′`.
+pub fn legendre_p_mu_1(x: f64, lmax: usize, out: &mut [f64]) {
+    let mut p = [0.0; L_MAX + 1];
+    legendre_p(x, lmax, &mut p);
+    let rad = sqrt(1.0 - x * x);
+    out[0] = 0.0;
+    for l in 1..=lmax {
+        out[l] = -(l as f64) * (p[l - 1] - x * p[l]) / rad;
+    }
+}
+
+/// `Q_l^1(x)` for `x > 1`, from the same derivative identity applied to `Q_l`.
+///
+/// This was first written the other way round — carrying `Q_l`, `Q_l′` and `Q_l″` down Miller's recurrence
+/// together. That fails for a reason worth recording: the derivative components are *driven* by the value
+/// component, and starting them at zero leaves a contamination that decays only like the subdominant solution, so
+/// the table looks plausible and is wrong by an l-dependent factor. The derivative identity costs nothing and is
+/// exact.
+pub fn legendre_q_1(x: f64, lmax: usize, out: &mut [f64]) {
+    let mut q = [0.0; L_MAX + 1];
+    legendre_q(x, lmax, &mut q);
+    let rad = sqrt(x * x - 1.0);
+    out[0] = 0.0;
+    for l in 1..=lmax {
+        out[l] = l as f64 * (q[l - 1] - x * q[l]) / rad;
+    }
+}
+
+/// The `m`-th Fourier component of `1/r₁₂`, `m = 0` or `m = 1`.
+///
+/// ```text
+/// K_m = (2/R) Σ_l c_m (2l + 1) [(l − m)!/(l + m)!]² P_l^m(λ_<) Q_l^m(λ_>) P_l^m(μ₁) P_l^m(μ₂),
+/// ```
+///
+/// with `c₀ = 1` and `c₁ = 2`. The `(−1)^m` that the complex form of the addition theorem carries is *not* there
+/// once the two axes use the phase conventions above — the Fourier gate is the thing that says so.
+///
+/// Only `m ≤ 1` is implemented, because `m = 2` needs `Q_l^2` and nothing in the basis yet produces one. That is
+/// where a π–π density would start: `cos²φ = ½ + ½cos 2φ`.
+pub fn neumann_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, lmax: usize) -> f64 {
+    assert!(m <= 1, "only m = 0 and m = 1 are implemented");
+    let (less, more, first_mu, second_mu) = if lam1 <= lam2 {
+        (lam1, lam2, mu1, mu2)
+    } else {
+        (lam2, lam1, mu2, mu1)
+    };
+    let degree = fmin(lmax as f64, L_MAX as f64) as usize;
+    let mut p_less = [0.0; L_MAX + 1];
+    let mut q_more = [0.0; L_MAX + 1];
+    let mut p_first = [0.0; L_MAX + 1];
+    let mut p_second = [0.0; L_MAX + 1];
+    if m == 0 {
+        legendre_p(less, degree, &mut p_less);
+        legendre_q(more, degree, &mut q_more);
+        legendre_p(first_mu, degree, &mut p_first);
+        legendre_p(second_mu, degree, &mut p_second);
+    } else {
+        legendre_p_lambda_1(less, degree, &mut p_less);
+        legendre_q_1(more, degree, &mut q_more);
+        legendre_p_mu_1(first_mu, degree, &mut p_first);
+        legendre_p_mu_1(second_mu, degree, &mut p_second);
+    }
+    let mut total = 0.0;
+    for l in m..=degree {
+        let mut coeff = (2 * l + 1) as f64;
+        if m == 1 {
+            // [(l − 1)!/(l + 1)!] = 1/(l(l + 1)), and the m ≠ 0 components carry an extra factor of two
+            let ratio = 1.0 / (l * (l + 1)) as f64;
+            coeff *= 2.0 * ratio * ratio;
+        }
+        total += coeff * p_less[l] * q_more[l] * p_first[l] * p_second[l];
+    }
+    2.0 * total / r
+}
+
+/// The same component read off the exact distance by a φ quadrature: knows no Legendre function at all.
+///
+/// This is the only independent statement of what `neumann_m` is. `m = 0` is the average over Δφ, and `m ≥ 1` is
+/// `(1/π)∫ dΔφ cos(mΔφ)/r₁₂`, the coefficient of `cos(mΔφ)` in the Fourier series of the distance.
+pub fn angle_average_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, samples: usize) -> f64 {
+    let h = 0.5 * r;
+    let z1 = h * lam1 * mu1;
+    let z2 = h * lam2 * mu2;
+    let rho1 = h * sqrt((lam1 * lam1 - 1.0) * (1.0 - mu1 * mu1));
+    let rho2 = h * sqrt((lam2 * lam2 - 1.0) * (1.0 - mu2 * mu2));
+    let mut total = 0.0;
+    for k in 0..samples {
+        let phi = 2.0 * PI * (k as f64 + 0.5) / samples as f64;
+        let (sin_phi, cos_phi) = helicity_dmath::sin_cos(phi);
+        let dx = rho1 - rho2 * cos_phi;
+        let dy = rho2 * sin_phi;
+        let dz = z1 - z2;
+        let weight = if m == 0 { 1.0 } else { 2.0 * helicity_dmath::cos(m as f64 * phi) };
+        total += weight / sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    total / samples as f64
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -568,6 +685,40 @@ mod tests {
             v_pp / s_pp,
             -0.5 * zeta
         );
+    }
+
+    /// The `m`-th component of `1/r₁₂`, against the φ-Fourier coefficient of the exact distance. This is the gate
+    /// for the whole `m ≠ 0` machinery at once: the λ-side continuation of `P_l^1`, the μ-side Condon–Shortley sign,
+    /// `Q_l^1` from the derivative identity, and whether the coefficient carries a `(−1)^m`. It does not.
+    #[test]
+    fn the_m_component_kernel_is_the_fourier_coefficient_of_the_distance() {
+        let r = 1.4;
+        let cases = [
+            (1.7, 0.35, 2.4, -0.55),
+            (1.15, -0.9, 1.9, 0.2),
+            (3.0, 0.7, 1.25, 0.1),
+        ];
+        for &(lam1, mu1, lam2, mu2) in &cases {
+            for m in [0usize, 1] {
+                let series = neumann_m(lam1, mu1, lam2, mu2, r, m, 40);
+                let exact = angle_average_m(lam1, mu1, lam2, mu2, r, m, 512);
+                assert!(
+                    fabs(series - exact) < 1e-7 * fabs(exact) + 1e-13,
+                    "m = {} at ({}, {} | {}, {}): series {} vs fourier {}",
+                    m,
+                    lam1,
+                    mu1,
+                    lam2,
+                    mu2,
+                    series,
+                    exact
+                );
+            }
+            // and the m = 0 branch is the kernel the s-only code already used, to the bit
+            let both = neumann_m(lam1, mu1, lam2, mu2, r, 0, 40);
+            let known = neumann(lam1, mu1, lam2, mu2, r, 40);
+            assert!(fabs(both - known) < 1e-14, "{} vs {}", both, known);
+        }
     }
 
     #[test]
