@@ -58,6 +58,24 @@ together, and the achievable error grows with Z.
 worse than declared*, band by band. Harper's rule applies: a number that cannot meet its band is reported at the
 band it does meet.
 
+B3's band, as declared and as measured. The column is the deviation of `E_HF + E₂` from the exact non-relativistic
+total, except for neon, which is measured against the CI of Clary and Handy because no exact value has been
+located; the last column is what the gated row in `helicity-closure` allows.
+
+| method | systems | declared band | achieved | row gate |
+|---|---|---|---|---|
+| one determinant, `h = 0.005` | He, Li⁺, Be, Ne | 2×10⁻⁴ against the HF limit | 3×10⁻⁵ to 8×10⁻⁵ | 1×10⁻⁴ to 5×10⁻⁴ |
+| one determinant, `h = 0.005` | H⁻ | 2×10⁻³ against the HF limit | 9.7×10⁻⁴ | 2×10⁻³ |
+| one determinant, exact total | He, Li⁺, Be | 1.5×10⁻² | 6.5×10⁻³ to 1.45×10⁻² | — |
+| + second order, exact total | He | 1.5×10⁻² | 9.9×10⁻³ | 1.5×10⁻² |
+| + second order, exact total | Li⁺, Be | 1×10⁻² | 4.3×10⁻³, 5.5×10⁻³ | 1×10⁻² |
+| + second order, against CI | Ne | 2×10⁻³ | 1.0×10⁻³ | 2×10⁻³ |
+| + second order, exact total | H⁻ | 8×10⁻² | 5.2×10⁻² | 8×10⁻² |
+
+The heavier bands are not declared because nothing here computes them: `l ≤ 3` is a longer Gaunt sum, and an
+element past neon needs a reference that is not a truncated CI. Declaring a band in that direction would be the
+failure F5 exists to prevent.
+
 ### F6. Pixel invertibility fails after tone mapping
 
 `PHYSICS.md` M3 requires a rendered pixel to invert to its quantity. After tone mapping, display gamma and an
@@ -313,6 +331,60 @@ The ceiling is now `l ≤ 1`. Caesium's 6s valence needs `l ≤ 3` in the core�
 factors are the same Gaunt sums one rung further (`A₃`, `A₄`) rather than a different machine. Caesium additionally
 needs the spin–orbit and core–valence treatment that a four-component or pseudopotential calculation supplies, and
 that is a separate decision, not a longer exponent list.
+
+**B3.4 — correlation, and the residue the determinant cannot name.** Everything above is one determinant, and one
+determinant sits above the exact non-relativistic energy by an amount it cannot say: 0.042 Ha on helium, 0.094 on
+beryllium, 0.39 on neon. That residue is *correlation* — the part of the Coulomb repulsion a single product of
+orbitals cannot express — and B3.4's job is to name it with a number instead of a shrug.
+
+`mp2.rs` is second-order Rayleigh–Schrödinger theory about the converged Roothaan determinant, and it adds no
+integral class at all. The amplitude is `(ia|jb)`, a four-index transform of the same pair-indexed table the Fock
+matrix comes from; the denominators are differences of the orbital energies the SCF already returns. The transform
+is two half-transforms over the pair table — `occ·vir × PAIRS²` then `(occ·vir)² × PAIRS`, about 1.3 million
+operations for neon, less than one SCF iteration — and it holds 70 kB where the table it reads holds 150.
+
+The index that matters is which slot of the pair is which. The Hamiltonian element between the reference
+determinant and a doubly excited one is `(ia|jb)` — occupied, virtual, occupied, virtual — and writing `(ij|ab)`
+instead is not a small error: on helium it inflates the answer by a factor of twenty-one, and it does so while
+still returning a plausible negative number. So the crate offers no way to reach the integrals except through
+`t[(i,a)][(j,b)]`, and the test that would catch a slip in it is the identity transform: with `C` the identity the
+block must reproduce the atomic table entry for entry.
+
+The five systems the crate carries, with the second-order correction beside the determinant:
+
+| system | basis | `E_HF` | `E₂` | `E_HF + E₂` against the exact total |
+|---|---|---|---|---|
+| He | 5 `s` | −2.861 546 090 | −0.013 434 | 0.99 % (determinant leaves 1.45 %) |
+| Li⁺ | 3 `s` | −7.235 801 932 | −0.013 067 | 0.43 % (0.61 %) |
+| Be | 6 `s` | −14.572 082 921 | −0.015 215 | 0.55 % (0.65 %) |
+| Ne | 15 `s`/`p` | −128.543 074 467 | −0.155 212 | 0.10 % of Clary–Handy's CI-Hy (0.22 %) |
+| H⁻ | 4 `s` | −0.487 456 709 | −0.012 900 | 5.2 % (7.6 %) |
+
+Two of those five say things the block has to keep. Beryllium recovers 16 per cent of its correlation against
+helium's 32, and the difference is not the method: beryllium's basis has no `2p`, and the pair that carries
+beryllium's correlation is `2s² → 2p²`. One `2p` set added to the same six functions takes `E₂` from −0.0152 to
+−0.0365, 16 to 39 per cent, with the Hartree–Fock energy unchanged to nine digits — a `p` function cannot enter an
+`s`-only occupied set, so the determinant does not move and only the correlation does. That is the measurement
+which stops the share being read as an accuracy. H⁻ is the other: its determinant is *above* a proton and a free
+electron at −0.4875, and its second-order total is below it at −0.5004. The anion one determinant cannot bind,
+correlation binds — and 5 per cent of it is still missing, which is what the rung after this one is for.
+
+The scale is fixed by an exact answer, not by the percentages. Three helium functions are small enough to
+diagonalise with no approximation at all — six spin-orbitals, fifteen determinants, the same Jacobi the SCF uses —
+and the in-basis answer is −2.8774 against `E_HF` = −2.8612. Second order recovers 78 per cent of that 0.0163 Ha
+and lands 0.0035 Ha *above* it, which is the direction a non-variational theory may err in but is not obliged to.
+That test is what separates "small because the basis is small" from "wrong", and it is why every share above is
+quoted with its basis attached.
+
+Neon's anchor is the one number here that is not an exact energy. No exact non-relativistic total for neon was
+located, so that row is measured against Clary and Handy's 83-term CI-Hy (−128.8298 Ha, 73.5 per cent of the
+correlation) and labelled a truncated calculation rather than the limit. A published number of a real calculation
+is a bound worth gating; a number imagined to be the limit is not.
+
+Not here: third order, coupled cluster, density fitting, integral-direct, and any molecule. The reference is a
+single determinant, so a stretched bond or a strongly-correlated anion will be worse than the atoms above, and the
+module reports the number rather than refusing to. The rung that fixes it is a different wavefunction ansatz, not a
+longer sum.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

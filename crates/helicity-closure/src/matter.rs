@@ -25,11 +25,17 @@
 //! * **`neon-hf-energy`** — 1s²2s²2p⁶, ten electrons over a genuine `p` shell. The two-electron integrals are
 //!   `Σ_k A_k R^k` here rather than a single `R⁰`; the three `2p` components must come out degenerate, which is
 //!   the check that the angular factor is the operator's symmetry and not a coincidence of the basis.
+//! * **`helium-mp2`**, **`lithium-plus-mp2`**, **`beryllium-mp2`**, **`hydrogen-anion-mp2`**, **`neon-mp2`** —
+//!   the second-order total, `E_HF + E₂`: the same determinant plus the correlation the basis can carry. Measured
+//!   against the exact non-relativistic energy, except for neon, which is measured against the 83-term CI-Hy of
+//!   Clary and Handy — *not* the exact limit (73.5 per cent of the correlation) and labelled as such in the row.
+//!   The anion is the row that matters most: its determinant is above a proton and a free electron, and second
+//!   order is what takes it below.
 //! * **`hydrogen-anion-hf`** — H⁻, where the single determinant is *unbound*: −0.4875 Ha against the proton's
 //!   −0.5, so one determinant cannot hold two electrons, and the real anion is a correlation effect. It is in the
 //!   battery because a method that gets every bound system right and misses this would look complete.
 
-use helicity_laws::{rhf, scf};
+use helicity_laws::{mp2, rhf, scf};
 
 use crate::rules::{write_table, Gate, Row};
 
@@ -75,6 +81,53 @@ pub fn beryllium_correlation() -> f64 {
     rhf::solve(4.0, 4, &rhf::BERYLLIUM).correlation(BERYLLIUM_EXACT)
 }
 
+/// Helium's second-order total, `E_HF + E₂`, Hartree.
+pub fn helium_mp2_energy() -> f64 {
+    mp2::correlation(2.0, 2, &rhf::HELIUM).total()
+}
+
+/// The share of helium's exact correlation that second order recovered in this basis.
+pub fn helium_mp2_share() -> f64 {
+    mp2::correlation(2.0, 2, &rhf::HELIUM).recovered(HELIUM_EXACT)
+}
+
+/// Beryllium's second-order total, Hartree.
+pub fn beryllium_mp2_energy() -> f64 {
+    mp2::correlation(4.0, 4, &rhf::BERYLLIUM).total()
+}
+
+/// The share of beryllium's exact correlation that second order recovered in six functions.
+pub fn beryllium_mp2_share() -> f64 {
+    mp2::correlation(4.0, 4, &rhf::BERYLLIUM).recovered(BERYLLIUM_EXACT)
+}
+
+/// The CI-Hy total of Clary and Handy (1976), 83 terms, Hartree: 73.5 per cent of neon's correlation. A published
+/// number of a real calculation — not the exact limit, which no search in this repository has located, and which
+/// is why neon's second-order row is measured against a truncated CI and says so.
+pub const NEON_CI_HY: f64 = -128.829_8;
+
+/// Lithium-plus's second-order total, Hartree.
+pub fn lithium_plus_mp2_energy() -> f64 {
+    mp2::correlation(3.0, 2, &rhf::LITHIUM_PLUS).total()
+}
+
+/// The hydrogen anion's second-order total, Hartree.
+pub fn hydrogen_anion_mp2_energy() -> f64 {
+    mp2::correlation(1.0, 2, &rhf::HYDROGEN_MINUS).total()
+}
+
+/// Neon's second-order total, Hartree.
+pub fn neon_mp2_energy() -> f64 {
+    mp2::correlation(10.0, 10, &rhf::NEON).total()
+}
+
+/// The share of the correlation *that CI recovered* that second order recovered: not a share of the exact residue,
+/// because the exact residue is not a published number here.
+pub fn neon_mp2_share_of_ci_hy() -> f64 {
+    let second = mp2::correlation(10.0, 10, &rhf::NEON);
+    second.e2 / (NEON_CI_HY - second.e_hf)
+}
+
 /// Neon, 1s²2s²2p⁶, Hartree — the first row whose basis carries `l = 1`.
 pub fn neon_energy() -> f64 {
     rhf::solve(10.0, 10, &rhf::NEON).energy
@@ -85,8 +138,8 @@ pub fn hydrogen_anion_energy() -> f64 {
     rhf::solve(1.0, 2, &rhf::HYDROGEN_MINUS).energy
 }
 
-/// The B3.1, B3.2 and B3.3 rows.
-pub const ROWS: [Row; 9] = [
+/// The B3.1 to B3.4 rows.
+pub const ROWS: [Row; 14] = [
     Row {
         id: "helium-hf-energy",
         quantity: "He Hartree-Fock energy, Ha",
@@ -186,11 +239,66 @@ pub const ROWS: [Row; 9] = [
         revision: "1977",
         note: "above -0.5: one determinant cannot bind two electrons, so the bound anion is correlation",
     },
+    Row {
+        id: "helium-mp2",
+        quantity: "He second-order total, Ha",
+        measure: helium_mp2_energy,
+        published: -2.903_724_377,
+        sigma: 1e-6,
+        gate: Gate::Relative(1.5e-2),
+        dataset: "drake-1999",
+        revision: "1999",
+        note: "one determinant leaves 1.45 per cent; second order carries 32 per cent of the residue to 0.99 per cent",
+    },
+    Row {
+        id: "beryllium-mp2",
+        quantity: "Be second-order total, Ha",
+        measure: beryllium_mp2_energy,
+        published: -14.667_356,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-2),
+        dataset: "drake-1999",
+        revision: "1999",
+        note: "16 per cent of the correlation, because the basis has no 2p; one p set takes the same sum to 39 per cent",
+    },
+    Row {
+        id: "lithium-plus-mp2",
+        quantity: "Li+ second-order total, Ha",
+        measure: lithium_plus_mp2_energy,
+        published: -7.279_913,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-2),
+        dataset: "drake-1999",
+        revision: "1999",
+        note: "the same two-electron sum at Z = 3 in three functions: 30 per cent of the correlation against helium's 32",
+    },
+    Row {
+        id: "hydrogen-anion-mp2",
+        quantity: "H- second-order total, Ha",
+        measure: hydrogen_anion_mp2_energy,
+        published: -0.527_751_016_5,
+        sigma: 1e-6,
+        gate: Gate::Relative(8e-2),
+        dataset: "drake-1999",
+        revision: "1999",
+        note: "-0.4875 to -0.5004: the determinant could not bind the anion, second order does, 5 per cent short",
+    },
+    Row {
+        id: "neon-mp2",
+        quantity: "Ne second-order total, Ha",
+        measure: neon_mp2_energy,
+        published: NEON_CI_HY,
+        sigma: 1e-6,
+        gate: Gate::Relative(2e-3),
+        dataset: "clary-handy-1976",
+        revision: "1976",
+        note: "published value is an 83-term CI-Hy, 73.5 per cent of the correlation, not the exact limit: a bound",
+    },
 ];
 
 /// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1/B3.2/B3.3 - atoms (published values pinned per row)";
+    let head = "B3.1-B3.4 - atoms (published values pinned per row)";
     write_table(w, head, &ROWS)?;
     write_basis_table(w)
 }
@@ -249,6 +357,8 @@ fn basis_line<W: core::fmt::Write>(
 mod tests {
     extern crate std;
 
+    use helicity_dmath::fabs;
+
     use crate::rules::{deviation, passes};
 
     use super::*;
@@ -289,8 +399,27 @@ mod tests {
     #[test]
     fn the_hydrogen_anion_row_records_an_unbound_determinant() {
         // The physical statement, at the closure level: one determinant puts H- above a proton plus a free
-        // electron, so the anion that chemistry knows is entirely a correlation effect.
+        // electron, so the anion that chemistry knows is entirely a correlation effect. Second order is the first
+        // thing in this repository to put it below: -0.5004 against -0.5, and still 5 per cent short of -0.5278.
         assert!(hydrogen_anion_energy() > -0.5);
+        let anion = hydrogen_anion_mp2_energy();
+        assert!(anion < -0.5, "second order left the anion unbound: {anion}");
+        assert!(anion > -0.527_751_016_5, "second order overshot the exact anion");
+    }
+
+    #[test]
+    fn second_order_recovers_the_share_it_claims() {
+        // The rows gate the totals; these three numbers are the physical claim underneath them, and they are the
+        // ones that move if the transform, the denominator or the spin bookkeeping is wrong. The helium figure sits
+        // below the 41.3 per cent that radial correlation is known to be worth, which is what an s-only basis must
+        // do; the beryllium figure is the missing 2p, and one 2p set is measured to lift it to 39 per cent in
+        // `helicity_laws::mp2`.
+        let helium = helium_mp2_share();
+        assert!(fabs(helium - 0.3195) < 1e-3);
+        let beryllium = beryllium_mp2_share();
+        assert!(fabs(beryllium - 0.1613) < 1e-3);
+        let neon = neon_mp2_share_of_ci_hy();
+        assert!(fabs(neon - 0.5490) < 1e-3);
     }
 
     #[test]

@@ -114,16 +114,16 @@ const SWEEPS: usize = 20;
 type Grid = [f64; POINTS + 1];
 
 /// A basis-sized matrix.
-type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+pub(crate) type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
 
 /// Four-index electron repulsion integrals `(μν|λσ)`, indexed by unordered pairs rather than by functions: that is
 /// half the storage, and it makes the pair symmetries a property of the index instead of eight assignments that
 /// have to agree.
-type Eri = [[f64; PAIRS]; PAIRS];
+pub(crate) type Eri = [[f64; PAIRS]; PAIRS];
 
 /// `(μ, ν)` and `(ν, μ)` to the same pair index: row `a` starts at `a(2·MAX − a + 1)/2`, which is
 /// `a·MAX − a(a−1)/2` without the `a − 1` that would underflow at `a = 0`.
-const fn pair_index(mu: usize, nu: usize) -> usize {
+pub(crate) const fn pair_index(mu: usize, nu: usize) -> usize {
     let (a, b) = if mu <= nu { (mu, nu) } else { (nu, mu) };
     a * (2 * MAX_FUNCTIONS - a + 1) / 2 + (b - a)
 }
@@ -521,7 +521,7 @@ fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
 }
 
 /// Cyclic Jacobi on a symmetric matrix: eigenvalues ascending, eigenvectors as the *columns* of `vectors`.
-fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MAX_FUNCTIONS] {
+pub(crate) fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MAX_FUNCTIONS] {
     for i in 0..n {
         for j in 0..n {
             vectors[i][j] = if i == j { 1.0 } else { 0.0 };
@@ -717,6 +717,26 @@ fn total(h: &Matrix, f: &Matrix, density: &Matrix, n: usize) -> f64 {
 /// `nelec/2` eigenvectors, so no shell assignment is needed: the beryllium basis delivers the 1s pair and the
 /// 2s pair in that order by itself.
 pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
+    reference(z, nelec, basis).solution
+}
+
+/// A converged solution together with the two things a post-Hartree–Fock step needs to go on: the molecular
+/// orbital coefficients and the two-electron integrals those orbitals were expanded over.
+///
+/// [`solve`] throws both away, which is exactly right for a Hartree–Fock row and useless for anything built on
+/// top of one. Returning them costs a fixed 150 kB and saves recomputing four thousand grid points, sixteen
+/// tabulated functions and 9 316 two-electron integrals to get them back.
+pub(crate) struct Reference {
+    /// The converged one-determinant answer.
+    pub solution: Solution,
+    /// Molecular orbitals, `C[μ][o]`, columns in ascending orbital energy.
+    pub coefficients: Matrix,
+    /// `(μν|λσ)` over the atomic basis, indexed by [`pair_index`].
+    pub eri: Eri,
+}
+
+/// Run the Roothaan loop and keep the orbitals and integrals as well as the energy.
+pub(crate) fn reference(z: f64, nelec: usize, basis: &[Function]) -> Reference {
     let n = basis.len();
     assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
     let occupied = nelec / 2;
@@ -777,7 +797,7 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
 
     // One more build from the converged density, so every returned number belongs to a single Fock matrix.
     let f = fock(&eri, &h, &density, n);
-    let (energies, _) = solve_generalised(&f, &x, n);
+    let (energies, coefficients) = solve_generalised(&f, &x, n);
     let energy = total(&h, &f, &density, n);
 
     let mut kinetic_total = 0.0;
@@ -787,12 +807,16 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
         }
     }
 
-    Solution {
-        energy,
-        kinetic: kinetic_total,
-        orbitals: energies,
-        count: n,
-        occupied,
+    Reference {
+        solution: Solution {
+            energy,
+            kinetic: kinetic_total,
+            orbitals: energies,
+            count: n,
+            occupied,
+        },
+        coefficients,
+        eri,
     }
 }
 
