@@ -1,0 +1,575 @@
+//! Two-centre integrals for a diatomic, in prolate spheroidal coordinates — B3.5's engine.
+//!
+//! Every energy in this crate so far came from a one-*centre* expansion: the functions sat on one nucleus and the
+//! two-electron integrals were a sum over `k` of `A_k R^k`. A molecule has two nuclei and the one-centre ladder
+//! cannot reach the second focus, however long the sum gets. The coordinates that fit the problem are prolate
+//! spheroidal, with the foci at the nuclei:
+//!
+//! ```text
+//! λ = (r_A + r_B)/R ∈ [1, ∞),   μ = (r_A − r_B)/R ∈ [−1, 1],   dV = (R/2)³ (λ² − μ²) dλ dμ dφ
+//! ```
+//!
+//! A 1s function on either centre is `exp(−ζ r_C)` with `r_A = (R/2)(λ + μ)`, `r_B = (R/2)(λ − μ)`, so the
+//! basis is pointwise trivial. What is not trivial is `1/r₁₂`.
+//!
+//! ## The m = 0 term is the whole answer
+//!
+//! The φ-independent part of the addition theorem is
+//!
+//! ```text
+//! ⟨1/r₁₂⟩ = (2/R) Σ_l (2l + 1) P_l(λ_<) Q_l(λ_>) P_l(μ₁) P_l(μ₂),
+//! ```
+//!
+//! and that average is exactly what a two-electron integral needs: the densities are φ-independent, so the two φ
+//! integrations annihilate every m ≠ 0 term. It is *not* the pointwise distance — at Δφ = 0 every m contributes, and
+//! comparing the series to `1/|r₁ − r₂|` there is a mistake this file made once. Compared after averaging over Δφ,
+//! the two agree to the last bit, and that is what `the_kernel_is_the_angle_average` tests. The series is then
+//! converged to 1e−12 by `L_MAX`; it is the quadrature, never the sum, that sets the accuracy here.
+//!
+//! ## Two numerical details carry the digits
+//!
+//! `Q_l` must not come from the forward recurrence (it carries the growing `P_l` solution, and is worthless by
+//! l ≈ 20) nor from `P_l L/2 − W_{l−1}` (which subtracts numbers of order `λ^l` to leave one of order
+//! `λ^(−l−1)`). `Q_l` is the *minimal* solution of the three-term recurrence for λ > 1, so the stable direction is
+//! downward: Miller's algorithm, normalised on `Q₀ = ln((λ+1)/(λ−1))/2`.
+//!
+//! The kernel `P_l(λ_<) Q_l(λ_>)` carries a kink along `λ₁ = λ₂` and a logarithm at the corner `λ = 1`, and a
+//! square Gauss grid resolves those at O(n⁻²) and O(n⁻³). Integrating each triangle of the (λ₁, λ₂) square
+//! separately, measuring the pair from the corner as `r = λ_> − 1` and `ρ = λ_> − λ_<`, and substituting
+//! `r = exp(t)`, costs a unit Jacobian and buys an analytic integrand: the logarithm becomes `ln(2 + r) − t`,
+//! linear in the node coordinate. The measured convergence is better than `n⁻¹⁶` per doubling of the rule, so the
+//! quadrature error is a stated budget rather than a hidden one — see [`h2`](crate::h2) for the number.
+
+use helicity_dmath::{cos, exp, fabs, fmin, ln, sqrt, PI};
+
+/// Where the Neumann series is truncated. Twenty is converged to 1e−12 on every geometry in the tests; the extra
+/// four are there so that the statement survives a tighter geometry rather than being tuned to the one tested.
+pub const L_MAX: usize = 24;
+
+/// The largest rule any [`Order`] may ask for. Arrays are sized by this and only the first `n_*` entries are used,
+/// which is what lets the same code run a coarse test and the production rule without two implementations.
+pub const N_MAX: usize = 96;
+
+/// How many nodes each axis gets. The one-electron integrals are converged far below these numbers; the
+/// two-electron ones are not, which is why the energy a caller sees depends on the order and the docs quote it.
+#[derive(Clone, Copy, Debug)]
+pub struct Order {
+    pub n_lam: usize,
+    pub n_mu: usize,
+    pub n_t: usize,
+    pub n_s: usize,
+}
+
+/// The production rule.
+pub const DEFAULT: Order = Order { n_lam: 96, n_mu: 64, n_t: 64, n_s: 64 };
+
+/// Enough for a survey: the energies it returns sit within 1e−3 Ha of [`DEFAULT`]'s.
+pub const MEDIUM: Order = Order { n_lam: 72, n_mu: 48, n_t: 32, n_s: 32 };
+
+/// Structural checks only.
+pub const COARSE: Order = Order { n_lam: 48, n_mu: 32, n_t: 16, n_s: 16 };
+
+/// A 1s Slater function on one of the two centres: `exp(−ζ r_C)`, unnormalised, as everywhere else in this crate.
+#[derive(Clone, Copy, Debug)]
+pub struct Slater {
+    pub centre: u8,
+    pub zeta: f64,
+}
+
+impl Slater {
+    pub const fn new(centre: u8, zeta: f64) -> Self {
+        Self { centre, zeta }
+    }
+}
+
+/// `n`-point Gauss–Legendre nodes and weights on `[a, b]`, by Newton on `P_n`.
+///
+/// The initial guesses are the cosine estimates; Newton then converges in four or five steps to the last bit. The
+/// weights come from the derivative at the root, `w = 2/((1 − z²) P_n′(z)²)`, so the rule is exact for polynomials
+/// up to degree `2n − 1` by construction rather than by luck.
+pub fn gauss_legendre(n: usize, a: f64, b: f64, x: &mut [f64], w: &mut [f64]) {
+    for i in 0..n {
+        let mut z = cos(PI * (i as f64 + 0.75) / (n as f64 + 0.5));
+        let mut derivative = 1.0;
+        for _ in 0..100 {
+            // P_n(z) and P_n'(z) by the three-term recurrence
+            let mut p_prev = 1.0;
+            let mut p_cur = z;
+            for k in 2..=n {
+                let kf = k as f64;
+                let p_next = ((2.0 * kf - 1.0) * z * p_cur - (kf - 1.0) * p_prev) / kf;
+                p_prev = p_cur;
+                p_cur = p_next;
+            }
+            derivative = n as f64 * (z * p_cur - p_prev) / (z * z - 1.0);
+            let delta = -p_cur / derivative;
+            z += delta;
+            if fabs(delta) < 1e-16 {
+                break;
+            }
+        }
+        x[i] = a + 0.5 * (b - a) * (z + 1.0);
+        w[i] = (b - a) / ((1.0 - z * z) * derivative * derivative);
+    }
+}
+
+/// `P_l(x)` for `l = 0..=lmax`, forward recurrence. Stable for `x > 1`, which is where it is used.
+pub fn legendre_p(x: f64, lmax: usize, out: &mut [f64]) {
+    out[0] = 1.0;
+    if lmax == 0 {
+        return;
+    }
+    out[1] = x;
+    for l in 2..=lmax {
+        let lf = l as f64;
+        out[l] = ((2.0 * lf - 1.0) * x * out[l - 1] - (lf - 1.0) * out[l - 2]) / lf;
+    }
+}
+
+/// `Q_l(x)` for `l = 0..=lmax`, `x > 1`, by Miller's backward recurrence and normalised on `Q₀`.
+pub fn legendre_q(x: f64, lmax: usize, out: &mut [f64]) {
+    let start = lmax + 40;
+    let mut q_next = 0.0; // Q_(start+1) = 0, an arbitrary start that the downward pass washes out
+    let mut q_cur = 1.0; // Q_start = 1, rescaled at the end
+    let mut l = start;
+    while l >= 1 {
+        let lf = l as f64;
+        let q_prev = ((2.0 * lf + 1.0) * x * q_cur - (lf + 1.0) * q_next) / lf;
+        if l - 1 <= lmax {
+            out[l - 1] = q_prev;
+        }
+        q_next = q_cur;
+        q_cur = q_prev;
+        l -= 1;
+    }
+    let scale = 0.5 * ln((x + 1.0) / (x - 1.0)) / out[0];
+    for value in out[..=lmax].iter_mut() {
+        *value *= scale;
+    }
+}
+
+/// The quadrature for one separation: the coordinates, the weights, and `P_l(μ)` at every μ node.
+#[derive(Clone, Copy)]
+pub struct Spheroid {
+    pub r: f64,
+    pub lam_max: f64,
+    pub order: Order,
+    lam: [f64; N_MAX],
+    w_lam: [f64; N_MAX],
+    mu: [f64; N_MAX],
+    w_mu: [f64; N_MAX],
+    p_mu: [[f64; N_MAX]; L_MAX + 1],
+}
+
+impl Spheroid {
+    /// Builds the rule for separation `r`. `zeta_min` sets the box: the density decays like
+    /// `exp(−(ζ_a + ζ_b) R λ/2)`, so `λ_max = 1 + 60/(ζ_min R)` keeps the truncation below 1e−20 of the norm.
+    pub fn new(r: f64, zeta_min: f64, order: Order) -> Self {
+        let lam_max = 1.0 + 60.0 / (zeta_min * r);
+        let mut this = Self {
+            r,
+            lam_max,
+            order,
+            lam: [0.0; N_MAX],
+            w_lam: [0.0; N_MAX],
+            mu: [0.0; N_MAX],
+            w_mu: [0.0; N_MAX],
+            p_mu: [[0.0; N_MAX]; L_MAX + 1],
+        };
+        gauss_legendre(order.n_mu, -1.0, 1.0, &mut this.mu, &mut this.w_mu);
+        let mut p = [0.0; L_MAX + 1];
+        for m in 0..order.n_mu {
+            legendre_p(this.mu[m], L_MAX, &mut p);
+            for l in 0..=L_MAX {
+                this.p_mu[l][m] = p[l];
+            }
+        }
+        // One-electron λ rule. The first panel takes λ from 1 to 2 with λ = 1 + exp(s), which turns the logarithm
+        // at λ = 1 into a linear function of s; the second is ordinary Gauss–Legendre, where the tail lives.
+        let n1 = order.n_lam / 3;
+        let n2 = order.n_lam - n1;
+        let mut t = [0.0; N_MAX];
+        let mut wt = [0.0; N_MAX];
+        gauss_legendre(n1, -33.0, 0.0, &mut t, &mut wt);
+        for i in 0..n1 {
+            let e = exp(t[i]);
+            this.lam[i] = 1.0 + e;
+            this.w_lam[i] = wt[i] * e;
+        }
+        gauss_legendre(n2, 2.0, lam_max, &mut t, &mut wt);
+        for i in 0..n2 {
+            this.lam[n1 + i] = t[i];
+            this.w_lam[n1 + i] = wt[i];
+        }
+        this
+    }
+
+    /// The two distances from a point to the nuclei.
+    fn radii(&self, lam: f64, mu: f64) -> (f64, f64) {
+        let h = 0.5 * self.r;
+        (h * (lam + mu), h * (lam - mu))
+    }
+
+    fn chi(&self, f: Slater, lam: f64, mu: f64) -> f64 {
+        let (r_a, r_b) = self.radii(lam, mu);
+        let r = if f.centre == 0 { r_a } else { r_b };
+        exp(-f.zeta * r)
+    }
+
+    fn dchi(&self, f: Slater, r: f64) -> f64 {
+        -f.zeta * exp(-f.zeta * r)
+    }
+
+    /// A pair density times the volume factor: `χ_a χ_b (λ² − μ²)`, which is what every two-electron sum needs.
+    fn rho(&self, a: Slater, b: Slater, lam: f64, mu: f64) -> f64 {
+        self.chi(a, lam, mu) * self.chi(b, lam, mu) * (lam * lam - mu * mu)
+    }
+
+    /// Overlap of two Slater functions on any two centres.
+    pub fn overlap(&self, a: Slater, b: Slater) -> f64 {
+        let h = 0.5 * self.r;
+        let mut total = 0.0;
+        for i in 0..self.order.n_lam {
+            let lam = self.lam[i];
+            for j in 0..self.order.n_mu {
+                let mu = self.mu[j];
+                let weight = self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu);
+                total += weight * self.chi(a, lam, mu) * self.chi(b, lam, mu);
+            }
+        }
+        PI * 2.0 * h * h * h * total
+    }
+
+    /// `½∫∇χ_a·∇χ_b`: the gradient of a spherical function on a centre is `χ′(r_C) r̂_C`, and the two centre unit
+    /// vectors satisfy `r̂_A·r̂_B = (λ² + μ² − 2)/(λ² − μ²)`.
+    pub fn kinetic(&self, a: Slater, b: Slater) -> f64 {
+        let h = 0.5 * self.r;
+        let mut total = 0.0;
+        for i in 0..self.order.n_lam {
+            let lam = self.lam[i];
+            for j in 0..self.order.n_mu {
+                let mu = self.mu[j];
+                let (r_a, r_b) = self.radii(lam, mu);
+                let ga = self.dchi(a, if a.centre == 0 { r_a } else { r_b });
+                let gb = self.dchi(b, if b.centre == 0 { r_a } else { r_b });
+                let dot = if a.centre == b.centre {
+                    1.0
+                } else {
+                    (lam * lam + mu * mu - 2.0) / (lam * lam - mu * mu)
+                };
+                total += self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu) * ga * gb * dot;
+            }
+        }
+        PI * h * h * h * total
+    }
+
+    /// `−⟨χ_a|1/r_C|χ_b⟩`, the attraction of the overlap density to the nucleus on `centre`.
+    pub fn attraction(&self, a: Slater, b: Slater, centre: u8) -> f64 {
+        let h = 0.5 * self.r;
+        let mut total = 0.0;
+        for i in 0..self.order.n_lam {
+            let lam = self.lam[i];
+            for j in 0..self.order.n_mu {
+                let mu = self.mu[j];
+                let (r_a, r_b) = self.radii(lam, mu);
+                let r = if centre == 0 { r_a } else { r_b };
+                let weight = self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu);
+                total += weight * self.chi(a, lam, mu) * self.chi(b, lam, mu) / r;
+            }
+        }
+        -2.0 * PI * h * h * h * total
+    }
+
+    /// `(ab|cd)`, both φ integrations done.
+    ///
+    /// Each triangle of the `(λ₁, λ₂)` square is visited separately, because `P_l` takes the smaller λ and `Q_l` the
+    /// larger whichever electron comes first. The substitution is described in the module docs; the weights carry
+    /// `r² ds dt`, the Jacobian of `dλ_< dλ_> = dρ dr = r ds dr` with `r = exp(t)`.
+    #[allow(clippy::needless_range_loop)]
+    pub fn eri(&self, a: Slater, b: Slater, c: Slater, d: Slater) -> f64 {
+        let n_t = self.order.n_t;
+        let n_s = self.order.n_s;
+        let n_mu = self.order.n_mu;
+        let t_lo = -33.0;
+        let t_hi = ln(self.lam_max - 1.0);
+        let mut t = [0.0; N_MAX];
+        let mut wt = [0.0; N_MAX];
+        gauss_legendre(n_t, t_lo, t_hi, &mut t, &mut wt);
+        let mut s = [0.0; N_MAX];
+        let mut ws = [0.0; N_MAX];
+        gauss_legendre(n_s, 0.0, 1.0, &mut s, &mut ws);
+
+        let mut acc = [0.0; L_MAX + 1];
+        let mut p_less = [0.0; L_MAX + 1];
+        let mut q_more = [0.0; L_MAX + 1];
+        let mut total = 0.0;
+        for swap in 0..2 {
+            for value in acc.iter_mut() {
+                *value = 0.0;
+            }
+            for i in 0..n_t {
+                let radius = exp(t[i]);
+                for j in 0..n_s {
+                    let lam_less = 1.0 + radius - s[j] * radius;
+                    let lam_more = 1.0 + radius;
+                    let weight = wt[i] * ws[j] * radius * radius;
+                    let (lam1, lam2) = if swap == 0 {
+                        (lam_less, lam_more)
+                    } else {
+                        (lam_more, lam_less)
+                    };
+                    let mut f1 = [0.0; N_MAX];
+                    let mut f2 = [0.0; N_MAX];
+                    for m in 0..n_mu {
+                        f1[m] = self.rho(a, b, lam1, self.mu[m]);
+                        f2[m] = self.rho(c, d, lam2, self.mu[m]);
+                    }
+                    legendre_p(lam_less, L_MAX, &mut p_less);
+                    legendre_q(lam_more, L_MAX, &mut q_more);
+                    for l in 0..=L_MAX {
+                        let mut s1 = 0.0;
+                        let mut s2 = 0.0;
+                        for m in 0..n_mu {
+                            s1 += self.w_mu[m] * f1[m] * self.p_mu[l][m];
+                            s2 += self.w_mu[m] * f2[m] * self.p_mu[l][m];
+                        }
+                        acc[l] += weight * s1 * s2 * p_less[l] * q_more[l];
+                    }
+                }
+            }
+            for l in 0..=L_MAX {
+                total += (2 * l + 1) as f64 * acc[l];
+            }
+        }
+        let h = 0.5 * self.r;
+        let h3 = h * h * h;
+        total * 4.0 * PI * PI * h3 * h3 * (2.0 / self.r)
+    }
+}
+
+/// The angle average of `1/r₁₂` at a pair of points, computed from Cartesian distances rather than from the series.
+///
+/// This exists because it is the only independent statement of what the kernel is: the series can be wrong in a way
+/// that is invisible when both sides of a comparison come from the same expansion.
+pub fn angle_average(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, samples: usize) -> f64 {
+    let h = 0.5 * r;
+    let z1 = h * lam1 * mu1;
+    let rho1 = h * sqrt((lam1 * lam1 - 1.0) * (1.0 - mu1 * mu1));
+    let z2 = h * lam2 * mu2;
+    let rho2 = h * sqrt((lam2 * lam2 - 1.0) * (1.0 - mu2 * mu2));
+    let mut total = 0.0;
+    for k in 0..samples {
+        let phi = 2.0 * PI * (k as f64 + 0.5) / samples as f64;
+        let (sin_phi, cos_phi) = helicity_dmath::sin_cos(phi);
+        let dx = rho1 - rho2 * cos_phi;
+        let dy = rho2 * sin_phi;
+        let dz = z1 - z2;
+        total += 1.0 / sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    total / samples as f64
+}
+
+/// The same average, from the m = 0 Neumann series.
+pub fn neumann(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, lmax: usize) -> f64 {
+    let (less, more, p1_mu, p2_mu) = if lam1 <= lam2 {
+        (lam1, lam2, mu1, mu2)
+    } else {
+        (lam2, lam1, mu2, mu1)
+    };
+    let mut p_less = [0.0; L_MAX + 1];
+    let mut q_more = [0.0; L_MAX + 1];
+    let mut p_a = [0.0; L_MAX + 1];
+    let mut p_b = [0.0; L_MAX + 1];
+    // `fmin` rather than `.min()`: the latter is a host method and rule 1 does not care that it is arithmetic.
+    let degree = fmin(lmax as f64, L_MAX as f64) as usize;
+    legendre_p(less, degree, &mut p_less);
+    legendre_q(more, degree, &mut q_more);
+    legendre_p(p1_mu, degree, &mut p_a);
+    legendre_p(p2_mu, degree, &mut p_b);
+    let mut total = 0.0;
+    for l in 0..=degree {
+        total += (2 * l + 1) as f64 * p_less[l] * q_more[l] * p_a[l] * p_b[l];
+    }
+    2.0 * total / r
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use super::*;
+
+    #[test]
+    fn the_gauss_rule_is_exact_to_its_degree() {
+        let mut x = [0.0; N_MAX];
+        let mut w = [0.0; N_MAX];
+        for n in [8usize, 24, 64] {
+            gauss_legendre(n, -1.0, 1.0, &mut x, &mut w);
+            let mut sum = 0.0;
+            for i in 0..n {
+                sum += w[i];
+            }
+            assert!(fabs(sum - 2.0) < 1e-14, "weights sum to {}", sum);
+            // ∫ x^(2n-2) dx = 2/(2n-1)
+            let mut moment = 0.0;
+            for i in 0..n {
+                let mut power = 1.0;
+                for _ in 0..(2 * n - 2) {
+                    power *= x[i];
+                }
+                moment += w[i] * power;
+            }
+            let exact = 2.0 / (2.0 * n as f64 - 1.0);
+            assert!(
+                fabs(moment - exact) / exact < 1e-12,
+                "top moment {} vs {}",
+                moment,
+                exact
+            );
+        }
+    }
+
+    #[test]
+    fn q_l_matches_its_integral_representation() {
+        // Q_l(x) = ∫₀^∞ (x + √(x²−1) cosh t)^(−l−1) dt, which knows nothing about any recurrence.
+        let x = 2.9;
+        let mut q = [0.0; N_MAX];
+        legendre_q(x, 30, &mut q);
+        let a = sqrt(x * x - 1.0);
+        let mut t = [0.0; N_MAX];
+        let mut w = [0.0; N_MAX];
+        gauss_legendre(48, 0.0, 40.0, &mut t, &mut w);
+        for l in [0usize, 5, 20, 30] {
+            let mut reference = 0.0;
+            for i in 0..48 {
+                let amplitude = x + a * helicity_dmath::cosh(t[i]);
+                reference += w[i] / helicity_dmath::pow(amplitude, -(l as f64 + 1.0));
+            }
+            assert!(
+                fabs(q[l] - reference) / fabs(reference) < 1e-9,
+                "Q_{} {} vs {}",
+                l,
+                q[l],
+                reference
+            );
+        }
+    }
+
+    #[test]
+    fn the_kernel_is_the_angle_average() {
+        // The m = 0 part of the addition theorem is the φ-average of 1/r₁₂, and nothing else is.
+        let r = 1.4;
+        // The series converges like (λ_</λ_>)^l, so the pairs are chosen with that ratio well below one:
+        // at equal λ it converges only conditionally, which is why a point on the diagonal is *not* a test.
+        for &(l1, m1, l2, m2) in &[
+            (1.05, 0.2, 4.0, 0.7),
+            (1.1, -0.3, 4.5, 0.5),
+            (2.0, 0.4, 7.0, -0.6),
+        ] {
+            let series = neumann(l1, m1, l2, m2, r, L_MAX);
+            let average = angle_average(l1, m1, l2, m2, r, 4000);
+            assert!(
+                fabs(series - average) / average < 1e-9,
+                "series {} vs average {} at ({}, {}, {}, {})",
+                series,
+                average,
+                l1,
+                m1,
+                l2,
+                m2
+            );
+        }
+    }
+
+    #[test]
+    fn the_overlap_is_the_analytic_two_centre_integral() {
+        // ⟨exp(−ζr_A)|exp(−ζr_B)⟩ = (π/ζ³) e^(−ζR)(1 + ζR + (ζR)²/3), equal exponents and unnormalised:
+        // the normalisation π/ζ³ is the one-centre overlap ⟨χ|χ⟩, which the next test pins separately.
+        for &(r, z) in &[(1.4, 1.0), (1.4, 1.2), (2.0, 0.8), (3.2, 1.2)] {
+            let spheroid = Spheroid::new(r, z, DEFAULT);
+            let a = Slater::new(0, z);
+            let b = Slater::new(1, z);
+            let numeric = spheroid.overlap(a, b);
+            let exact = PI * exp(-z * r) * (1.0 + z * r + z * z * r * r / 3.0)
+                / helicity_dmath::pow(z, 3.0);
+            assert!(
+                fabs(numeric - exact) / exact < 1e-11,
+                "overlap {} vs {} at R = {}, ζ = {}",
+                numeric,
+                exact,
+                r,
+                z
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_centre_elements_are_the_slater_identities() {
+        // ⟨χ|T|χ⟩/⟨χ|χ⟩ = ζ²/2 and ⟨χ|1/r|χ⟩/⟨χ|χ⟩ = ζ, both exact for an unnormalised 1s.
+        let z = 1.37;
+        let spheroid = Spheroid::new(1.4, z, DEFAULT);
+        let a = Slater::new(0, z);
+        let s = spheroid.overlap(a, a);
+        let norm = PI / helicity_dmath::pow(z, 3.0);
+        assert!(fabs(s - norm) / norm < 1e-12, "self overlap {} vs {}", s, norm);
+        assert!(fabs(spheroid.kinetic(a, a) / s - z * z / 2.0) < 1e-11, "kinetic ratio");
+        assert!(fabs(spheroid.attraction(a, a, 0) / s + z) < 1e-11, "own-centre attraction");
+    }
+
+    #[test]
+    fn the_one_centre_coulomb_integral_is_the_closed_form() {
+        // (χχ|χχ) for χ = exp(−ζr) is π²·5/(8ζ⁵); putting all four indices on one centre tests the kernel at zero
+        // separation between the charge clouds, which is the hardest case for a two-centre expansion.
+        let z = 1.0;
+        let spheroid = Spheroid::new(1.4, z, MEDIUM);
+        let a = Slater::new(0, z);
+        let numeric = spheroid.eri(a, a, a, a);
+        let exact = PI * PI * 5.0 / (8.0 * helicity_dmath::pow(z, 5.0));
+        assert!(
+            fabs(numeric - exact) / exact < 5e-3,
+            "one-centre coulomb {} vs {}",
+            numeric,
+            exact
+        );
+    }
+
+    #[test]
+    fn the_two_centre_coulomb_integral_is_the_closed_form() {
+        // For equal exponents, (aa|bb) = π² J(ζR)/ζ⁵ with J(z) = (1/z)[1 − e^(−2z)(1 + 11z/8 + 3z²/4 + z³/6)].
+        // This one is independent of everything in this file: it is the textbook two-centre integral.
+        for &(r, z) in &[(1.4, 1.0), (1.4, 1.2), (2.0, 1.0)] {
+            let spheroid = Spheroid::new(r, z, DEFAULT);
+            let a = Slater::new(0, z);
+            let b = Slater::new(1, z);
+            let numeric = spheroid.eri(a, a, b, b);
+            let x = z * r;
+            let j = (1.0
+                - exp(-2.0 * x) * (1.0 + 11.0 * x / 8.0 + 3.0 * x * x / 4.0 + x * x * x / 6.0))
+                / x;
+            let exact = PI * PI * j / helicity_dmath::pow(z, 5.0);
+            assert!(
+                fabs(numeric - exact) / exact < 1e-6,
+                "coulomb {} vs {} at R = {}, ζ = {}",
+                numeric,
+                exact,
+                r,
+                z
+            );
+        }
+    }
+
+    #[test]
+    fn the_mirror_integrals_agree() {
+        // equal exponents make (bb|bb) = (aa|aa) and (ab|bb) = (aa|ab); the energy relies on it.
+        let z = 1.2;
+        let spheroid = Spheroid::new(1.4, z, COARSE);
+        let a = Slater::new(0, z);
+        let b = Slater::new(1, z);
+        // relative, and only to the quadrature's own accuracy: the two are equal by symmetry of the molecule,
+        // not term by term in the rule, so the coarse order cannot do better than its budget.
+        let i_aaaa = spheroid.eri(a, a, a, a);
+        let i_aaab = spheroid.eri(a, a, a, b);
+        assert!(fabs(spheroid.eri(b, b, b, b) - i_aaaa) / i_aaaa < 1e-2);
+        assert!(fabs(spheroid.eri(a, b, b, b) - i_aaab) / i_aaab < 1e-2);
+    }
+}

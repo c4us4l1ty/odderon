@@ -17,6 +17,7 @@
 
 pub mod bell;
 pub mod ensemble;
+pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;
 pub mod mp2;
@@ -24,10 +25,12 @@ pub mod planck;
 pub mod rhf;
 pub mod rng;
 pub mod scf;
+pub mod spheroid;
 pub mod state;
 pub mod two_slit;
 
 pub use bell::{chsh, optimal_chsh, sampled_chsh, visibility_threshold};
+pub use h2::{solve as solve_h2, H2};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use mp2::{correlation as solve_mp2, Mp2};
