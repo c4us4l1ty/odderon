@@ -695,6 +695,14 @@ one fraction had no definition anywhere in the code. There are two row types (`b
 `Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
 `block_rows()` plus two loops rather than one `chain`: **50 rows, one summary.**
 
+That footer cost something worth recording. With every row scored in every context, `test (native)` went from
+2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per
+row (printed value, deviation, verdict), and the summary, the report and the example each walked all 33 block rows.
+`rules::measured` now memoises each row's evaluation for the life of the process — a pure function of the law, a
+slot written once and never reused, so a race can repeat a computation but never pair a key with a wrong value.
+Back to 7 min 39 s; the residue is two processes (the test binary and the example) each scoring the table once,
+which is the price of the table being a gate and not a newsletter.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
