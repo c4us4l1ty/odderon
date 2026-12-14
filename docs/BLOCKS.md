@@ -244,21 +244,21 @@ in the table, the correlation row *measuring* the gap rather than naming it and 
 
 **B3.2 — several radial functions, and the coupling between them.** `rhf.rs` is a closed-shell Roothaan–Hartree–Fock
 loop over a basis of spherical Slater functions: overlap, kinetic and nuclear matrices, the generalised eigenproblem
-reduced with the Cholesky factor of `S`, $F = H + J - \tfrac12 K$ built from Poisson `Y`-functions of each pair, and
-the density matrix iterated with linear mixing. The kinetic matrix uses the *analytic* second derivative of the basis
+reduced with the Cholesky factor of `S`, $F = H + J - \tfrac12 K$ built from `Y_k`-functions of each pair, and the
+density matrix iterated with linear mixing. The kinetic matrix uses the *analytic* second derivative of the basis
 function: a central difference on a cusped function is only `O(h²)` where the cusp is, which is exactly where the
 density is, and no gate in the block can absorb that.
 
 Beryllium is the reason the block exists: four electrons in two shells, so each orbital feels the Coulomb field of
-both occupied orbitals and exchanges with them. It comes out at −14.5722 Ha against the HF limit −14.5730 (5×10⁻⁵
-relative), with the 1s pair at −4.7209 against a published −4.7327 and the 2s at −0.3053 against −0.3093 — the
-valence orbital is the loosely determined one, which is exactly what B3.3 has to fix. Doubling the grid moves the
-total by 1.7×10⁻⁴ while pulling the outer edge in to 12 a₀ moves it by 2×10⁻⁷, so the residue is the basis, not the
-box. Helium from five functions lands at −2.8615 (6×10⁻⁵), so two methods with nothing in
-common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2357, and
+both occupied orbitals and exchanges with them. It comes out at −14.5721 Ha against the HF limit −14.5730 (6×10⁻⁵
+relative), with the 1s pair at −4.7207 against a published −4.7327 and the 2s at −0.3053 against −0.3093 — the
+valence orbital is the loosely determined one. The residue is the basis and nothing else: between the `h = 0.01` and
+`h = 0.005` grids beryllium moves from 5×10⁻⁵ to 6×10⁻⁵, i.e. not at all, while running the outer edge in to 12 a₀
+from 20 is worth 2×10⁻⁷. Helium from five functions lands at −2.8615 (5×10⁻⁵), so two methods with nothing in
+common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2358, and
 H⁻ comes out at −0.4875, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
 the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against
-−0.04204 published, beryllium −0.0951 against −0.09433.
+−0.04204 published, beryllium −0.0953 against −0.09433.
 
 Two discretisation lessons are in the file rather than in a commit message, because both were found by a failing gate
 and both are general. The kinetic element is the mean of the two orientations of `−½∫φφ''` — equal analytically,
@@ -270,29 +270,48 @@ The report also prints a fidelity table per system — energy against the exact 
 and the virial residual `|E + T|/|E|`, which is zero for the exact HF solution and therefore measures basis
 completeness directly rather than by assertion.
 
-Outstanding, and it is the honest ceiling of this rung: these are `l = 0` functions. Neon's ground state is
-1s²2s²2p⁶ and caesium's needs `l ≤ 3`, so neither is reachable here, whatever the exponents. What is missing is the
-angular `R^k` coupling between shells, which is B3.3's work; the SCF loop, the basis machinery and the fidelity
-table are what it inherits. Caesium additionally needs the spin–orbit and core-valence treatment that a
-four-component or pseudopotential calculation supplies, and that is a separate decision, not a longer exponent list.
+The target for neon was worth writing down correctly before it was coded, because the obvious one is wrong.
+21.565 eV is the *measured* first ionisation energy of neon, and no single-determinant Hartree–Fock calculation
+reaches it: the HF limit is −128.547098 Ha with ε(2s) = −1.930391 and ε(2p) = −0.850410 (Bunge, Barrientos &
+Bunge 1993), so Koopmans' theorem gives 23.140 eV and the 1.58 eV below that is correlation — the same gap this
+block already measures for helium, an order of magnitude larger. B3.3's gates are therefore the HF total energy and
+the HF orbital energies; the distance to 21.565 eV is a row that prices what a single determinant costs, not a gate
+it can pass.
 
-The target for neon is worth writing down correctly here, because the obvious one is wrong. 21.565 eV is the
-*measured* first ionisation energy of neon, and no single-determinant Hartree–Fock calculation reaches it: the HF
-limit is −128.547098 Ha with ε(2s) = −1.930391 and ε(2p) = −0.850410 (Bunge, Barrientos & Bunge 1993), so
-Koopmans' theorem gives 23.140 eV and the 1.58 eV below that is correlation — the same gap this block already
-measures for helium, an order of magnitude larger. B3.3's gates are therefore the HF total energy and the HF
-orbital energies; the distance to 21.565 eV is a row that prices what a single determinant costs, not a gate it
-can pass.
+**B3.3 — angular momentum, and the ceiling that moved.** The honest limit of B3.2 was that its functions were
+`l = 0`, which puts neon's 1s²2s²2p⁶ out of reach whatever the exponents. A two-electron integral is `Σ_k A_k R^k`
+over the four real spherical harmonics, summed over the multipoles the pair can actually carry — `k = 0` for
+`s`–`s`, `k = 1` for `s`–`p`, `k = 0, 2` for `p`–`p` — with each `R^k` built from the
+`Y_k(r) = ∫ f(s) r_<^k/r_>^{k+1} ds` kernel that the `k = 0` Hartree potential always was, and the kinetic matrix
+carrying the `l(l+1)/2r²` the angular part of `∇²` leaves behind. One `p` radial function is three basis entries in
+the code, one per `m`, so the self-consistent loop needs no special case at all: the angular bookkeeping lives
+entirely in the integrals, and the density matrix, the orthonormaliser and the Jacobi solver are unchanged from
+B3.2.
 
-The angular work starts with one measured constraint, because it is the kind of thing that is invisible until it
-has already wasted a day. The coefficients of the `R^k` sum are settled — `A₀ = 1` on a pair that matches in
-`(l, m)`, `A₁ = 1/3` between two `s`–`p` pairs of the same direction, `A₂ = (3δδ + 3δδ − 2δδ)/25` between two
-`p`–`p` pairs — and they check against direct angular quadrature on all 256 `l ≤ 1` combinations. What does not
-come for free is the grid: a 15-function neon basis (three ζ per shell, the tightest 19.2) on `h = 0.02` returns
-−128.846 Ha, *below* the HF limit, which no variational method can do — that number is not a better basis, it is a
-discretised functional the grid cannot resolve. The same basis at `h = 0.005` returns −128.543, above the limit
-by 3×10⁻⁵, with ε(2p) = −0.8519 against a published −0.8504. So B3.3's grid is `h = 0.005`, and "below the HF
-limit" is the diagnostic that says the mesh, not the basis, is where the error lives.
+The three rules are `A₀ = 1` on a pair whose members agree in `(l, m)`, `A₁ = 1/3` between two `s`–`p` pairs of the
+same direction, and `A₂ = (3δδ + 3δδ − 2δδ)/25` between two `p`–`p` pairs — the `4/25`, `−2/25` and `3/25` of
+`(xx|xx)`, `(xx|yy)` and `(xy|xy)`. They were derived from independent angular quadrature over all 256 combinations
+of `l ≤ 1` functions before any of them was typed into the crate, and the crate's own test holds the three numbers.
+
+Neon is the gate that uses them. Fifteen functions — three ζ per shell, the tightest 19.2 — give −128.5431 Ha
+against the HF limit −128.547098, 3×10⁻⁵ relative, with ε(1s) = −32.7755, ε(2s) = −1.9332 against −1.9304, and
+the three `2p` components degenerate to the solver's precision. The degeneracy is the check that matters: `2p_x`,
+`2p_y` and `2p_z` are one radial function, so an angular factor that broke the symmetry would split them and no
+basis would put them back. Two ζ per shell is not nearly enough and the number says so — the same machinery at ten
+functions gives −127.539 Ha, a full Hartree high, because the valence `p` shell is where neon's energy is decided.
+
+The angular work also cost one measured constraint, and it is the kind of thing that is invisible until it has
+already wasted a day. The coefficients were settled early; the *grid* was not. That same 15-function basis on
+`h = 0.02` returns −128.846 Ha, *below* the HF limit, which no variational method can do: that number is not a
+better basis, it is a discretised functional the mesh cannot resolve, and the tightest exponent (ζ = 19.2) is what
+it cannot resolve. At `h = 0.005` it returns −128.543, above the limit by 3×10⁻⁵. So B3.3's grid is `h = 0.005`
+(4000 points to 20 a₀, twice B3.2's), and "below the HF limit" is the diagnostic that says the mesh, not the basis,
+is where the error lives — the one direction the variational theorem cannot forgive.
+
+The ceiling is now `l ≤ 1`. Caesium's 6s valence needs `l ≤ 3` in the core–valence description, and the `d` and `f`
+factors are the same Gaunt sums one rung further (`A₃`, `A₄`) rather than a different machine. Caesium additionally
+needs the spin–orbit and core–valence treatment that a four-component or pseudopotential calculation supplies, and
+that is a separate decision, not a longer exponent list.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
