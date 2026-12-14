@@ -58,19 +58,27 @@ together, and the achievable error grows with Z.
 worse than declared*, band by band. Harper's rule applies: a number that cannot meet its band is reported at the
 band it does meet.
 
-B3's band, as declared and as measured. The column is the deviation of `E_HF + E₂` from the exact non-relativistic
-total, except for neon, which is measured against the CI of Clary and Handy because no exact value has been
-located; the last column is what the gated row in `helicity-closure` allows.
+B3's band, as declared and as measured. *Achieved* is the relative deviation of the computed quantity from the
+anchor named beside it; *gate* is the band the row in `helicity-closure` allows, which is the declaration F5 asks
+for — where a row is gated, the two numbers are the same promise stated twice. Neon is the one system with no exact
+anchor: no exact non-relativistic total for it has been located, so its rows are gated against the 83-term CI-Hy of
+Clary and Handy, which is a lower bound on the residue and not the residue.
 
-| method | systems | declared band | achieved | row gate |
+| method | anchor | systems | achieved | gate |
 |---|---|---|---|---|
-| one determinant, `h = 0.005` | He, Li⁺, Be, Ne | 2×10⁻⁴ against the HF limit | 3×10⁻⁵ to 8×10⁻⁵ | 1×10⁻⁴ to 5×10⁻⁴ |
-| one determinant, `h = 0.005` | H⁻ | 2×10⁻³ against the HF limit | 9.7×10⁻⁴ | 2×10⁻³ |
-| one determinant, exact total | He, Li⁺, Be | 1.5×10⁻² | 6.5×10⁻³ to 1.45×10⁻² | — |
-| + second order, exact total | He | 1.5×10⁻² | 9.9×10⁻³ | 1.5×10⁻² |
-| + second order, exact total | Li⁺, Be | 1×10⁻² | 4.3×10⁻³, 5.5×10⁻³ | 1×10⁻² |
-| + second order, against CI | Ne | 2×10⁻³ | 1.0×10⁻³ | 2×10⁻³ |
-| + second order, exact total | H⁻ | 8×10⁻² | 5.2×10⁻² | 8×10⁻² |
+| one determinant, `h = 0.005` | HF limit | He, Li⁺, Be, Ne | 3.1×10⁻⁵ to 8.5×10⁻⁵ | 1×10⁻⁴ to 5×10⁻⁴ |
+| one determinant, `h = 0.005` | HF limit | H⁻ | 9.7×10⁻⁴ | 2×10⁻³ |
+| one determinant | exact total | He, Li⁺, Be | 6.1×10⁻³ to 1.45×10⁻² | not gated |
+| + second order | exact total | He | 9.9×10⁻³ | 1.5×10⁻² |
+| + second order | exact total | Li⁺, Be | 4.3×10⁻³, 5.5×10⁻³ | 1×10⁻² |
+| + second order | CI-Hy (a bound) | Ne | 1.0×10⁻³ | 2×10⁻³ |
+| + second order | exact total | H⁻ | 5.2×10⁻² | 8×10⁻² |
+
+The determinant rows against the exact total carry no gate on purpose: the block's contract is that a one
+determinant calculation reproduces the Hartree–Fock limit, and what it is short of the exact energy is reported as
+the correlation the next rung has to find rather than gated as an error. He's 1.45×10⁻² is three per cent inside
+the 1.5×10⁻² a naive band would have declared, which is exactly the sort of margin that should not have a pass or
+fail attached to it.
 
 The heavier bands are not declared because nothing here computes them: `l ≤ 3` is a longer Gaunt sum, and an
 element past neon needs a reference that is not a truncated CI. Declaring a band in that direction would be the
@@ -334,8 +342,9 @@ that is a separate decision, not a longer exponent list.
 
 **B3.4 — correlation, and the residue the determinant cannot name.** Everything above is one determinant, and one
 determinant sits above the exact non-relativistic energy by an amount it cannot say: 0.042 Ha on helium, 0.094 on
-beryllium, 0.39 on neon. That residue is *correlation* — the part of the Coulomb repulsion a single product of
-orbitals cannot express — and B3.4's job is to name it with a number instead of a shrug.
+beryllium, and 0.283 on neon before an 83-term CI stops finding more. That residue is *correlation* — the part of
+the Coulomb repulsion a single product of orbitals cannot express — and B3.4's job is to name it with a number
+instead of a shrug.
 
 `mp2.rs` is second-order Rayleigh–Schrödinger theory about the converged Roothaan determinant, and it adds no
 integral class at all. The amplitude is `(ia|jb)`, a four-index transform of the same pair-indexed table the Fock

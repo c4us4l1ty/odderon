@@ -1,9 +1,10 @@
 //! Second-order electron correlation on top of the Hartree–Fock determinant — B3.4.
 //!
 //! [`crate::rhf`] ends with one determinant, and one determinant is above the exact non-relativistic energy by an
-//! amount it cannot name: 0.042 Ha on helium, 0.094 on beryllium, 0.39 on neon. That residue is *correlation*, the
-//! part of the Coulomb repulsion that a product of orbitals cannot express, because each electron has to stay out
-//! of the other's way and a single product gives it no room to.
+//! amount it cannot name: 0.042 Ha on helium, 0.094 on beryllium, and 0.283 on neon before an 83-term CI stops
+//! finding more. That residue is *correlation*, the part of the Coulomb repulsion that a product of orbitals
+//! cannot express, because each electron has to stay out of the other's way and a single product gives it no room
+//! to.
 //!
 //! The cheapest correction that produces a number rather than a slogan is second-order Rayleigh–Schrödinger
 //! perturbation theory. The reference is the converged Roothaan determinant, the perturbation is `V − (V)`, and
