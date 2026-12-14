@@ -596,7 +596,15 @@ pub fn neumann_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, lma
 ///
 /// This is the only independent statement of what `neumann_m` is. `m = 0` is the average over Δφ, and `m ≥ 1` is
 /// `(1/π)∫ dΔφ cos(mΔφ)/r₁₂`, the coefficient of `cos(mΔφ)` in the Fourier series of the distance.
-pub fn angle_average_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, samples: usize) -> f64 {
+pub fn angle_average_m(
+    lam1: f64,
+    mu1: f64,
+    lam2: f64,
+    mu2: f64,
+    r: f64,
+    m: usize,
+    samples: usize,
+) -> f64 {
     let h = 0.5 * r;
     let z1 = h * lam1 * mu1;
     let z2 = h * lam2 * mu2;
@@ -609,7 +617,11 @@ pub fn angle_average_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usiz
         let dx = rho1 - rho2 * cos_phi;
         let dy = rho2 * sin_phi;
         let dz = z1 - z2;
-        let weight = if m == 0 { 1.0 } else { 2.0 * helicity_dmath::cos(m as f64 * phi) };
+        let weight = if m == 0 {
+            1.0
+        } else {
+            2.0 * helicity_dmath::cos(m as f64 * phi)
+        };
         total += weight / sqrt(dx * dx + dy * dy + dz * dz);
     }
     total / samples as f64
@@ -693,10 +705,13 @@ mod tests {
     #[test]
     fn the_m_component_kernel_is_the_fourier_coefficient_of_the_distance() {
         let r = 1.4;
+        // The series is truncated at L_MAX = 24, so the cases are chosen where that is converged: the terms go
+        // like (λ_</λ_>)^l and (1.08/2.6)^24 is 1e−10. A pair like λ = 1.7 against 2.4 needs far more than twenty
+        // four terms and looks like a kernel error when it is only truncation.
         let cases = [
-            (1.7, 0.35, 2.4, -0.55),
-            (1.15, -0.9, 1.9, 0.2),
-            (3.0, 0.7, 1.25, 0.1),
+            (1.02, 0.35, 2.4, -0.55),
+            (1.10, 0.70, 3.0, 0.10),
+            (1.08, 0.20, 2.6, -0.30),
         ];
         for &(lam1, mu1, lam2, mu2) in &cases {
             for m in [0usize, 1] {
