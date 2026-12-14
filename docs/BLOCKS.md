@@ -673,6 +673,28 @@ beside their generalisations — a second implementation of the same function is
 does not change: there is still no π basis function, no `(πx πx|πx πx)`, and no number about MP2 that B3.7 did
 not already produce.
 
+**B3.9 also closes a gap that was not a rung: the two-centre numbers were never in the closure table.** B3.5 to
+B3.8's results were gated inside `helicity-laws`' tests — a real gate, but not the table a player or a reviewer
+reads, and the table is the product (part C, "the unknown is displayed"). Three rows now carry them
+(`helicity-closure::hydrogen_molecule`), and all three are weak on purpose, because that is the truth:
+
+| row | ours | published | gate | measured |
+|---|---|---|---|---|
+| `h2-total-energy` | −1.147 313 091 Ha | −1.174 475 6 (exact, same R) | 3e−2 | 2.3e−2 |
+| `h2-binding-energy` | 386.8 kJ/mol | 458.0 (= `2E(H) − E_exact`) | 2e−1 | 1.6e−1 |
+| `h2-r-e` | 1.379 3 a₀ | 1.400 9 a₀ | 3e−2 | 1.6e−2 |
+
+The `r_e` row is the vertex of the parabola through three computed energies, which is exact for a quadratic and
+costs three solves — that is why it is the one row in the table that is not a single evaluation. `D_0` is
+deliberately absent: it needs a Hessian, and quoting `D_e` against the 435.99 kJ/mol atomisation enthalpy is the
+comparison B3.5 exists to stop.
+
+The same commit made the footer honest. `summarise()` iterated `battery::ROWS` — the 17 metrology rows — while
+`examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
+one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
+`Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
+`block_rows()` plus two loops rather than one `chain`: **50 rows, one summary.**
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

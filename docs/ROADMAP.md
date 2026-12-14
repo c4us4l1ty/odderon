@@ -132,9 +132,9 @@ energies are battery rows)**. Nine of ten groups are untouched, and eight of tho
 
 | # | Rung | Why here |
 | --- | --- | --- |
-| 1 | B3.9 general `m`, the π virtual, its MP2 | finishes the H₂ ladder; the current PR's next step |
-| 2 | H₂ into the battery (4 rows: HF, E₂, D_e, r_e) | B3.5–B3.8 are gated in tests and absent from the closure table — the table is the product |
-| 3 | one `Summary` over all 47 rows (now 17) | `summarise()` reads the metrology rows only; the example prints the other 30 as a pass/fail count |
+| 1 | ~~B3.9 general `m`~~ **landed**; the π virtual and its MP2 remain (B3.10) | `m ≤ 3` gated at 1e−12; the virtual is what the 71 kJ/mol needs |
+| 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
+| 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
 | 5 | **B3.11 decision: vendor a solver stack or stay spheroidal** | everything chemical waits on it |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
@@ -152,11 +152,7 @@ Recorded because a roadmap that inherits stale claims is worse than none.
 1. **`REMAINING.md` §1 (2026-12-09)** reports "64 `tools/check-*.mjs`" and "7 armed CI jobs (… `shell claims` …)".
    The tree has **6** checkers and **6** CI jobs; `shell-claims` was removed with the page it asserted things
    about. The rest of that document survives the room's deletion; its counts do not.
-2. **There is no `Summary` over the whole battery.** `helicity_closure::summarise()` iterates `battery::ROWS`
-   only — the 17 metrology rows — while `examples/battery-report.rs` separately chains gravity, spectra,
-   entanglement and matter and prints *those* 30 as a pass/fail count with no summary line. Total 47, scored 17.
-   B9's product is one fraction over every row, so this is a small gap in the one number the project exists to
-   publish.
-3. **B3.5–B3.8's results have no battery row.** The H₂ energies are gated inside `crates/helicity-laws/src/h2.rs`
-   tests, which is a real gate — but the closure table is what the player and the reviewer read, and H₂ is not in
-   it. This is rung 2 of §6 and it is cheap.
+2. ~~**There is no `Summary` over the whole battery.**~~ **Closed on this branch.** `summarise()` now walks the
+   metrology rows *and* `block_rows()`, and the footer prints one count. 50 rows, 50 scored.
+3. ~~**B3.5–B3.8's results have no battery row.**~~ **Closed on this branch:** three rows in
+   `helicity-closure::hydrogen_molecule`, and the summary now covers every row of both kinds (§6 rungs 2–3).
