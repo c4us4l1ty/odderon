@@ -224,10 +224,34 @@ mod tests {
     fn the_battery_passes_on_this_machine() {
         // The gate itself. A red build here means a constant, an identity or the arithmetic has moved — which
         // is exactly what B0 is for, because every later block inherits these numbers.
-        let s = summarise();
-        assert_eq!(
-            s.failed, 0,
-            "battery failures: cargo run -p helicity-closure --example battery-report"
+        //
+        // A bare count is not a diagnosis: this test used to fail with `left == right` and no hint of which of the
+        // fifty rows had moved. It now names each failure with its numbers, because a gate that cannot say what
+        // broke sends someone to the report by hand — and the report is the thing being gated.
+        let mut failures = String::new();
+        for row in block_rows() {
+            if !rules::passes(row) {
+                let computed = (row.measure)();
+                let d = rules::deviation(row);
+                failures.push_str(&format!(
+                    "\n  {} computed {:.9e} published {:.9e} deviation {:.3e}",
+                    row.id, computed, row.published, d
+                ));
+            }
+        }
+        for row in battery::ROWS {
+            let e = evaluate(row);
+            if !e.passed {
+                failures.push_str(&format!(
+                    "\n  {} computed {:.9e} published {:.9e} deviation {:.3e}",
+                    e.id, e.computed, e.published, e.rel
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "rows outside their gate:{}",
+            failures
         );
     }
 
