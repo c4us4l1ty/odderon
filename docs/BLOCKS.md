@@ -284,6 +284,16 @@ measures for helium, an order of magnitude larger. B3.3's gates are therefore th
 orbital energies; the distance to 21.565 eV is a row that prices what a single determinant costs, not a gate it
 can pass.
 
+The angular work starts with one measured constraint, because it is the kind of thing that is invisible until it
+has already wasted a day. The coefficients of the `R^k` sum are settled — `A₀ = 1` on a pair that matches in
+`(l, m)`, `A₁ = 1/3` between two `s`–`p` pairs of the same direction, `A₂ = (3δδ + 3δδ − 2δδ)/25` between two
+`p`–`p` pairs — and they check against direct angular quadrature on all 256 `l ≤ 1` combinations. What does not
+come for free is the grid: a 15-function neon basis (three ζ per shell, the tightest 19.2) on `h = 0.02` returns
+−128.846 Ha, *below* the HF limit, which no variational method can do — that number is not a better basis, it is a
+discretised functional the grid cannot resolve. The same basis at `h = 0.005` returns −128.543, above the limit
+by 3×10⁻⁵, with ε(2p) = −0.8519 against a published −0.8504. So B3.3's grid is `h = 0.005`, and "below the HF
+limit" is the diagnostic that says the mesh, not the basis, is where the error lives.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
