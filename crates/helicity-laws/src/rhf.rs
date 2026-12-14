@@ -102,8 +102,11 @@ const ITERATIONS: usize = 60;
 /// 0.7 over the gated systems.
 const MIX: f64 = 0.6;
 
-/// Cyclic Jacobi sweeps. Each sweep annihilates `n(n−1)/2` rotations, and twenty of them drive the 16×16 matrices
-/// here below 10⁻³⁰ off the diagonal.
+/// Cyclic Jacobi sweeps. The early exit in [`jacobi`] asks for `10⁻³⁰` off the diagonal and no matrix of this size
+/// reaches it: measured on the converged reduced Fock matrices, the off-diagonal sum of squares floors at
+/// `8×10⁻²⁵` for neon's 15×15 and `2×10⁻²⁵` for beryllium's 6×6, after a *single* sweep, because what is left is
+/// already below the relative precision of the diagonal. The sweep count is the real bound; the exit is a
+/// formality.
 const SWEEPS: usize = 20;
 
 /// A grid function.
@@ -302,8 +305,9 @@ pub fn overlap(a: Function, b: Function) -> f64 {
 /// The two orientations are equal analytically — integration by parts moves the derivative and the boundary
 /// term vanishes — and unequal under a quadrature that resolves them differently. Averaging makes the matrix
 /// symmetric by construction instead of by rounding, and it is the more accurate of the two on this grid: the
-/// disagreement is a quadrature artefact that shrinks with the step and would otherwise land in the total energy
-/// as a spurious attraction of the asymmetric element.
+/// disagreement is a quadrature artefact and shrinks with the step like one — 5×10⁻⁴ of the element for a 3.0/4.9
+/// pair at `h = 0.01`, 1.3×10⁻⁴ at `h = 0.005` — and it would otherwise land in the total energy as a spurious
+/// attraction of the asymmetric element.
 pub fn kinetic(a: Function, b: Function) -> f64 {
     if a.l != b.l || a.m != b.m {
         return 0.0;
@@ -465,6 +469,11 @@ fn tabulate(phi: &mut [Grid; MAX_FUNCTIONS], basis: &[Function]) {
 }
 
 /// `X` with `Xᵀ S X = 1`, from the Cholesky factor `S = LLᵀ` as `X = (L⁻¹)ᵀ`.
+///
+/// The overlap of a real basis is positive definite, but only *numerically* positive definite: a pivot that has
+/// collapsed relative to its diagonal means two functions are the same function, and taking the square root of it
+/// would hand back `NaN` through the whole solve without a word. Neon's fifteen-function overlap has condition
+/// number 1.0×10⁴, so its worst pivot sits four orders above the 10⁻¹² guard below.
 fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
     let mut l = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
@@ -474,6 +483,13 @@ fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
                 acc -= l[i][k] * l[j][k];
             }
             if i == j {
+                assert!(
+                    acc > 1e-12 * s[i][i],
+                    "linearly dependent basis at function {}: pivot {} against diagonal {}",
+                    i,
+                    acc,
+                    s[i][i]
+                );
                 l[i][i] = sqrt(acc);
             } else {
                 l[i][j] = acc / l[j][j];
@@ -555,7 +571,7 @@ fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MAX_FUNCTIONS
     for i in 0..n {
         values[i] = a[i][i];
     }
-    // Ascending order, carrying the columns along; selection sort, because n ≤ 6.
+    // Ascending order, carrying the columns along; selection sort, because n ≤ MAX_FUNCTIONS.
     for i in 0..n {
         let mut best = i;
         for j in (i + 1)..n {
@@ -800,6 +816,8 @@ mod tests {
             (f(1.2, 0), f(1.92, 0)),
             (f(3.0, 0), f(1.0, 1)),
             (f(2.2, 1), f(4.84, 1)),
+            (fp(1.5, 1, 0), fp(2.0, 1, 0)),
+            (fp(1.5, 1, 1), fp(2.0, 1, 1)),
         ] {
             let n = u32::from(a.power) + u32::from(b.power) + 2;
             let mut factorial = 1.0;
@@ -819,6 +837,41 @@ mod tests {
                 analytic
             );
         }
+        // Two directions of the same p shell are orthogonal functions, and the grid says so exactly, not
+        // approximately: the integrand is the same product either way and the zero comes from the angular part.
+        assert_eq!(overlap(fp(1.5, 1, 1), fp(2.0, 1, -1)), 0.0);
+    }
+
+    #[test]
+    fn a_p_function_carries_the_centrifugal_term() {
+        // For φ = r² e^(−ζr) the closed forms are T/S = ζ²/2 and V/S = −Zζ/2. T/S is the sharp test of the
+        // centrifugal term: the radial part of the kinetic energy alone gives ζ²/6, so a missing l(l+1)/2r², a
+        // factor of two or a sign error all move it — and nothing except neon's total energy measures that term.
+        for zeta in [0.8, 1.275, 5.1] {
+            let phi = fp(zeta, 1, 0);
+            let norm = overlap(phi, phi);
+            let expected = zeta * zeta / 2.0;
+            let t = kinetic(phi, phi) / norm;
+            assert!(
+                fabs(t - expected) / expected < 1e-4,
+                "T/S {} against {}",
+                t,
+                expected
+            );
+            let expected = 5.0 * zeta;
+            let v = attraction(phi, phi, 10.0) / norm;
+            assert!(
+                fabs(v + expected) / expected < 1e-4,
+                "V/S {} against {}",
+                v,
+                -expected
+            );
+        }
+        // And the three operators agree that different directions are different functions.
+        let (x, y) = (fp(1.5, 1, 1), fp(2.0, 1, -1));
+        assert_eq!(overlap(x, y), 0.0);
+        assert_eq!(kinetic(x, y), 0.0);
+        assert_eq!(attraction(x, y, 10.0), 0.0);
     }
 
     #[test]
@@ -990,6 +1043,15 @@ mod tests {
         // 75.86 eV computed against 75.640 measured: within a per cent, which is the best Koopmans does.
         let ie = solve(3.0, 2, &LITHIUM_PLUS).ionisation_ev();
         assert!(fabs(ie - 75.64) / 75.64 < 1e-2, "IE {}", ie);
+    }
+
+    #[test]
+    #[should_panic(expected = "linearly dependent")]
+    fn a_dependent_basis_fails_loudly() {
+        // Two copies of one function make the overlap singular. Before the guard on the Cholesky pivot this
+        // returned NaN from every level of the solve without a word, which is a number with no provenance — the
+        // one output this crate is not allowed to produce.
+        let _ = solve(2.0, 2, &[f(2.0, 0), f(2.0, 0)]);
     }
 
     #[test]
