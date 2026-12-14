@@ -404,7 +404,10 @@ mod tests {
         assert!(hydrogen_anion_energy() > -0.5);
         let anion = hydrogen_anion_mp2_energy();
         assert!(anion < -0.5, "second order left the anion unbound: {anion}");
-        assert!(anion > -0.527_751_016_5, "second order overshot the exact anion");
+        assert!(
+            anion > -0.527_751_016_5,
+            "second order overshot the exact anion"
+        );
     }
 
     #[test]

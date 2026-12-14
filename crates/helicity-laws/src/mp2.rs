@@ -271,7 +271,7 @@ mod tests {
         // An independent implementation of the same sum — spin-orbital, unrestricted, summed over determinants —
         // returns this to 1e-15; it is the number the closure row is built on.
         let e2 = -0.013_433_885_367;
-        assert!(fabs(he.e2 - e2) < 1e-10, "E2 = {he.e2:.12}");
+        assert!(fabs(he.e2 - e2) < 1e-10, "E2 = {:.12}", he.e2);
 
         let share = he.recovered(HE_EXACT);
         assert!((0.31..0.33).contains(&share), "share = {share}");
@@ -286,19 +286,19 @@ mod tests {
     fn beryllium_and_neon_match_the_independent_sum() {
         let be = correlation(4.0, 4, &rhf::BERYLLIUM);
         let e2 = -0.015_214_972_926;
-        assert!(fabs(be.e2 - e2) < 1e-10, "Be E2 = {be.e2:.12}");
+        assert!(fabs(be.e2 - e2) < 1e-10, "Be E2 = {:.12}", be.e2);
         assert_eq!(be.amplitudes, 64);
         assert!((0.15..0.17).contains(&be.recovered(BE_EXACT)));
 
         let ne = correlation(10.0, 10, &rhf::NEON);
         let e2 = -0.155_212_224_111;
-        assert!(fabs(ne.e2 - e2) < 1e-9, "Ne E2 = {ne.e2:.12}");
+        assert!(fabs(ne.e2 - e2) < 1e-9, "Ne E2 = {:.12}", ne.e2);
         assert_eq!(ne.occupied, 5);
         assert_eq!(ne.virtuals, 10);
         assert_eq!(ne.amplitudes, 2_500);
         // More than four times helium's, and ten times beryllium's: the 2p shell is where there is something to
         // correlate, and the p functions in the basis are what let it be found.
-        assert!(ne.e2 < 4.0 * -0.013_433_885_367, "Ne E2 = {ne.e2}");
+        assert!(ne.e2 < 4.0 * -0.013_433_885_367, "Ne E2 = {}", ne.e2);
     }
 
     /// A `2p` set entering an `s`-only occupied space cannot change the determinant, and it more than doubles what
@@ -316,7 +316,7 @@ mod tests {
 
         assert!(fabs(dressed.e_hf - bare.e_hf) < 1e-8, "moved");
         let e2 = -0.036_549_853;
-        assert!(fabs(dressed.e2 - e2) < 1e-8, "E2 = {dressed.e2:.9}");
+        assert!(fabs(dressed.e2 - e2) < 1e-8, "E2 = {:.9}", dressed.e2);
         assert!((0.38..0.40).contains(&dressed.recovered(BE_EXACT)));
     }
 
@@ -472,6 +472,15 @@ mod tests {
         operator
     }
 
+    /// The matrix element of one operator string between two determinants: its sign when the string carries
+    /// `state` onto `other`, and zero when it does not.
+    fn matrix_element(ops: &[(bool, usize)], state: u32, other: u32) -> f64 {
+        match apply(state, ops) {
+            Some((sign, target)) if target == other => sign,
+            _ => 0.0,
+        }
+    }
+
     /// `⟨state|H|other⟩`, the one-body part and the antisymmetrised repulsion, in second quantisation so the
     /// fermionic signs are counted rather than claimed.
     fn element(h: &Matrix, mo: &Four, state: u32, other: u32) -> f64 {
@@ -480,11 +489,8 @@ mod tests {
             for q in 0..THREE {
                 for spin in 0..2 {
                     let ops = [(true, 2 * p + spin), (false, 2 * q + spin)];
-                    if let Some((sign, target)) = apply(state, &ops) {
-                        if target == other {
-                            value += h[p][q] * sign;
-                        }
-                    }
+                    let term = matrix_element(&ops, state, other);
+                    value += h[p][q] * term;
                 }
             }
         }
@@ -515,11 +521,8 @@ mod tests {
                     (false, 2 * s + tau),
                     (false, 2 * q + spin),
                 ];
-                if let Some((sign, target)) = apply(state, &ops) {
-                    if target == other {
-                        sum += 0.5 * v * sign;
-                    }
-                }
+                let term = matrix_element(&ops, state, other);
+                sum += 0.5 * v * term;
             }
         }
         sum
