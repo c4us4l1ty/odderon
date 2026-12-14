@@ -703,6 +703,49 @@ slot written once and never reused, so a race can repeat a computation but never
 Back to 7 min 39 s; the residue is two processes (the test binary and the example) each scoring the table once,
 which is the price of the table being a gate and not a newsletter.
 
+**B3.10a — π functions, and the one-electron block they live in.** B3.9 made the `m = 2` kernel available; the
+functions that need it are π functions, and there were none. This rung adds them to the spheroidal basis — and the
+first decision in it is what a π function *is*.
+
+**A transverse Cartesian power, not a `cos φ`.** The obvious ansatz is `exp(−ζr) cos φ`, and it is wrong in a way
+that has nothing to do with taste: that function is direction-dependent on the axis, its `φ̂` gradient component goes
+like `1/ρ`, and its kinetic energy diverges logarithmically. `x exp(−ζr)` is a `p_x` orbital — `χ = r^q (z − z_C)^k
+ρ^w e^{−ζr}` with the azimuth carried by a table of `∫ az_a az_b dφ` — and its one-centre integrals have closed forms:
+
+| integral | closed form | our value at ζ = 1.19 (a₀ units) |
+|---|---|---|
+| `S = ⟨π_x|π_x⟩` | `π/ζ⁵` | 1.316 31 |
+| `T/S` | `ζ²/2` | 0.708 050 00 |
+| `⟨1/r⟩/S` | `−ζ/2` | −0.595 000 00 |
+
+Those three gates are the whole one-electron statement: `S` catches the transverse factor and the volume element,
+`T/S` catches the gradient — including the sign of the `x̂·r̂` cross term, which gives `ζ² − ζ` instead of `ζ²/2` if
+it is dropped — and `⟨1/r⟩/S` is what distinguishes π from σ (`−ζ/2` against `−ζ`). All three hold to 1e−9.
+
+**The π block.** Orthogonality to σ is exact and tested as zeros, not as small numbers: ⟨s|π_x⟩, ⟨p_σ|π_x⟩ and
+⟨π_x|π_y⟩ vanish in overlap, kinetic and attraction alike. The one-electron Hamiltonian in `{π_xA, π_xB}` then gives
+
+```text
+σ_g  −1.128 21      π_g  −0.417 82      π_u  +0.201 29      (normalised S_ππ = 0.772 0)
+```
+
+π_g below π_u, both far above σ_g — the ordering a π orbital must have, because it has no density on the axis to
+bind with. Every number in that line was reproduced to six figures by a direct three-dimensional Cartesian
+quadrature that knows nothing about the spheroidal machinery.
+
+**Two mistakes this rung made, both caught by a gate rather than by review.** The first: the transverse cross terms
+of the kinetic energy were added unconditionally, so a 1s pair gained a `ρ/r` contribution and every σ energy in the
+battery moved — `the_battery_passes_on_this_machine` named it. The second: the π overlaps here are of *unnormalised*
+Slater functions, so `S_ab = 1.016` is greater than one, and using it in `(H_aa ∓ H_ab)/(1 ∓ S_ab)` produced a π_u of
+−3.7 Ha — a McDonald's-sign denominator, since the normalised overlap is 0.772. Both are recorded here because both
+are the kind of thing a "plausible-looking" number would have hidden.
+
+What this rung does **not** do is the two-electron half: `eri` still asserts that all four functions are σ, because
+the `m = 0` kernel is only correct for axisymmetric pair densities. `(ππ|ππ)`, `(σ_gσ_g|π_gπ_g)` and the π virtual's
+contribution to MP2 are **B3.10b**, and they need the m-summed ERI whose formula is settled — `Σ_m [A_m(ij)A_m(kl) +
+B_m(ij)B_m(kl)] × K_m` with `A_m = ∫cos(mφ)·az_i·az_j dφ` — and whose m = 0 special case already reproduces the
+existing σ ERIs to 1e−13.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

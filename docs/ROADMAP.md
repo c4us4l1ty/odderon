@@ -132,7 +132,7 @@ energies are battery rows)**. Nine of ten groups are untouched, and eight of tho
 
 | # | Rung | Why here |
 | --- | --- | --- |
-| 1 | ~~B3.9 general `m`~~ **landed**; the π virtual and its MP2 remain (B3.10) | `m ≤ 3` gated at 1e−12; the virtual is what the 71 kJ/mol needs |
+| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~ **landed**; **B3.10b = the m-summed ERI** (then the π virtual's MP2) | the m = 0 special case already reproduces every σ ERI to 1e−13, so the formula is settled |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
