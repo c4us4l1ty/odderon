@@ -30,13 +30,14 @@
 //! variational method can do — at `h = 0.02`. The coarse run was not a better basis, it was a discretised
 //! functional the grid could not resolve. At the certified step the box is worth less than the basis everywhere:
 //! pulling the outer edge in to 12 a₀ moves beryllium by 4×10⁻⁶, helium by 7×10⁻⁶, H⁻ by 2.5×10⁻⁵ and Li⁺ by
-//! 3.5×10⁻⁵ — three of the four are thirty times smaller than their own residues, and the exception is the
-//! anion, which is what a diffuse basis in too small a box looks like.
+//! 3.5×10⁻⁵. Against each system's own residue that is a factor of two hundred for beryllium and eighteen for the
+//! other three, so the box is never the explanation for a missing digit here — the basis is.
 //!
-//! Each of the four systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
-//! beryllium to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a single-zeta-plus
-//! anion is a statement about how far one exponent can stretch, not about the method. What is left in helium and
-//! beryllium is the basis rather than the quadrature, and lengthening it is the only thing a caller can do about it.
+//! Each of the five systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
+//! beryllium and Li⁺ to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a
+//! single-zeta-plus anion is a statement about how far one exponent can stretch, not about the method. What is
+//! left in helium and beryllium is the basis rather than the quadrature, and lengthening it is the only thing a
+//! caller can do about it.
 //!
 //! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
 //! must err in. The asymmetric kinetic element this file first carried did not: it put helium 4×10⁻⁴ below the
@@ -102,8 +103,11 @@ const ITERATIONS: usize = 60;
 /// 0.7 over the gated systems.
 const MIX: f64 = 0.6;
 
-/// Cyclic Jacobi sweeps. Each sweep annihilates `n(n−1)/2` rotations, and twenty of them drive the 16×16 matrices
-/// here below 10⁻³⁰ off the diagonal.
+/// Cyclic Jacobi sweeps. The early exit in [`jacobi`] asks for `10⁻³⁰` off the diagonal and no matrix of this size
+/// reaches it: measured on the converged reduced Fock matrices, the off-diagonal sum of squares floors at
+/// `8×10⁻²⁵` for neon's 15×15 and `2×10⁻²⁵` for beryllium's 6×6, after a *single* sweep, because what is left is
+/// already below the relative precision of the diagonal. The sweep count is the real bound; the exit is a
+/// formality.
 const SWEEPS: usize = 20;
 
 /// A grid function.
@@ -302,8 +306,9 @@ pub fn overlap(a: Function, b: Function) -> f64 {
 /// The two orientations are equal analytically — integration by parts moves the derivative and the boundary
 /// term vanishes — and unequal under a quadrature that resolves them differently. Averaging makes the matrix
 /// symmetric by construction instead of by rounding, and it is the more accurate of the two on this grid: the
-/// disagreement is a quadrature artefact that shrinks with the step and would otherwise land in the total energy
-/// as a spurious attraction of the asymmetric element.
+/// disagreement is a quadrature artefact and shrinks with the step like one — 5×10⁻⁴ of the element for a 3.0/4.9
+/// pair at `h = 0.01`, 1.3×10⁻⁴ at `h = 0.005` — and it would otherwise land in the total energy as a spurious
+/// attraction of the asymmetric element.
 pub fn kinetic(a: Function, b: Function) -> f64 {
     if a.l != b.l || a.m != b.m {
         return 0.0;
@@ -336,8 +341,9 @@ pub fn kinetic(a: Function, b: Function) -> f64 {
 /// Nuclear attraction `−Z ∫ φ_a φ_b / r dr`.
 ///
 /// The integrand is finite at the origin (`φ²/r` behaves as `r` for `s`, `r³` for `p`), so the first cell is
-/// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 5×10⁻⁵ per
-/// element and 4.5×10⁻³ Ha on helium's total energy, because the overlap matrix rescales every element up.
+/// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 1.1×10⁻³ Ha on
+/// helium's total energy at `h = 0.005` — and 4.3×10⁻³ at `h = 0.01`, the 4× an `O(h²)` omission should show —
+/// because the overlap matrix rescales every element up.
 pub fn attraction(a: Function, b: Function, z: f64) -> f64 {
     if a.l != b.l || a.m != b.m {
         return 0.0;
@@ -465,6 +471,11 @@ fn tabulate(phi: &mut [Grid; MAX_FUNCTIONS], basis: &[Function]) {
 }
 
 /// `X` with `Xᵀ S X = 1`, from the Cholesky factor `S = LLᵀ` as `X = (L⁻¹)ᵀ`.
+///
+/// The overlap of a real basis is positive definite, but only *numerically* positive definite: a pivot that has
+/// collapsed relative to its diagonal means two functions are the same function, and taking the square root of it
+/// would hand back `NaN` through the whole solve without a word. Neon's fifteen-function overlap has condition
+/// number 1.0×10⁴, so its worst pivot sits four orders above the 10⁻¹² guard below.
 fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
     let mut l = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
@@ -474,6 +485,13 @@ fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
                 acc -= l[i][k] * l[j][k];
             }
             if i == j {
+                assert!(
+                    acc > 1e-12 * s[i][i],
+                    "linearly dependent basis at function {}: pivot {} against diagonal {}",
+                    i,
+                    acc,
+                    s[i][i]
+                );
                 l[i][i] = sqrt(acc);
             } else {
                 l[i][j] = acc / l[j][j];
@@ -555,7 +573,7 @@ fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MAX_FUNCTIONS
     for i in 0..n {
         values[i] = a[i][i];
     }
-    // Ascending order, carrying the columns along; selection sort, because n ≤ 6.
+    // Ascending order, carrying the columns along; selection sort, because n ≤ MAX_FUNCTIONS.
     for i in 0..n {
         let mut best = i;
         for j in (i + 1)..n {
@@ -800,6 +818,8 @@ mod tests {
             (f(1.2, 0), f(1.92, 0)),
             (f(3.0, 0), f(1.0, 1)),
             (f(2.2, 1), f(4.84, 1)),
+            (fp(1.5, 1, 0), fp(2.0, 1, 0)),
+            (fp(1.5, 1, 1), fp(2.0, 1, 1)),
         ] {
             let n = u32::from(a.power) + u32::from(b.power) + 2;
             let mut factorial = 1.0;
@@ -819,6 +839,41 @@ mod tests {
                 analytic
             );
         }
+        // Two directions of the same p shell are orthogonal functions, and the grid says so exactly, not
+        // approximately: the integrand is the same product either way and the zero comes from the angular part.
+        assert_eq!(overlap(fp(1.5, 1, 1), fp(2.0, 1, -1)), 0.0);
+    }
+
+    #[test]
+    fn a_p_function_carries_the_centrifugal_term() {
+        // For φ = r² e^(−ζr) the closed forms are T/S = ζ²/2 and V/S = −Zζ/2. T/S is the sharp test of the
+        // centrifugal term: the radial part of the kinetic energy alone gives ζ²/6, so a missing l(l+1)/2r², a
+        // factor of two or a sign error all move it — and nothing except neon's total energy measures that term.
+        for zeta in [0.8, 1.275, 5.1] {
+            let phi = fp(zeta, 1, 0);
+            let norm = overlap(phi, phi);
+            let expected = zeta * zeta / 2.0;
+            let t = kinetic(phi, phi) / norm;
+            assert!(
+                fabs(t - expected) / expected < 1e-4,
+                "T/S {} against {}",
+                t,
+                expected
+            );
+            let expected = 5.0 * zeta;
+            let v = attraction(phi, phi, 10.0) / norm;
+            assert!(
+                fabs(v + expected) / expected < 1e-4,
+                "V/S {} against {}",
+                v,
+                -expected
+            );
+        }
+        // And the three operators agree that different directions are different functions.
+        let (x, y) = (fp(1.5, 1, 1), fp(2.0, 1, -1));
+        assert_eq!(overlap(x, y), 0.0);
+        assert_eq!(kinetic(x, y), 0.0);
+        assert_eq!(attraction(x, y, 10.0), 0.0);
     }
 
     #[test]
@@ -990,6 +1045,49 @@ mod tests {
         // 75.86 eV computed against 75.640 measured: within a per cent, which is the best Koopmans does.
         let ie = solve(3.0, 2, &LITHIUM_PLUS).ionisation_ev();
         assert!(fabs(ie - 75.64) / 75.64 < 1e-2, "IE {}", ie);
+    }
+
+    #[test]
+    #[should_panic(expected = "linearly dependent")]
+    fn a_dependent_basis_fails_loudly() {
+        // Two copies of one function make the overlap singular. Before the guard on the Cholesky pivot this
+        // returned NaN from every level of the solve without a word, which is a number with no provenance — the
+        // one output this crate is not allowed to produce.
+        let _ = solve(2.0, 2, &[f(2.0, 0), f(2.0, 0)]);
+    }
+
+    #[test]
+    fn the_eigensolver_reaches_the_analytic_spectrum_at_full_size() {
+        // The path graph's adjacency matrix — ones on the two off-diagonals, zero elsewhere — has the closed-form
+        // spectrum 2cos(kπ/(n+1)), k = 1..n. At n = 15 that is the size this module works at, and it is the only
+        // place the eigensolver is held to an answer instead of to an energy.
+        use helicity_dmath::{cos, PI};
+
+        let n = 15;
+        let mut a = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..(n - 1) {
+            a[i][i + 1] = 1.0;
+            a[i + 1][i] = 1.0;
+        }
+        let mut vectors = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let values = jacobi(&mut a, n, &mut vectors);
+        for k in 1..=n {
+            // Jacobi hands back ascending order; the closed form runs from +2 down, so index from the far end.
+            let exact = 2.0 * cos(k as f64 * PI / (n as f64 + 1.0));
+            let got = values[n - k];
+            assert!(fabs(got - exact) < 1e-12, "λ {} against {}", got, exact);
+        }
+        // The vectors are the other half of the answer, and the eigenvalues do not test them.
+        for p in 0..n {
+            for q in 0..n {
+                let mut acc = 0.0;
+                for k in 0..n {
+                    acc += vectors[k][p] * vectors[k][q];
+                }
+                let target = if p == q { 1.0 } else { 0.0 };
+                assert!(fabs(acc - target) < 1e-12, "gram {}", p * n + q);
+            }
+        }
     }
 
     #[test]

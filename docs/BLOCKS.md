@@ -254,7 +254,7 @@ both occupied orbitals and exchanges with them. It comes out at −14.5721 Ha ag
 relative), with the 1s pair at −4.7207 against a published −4.7327 and the 2s at −0.3053 against −0.3093 — the
 valence orbital is the loosely determined one. The residue is the basis and nothing else: between the `h = 0.01` and
 `h = 0.005` grids beryllium moves from 5×10⁻⁵ to 6×10⁻⁵, i.e. not at all, while running the outer edge in to 12 a₀
-from 20 is worth 4×10⁻⁶ — a tenth of the residue at the fine step, a hundredth at the coarse one. Helium from five functions lands at −2.8615 (5×10⁻⁵), so two methods with nothing in
+from 20 is worth 4×10⁻⁶ — a two-hundredth of its residue at the fine step. Helium from five functions lands at −2.8615 (5×10⁻⁵), so two methods with nothing in
 common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2358, and
 H⁻ comes out at −0.4875, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
 the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against
@@ -262,8 +262,9 @@ the anion chemistry knows is entirely the correlation the determinant leaves out
 
 Two discretisation lessons are in the file rather than in a commit message, because both were found by a failing gate
 and both are general. The kinetic element is the mean of the two orientations of `−½∫φφ''` — equal analytically,
-unequal under a quadrature, and the asymmetry is worth 4×10⁻⁴ Ha on helium. And the nuclear attraction must integrate
-the first cell, where `φ²/r` behaves as `r`: dropping it costs 4.5×10⁻³ Ha. Every energy in the table sits *above* the
+unequal under a quadrature, and taking one orientation instead is worth 1.1×10⁻⁵ Ha on helium at `h = 0.01` and
+6.9×10⁻⁷ at `h = 0.005`. And the nuclear attraction must integrate the first cell, where `φ²/r` behaves as `r`:
+dropping it costs 4.3×10⁻³ Ha at `h = 0.01` and 1.1×10⁻³ at the finer step. Every energy in the table sits *above* the
 HF limit, which is the direction a variational method has to err in.
 
 The report also prints a fidelity table per system — energy against the exact non-relativistic value, the correlation,
