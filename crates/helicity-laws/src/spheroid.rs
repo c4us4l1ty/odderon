@@ -23,7 +23,10 @@
 //! and that average is exactly what a two-electron integral needs: the densities are φ-independent, so the two φ
 //! integrations annihilate every m ≠ 0 term. The sentence is conditional on that φ-independence, and B3.8 removes
 //! the condition: a π density is not axisymmetric, and the m = 1 component of the same theorem — [`neumann_m`] —
-//! is what its integrals need. It is *not* the pointwise distance — at Δφ = 0 every m contributes, and
+//! is what its integrals need. B3.10b then joins the two: the two-electron integral is a sum over `m ≤ 2` of exact
+//! azimuthal coefficients times those kernels, and `m = 0` with its `4π²` is the σ case that came first.
+//!
+//! It is *not* the pointwise distance — at Δφ = 0 every m contributes, and
 //! comparing the series to `1/|r₁ − r₂|` there is a mistake this file made once. Compared after averaging over Δφ,
 //! the two agree to the last bit, and that is what `the_kernel_is_the_angle_average` tests. The series is then
 //! converged to 1e−12 by `L_MAX`; it is the quadrature, never the sum, that sets the accuracy here.
@@ -61,7 +64,7 @@
 //! The one thing that does break, silently, is sign bookkeeping: the reflection that swaps the centres sends
 //! `p_A` to `−p_B`, so an adaptor that adds p functions on the two centres is ungerade and cannot mix with σ_g.
 
-use helicity_dmath::{cos, exp, fabs, fmin, ln, sqrt, PI};
+use helicity_dmath::{cos, exp, fabs, fmax, fmin, ln, sqrt, PI};
 
 /// Where the Neumann series is truncated. Twenty is converged to 1e−12 on every geometry in the tests; the extra
 /// four are there so that the statement survives a tighter geometry rather than being tuned to the one tested.
@@ -182,6 +185,36 @@ pub fn phi_overlap(a: u8, b: u8) -> f64 {
     }
 }
 
+/// `∫₀^{2π} cos(mφ) az_a az_b dφ`, with `az` the transverse factor: `1` for σ, `cos φ` for `x`, `sin φ` for `y`.
+///
+/// These are the Fourier coefficients of a pair density's azimuth, and they are the only place a π function enters
+/// the two-electron integral: `cos²φ = ½ + ½cos 2φ` is why `m = 2` is needed and why nothing above it is. A pair of
+/// two different π kinds integrates to zero at every `m` under the cosine, which is the σ–π orthogonality again.
+pub fn azimuthal_cos(a: u8, b: u8, m: usize) -> f64 {
+    let (first, second) = if a <= b { (a, b) } else { (b, a) };
+    match (first, second, m) {
+        (0, 0, 0) => 2.0 * PI,
+        (0, 1, 1) => PI,
+        (1, 1, 0) | (2, 2, 0) => PI,
+        (1, 1, 2) => 0.5 * PI,
+        (2, 2, 2) => -0.5 * PI,
+        _ => 0.0,
+    }
+}
+
+/// `∫₀^{2π} sin(mφ) az_a az_b dφ`. Nonzero only for one `x` and one `y`, where the product is `½sin 2φ`.
+///
+/// This is not a symmetry of the cosine table reflected into a symmetry of its own: `x·y` is the one product whose
+/// azimuth is odd, and it is why `(π_x π_y|π_x π_y)` — a genuine Coulomb integral — is not zero.
+pub fn azimuthal_sin(a: u8, b: u8, m: usize) -> f64 {
+    let mixed = (a == 1 && b == 2) || (a == 2 && b == 1);
+    if mixed && m == 2 {
+        0.5 * PI
+    } else {
+        0.0
+    }
+}
+
 /// `x^n` by repeated multiplication. Exact for the small powers used here, and free of the host `powf`.
 fn ipow(x: f64, n: u32) -> f64 {
     let mut acc = 1.0;
@@ -267,7 +300,6 @@ pub struct Spheroid {
     w_lam: [f64; N_MAX],
     mu: [f64; N_MAX],
     w_mu: [f64; N_MAX],
-    p_mu: [[f64; N_MAX]; L_MAX + 1],
 }
 
 impl Spheroid {
@@ -283,16 +315,8 @@ impl Spheroid {
             w_lam: [0.0; N_MAX],
             mu: [0.0; N_MAX],
             w_mu: [0.0; N_MAX],
-            p_mu: [[0.0; N_MAX]; L_MAX + 1],
         };
         gauss_legendre(order.n_mu, -1.0, 1.0, &mut this.mu, &mut this.w_mu);
-        let mut p = [0.0; L_MAX + 1];
-        for m in 0..order.n_mu {
-            legendre_p(this.mu[m], L_MAX, &mut p);
-            for (l, value) in p.iter().enumerate() {
-                this.p_mu[l][m] = *value;
-            }
-        }
         // One-electron λ rule. The first panel takes λ from 1 to 2 with λ = 1 + exp(s), which turns the logarithm
         // at λ = 1 into a linear function of s; the second is ordinary Gauss–Legendre, where the tail lives.
         let n1 = order.n_lam / 3;
@@ -469,18 +493,46 @@ impl Spheroid {
         -phi_overlap(a.w, b.w) * h * h * h * total
     }
 
-    /// `(ab|cd)`, both φ integrations done.
+    /// `(ab|cd)`, by the `m`-summed addition theorem.
     ///
-    /// Each triangle of the `(λ₁, λ₂)` square is visited separately, because `P_l` takes the smaller λ and `Q_l` the
-    /// larger whichever electron comes first. The substitution is described in the module docs; the weights carry
-    /// `r² ds dt`, the Jacobian of `dλ_< dλ_> = dρ dr = r ds dr` with `r = exp(t)`.
+    /// A σ basis never needs more than `m = 0`: both densities are φ-independent and the two φ integrations
+    /// annihilate every other term. A π function ends that, and it stops at `m = 2`, because a π factor is a
+    /// Cartesian power — `x² = ρ²cos²φ = ½ρ²(1 + cos 2φ)` — and no product of two basis factors carries anything
+    /// above the second frequency. So
+    ///
+    /// ```text
+    /// (ab|cd) = Σ_m [A_m(ab) A_m(cd) + B_m(ab) B_m(cd)] K_m(ab, cd),   m = 0, 1, 2,
+    /// ```
+    ///
+    /// with `A_m` and `B_m` the exact azimuthal integrals of [`azimuthal_cos`] and [`azimuthal_sin`] and `K_m` the
+    /// kernel of [`neumann_m`] integrated against the two pair densities. At `m = 0` the coefficient is
+    /// `A_0(σσ)² = 4π²`, which is precisely the constant this function used to carry — so the sum generalises the
+    /// σ code rather than replacing it, and the σ ERIs come back where they were.
+    ///
+    /// Each triangle of the `(λ₁, λ₂)` square is visited separately, because `P_l^m` takes the smaller λ and `Q_l^m`
+    /// the larger whichever electron comes first. The substitution is described in the module docs; the weights
+    /// carry `r² ds dt`, the Jacobian of `dλ_< dλ_> = dρ dr = r ds dr` with `r = exp(t)`.
     #[allow(clippy::needless_range_loop)]
     pub fn eri(&self, a: Slater, b: Slater, c: Slater, d: Slater) -> f64 {
-        assert!(
-            a.w == 0 && b.w == 0 && c.w == 0 && d.w == 0,
-            "the m = 0 kernel is only valid for σ pair densities; a π pair needs the m-summed form \
-             (B3.10b)"
-        );
+        let mut total = 0.0;
+        for m in 0..=2 {
+            let mut coef = azimuthal_cos(a.w, b.w, m) * azimuthal_cos(c.w, d.w, m);
+            coef += azimuthal_sin(a.w, b.w, m) * azimuthal_sin(c.w, d.w, m);
+            if coef == 0.0 {
+                continue;
+            }
+            total += coef * self.kernel(a, b, c, d, m);
+        }
+        total
+    }
+
+    /// `K_m` for one pair of densities: the `m`-th term of the addition theorem, integrated over both electrons,
+    /// with the `c_m` factor (`1` at `m = 0`, `2` above it) and the `[(l − m)!/(l + m)!]²` weight folded in.
+    ///
+    /// `P_l^m(μ)` is tabulated once per kernel call, because it does not depend on λ at all; the λ side cannot be
+    /// hoisted the same way, since `P_l^m(λ_<) Q_l^m(λ_>)` changes at every node.
+    #[allow(clippy::needless_range_loop)]
+    fn kernel(&self, a: Slater, b: Slater, c: Slater, d: Slater, m: usize) -> f64 {
         let n_t = self.order.n_t;
         let n_s = self.order.n_s;
         let n_mu = self.order.n_mu;
@@ -492,6 +544,10 @@ impl Spheroid {
         let mut s = [0.0; N_MAX];
         let mut ws = [0.0; N_MAX];
         gauss_legendre(n_s, 0.0, 1.0, &mut s, &mut ws);
+        let mut p_mu = [[0.0; L_MAX + 1]; N_MAX];
+        for q in 0..n_mu {
+            legendre_p_mu_m(self.mu[q], L_MAX, m, &mut p_mu[q]);
+        }
 
         let mut acc = [0.0; L_MAX + 1];
         let mut p_less = [0.0; L_MAX + 1];
@@ -514,30 +570,39 @@ impl Spheroid {
                     };
                     let mut f1 = [0.0; N_MAX];
                     let mut f2 = [0.0; N_MAX];
-                    for m in 0..n_mu {
-                        f1[m] = self.rho(a, b, lam1, self.mu[m]);
-                        f2[m] = self.rho(c, d, lam2, self.mu[m]);
+                    for q in 0..n_mu {
+                        f1[q] = self.rho(a, b, lam1, self.mu[q]);
+                        f2[q] = self.rho(c, d, lam2, self.mu[q]);
                     }
-                    legendre_p(lam_less, L_MAX, &mut p_less);
-                    legendre_q(lam_more, L_MAX, &mut q_more);
-                    for l in 0..=L_MAX {
+                    legendre_p_lambda_m(fmax(lam_less, 1.0), L_MAX, m, &mut p_less);
+                    legendre_q_m(lam_more, L_MAX, m, &mut q_more);
+                    for l in m..=L_MAX {
                         let mut s1 = 0.0;
                         let mut s2 = 0.0;
-                        for m in 0..n_mu {
-                            s1 += self.w_mu[m] * f1[m] * self.p_mu[l][m];
-                            s2 += self.w_mu[m] * f2[m] * self.p_mu[l][m];
+                        for q in 0..n_mu {
+                            s1 += self.w_mu[q] * f1[q] * p_mu[q][l];
+                            s2 += self.w_mu[q] * f2[q] * p_mu[q][l];
                         }
                         acc[l] += weight * s1 * s2 * p_less[l] * q_more[l];
                     }
                 }
             }
-            for l in 0..=L_MAX {
-                total += (2 * l + 1) as f64 * acc[l];
+            for l in m..=L_MAX {
+                // [(l − m)!/(l + m)!] as a product of reciprocals: no factorial table, no overflow
+                let mut ratio = 1.0;
+                for j in (l + 1 - m)..=(l + m) {
+                    ratio /= j as f64;
+                }
+                let mut coeff = (2 * l + 1) as f64 * ratio * ratio;
+                if m > 0 {
+                    coeff *= 2.0;
+                }
+                total += coeff * acc[l];
             }
         }
         let h = 0.5 * self.r;
         let h3 = h * h * h;
-        total * 4.0 * PI * PI * h3 * h3 * (2.0 / self.r)
+        total * h3 * h3 * (2.0 / self.r)
     }
 }
 
@@ -603,7 +668,10 @@ pub fn legendre_p_lambda_m(x: f64, lmax: usize, m: usize, out: &mut [f64]) {
     if m > lmax {
         return;
     }
-    let rad = sqrt(x * x - 1.0);
+    // `fmax(…, 0)`: the λ nodes are built as `1 + r − sr`, which cancels to one ulp *below* one at small `r`, and
+    // `(x² − 1)^{m/2}` there is a rounding artefact rather than an imaginary number. The prototype behind B3.10b
+    // stopped on this as a `math domain error`; unclamped, it would have been a NaN that only some orders reach.
+    let rad = sqrt(fmax(x * x - 1.0, 0.0));
     let mut pmm = 1.0;
     for k in 1..=m {
         pmm *= (2 * k - 1) as f64 * rad;
@@ -991,6 +1059,119 @@ mod tests {
             + spheroid.attraction(s_a, s_a, 0)
             + spheroid.attraction(s_a, s_a, 1);
         assert!(sym > h_ss / s_s, "π_g {} below σ_g {}", sym, h_ss / s_s);
+    }
+
+    /// The m-summed kernel has to leave the σ numbers where they were. Its coefficient at `m = 0` is
+    /// `A_0(σσ)² = 4π²`, the constant the old code carried, so this is the gate that says the generalisation did not
+    /// move the ladder — these four numbers are what the H₂ energies of B3.5–B3.9 are built from.
+    #[test]
+    fn the_m_summed_eri_leaves_the_sigma_numbers_where_they_were() {
+        let zeta = 1.19;
+        let spheroid = Spheroid::new(1.4, zeta, DEFAULT);
+        let a = Slater::new(0, zeta);
+        let b = Slater::new(1, zeta);
+        let rows = [
+            ("(aa|aa)", (a, a, a, a), 2.584_907_407_460_553),
+            ("(aa|ab)", (a, a, a, b), 1.537_889_364_087),
+            ("(aa|bb)", (a, a, b, b), 1.937_740_470_429),
+            ("(ab|ab)", (a, b, a, b), 1.057_056_588_461),
+        ];
+        for (name, (i, j, k, l), anchor) in rows {
+            let value = spheroid.eri(i, j, k, l);
+            assert!(
+                fabs(value - anchor) / anchor < 1e-9,
+                "{} moved: {} vs {}",
+                name,
+                value,
+                anchor
+            );
+        }
+    }
+
+    /// The one-centre π Coulomb integrals, against a route that shares nothing with this file.
+    ///
+    /// Expand both densities about the common centre and use `1/r₁₂ = Σ_l r_<^l r_>^{−l−1} P_l(cos γ)`. A density
+    /// `x e^{−2ζr}` then interacts only through the angular projections of its factor onto `P_l(μ)` and
+    /// `P_l^m(μ)cos(mφ)`, and the whole angular content is three numbers: `l = 1` gives `16π²/9` for two
+    /// `x e^{−2ζr}` factors, and `l = 2` gives `64π²/225` for two `x²` densities and `−32π²/225` for `x²` against
+    /// `y²`. Those are hand derivations from the addition theorem in its `P_l` form, checked against a quadrature in
+    /// the prototype rather than here. The radial factors are 2-D quadratures split at `r₁ = r₂`, and the oracle
+    /// first reproduces the one-centre σ element from `π²·5/(8ζ⁵)` to 1e−10 — which is what makes it usable as the
+    /// other side of a comparison.
+    ///
+    /// Each row exercises a different `m`, and there are only three: `m = 0` alone for `(π_x π_x|σσ)`, `m = 1`
+    /// alone for `(π_x σ|π_x σ)` — whose `A_0` is zero — and `(π_x π_x|π_x π_x)` for `m = 0` and `m = 2` together.
+    /// `(π_x π_y|π_x π_y)` is the only row that is nonzero through the *sine* half of the addition theorem alone.
+    ///
+    /// The gate is 2e−5 rather than 1e−12 because the quadrature, not the formula, is the limit here: the σ element
+    /// on this geometry is already 8e−8 off, and the rest is the `m = 2` kernel's own resolution in λ.
+    #[test]
+    fn the_one_centre_pi_coulomb_integrals_are_the_channel_sum() {
+        let zeta = 1.19;
+        let spheroid = Spheroid::new(1.4, zeta, DEFAULT);
+        let sigma = Slater::new(0, zeta);
+        let pi_x = Slater::pi(0, zeta, 1);
+        let pi_y = Slater::pi(0, zeta, 2);
+        let rows = [
+            ((pi_x, pi_x, pi_x, pi_x), 0.807_244_043_4),
+            ((pi_x, pi_x, pi_y, pi_y), 0.720_235_703_4),
+            ((pi_x, pi_y, pi_x, pi_y), 0.043_504_170_0),
+            ((pi_x, pi_x, sigma, sigma), 1.277_759_365_9),
+            ((sigma, sigma, pi_x, pi_x), 1.277_759_365_9),
+            ((pi_x, sigma, pi_x, sigma), 0.212_959_894_3),
+        ];
+        for ((i, j, k, l), anchor) in rows {
+            let value = spheroid.eri(i, j, k, l);
+            assert!(
+                fabs(value - anchor) / anchor < 2e-5,
+                "one-centre π Coulomb: {} vs {}",
+                value,
+                anchor
+            );
+        }
+        // Orthogonal by symmetry, and exactly so: every azimuthal coefficient of an `x·y` pair against an `x·x`
+        // pair vanishes, in both halves of the table.
+        assert_eq!(spheroid.eri(pi_x, pi_x, pi_x, pi_y), 0.0);
+        assert_eq!(spheroid.eri(pi_x, sigma, pi_y, sigma), 0.0);
+        // `y` is `x` after a quarter turn, which is a symmetry of the molecule and one of the integral too
+        let cube = spheroid.eri(pi_x, pi_x, pi_x, pi_x);
+        let turned = spheroid.eri(pi_y, pi_y, pi_y, pi_y);
+        assert!(fabs(turned - cube) < 1e-12, "x vs y: {} {}", turned, cube);
+        // A σ–π pair has no m = 0 content at all, so the whole of `(π_x σ|π_x σ)` is the m = 1 kernel: if the sum
+        // over m were wired to m = 0 only, this would be exactly zero rather than a fifth of a hartree.
+        assert_eq!(azimuthal_cos(pi_x.w, sigma.w, 0), 0.0);
+        assert!(fabs(spheroid.kernel(pi_x, sigma, pi_x, sigma, 1)) > 0.1);
+    }
+
+    /// The symmetries the m-summed integral has to keep: the two functions of a pair enter only through their
+    /// product, the two electrons are interchangeable, and the molecule's quarter turn holds. `COARSE` because the
+    /// statements are identities of the arithmetic rather than approximations to a quadrature limit.
+    #[test]
+    fn the_m_summed_eri_respects_its_symmetries() {
+        let zeta = 1.19;
+        let spheroid = Spheroid::new(1.4, zeta, COARSE);
+        let sigma_a = Slater::new(0, zeta);
+        let sigma_b = Slater::new(1, zeta);
+        let pi_xa = Slater::pi(0, zeta, 1);
+        let pi_ya = Slater::pi(0, zeta, 2);
+        let pi_xb = Slater::pi(1, zeta, 1);
+        let pi_yb = Slater::pi(1, zeta, 2);
+
+        // A π–σ pair has no m = 0 content, so this number is entirely the m = 1 term, on two centres
+        let direct = spheroid.eri(pi_xa, sigma_a, pi_xb, sigma_b);
+        assert!(fabs(direct) > 1e-3, "π σ vanished: {}", direct);
+        let pair = spheroid.eri(sigma_a, pi_xa, pi_xb, sigma_b) - direct;
+        assert!(fabs(pair) < 1e-12, "pair swap: {}", pair);
+        let electrons = spheroid.eri(pi_xb, sigma_b, pi_xa, sigma_a) - direct;
+        assert!(fabs(electrons) < 1e-12, "electron swap: {}", electrons);
+        let turned = spheroid.eri(pi_ya, sigma_a, pi_yb, sigma_b) - direct;
+        assert!(fabs(turned) < 1e-12, "x against y: {}", turned);
+        // The mixed π pair is the sine half of the table on both sides, so it is the only element here that can
+        // see that half at all — and it is not zero.
+        let mixed = spheroid.eri(pi_xa, pi_ya, pi_xb, pi_yb);
+        assert!(fabs(mixed) > 1e-6, "mixed pair: {}", mixed);
+        let reflected = spheroid.eri(pi_ya, pi_xa, pi_yb, pi_xb) - mixed;
+        assert!(fabs(reflected) < 1e-12, "π_x π_y: {}", reflected);
     }
 
     #[test]
