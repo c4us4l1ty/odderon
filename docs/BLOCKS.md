@@ -579,7 +579,8 @@ answer sits and what the missing physics is supposed to do. (MP2 is not variatio
 measurement here, not a theorem — it is gated as one.)
 
 What the remaining 71 kJ/mol needs is named rather than mysterious: a π virtual, and a π function carries an
-`m ≠ 0` density that the `m = 0` Neumann kernel this whole file rests on cannot express. Nothing in B3.7's
+`m ≠ 0` density that the `m = 0` Neumann kernel this whole file rests on cannot express. **B3.10c later measured
+that claim and it was half wrong**: the π virtual is worth 24.8 of those 71 kJ/mol, not all of them. Nothing in B3.7's
 machinery is wrong for that; the kernel itself has to grow a second index. Also absent: more than one exponent per
 shell, coupled cluster, and any geometry beyond the 1D scan.
 
@@ -630,8 +631,8 @@ identity is exact and free; the recurrence is neither.
 What this rung did **not** do is `m = 2`. It closed with the claim that `Q_l^2` is the one table with no one-line
 identity behind it. **That claim was wrong**, and B3.9 is the correction.
 
-**B3.9 — general `m`, and the identity that was there all along.** `m = 2` is not a curiosity: `cos²φ = ½ + ½cos 2φ`, so a π–π density — which is what the remaining 71 kJ/mol of
-H₂'s binding energy needs — couples through exactly the `m = 0`, `2` components. B3.8's `assert!(m <= 1)` said
+**B3.9 — general `m`, and the identity that was there all along.** `m = 2` is not a curiosity: `cos²φ = ½ + ½cos 2φ`, so a π–π density — which B3.10 expected to be the
+remaining 71 kJ/mol of H₂'s binding energy — couples through exactly the `m = 0`, `2` components. B3.8's `assert!(m <= 1)` said
 that was out of reach.
 
 It was not. The identity is derived, not recalled, in two lines. The derivative identity
@@ -816,6 +817,53 @@ recurrence never takes that square root.
 **What B3.10b does not do** is use the integrals. `(ππ|ππ)`, `(σ_gσ_g|π_gπ_g)` and the π virtual's contribution to
 MP2 are the next rung — the functions exist, the one-electron block exists, and the ERI now exists; what is missing
 is the orbital transformation and the MP2 sum over the π space.
+
+**B3.10c — the π virtual, and the 71 kJ/mol it is not.** The three rungs before this one built the machinery a
+π virtual needs — the functions (B3.10a), the one-electron block, the m-summed Coulomb kernel (B3.10b) — and this
+one spends it. [`with_pi`] adds a 2 × 2 π block to B3.7's 4 × 4 σ solve and sums MP2 over the result.
+
+**The split is exact, and that is a theorem here, not a convenience.** A σ/π element of the Hamiltonian vanishes
+one-electron because the Hamiltonian is φ-free, and two-electron because every coefficient in B3.10b's sum is the
+product of an `σ·σ` azimuthal integral (`2π` or `0`) with an `σ·π` one (nonzero only at `m = 1`) — one factor is
+always zero. So the π block never sees the σ block: the σ orbitals come back untouched, which is asserted as an
+identity to 1e−12, and the π orbitals are read off a 2 × 2 Fock block built on the frozen σ density.
+
+At `R = 1.4`, `ζ_s = 1.19`, `ζ_p = 2.00`, `ζ_π = 1.80`:
+
+| quantity | value |
+|---|---|
+| `ε(π_g)` | +1.0337 Ha |
+| `ε(π_u)` | +2.1637 Ha |
+| `(σ_g π_g\|σ_g π_g)` | 0.115 298 |
+| `(σ_g π_u\|σ_g π_u)` | 0.059 031 |
+| `E₂(π)`, both axes | −0.009 450 Ha = **24.8 kJ/mol** |
+| total | −1.156 763 Ha |
+| `D_e` | **411.6 kJ/mol** of 458.1 — 89.9 % |
+
+**The prediction was wrong and the measurement is the point.** B3.7, B3.9 and B3.10a all say the residue *is* the
+π channel, in those words. It is 24.8 kJ/mol of the 71. The other **46.5** is a σ-basis residue: one polarisation
+function per centre cannot describe the left–right correlation that most of H₂'s 0.041 Ha of correlation energy
+actually is. That is a statement about the basis, and a basis problem is B3.11's fork — the spheroidal two-centre
+instrument is at the end of what more exponents inside it can buy. The ladder, honestly read:
+
+```text
+D_e   0.128 → 336.6 → 349.3 → 386.8 → 411.6 │ 458.1   kJ/mol   (89.9 % of exact)
+```
+
+**`ζ_π = 1.80` is a chosen parameter, disclosed as one.** It minimises the total at this separation: the scan at
+`MEDIUM` gives 411.7 kJ/mol at 1.40, 414.7 at 1.80 and 412.8 at 2.20, so the curve is flat to 2 kJ/mol and the
+minimum's third digit is not claimed. It sits beside `ζ_p = 2.00`, which B3.6 chose the same way.
+
+**A latent bug that was found by reading rather than by failing.** The integral cache in `h2.rs` is keyed by a
+`Class` of centre, exponent, `q` and `k` — and not by the transverse power `w`. A π integral and a σ integral of
+the same centre, exponent and powers would have shared a key, and the π block would have been served σ numbers:
+plausible-looking, wrong by a factor of a few, and invisible to anything but the anchors. `w` is in the key now.
+The test anchors would in fact have caught it — they come from a prototype with no class cache at all — but the
+honest order of events is that the key was read before the code that would have tripped it was written.
+
+What the rung does **not** do: it does not move `h2-r-e`. A π function is non-bonding, so the bond length would not
+change, and the row stays on the two-function solve B3.6's 1.379 bohr came from rather than costing three
+correlated solves to report the same number.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
