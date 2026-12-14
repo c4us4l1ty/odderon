@@ -592,7 +592,11 @@ pub(crate) fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MA
 }
 
 /// Solve `F C = S C ε`: transform by `X`, diagonalise, transform the coefficients back.
-pub(crate) fn solve_generalised(fock: &Matrix, x: &Matrix, n: usize) -> ([f64; MAX_FUNCTIONS], Matrix) {
+pub(crate) fn solve_generalised(
+    fock: &Matrix,
+    x: &Matrix,
+    n: usize,
+) -> ([f64; MAX_FUNCTIONS], Matrix) {
     let mut reduced = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
         for j in 0..n {
