@@ -602,17 +602,21 @@ trusted. The third is a phase bookkeeping question with only two possible answer
 the usual spherical harmonic and takes it. Which combination, and whether the coefficient carries a `(−1)^m`, is
 settled by a gate that has never heard of a Legendre function:
 
-| point pair (`λ₁,μ₁ | λ₂,μ₂`) | `m` | kernel | φ-Fourier of the exact distance | gap |
+| point pair (`λ₁,μ₁ \| λ₂,μ₂`) | `m` | kernel | φ-Fourier of the exact distance | gap |
 |---|---|---|---|---|
-| 1.70, 0.35 \| 2.40, −0.55 | 0 | 0.518 148 901 475 | 0.518 148 901 502 | 5e−11 |
-| 1.70, 0.35 \| 2.40, −0.55 | 1 | 0.154 611 732 123 | 0.154 611 731 084 | 7e−9 |
-| 1.15, −0.90 \| 1.90, 0.20 | 0 | 0.672 070 091 267 | 0.672 070 091 267 | 2e−15 |
-| 1.15, −0.90 \| 1.90, 0.20 | 1 | 0.058 118 938 990 | 0.058 118 938 990 | 7e−14 |
-| 3.00, 0.70 \| 1.25, 0.10 | 0 | 0.501 202 127 551 | 0.501 202 127 551 | 0 |
-| 3.00, 0.70 \| 1.25, 0.10 | 1 | 0.091 821 212 145 | 0.091 821 212 145 | 2e−15 |
+| 1.02, 0.35 \| 2.40, −0.55 | 0 | 0.576 563 903 188 | 0.576 563 903 188 | 6e−16 |
+| 1.02, 0.35 \| 2.40, −0.55 | 1 | 0.032 182 556 845 | 0.032 182 556 845 | 4e−16 |
+| 1.10, 0.70 \| 3.00, 0.10 | 0 | 0.502 208 066 748 | 0.502 208 066 748 | 7e−16 |
+| 1.10, 0.70 \| 3.00, 0.10 | 1 | 0.056 886 576 241 | 0.056 886 576 241 | 7e−15 |
+| 1.08, 0.20 \| 2.60, −0.30 | 0 | 0.574 078 120 058 | 0.574 078 120 058 | 2e−15 |
+| 1.08, 0.20 \| 2.60, −0.30 | 1 | 0.084 147 272 245 | 0.084 147 272 245 | 4e−15 |
+
+The geometries are chosen, not picked: the series is truncated at `L_MAX = 24` and its terms go like
+`(λ_</λ_>)^l`, so `λ = 1.7` against `2.4` is *not* converged there and looks like a kernel error of 3e−7 when it
+is only truncation. `(1.08/2.60)^24 ≈ 1e−10` and the table above is at the last few bits.
 
 The right-hand column is `(1/π)∫ dΔφ cos(mΔφ)/r₁₂` computed from Cartesian distances, which is the coefficient of
-`cos(mΔφ)` in the Fourier series of `1/r₁₂` and involves no special function at all. Agreement to 1e−8 or better
+`cos(mΔφ)` in the Fourier series of `1/r₁₂` and involves no special function at all. Agreement to 1e−14
 across three geometries and both `m` is what pins `P_l^1` on both axes, `Q_l^1`, and the coefficient — and it
 answered the sign question: the `(−1)^m` is *not* in the coefficient once the two axes disagree about phase, and
 the first version, which had it, was out by exactly that minus sign on every `m = 1` row.
