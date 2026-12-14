@@ -1057,6 +1057,40 @@ mod tests {
     }
 
     #[test]
+    fn the_eigensolver_reaches_the_analytic_spectrum_at_full_size() {
+        // The path graph's adjacency matrix — ones on the two off-diagonals, zero elsewhere — has the closed-form
+        // spectrum 2cos(kπ/(n+1)), k = 1..n. At n = 15 that is the size this module works at, and it is the only
+        // place the eigensolver is held to an answer instead of to an energy.
+        use helicity_dmath::{cos, PI};
+
+        let n = 15;
+        let mut a = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..(n - 1) {
+            a[i][i + 1] = 1.0;
+            a[i + 1][i] = 1.0;
+        }
+        let mut vectors = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let values = jacobi(&mut a, n, &mut vectors);
+        for k in 1..=n {
+            // Jacobi hands back ascending order; the closed form runs from +2 down, so index from the far end.
+            let exact = 2.0 * cos(k as f64 * PI / (n as f64 + 1.0));
+            let got = values[n - k];
+            assert!(fabs(got - exact) < 1e-12, "λ {} against {}", got, exact);
+        }
+        // The vectors are the other half of the answer, and the eigenvalues do not test them.
+        for p in 0..n {
+            for q in 0..n {
+                let mut acc = 0.0;
+                for k in 0..n {
+                    acc += vectors[k][p] * vectors[k][q];
+                }
+                let target = if p == q { 1.0 } else { 0.0 };
+                assert!(fabs(acc - target) < 1e-12, "gram {}", p * n + q);
+            }
+        }
+    }
+
+    #[test]
     fn the_orthonormaliser_is_the_identity_in_the_orthonormal_basis() {
         let basis = BERYLLIUM;
         let n = basis.len();
