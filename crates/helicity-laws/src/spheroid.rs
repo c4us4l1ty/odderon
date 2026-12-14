@@ -545,7 +545,7 @@ pub fn legendre_p_mu_m(x: f64, lmax: usize, m: usize, out: &mut [f64]) {
     let rad = sqrt(1.0 - x * x);
     let mut pmm = 1.0;
     for k in 1..=m {
-        pmm *= -(2 * k - 1) as f64 * rad;
+        pmm *= -((2 * k - 1) as f64) * rad;
     }
     out[m] = pmm;
     if lmax > m {
