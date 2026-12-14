@@ -278,11 +278,13 @@ mod tests {
 
         let share = he.recovered(HE_EXACT);
         assert!((0.31..0.33).contains(&share), "share = {share}");
-        // Closer to the exact energy than the determinant was, and still above it: 0.99 % against 1.45 %.
-        let residual = (he.total() - HE_EXACT) / HE_EXACT;
-        let determinant = (he.e_hf - HE_EXACT) / HE_EXACT;
-        assert!(residual > 0.0, "below the exact energy");
-        assert!(residual < 0.75 * determinant, "{residual} {determinant}");
+        // Still above the exact energy, and nearer to it than the determinant was: a gap of 0.0287 Ha against
+        // 0.0422, which is the 0.99 % and 1.45 % the rows quote. The gaps are compared as magnitudes because the
+        // energies are negative and a signed relative deviation would reverse the inequality.
+        assert!(he.total() > HE_EXACT, "below the exact energy");
+        let gap = fabs(he.total() - HE_EXACT);
+        let determinant = fabs(he.e_hf - HE_EXACT);
+        assert!(gap < 0.75 * determinant, "{gap} {determinant}");
     }
 
     #[test]
