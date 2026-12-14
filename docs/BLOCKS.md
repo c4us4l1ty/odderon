@@ -254,7 +254,7 @@ both occupied orbitals and exchanges with them. It comes out at −14.5721 Ha ag
 relative), with the 1s pair at −4.7207 against a published −4.7327 and the 2s at −0.3053 against −0.3093 — the
 valence orbital is the loosely determined one. The residue is the basis and nothing else: between the `h = 0.01` and
 `h = 0.005` grids beryllium moves from 5×10⁻⁵ to 6×10⁻⁵, i.e. not at all, while running the outer edge in to 12 a₀
-from 20 is worth 2×10⁻⁷. Helium from five functions lands at −2.8615 (5×10⁻⁵), so two methods with nothing in
+from 20 is worth 4×10⁻⁶ — a tenth of the residue at the fine step, a hundredth at the coarse one. Helium from five functions lands at −2.8615 (5×10⁻⁵), so two methods with nothing in
 common — bisected shooting and a Roothaan expansion — meet at the same limit. Li⁺ keeps its Z scaling at −7.2358, and
 H⁻ comes out at −0.4875, *above* a proton plus a free electron: the single determinant cannot bind two electrons, and
 the anion chemistry knows is entirely the correlation the determinant leaves out. Correlations: helium −0.0422 against

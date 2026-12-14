@@ -28,8 +28,10 @@
 //! tightest exponent in the ladder, not by the quadrature error on its own: neon's 1s carries ζ = 19.2, and the
 //! same basis that returns −128.543 Ha at this step returns −128.846 Ha — *below* the Hartree–Fock limit, which no
 //! variational method can do — at `h = 0.02`. The coarse run was not a better basis, it was a discretised
-//! functional the grid could not resolve. At the certified step, pulling the outer edge in to 12 a₀ moves helium
-//! and Li⁺ by less than 10⁻⁹, beryllium by 2×10⁻⁷ and H⁻ by 2.5×10⁻⁵: the edge only matters to the one anion.
+//! functional the grid could not resolve. At the certified step the box is worth less than the basis everywhere:
+//! pulling the outer edge in to 12 a₀ moves beryllium by 4×10⁻⁶, helium by 7×10⁻⁶, H⁻ by 2.5×10⁻⁵ and Li⁺ by
+//! 3.5×10⁻⁵ — three of the four are thirty times smaller than their own residues, and the exception is the
+//! anion, which is what a diffuse basis in too small a box looks like.
 //!
 //! Each of the four systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
 //! beryllium to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a single-zeta-plus
@@ -48,19 +50,20 @@
 //!
 //! A two-electron integral is `Σ_k A_k R^k`, with `A_k` a product of two Gaunt coefficients over the four
 //! spherical harmonics and `R^k` the radial Slater integral. For `s` functions only `k = 0` survives and `A₀ = 1`,
-//! which is why an all-`s` basis needs no angular machinery at all — and why the machinery, once added, has to
-//! agree with the three trichloro-ethylene-free rules in [`angular`] to be worth having:
+//! which is why an all-`s` basis needs no angular machinery at all — and why what replaces it has to reduce to
+//! three rules that can be checked against the textbook expressions, as `the_angular_factors_are_the_textbook_ones`
+//! checks them:
 //!
-//! * `A₀ = 1` when a pair's two members agree in `(l, m)`;
+//! * `A₀ = 1` when a pair's two members agree in `(l, m)`, which is why `(xx|yy)` carries an `R⁰` as well as its
+//!   dipole term;
 //! * `A₁ = 1/3` between two `s`–`p` pairs of the same direction — the exchange that makes a `p` shell different
-//!   from three independent `s` shells, and the reason the `2p` orbitals of neon come out exactly degenerate;
-//! * `A₂` from the `p`–`p` Gaunt sum, giving `(xx|xx) = 25/25·R² + 4/25·R⁰`, `(xx|yy) = 25/25·R² − 2/25·R⁰` and
-//!   `(xy|xy) = 3/25·R²`: the arithmetic is written once in [`angular`], the coefficients are the three numbers
-//!   here, and a test holds both to independent quadrature.
+//!   from three independent `s` shells;
+//! * `A₂` from the `p`–`p` Gaunt sum: `(xx|xx) = R⁰ + (4/25)R²`, `(xx|yy) = R⁰ − (2/25)R²` and
+//!   `(xy|xy) = (3/25)R²`. The coefficients are written once, in [`angular`].
 //!
-//! `d` functions and beyond would need `A₃` and `A₄`, and caesium would need `l ≤ 3`. That is not done here, and
-//! no choice of exponents substitutes for it: the sub-`f` shells below are real `p` functions, and the next
-//! system that needs more angular momentum will need more angular momentum.
+//! `d` functions would need `A₃` and `A₄`; caesium's 6s valence needs `l ≤ 3` in its core–valence description.
+//! That is not done here, and no choice of exponents substitutes for it: the four gated systems below carry real
+//! `p` functions, and the next one that needs more angular momentum will need more angular momentum.
 
 // The file is index arithmetic from top to bottom: grid points, basis functions, matrix elements. Iterators
 // would obscure which index is which, so the range loops stay.
@@ -408,14 +411,14 @@ fn k_range(a: Function, b: Function) -> (u8, u8) {
 
 /// The angular factor `A_k` of `(ab|cd) = Σ_k A_k R^k(ab,cd)`, for `l ≤ 1`.
 ///
-/// `A_k = (4π/(2k+1)) Σ_m [∫Y_aY_bY_km][∫Y_cY_dY_km]` collapses to three rules for `s` and `p` functions, where the
+/// `A_k = (4π/(2k+1)) Σ_m [∫Y_aY_bY_km][∫Y_cY_dY_km]` collapses to three rules for `s` and `p` functions — the
 /// only survivors are `∫Y₀₀Y₀₀Y₀₀ = 1/√4π`, `∫Y₀₀Y_{1m}Y_{1m'} = δ/√4π` and the `p`–`p` `k = 2` Gaunt sum:
 ///
 /// * `A₀ = 1` on a pair whose two members agree in `(l, m)` — the whole of what an all-`s` basis ever used;
 /// * `A₁ = 1/3` between two `s`–`p` pairs of the same direction, which is the exchange that makes the `p` shell
 ///   different from a set of independent `s` shells;
-/// * `A₂ = (3δ_{m_a m_c}δ_{m_b m_d} + 3δ_{m_a m_d}δ_{m_b m_c} − 2δ_{m_a m_b}δ_{m_c m_d})/25` between two `p`–`p`
-///   pairs — the 4/25, −2/25 and 3/25 of the textbook expressions for `(xx|xx)`, `(xx|yy)` and `(xy|xy)`.
+/// * `A₂ = (3δ_{m_a m_c}δ_{m_b m_d} + 3δ_{m_a m_d}δ_{m_b m_c} − 2δ_{m_a m_b}δ_{m_c m_d})/25` between two
+///   `p`–`p` pairs — the 4/25, −2/25 and 3/25 of the textbook expressions for `(xx|xx)`, `(xx|yy)`, `(xy|xy)`.
 ///
 /// `the_angular_factors_are_the_textbook_ones` holds the three rules to those numbers.
 fn angular(a: Function, b: Function, c: Function, d: Function, k: u8) -> f64 {
@@ -618,8 +621,9 @@ fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
 /// Exchange is `(μλ|νσ)`, not `(μλ|σν)`, and when both indices were free in the loop the off-diagonal came
 /// out in the wrong place by 4.5×10⁻³ Ha on helium.
 ///
-/// The sum over `k` runs over the multipoles *both* pairs can carry: an `s`–`p` pair has `k = 1` only, a `p`–`p`
-/// pair `k = 0` and `k = 2`, so a pair-indexed loop does the work of the full table without ever assembling it.
+/// The sum over `k` runs over the multipoles the pair `(λ, σ)` can carry — `k = 1` for `s`–`p`, `k = 0` and
+/// `k = 2` for `p`–`p` — and [`angular`] returns zero for every `k` the other pair cannot, so a pair-indexed
+/// loop does the work of the full table without ever assembling it.
 fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Eri {
     let mut eri = [[0.0; PAIRS]; PAIRS];
     let mut pair = [0.0; POINTS + 1];
