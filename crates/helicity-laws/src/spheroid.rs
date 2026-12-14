@@ -899,9 +899,18 @@ mod tests {
         );
 
         // x and y are the same integral, and y's attraction to *its* nucleus is the same as x's
-        assert!(fabs(s - spheroid.overlap(pi_y, pi_y)) < 1e-14, "x/y overlap differ");
-        assert!(fabs(t - spheroid.kinetic(pi_y, pi_y)) < 1e-14, "x/y kinetic differ");
-        assert!(fabs(v - spheroid.attraction(pi_y, pi_y, 0)) < 1e-14, "x/y attraction differ");
+        assert!(
+            fabs(s - spheroid.overlap(pi_y, pi_y)) < 1e-14,
+            "x/y overlap differ"
+        );
+        assert!(
+            fabs(t - spheroid.kinetic(pi_y, pi_y)) < 1e-14,
+            "x/y kinetic differ"
+        );
+        assert!(
+            fabs(v - spheroid.attraction(pi_y, pi_y, 0)) < 1e-14,
+            "x/y attraction differ"
+        );
     }
 
     /// The π block does not mix with the σ block, and it splits into `x` and `y` blocks that are identical. Both
