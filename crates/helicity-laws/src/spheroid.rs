@@ -979,7 +979,11 @@ mod tests {
         let s_norm = s_ab / s_aa;
         let sym = (h_aa + h_ab) / (s_aa * (1.0 + s_norm));
         let asym = (h_aa - h_ab) / (s_aa * (1.0 - s_norm));
-        assert!(s_norm < 1.0, "the π overlap must be a proper overlap: {}", s_norm);
+        assert!(
+            s_norm < 1.0,
+            "the π overlap must be a proper overlap: {}",
+            s_norm
+        );
         assert!(sym < asym, "π_g {} is not below π_u {}", sym, asym);
         // and the π_g must sit above the σ_g: a π orbital has no density on the axis to bind with
         let s_s = spheroid.overlap(s_a, s_a);
