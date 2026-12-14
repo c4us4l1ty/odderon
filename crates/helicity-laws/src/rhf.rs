@@ -114,10 +114,11 @@ type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
 /// have to agree.
 type Eri = [[f64; PAIRS]; PAIRS];
 
-/// `(μ, ν)` and `(ν, μ)` to the same pair index: row `a` starts at `a·MAX − a(a−1)/2`.
+/// `(μ, ν)` and `(ν, μ)` to the same pair index: row `a` starts at `a(2·MAX − a + 1)/2`, which is
+/// `a·MAX − a(a−1)/2` without the `a − 1` that would underflow at `a = 0`.
 const fn pair_index(mu: usize, nu: usize) -> usize {
     let (a, b) = if mu <= nu { (mu, nu) } else { (nu, mu) };
-    a * MAX_FUNCTIONS - a * (a - 1) / 2 + (b - a)
+    a * (2 * MAX_FUNCTIONS - a + 1) / 2 + (b - a)
 }
 
 /// A Slater function with its angular part, `φ(r) = r^(power+1) e^(−ζr) Y_{lm}`.
@@ -138,12 +139,22 @@ pub struct Function {
 }
 
 const fn f(zeta: f64, power: u8) -> Function {
-    Function { zeta, power, l: 0, m: 0 }
+    Function {
+        zeta,
+        power,
+        l: 0,
+        m: 0,
+    }
 }
 
 /// A `p` function in one real direction: `m = 1` is `x`, `0` is `z`, `−1` is `y`.
 const fn fp(zeta: f64, power: u8, m: i8) -> Function {
-    Function { zeta, power, l: 1, m }
+    Function {
+        zeta,
+        power,
+        l: 1,
+        m,
+    }
 }
 
 /// Helium: five `1s`-like functions, even-tempered at ratio 1.6 from ζ = 1.2.
@@ -874,9 +885,13 @@ mod tests {
         let s = f(1.0, 0);
         let (x, y) = (fp(1.0, 1, 1), fp(1.0, 1, -1));
         assert_eq!(angular(s, s, s, s, 0), 1.0);
-        assert_eq!(angular(s, s, s, s, 1), 0.0, "an s–s pair carries no dipole");
+        assert_eq!(angular(s, s, s, s, 1), 0.0, "an s–s pair has no dipole");
         assert_eq!(angular(s, x, s, x, 1), 1.0 / 3.0);
-        assert_eq!(angular(s, x, s, y, 1), 0.0, "orthogonal directions do not exchange");
+        assert_eq!(
+            angular(s, x, s, y, 1),
+            0.0,
+            "orthogonal directions do not exchange"
+        );
         assert_eq!(angular(x, y, x, y, 1), 0.0);
         assert_eq!(angular(s, x, s, s, 0), 0.0);
         assert_eq!(angular(x, x, x, x, 0), 1.0);
@@ -901,15 +916,35 @@ mod tests {
         assert_eq!(s.count, 15);
         assert_eq!(s.occupied, 5);
         for o in 3..5 {
-            assert!(fabs(s.orbitals[o] - s.orbitals[2]) < 1e-9, "orbitals {:?}", s.orbitals);
+            assert!(
+                fabs(s.orbitals[o] - s.orbitals[2]) < 1e-9,
+                "orbitals {:?}",
+                s.orbitals
+            );
         }
         // Published: ε(1s) −32.772442, ε(2s) −1.930391, ε(2p) −0.850410. Measured here: −32.7755, −1.9332,
         // −0.8519 — the 1s to 9×10⁻⁵, the valence shells to 1.5×10⁻³, because the valence is where a fifteen-function
         // basis is thinnest.
-        assert!(fabs(s.orbitals[0] + 32.772_442) / 32.772_442 < 1e-3, "1s {}", s.orbitals[0]);
-        assert!(fabs(s.orbitals[1] + 1.930_391) / 1.930_391 < 3e-3, "2s {}", s.orbitals[1]);
-        assert!(fabs(s.orbitals[2] + 0.850_410) / 0.850_410 < 5e-3, "2p {}", s.orbitals[2]);
-        assert!(fabs(s.kinetic - 128.510_5) / 128.510_5 < 1e-3, "T {}", s.kinetic);
+        assert!(
+            fabs(s.orbitals[0] + 32.772_442) / 32.772_442 < 1e-3,
+            "1s {}",
+            s.orbitals[0]
+        );
+        assert!(
+            fabs(s.orbitals[1] + 1.930_391) / 1.930_391 < 3e-3,
+            "2s {}",
+            s.orbitals[1]
+        );
+        assert!(
+            fabs(s.orbitals[2] + 0.850_410) / 0.850_410 < 5e-3,
+            "2p {}",
+            s.orbitals[2]
+        );
+        assert!(
+            fabs(s.kinetic - 128.510_5) / 128.510_5 < 1e-3,
+            "T {}",
+            s.kinetic
+        );
     }
 
     #[test]
