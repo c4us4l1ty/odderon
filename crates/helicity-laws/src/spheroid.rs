@@ -114,9 +114,14 @@ pub const COARSE: Order = Order {
     n_s: 16,
 };
 
-/// A Slater function on one of the two centres: `r^q (z − z_C)^k exp(−ζ r_C)`, unnormalised, as everywhere else in
-/// this crate. `(q, k) = (0, 0)` is 1s and `(0, 1)` is `2p_σ`; any `(q, k)` stays φ-independent, which is the only
-/// condition the two-electron kernel asks for.
+/// A Slater function on one of the two centres: `r^q (z − z_C)^k w exp(−ζ r_C)`, unnormalised, as everywhere else
+/// in this crate. `(q, k) = (0, 0)` is 1s, `(0, 1)` is `2p_σ`, and a π function is `w = x` or `w = y`, which in
+/// cylindrical coordinates about the axis is `ρ cos φ` or `ρ sin φ`.
+///
+/// The transverse factor is a *power of a Cartesian coordinate*, not a bare `cos φ`, and the difference is not
+/// cosmetic: `exp(−ζr) cos φ` is direction-dependent on the axis, its `φ̂` gradient component goes like `1/ρ`, and
+/// its kinetic energy diverges logarithmically. `x exp(−ζr)` is a `p_x` orbital, and its integrals are finite and
+/// have closed forms — see `the_pi_one_electron_integrals_have_closed_forms`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slater {
     pub centre: u8,
@@ -125,6 +130,8 @@ pub struct Slater {
     pub q: u32,
     /// Power of the axial offset `z − z_C`.
     pub k: u32,
+    /// Transverse factor: 0 for σ (none), 1 for `x` (π_x), 2 for `y` (π_y).
+    pub w: u8,
 }
 
 impl Slater {
@@ -135,6 +142,7 @@ impl Slater {
             zeta,
             q: 0,
             k: 0,
+            w: 0,
         }
     }
 
@@ -145,7 +153,32 @@ impl Slater {
             zeta,
             q: 0,
             k,
+            w: 0,
         }
+    }
+
+    /// A π function: `x exp(−ζ r_C)` for `transverse = 1`, `y exp(−ζ r_C)` for `transverse = 2`.
+    pub const fn pi(centre: u8, zeta: f64, transverse: u8) -> Self {
+        Self {
+            centre,
+            zeta,
+            q: 0,
+            k: 0,
+            w: transverse,
+        }
+    }
+}
+
+/// `∫ dφ` of the product of two transverse factors over a full turn: `2π` for two σ factors, `π` for two of the
+/// same π kind (the `∫cos²φ`), and zero for any mixed pair. This one table is the whole azimuthal content of the
+/// one-electron integrals.
+pub fn phi_overlap(a: u8, b: u8) -> f64 {
+    if a == 0 && b == 0 {
+        2.0 * PI
+    } else if a == b {
+        PI
+    } else {
+        0.0
     }
 }
 
@@ -295,11 +328,26 @@ impl Spheroid {
         }
     }
 
-    fn chi(&self, f: Slater, lam: f64, mu: f64) -> f64 {
+    /// The cylindrical radius `ρ` of a point at `(λ, μ)`, which is `√(x² + y²)`.
+    fn cyl_rho(&self, lam: f64, mu: f64) -> f64 {
+        let h = 0.5 * self.r;
+        h * sqrt(fabs((lam * lam - 1.0) * (1.0 - mu * mu)))
+    }
+
+    /// The φ-free part of a Slater function: `r^q (z − z_C)^k exp(−ζ r_C)`. What is left of `χ` after the
+    /// transverse factor `ρ^w` and its azimuth are taken out.
+    fn u(&self, f: Slater, lam: f64, mu: f64) -> f64 {
         let (r_a, r_b) = self.radii(lam, mu);
         let r = if f.centre == 0 { r_a } else { r_b };
         let dz = self.axial_offset(f.centre, lam, mu);
         ipow(r, f.q) * ipow(dz, f.k) * exp(-f.zeta * r)
+    }
+
+    /// `χ` divided by its azimuth: `ρ^w u`. The φ dependence is a pure `cos φ` or `sin φ` and is carried by
+    /// [`phi_overlap`] in every integral that follows.
+    fn chi(&self, f: Slater, lam: f64, mu: f64) -> f64 {
+        let transverse = if f.w == 0 { 0 } else { 1 };
+        self.u(f, lam, mu) * ipow(self.cyl_rho(lam, mu), transverse)
     }
 
     /// `(A, B)` with `∇χ = A r̂_C + B ẑ`, for `χ = f(r) (z − z_C)^k`: the product rule gives `A = f′ P` and
@@ -336,21 +384,36 @@ impl Spheroid {
                 total += weight * self.chi(a, lam, mu) * self.chi(b, lam, mu);
             }
         }
-        PI * 2.0 * h * h * h * total
+        phi_overlap(a.w, b.w) * h * h * h * total
     }
 
-    /// `½∫∇χ_a·∇χ_b`: each gradient is `A r̂_C + B ẑ`, so the integrand is four terms. The two centre unit vectors
-    /// satisfy `r̂_A·r̂_B = (λ² + μ² − 2)/(λ² − μ²)`, and each `r̂_C·ẑ` is that centre's own `(z − z_C)/r_C`.
+    /// `½∫∇χ_a·∇χ_b`.
+    ///
+    /// A σ function's gradient is `A r̂_C + B ẑ`, so for two of them the integrand is four terms; the two centre
+    /// unit vectors satisfy `r̂_A·r̂_B = (λ² + μ² − 2)/(λ² − μ²)`, and each `r̂_C·ẑ` is that centre's own
+    /// `(z − z_C)/r_C`.
+    ///
+    /// A π function adds a transverse gradient, `∇(x u) = x̂ u + x ∇u`, and that is three more terms: `x̂·x̂ = 1`
+    /// times `u_a u_b`, and the two cross terms where the transverse unit vector meets the other function's radial
+    /// gradient, `x̂·r̂_b = x/r_b`. The `φ̂` component that made the naive `cos φ` ansatz divergent is *not* here:
+    /// because the transverse factor is a Cartesian power, its gradient is a constant vector and there is no `1/ρ`
+    /// anywhere.
+    #[allow(clippy::needless_range_loop)]
     pub fn kinetic(&self, a: Slater, b: Slater) -> f64 {
         let h = 0.5 * self.r;
         let mut total = 0.0;
+        let transverse_dot = if a.w == b.w && a.w != 0 { 1.0 } else { 0.0 };
+        let azimuth = phi_overlap(a.w, b.w);
         for i in 0..self.order.n_lam {
             let lam = self.lam[i];
             for j in 0..self.order.n_mu {
                 let mu = self.mu[j];
                 let (r_a, r_b) = self.radii(lam, mu);
+                let rho = self.cyl_rho(lam, mu);
                 let (radial_a, axial_a) = self.grad_parts(a, lam, mu);
                 let (radial_b, axial_b) = self.grad_parts(b, lam, mu);
+                let pow_a = if a.w == 0 { 0 } else { 1 };
+                let pow_b = if b.w == 0 { 0 } else { 1 };
                 let centre_dot = if a.centre == b.centre {
                     1.0
                 } else {
@@ -360,14 +423,24 @@ impl Spheroid {
                 let rb = if b.centre == 0 { r_a } else { r_b };
                 let a_dot_z = self.axial_offset(a.centre, lam, mu) / ra;
                 let b_dot_z = self.axial_offset(b.centre, lam, mu) / rb;
-                let dot = radial_a * radial_b * centre_dot
+                // u_a u_b, the φ-free parts without their ρ powers
+                let ua = self.u(a, lam, mu);
+                let ub = self.u(b, lam, mu);
+                // the four σ terms, now carrying the transverse powers
+                let axial_part = radial_a * radial_b * centre_dot
                     + radial_a * axial_b * a_dot_z
                     + axial_a * radial_b * b_dot_z
                     + axial_a * axial_b;
+                let mut dot = azimuth * ipow(rho, pow_a + pow_b) * axial_part;
+                if transverse_dot != 0.0 {
+                    dot += 2.0 * PI * transverse_dot * ua * ub;
+                }
+                dot += azimuth * ua * radial_b * ipow(rho, 1 + pow_b) / rb;
+                dot += azimuth * ub * radial_a * ipow(rho, 1 + pow_a) / ra;
                 total += self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu) * dot;
             }
         }
-        PI * h * h * h * total
+        0.5 * h * h * h * total
     }
 
     /// `−⟨χ_a|1/r_C|χ_b⟩`, the attraction of the overlap density to the nucleus on `centre`.
@@ -384,7 +457,7 @@ impl Spheroid {
                 total += weight * self.chi(a, lam, mu) * self.chi(b, lam, mu) / r;
             }
         }
-        -2.0 * PI * h * h * h * total
+        -phi_overlap(a.w, b.w) * h * h * h * total
     }
 
     /// `(ab|cd)`, both φ integrations done.
@@ -394,6 +467,11 @@ impl Spheroid {
     /// `r² ds dt`, the Jacobian of `dλ_< dλ_> = dρ dr = r ds dr` with `r = exp(t)`.
     #[allow(clippy::needless_range_loop)]
     pub fn eri(&self, a: Slater, b: Slater, c: Slater, d: Slater) -> f64 {
+        assert!(
+            a.w == 0 && b.w == 0 && c.w == 0 && d.w == 0,
+            "the m = 0 kernel is only valid for σ pair densities; a π pair needs the m-summed form \
+             (B3.10b)"
+        );
         let n_t = self.order.n_t;
         let n_s = self.order.n_s;
         let n_mu = self.order.n_mu;
@@ -780,6 +858,97 @@ mod tests {
             let known = neumann(lam1, mu1, lam2, mu2, r, 40);
             assert!(fabs(both - known) < 1e-14, "{} vs {}", both, known);
         }
+    }
+
+    /// A π function `x exp(−ζr)` on one centre has closed forms for everything, because `⟨x² f(r)⟩ = ⅓⟨r² f(r)⟩`
+    /// and the radial moments are `∫ r^n e^{−αr} dr = n!/α^{n+1}` with `α = 2ζ`:
+    ///
+    /// ```text
+    /// S = π/ζ⁵,        T/S = ζ²/2,        ⟨1/r_A⟩/S = −ζ/2
+    /// ```
+    ///
+    /// Those three are the whole of the π one-electron machinery: `S` catches the transverse factor and the volume
+    /// element, `T/S` catches the gradient — including the sign of the `x̂·r̂` cross term, which flips the answer
+    /// from `ζ²/2` to `ζ² − ζ` if it is dropped — and `V/S` catches the attraction. The third closed form is also
+    /// the one that distinguishes a π function from a σ one: `⟨1/r⟩/S` is `−ζ` for 1s and `−ζ/2` for π.
+    #[test]
+    fn the_pi_one_electron_integrals_have_closed_forms() {
+        let zeta = 1.19;
+        let spheroid = Spheroid::new(1.4, zeta, DEFAULT);
+        let pi_x = Slater::pi(0, zeta, 1);
+        let pi_y = Slater::pi(0, zeta, 2);
+
+        let s = spheroid.overlap(pi_x, pi_x);
+        let closed = PI / (zeta * zeta * zeta * zeta * zeta);
+        assert!(fabs(s - closed) < 1e-10 * closed, "S = {} vs {}", s, closed);
+
+        let t = spheroid.kinetic(pi_x, pi_x);
+        assert!(
+            fabs(t / s - 0.5 * zeta * zeta) < 1e-9,
+            "T/S = {} vs {}",
+            t / s,
+            0.5 * zeta * zeta
+        );
+
+        let v = spheroid.attraction(pi_x, pi_x, 0);
+        assert!(fabs(v / s + 0.5 * zeta) < 1e-9, "V/S = {} vs {}", v / s, -0.5 * zeta);
+
+        // x and y are the same integral, and y's attraction to *its* nucleus is the same as x's
+        assert!(fabs(s - spheroid.overlap(pi_y, pi_y)) < 1e-14, "x/y overlap differ");
+        assert!(fabs(t - spheroid.kinetic(pi_y, pi_y)) < 1e-14, "x/y kinetic differ");
+        assert!(fabs(v - spheroid.attraction(pi_y, pi_y, 0)) < 1e-14, "x/y attraction differ");
+    }
+
+    /// The π block does not mix with the σ block, and it splits into `x` and `y` blocks that are identical. Both
+    /// statements are exact by symmetry, so they are tested as zeros rather than as small numbers: a stray `φ`
+    /// factor that survived an integral would show up here as a nonzero σ–π element.
+    #[test]
+    fn the_pi_block_is_orthogonal_to_sigma_and_twofold_degenerate() {
+        let zeta = 1.19;
+        let spheroid = Spheroid::new(1.4, zeta, DEFAULT);
+        let s_a = Slater::new(0, zeta);
+        let p_a = Slater::axial(0, zeta, 1);
+        let pi_xa = Slater::pi(0, zeta, 1);
+        let pi_ya = Slater::pi(0, zeta, 2);
+        let pi_xb = Slater::pi(1, zeta, 1);
+
+        assert_eq!(spheroid.overlap(s_a, pi_xa), 0.0, "σ–π_x overlap");
+        assert_eq!(spheroid.overlap(p_a, pi_xa), 0.0, "p_σ–π_x overlap");
+        assert_eq!(spheroid.overlap(pi_xa, pi_ya), 0.0, "π_x–π_y overlap");
+        assert_eq!(spheroid.kinetic(s_a, pi_xa), 0.0, "σ–π_x kinetic");
+        assert_eq!(spheroid.attraction(s_a, pi_xa, 0), 0.0, "σ–π_x attraction");
+        assert_eq!(spheroid.attraction(pi_xa, pi_ya, 1), 0.0, "π_x–π_y attraction");
+
+        // The one-electron π Hamiltonian in {π_xA, π_xB}: the σ_g orbital is below both, and the two combinations
+        // are the π_g (bonding, lower) and π_u (antibonding, higher) orbitals.
+        let h_aa = spheroid.kinetic(pi_xa, pi_xa)
+            + spheroid.attraction(pi_xa, pi_xa, 0)
+            + spheroid.attraction(pi_xa, pi_xa, 1);
+        let h_bb = spheroid.kinetic(pi_xb, pi_xb)
+            + spheroid.attraction(pi_xb, pi_xb, 0)
+            + spheroid.attraction(pi_xb, pi_xb, 1);
+        let h_ab = spheroid.kinetic(pi_xa, pi_xb)
+            + spheroid.attraction(pi_xa, pi_xb, 0)
+            + spheroid.attraction(pi_xa, pi_xb, 1);
+        let s_ab = spheroid.overlap(pi_xa, pi_xb);
+        assert!(fabs(h_aa - h_bb) < 1e-12, "the two centres differ: {} vs {}", h_aa, h_bb);
+        assert!(
+            s_ab > 0.0 && h_ab < 0.0,
+            "the π overlap and hopping must be bonding: {} {}",
+            s_ab,
+            h_ab
+        );
+
+        // symmetric (gerade) combination energy in the normalised form (H_aa + H_ab)/(1 + S_ab)
+        let sym = (h_aa + h_ab) / (1.0 + s_ab);
+        let asym = (h_aa - h_ab) / (1.0 - s_ab);
+        assert!(sym < asym, "π_g {} is not below π_u {}", sym, asym);
+        // and the π_g must sit above the σ_g: a π orbital has no density on the axis to bind with
+        let s_s = spheroid.overlap(s_a, s_a);
+        let h_ss = spheroid.kinetic(s_a, s_a)
+            + spheroid.attraction(s_a, s_a, 0)
+            + spheroid.attraction(s_a, s_a, 1);
+        assert!(sym > h_ss / s_s, "π_g {} below σ_g {}", sym, h_ss / s_s);
     }
 
     #[test]
