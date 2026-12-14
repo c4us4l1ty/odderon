@@ -502,8 +502,9 @@ pub fn neumann(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, lmax: usize) ->
 
 /// `P_l^1(λ)` for `λ > 1`: the continuation the addition theorem uses on the λ axis, with no Condon–Shortley phase.
 ///
-/// `(λ² − 1) P_l′ = l (P_{l−1} − λ P_l)` gives it straight from the plain `P_l` table, so nothing new is
-/// tabulated. The two axes carry *different* phase conventions, and that is not a choice: the μ axis needs the
+/// `(1 − λ²) P_l′ = l (P_{l−1} − λ P_l)`, so `P_l^1 = +√(λ²−1) P_l′ = −l(P_{l−1} − λ P_l)/√(λ²−1)`, which comes
+/// straight from the plain `P_l` table and needs nothing new tabulated. Note the minus: it is what makes this
+/// routine's sign differ from the μ-axis one below, and that difference is the phase convention, not a slip. The two axes carry *different* phase conventions, and that is not a choice: the μ axis needs the
 /// Condon–Shortley sign because it is the `cos θ` of the usual spherical harmonic, and the λ axis does not because
 /// it is the analytic continuation past `λ = 1`. Which combination is right is settled by the Fourier gate below,
 /// not by argument.
@@ -513,18 +514,19 @@ pub fn legendre_p_lambda_1(x: f64, lmax: usize, out: &mut [f64]) {
     let rad = sqrt(x * x - 1.0);
     out[0] = 0.0;
     for l in 1..=lmax {
-        out[l] = l as f64 * (p[l - 1] - x * p[l]) / rad;
+        out[l] = -(l as f64) * (p[l - 1] - x * p[l]) / rad;
     }
 }
 
-/// `P_l^1(μ)` for `|μ| ≤ 1`, with the Condon–Shortley phase: `−√(1 − μ²) P_l′`.
+/// `P_l^1(μ)` for `|μ| ≤ 1`, with the Condon–Shortley phase: `P_l^1 = −√(1 − μ²) P_l′ = +l(P_{l−1} − μ P_l)/√(1−μ²)`.
+/// The opposite overall sign to the λ routine above is the point of the two conventions agreeing about nothing.
 pub fn legendre_p_mu_1(x: f64, lmax: usize, out: &mut [f64]) {
     let mut p = [0.0; L_MAX + 1];
     legendre_p(x, lmax, &mut p);
     let rad = sqrt(1.0 - x * x);
     out[0] = 0.0;
     for l in 1..=lmax {
-        out[l] = -(l as f64) * (p[l - 1] - x * p[l]) / rad;
+        out[l] = l as f64 * (p[l - 1] - x * p[l]) / rad;
     }
 }
 
