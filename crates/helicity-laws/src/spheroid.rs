@@ -403,6 +403,8 @@ impl Spheroid {
         let h = 0.5 * self.r;
         let mut total = 0.0;
         let transverse_dot = if a.w == b.w && a.w != 0 { 1.0 } else { 0.0 };
+        let trans_a = if a.w == 0 { 0.0 } else { 1.0 };
+        let trans_b = if b.w == 0 { 0.0 } else { 1.0 };
         let azimuth = phi_overlap(a.w, b.w);
         for i in 0..self.order.n_lam {
             let lam = self.lam[i];
@@ -435,8 +437,15 @@ impl Spheroid {
                 if transverse_dot != 0.0 {
                     dot += 2.0 * PI * transverse_dot * ua * ub;
                 }
-                dot += azimuth * ua * radial_b * ipow(rho, 1 + pow_b) / rb;
-                dot += azimuth * ub * radial_a * ipow(rho, 1 + pow_a) / ra;
+                // The cross terms exist only if *that* function has a transverse factor to differentiate. Adding
+                // them unconditionally is the bug this cost: a 1s pair gained a `ρ/r` term and every σ energy in
+                // the battery moved.
+                if trans_a != 0.0 {
+                    dot += azimuth * ua * radial_b * ipow(rho, 1 + pow_b) / rb;
+                }
+                if trans_b != 0.0 {
+                    dot += azimuth * ub * radial_a * ipow(rho, 1 + pow_a) / ra;
+                }
                 total += self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu) * dot;
             }
         }
