@@ -476,7 +476,7 @@ fn tabulate(phi: &mut [Grid; MAX_FUNCTIONS], basis: &[Function]) {
 /// collapsed relative to its diagonal means two functions are the same function, and taking the square root of it
 /// would hand back `NaN` through the whole solve without a word. Neon's fifteen-function overlap has condition
 /// number 1.0×10⁴, so its worst pivot sits four orders above the 10⁻¹² guard below.
-fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
+pub(crate) fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
     let mut l = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
         for j in 0..=i {
@@ -592,7 +592,7 @@ pub(crate) fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MA
 }
 
 /// Solve `F C = S C ε`: transform by `X`, diagonalise, transform the coefficients back.
-fn solve_generalised(fock: &Matrix, x: &Matrix, n: usize) -> ([f64; MAX_FUNCTIONS], Matrix) {
+pub(crate) fn solve_generalised(fock: &Matrix, x: &Matrix, n: usize) -> ([f64; MAX_FUNCTIONS], Matrix) {
     let mut reduced = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
         for j in 0..n {

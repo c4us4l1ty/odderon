@@ -469,6 +469,75 @@ beyond a 1D scan in `R`. One of the ten molecules B3's exit criterion asks for n
 cent on the bond length and 26 per cent on the energy. The next rung is the basis, because 14 of those 26 points
 are the basis and only the remainder is the method.
 
+**B3.6 — the polarization, and thirteen of the fourteen.** B3.5 ended with an arithmetic split: 14 kJ/mol of the
+binding energy is basis and 107 is correlation, and the basis part is the one an s-only space cannot reach because
+it can put density *on* the protons but not *between* them. The cheapest function that can is a `2p_σ`,
+`(z − z_C)e^(−ζ_p r_C)`, which is still φ-independent and so costs nothing in the two-electron kernel that B3.5
+did not already pay. Both new pieces are local to the function:
+
+```text
+χ = r^q (z − z_C)^k e^(−ζ r_C)          ∇χ = A r̂_C + B ẑ,   A = f′P,  B = f P′
+2T = ∫ [A_a A_b (r̂_a·r̂_b) + A_a B_b (r̂_a·ẑ) + B_a A_b (r̂_b·ẑ) + B_a B_b] dV
+```
+
+The `ẑ ẑ` and mixed terms are the whole content of the rung. They cannot be tested on an s function, where the axial
+part vanishes: `T_ss/S_ss = ζ²/2` comes back right from the radial term alone, so an identity checked there proves
+nothing about a `2p_σ`. Checked on the axial function it is decisive, because the three gradient terms have to
+cancel against each other exactly: `T_pp/S_pp` is `ζ²/2` as well, not `5ζ²/6` and not `ζ²`. The one-centre
+identities, all at `R = 1.4`, `ζ = 1.3`:
+
+| quantity | closed form | largest relative error |
+|---|---|---|
+| `S_ss` | `π/ζ³` | 5e−11 |
+| `S_pp` | `π/ζ⁵` | 1e−10 |
+| `S_sp` | 0, parity about the centre | 3e−11 (absolute) |
+| `T_ss/S_ss` | `ζ²/2` | 7e−16 |
+| `T_pp/S_pp` | `ζ²/2` | 9e−11 |
+| `V_ss/S_ss` | `−ζ` | 7e−11 |
+| `V_pp/S_pp` | `−ζ/2` | 1e−10 |
+
+`V` in that table is the attraction to the function's *own* nucleus. Adding the second one gives
+`−ζ − ⟨χ|1/r_B|χ⟩` — at `R = 1.4` that is −1.961 for 1s against −1.3 — and comparing that sum to `−ζ` is a
+different test, not a stricter one.
+
+The adaptor is where the sign lives, and it is the one thing that fails silently. The reflection `z → −z` with
+`A ↔ B` sends `(z − z_A)` to `−(z − z_B)`: `p_A`'s mirror image is **`−p_B`**, so the gerade polarization is
+`p_A − p_B`. With a plus sign the second basis function is ungerade, its matrix elements with the occupied σ_g
+vanish, the iteration converges to the s-only energy, and the only visible symptom is a polarization function that
+did nothing. The prototype's second failure was of the same kind: folding the four centre terms of
+`⟨g_i|g_j⟩` into `2(⟨AA⟩ + ⟨AB⟩)` assumes `⟨s_A|p_B⟩ = ⟨p_A|s_B⟩` when in fact they are negatives, and the overlap
+matrix comes out non-symmetric, which the generalised eigenproblem then reports as a degenerate orbital energy.
+
+Measured, at the production order, against the two limits B3.5 named:
+
+| quantity | s only | with one `2p_σ` per centre | reference |
+|---|---|---|---|
+| `E(R = 1.4)` | −1.128 188 Ha | **−1.133 040 Ha** | −1.133 629 (HF limit) |
+| gap to the HF limit | 5.4 mHa | **0.6 mHa** | — |
+| `D_e` at `R = 1.4` | 336.6 kJ/mol | **349.3 kJ/mol** | 350.8 (HF limit) |
+| bond length | 1.386 bohr = 73.4 pm | **1.379 bohr = 73.0 pm** | 74.14 pm |
+| `D_e` at `r_e` | — | **349.6 kJ/mol** | 458.0 (exact) |
+
+Optimised on this rung the exponents are `ζ_s = 1.19` and `ζ_p = 2.00`, and both are optima rather than guesses:
+at `R = 1.38`, `ζ_s = 1.10` costs 6.4 mHa and `ζ_s = 1.28` costs 9.0, while `ζ_p = 1.9` and `2.1` each cost
+0.01 mHa. The three-point parabola in `R` at `0.01` bohr gives −1.133 126, −1.133 148, −1.133 118 at 1.37, 1.38,
+1.39, whose vertex is 1.379 bohr — so adding polarization **shortens** the bond, which is the direction a minimal s
+basis misses in, and does not touch the 1 per cent agreement with the measurement.
+
+So the polarization returns 13 of the 14 kJ/mol, and the residue is the 107 that was always correlation. That
+arithmetic is now the whole story of hydrogen: 336.6 (s only) → 349.6 (with `p_σ`) → 458.0 (exact), the middle step
+closed to a tenth of a kJ/mol, the last one untouched and named.
+
+One prototype defect worth recording because it is invisible in a single run: the integral cache was keyed on the
+canonical class of a quadruple and not on the geometry, so a scan in `R` silently reused the integrals of the first
+separation and reported an energy below the Hartree–Fock limit. The cache in the crate lives inside one call to
+`polarized`, where `R` cannot change; it also carries the pair-exchange symmetries only, never the centre
+reflection, because that one is not sign-free.
+
+Not here: `σ_u` functions (the same axial function in its odd combination, which needs a two-determinant space this
+rung does not have), π symmetry, more than one exponent per shell, correlation on two centres, and any geometry
+beyond the 1D scan.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

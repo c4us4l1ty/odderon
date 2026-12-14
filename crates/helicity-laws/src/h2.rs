@@ -42,8 +42,27 @@
 //! electronic `D_e`. The two differ by the zero-point energy (26 kJ/mol) and the thermal functions, in opposite
 //! directions. A calculation of this kind produces `D_e`; the crossing between the two is `D_e − ZPE + thermal`, and
 //! it needs a vibrational frequency this rung does not compute. The comparison below is therefore against `D_e`.
+//!
+//! ## The polarization rung
+//!
+//! The 14 kJ/mol above the Hartree–Fock limit is a basis gap, not a physics one: an s-only space can put density on
+//! the protons but not *between* them. One `2p_σ` per centre, `(z − z_C) exp(−ζ_p r_C)`, is the cheapest function
+//! that can, and [`polarized`] adds it. The adaptor is `p_A − p_B`, not `p_A + p_B`: the reflection that swaps the
+//! centres sends `p_A` to `−p_B`, so the minus is the gerade combination and the plus one is a spectator that
+//! cannot mix with the occupied orbital.
+//!
+//! With `ζ_s = 1.19` and `ζ_p = 2.00` the energy at `R = 1.4` is **−1.133 040 Ha** — 0.6 mHa above the
+//! Hartree–Fock limit where the s-only rung sat 5.4 above — and the dissociation energy is
+//! **0.1330 Ha = 349.3 kJ/mol**. Retuned on this rung, `r_e = 1.379 bohr = 73.0 pm` and `D_e = 349.6 kJ/mol`
+//! against 350.8 at the limit and 336.6 for s only: the polarization returns **13 of the 14 kJ/mol**, and it
+//! shortens the bond, which is the direction a minimal s basis gets wrong.
+//!
+//! What is left is correlation — 350.8 to 458.0 kJ/mol, the 107 kJ/mol this rung does not touch and [`crate::mp2`]
+//! attacks on one centre only.
 
+use crate::rhf::{orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 use crate::spheroid::{Order, Slater, Spheroid, DEFAULT};
+use helicity_dmath::{fabs, fmin};
 
 /// The electronic energy of H₂ in the two-function basis, with its decomposition.
 #[derive(Clone, Copy, Debug)]
@@ -108,13 +127,280 @@ pub fn solve_with(r: f64, zeta: f64, order: Order) -> H2 {
     }
 }
 
+/// The σ_g² energy in the four-function basis: a 1s and a `2p_σ` on each centre.
+#[derive(Clone, Copy, Debug)]
+pub struct Polarized {
+    pub r: f64,
+    pub zeta_s: f64,
+    pub zeta_p: f64,
+    /// Electronic plus nuclear-repulsion energy in hartree.
+    pub total: f64,
+    /// Orbital energies, ascending; `eps[0]` is the occupied σ_g.
+    pub eps: [f64; 2],
+    /// The occupied orbital in the adaptive basis: `c[0] g₀ + c[1] g₁`, with `g₀ = s_A + s_B` and `g₁ = p_A − p_B`.
+    pub c: [f64; 2],
+    pub iterations: usize,
+}
+
+/// One class of two-electron integral under the symmetries that hold at every geometry: exchange inside a pair, and
+/// exchange of the two pairs. The centre reflection is deliberately *not* used — it carries a factor `(−1)^(number
+/// of p functions)`, and a cache that drops the sign merges classes of opposite sign. That mistake was made once,
+/// in the prototype, where it showed as an overlap matrix that was not symmetric.
+#[derive(Clone, Copy, PartialEq)]
+struct Class {
+    centre: [u8; 4],
+    zeta: [u64; 4],
+    q: [u32; 4],
+    k: [u32; 4],
+}
+
+impl Class {
+    const EMPTY: Self = Self {
+        centre: [0; 4],
+        // the zetas are carried as bit patterns so that the key is comparable without an `f64` ordering
+        zeta: [0; 4],
+        q: [0; 4],
+        k: [0; 4],
+    };
+}
+
+/// The order used to canonicalise a pair: centre, then the two powers, then the exponent — an arbitrary total order,
+/// which is all a canonical form needs.
+fn before(a: Slater, b: Slater) -> bool {
+    if a.centre != b.centre {
+        return a.centre < b.centre;
+    }
+    if a.q != b.q {
+        return a.q < b.q;
+    }
+    if a.k != b.k {
+        return a.k < b.k;
+    }
+    a.zeta < b.zeta
+}
+
+fn class_of(a: Slater, b: Slater, c: Slater, d: Slater) -> Class {
+    let mut first = [a, b];
+    if before(first[1], first[0]) {
+        first.swap(0, 1);
+    }
+    let mut second = [c, d];
+    if before(second[1], second[0]) {
+        second.swap(0, 1);
+    }
+    let swap_pairs = before(second[0], first[0])
+        || (!before(first[0], second[0]) && before(second[1], first[1]));
+    let (lo, hi) = if swap_pairs {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    Class {
+        centre: [lo[0].centre, lo[1].centre, hi[0].centre, hi[1].centre],
+        zeta: [
+            lo[0].zeta.to_bits(),
+            lo[1].zeta.to_bits(),
+            hi[0].zeta.to_bits(),
+            hi[1].zeta.to_bits(),
+        ],
+        q: [lo[0].q, lo[1].q, hi[0].q, hi[1].q],
+        k: [lo[0].k, lo[1].k, hi[0].k, hi[1].k],
+    }
+}
+
+/// A linear-scan cache for the classes a four-function basis visits. `no_std` has no hash map, and a hundred and
+/// twenty-eight slots of linear search cost less than one of these integrals.
+struct Cache {
+    keys: [Class; 128],
+    values: [f64; 128],
+    len: usize,
+}
+
+impl Cache {
+    fn new() -> Self {
+        Self {
+            keys: [Class::EMPTY; 128],
+            values: [0.0; 128],
+            len: 0,
+        }
+    }
+
+    fn eri(&mut self, spheroid: &Spheroid, a: Slater, b: Slater, c: Slater, d: Slater) -> f64 {
+        let wanted = class_of(a, b, c, d);
+        for (stored, value) in self.keys.iter().take(self.len).zip(self.values.iter()) {
+            if *stored == wanted {
+                return *value;
+            }
+        }
+        let value = spheroid.eri(a, b, c, d);
+        if self.len < self.keys.len() {
+            self.keys[self.len] = wanted;
+            self.values[self.len] = value;
+            self.len += 1;
+        }
+        value
+    }
+}
+
+fn weight_of(sign: &[f64; 2], i: usize, centre: u8) -> f64 {
+    if centre == 0 {
+        1.0
+    } else {
+        sign[i]
+    }
+}
+
+fn on_centre(f: Slater, centre: u8) -> Slater {
+    Slater { centre, ..f }
+}
+
+/// `(ij|kl)` over the two adaptive functions, with the eight fold symmetry of a real basis.
+type Tensor = [[[[f64; 2]; 2]; 2]; 2];
+
+/// `2(ij|kl) − (ik|jl)`, the Coulomb minus exchange combination that both the Fock build and the energy need.
+fn coulomb_exchange(g: &Tensor, i: usize, j: usize, k: usize, l: usize) -> f64 {
+    2.0 * g[i][j][k][l] - g[i][k][j][l]
+}
+
+/// The σ_g² energy in `{1s, 2p_σ} ⊗ {A, B}`, self-consistent in the two symmetry-adapted functions.
+///
+/// The adaptors are `g₀ = s_A + s_B` and `g₁ = p_A − p_B`. With the plus sign the second one is ungerade: the
+/// reflection `z → −z` with `A ↔ B` sends `(z − z_A) → −(z − z_B)`, so it is `−p_B` that is the mirror of `p_A`.
+/// An ungerade function has no σ_g matrix element with the occupied orbital, and the iteration then returns the
+/// s-only energy with a spectator along for the ride.
+#[allow(clippy::needless_range_loop)]
+pub fn polarized(r: f64, zeta_s: f64, zeta_p: f64, order: Order) -> Polarized {
+    let spheroid = Spheroid::new(r, fmin(zeta_s, zeta_p), order);
+    let local = [Slater::new(0, zeta_s), Slater::axial(0, zeta_p, 1)];
+    let sign = [1.0, -1.0];
+
+    let mut overlap = [[0.0; 2]; 2];
+    let mut h_core = [[0.0; 2]; 2];
+    for i in 0..2 {
+        for j in 0..2 {
+            for c1 in 0..2u8 {
+                for c2 in 0..2u8 {
+                    let weight = weight_of(&sign, i, c1) * weight_of(&sign, j, c2);
+                    let ai = on_centre(local[i], c1);
+                    let aj = on_centre(local[j], c2);
+                    overlap[i][j] += weight * spheroid.overlap(ai, aj);
+                    let kinetic = spheroid.kinetic(ai, aj);
+                    let attraction =
+                        spheroid.attraction(ai, aj, 0) + spheroid.attraction(ai, aj, 1);
+                    h_core[i][j] += weight * (kinetic + attraction);
+                }
+            }
+        }
+    }
+
+    let mut cache = Cache::new();
+    let mut g: Tensor = [[[[0.0; 2]; 2]; 2]; 2];
+    for i in 0..2 {
+        for j in 0..2 {
+            for k in 0..2 {
+                for l in 0..2 {
+                    let mut acc = 0.0;
+                    for c1 in 0..2u8 {
+                        for c2 in 0..2u8 {
+                            for c3 in 0..2u8 {
+                                for c4 in 0..2u8 {
+                                    let weight = weight_of(&sign, i, c1)
+                                        * weight_of(&sign, j, c2)
+                                        * weight_of(&sign, k, c3)
+                                        * weight_of(&sign, l, c4);
+                                    let value = cache.eri(
+                                        &spheroid,
+                                        on_centre(local[i], c1),
+                                        on_centre(local[j], c2),
+                                        on_centre(local[k], c3),
+                                        on_centre(local[l], c4),
+                                    );
+                                    acc += weight * value;
+                                }
+                            }
+                        }
+                    }
+                    g[i][j][k][l] = acc;
+                }
+            }
+        }
+    }
+
+    let mut s16: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut h16: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..2 {
+        for j in 0..2 {
+            s16[i][j] = overlap[i][j];
+            h16[i][j] = h_core[i][j];
+        }
+    }
+    let x = orthonormaliser(&s16, 2);
+
+    let mut density = [[0.0; 2]; 2];
+    density[0][0] = 0.5;
+    let mut energy = 0.0;
+    let mut eps = [0.0; 2];
+    let mut occupied = [0.0; 2];
+    let mut iterations = 0;
+    for iteration in 0..400 {
+        let mut fock = h16;
+        for i in 0..2 {
+            for j in 0..2 {
+                let mut acc = 0.0;
+                for k in 0..2 {
+                    for l in 0..2 {
+                        acc += density[k][l] * coulomb_exchange(&g, i, j, k, l);
+                    }
+                }
+                fock[i][j] += acc;
+            }
+        }
+        let (values, vectors) = solve_generalised(&fock, &x, 2);
+        eps = [values[0], values[1]];
+        occupied = [vectors[0][0], vectors[1][0]];
+        for i in 0..2 {
+            for j in 0..2 {
+                density[i][j] = occupied[i] * occupied[j];
+            }
+        }
+        let mut new_energy = 0.0;
+        for i in 0..2 {
+            for j in 0..2 {
+                new_energy += 2.0 * density[i][j] * h_core[i][j];
+                for k in 0..2 {
+                    for l in 0..2 {
+                        let pair = coulomb_exchange(&g, i, j, k, l);
+                        new_energy += density[i][j] * density[k][l] * pair;
+                    }
+                }
+            }
+        }
+        iterations = iteration + 1;
+        let converged = iteration > 2 && fabs(new_energy - energy) < 1e-12;
+        energy = new_energy;
+        if converged {
+            break;
+        }
+    }
+
+    Polarized {
+        r,
+        zeta_s,
+        zeta_p,
+        total: energy + 1.0 / r,
+        eps,
+        c: occupied,
+        iterations,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
 
     use super::*;
     use crate::spheroid::{MEDIUM, SURVEY};
-    use helicity_dmath::{exp, fabs};
+    use helicity_dmath::exp;
 
     /// The non-relativistic exact energy at r_e, for the variational direction only.
     const H2_EXACT: f64 = -1.174_475_6;
@@ -125,6 +411,69 @@ mod tests {
     const E_14_12: f64 = -1.128_077_14;
     /// CODATA Bohr radius in picometres, for the one comparison that is in picometres.
     const BOHR_PM: f64 = 52.917_721_05;
+
+    /// The polarized rung at `R = 1.4`, `ζ_s = 1.19`, `ζ_p = 2.00` through the same DEFAULT rule.
+    const E_POL_14: f64 = -1.133_039_585;
+
+    #[test]
+    fn the_polarization_closes_thirteen_of_the_fourteen() {
+        let polar = polarized(1.4, 1.19, 2.0, DEFAULT);
+        assert!(
+            fabs(polar.total - E_POL_14) < 1e-6,
+            "polarized energy {} vs {}",
+            polar.total,
+            E_POL_14
+        );
+        // a variational improvement on the s-only space, and still inside both bounds
+        let s_only = solve_with(1.4, 1.19, DEFAULT);
+        assert!(
+            polar.total < s_only.total,
+            "the polarization raised the energy: {} vs {}",
+            polar.total,
+            s_only.total
+        );
+        assert!(
+            polar.total > H2_HF,
+            "below the Hartree–Fock limit {}: no basis of σ_g functions can be",
+            polar.total
+        );
+        assert!(polar.total > H2_EXACT);
+        // in the units the comparison is made in: 336.6 → 349.3 against 350.8 at the limit
+        let gap_s = 2_625.499_64 * (-1.0 - s_only.total);
+        let gap_p = 2_625.499_64 * (-1.0 - polar.total);
+        assert!(fabs(gap_s - 336.6) < 1.0, "s-only D_e {} kJ/mol", gap_s);
+        assert!(fabs(gap_p - 349.3) < 1.0, "polarized D_e {} kJ/mol", gap_p);
+        assert!(
+            gap_p - gap_s > 11.0,
+            "the polarization bought only {} kJ/mol of the 14",
+            gap_p - gap_s
+        );
+    }
+
+    #[test]
+    fn the_polarization_shortens_the_bond() {
+        // ζ_s = 1.19, ζ_p = 2.00, 0.01-bohr steps about 1.38. The measured vertex is 1.379 bohr = 73.0 pm, and the
+        // s-only rung's is 1.386: adding polarization has to pull the protons together, which is the direction a
+        // minimal s basis misses in.
+        let step = 0.01;
+        let centre = 1.38;
+        let e_minus = polarized(centre - step, 1.19, 2.0, DEFAULT).total;
+        let e_centre = polarized(centre, 1.19, 2.0, DEFAULT).total;
+        let e_plus = polarized(centre + step, 1.19, 2.0, DEFAULT).total;
+        let curvature = e_minus - 2.0 * e_centre + e_plus;
+        assert!(curvature > 0.0, "no minimum near 1.38 bohr: {}", curvature);
+        let r_e = centre + 0.5 * step * (e_minus - e_plus) / curvature;
+        assert!(
+            fabs(r_e - 1.379) < 0.01,
+            "polarized bond length {} bohr against 1.379",
+            r_e
+        );
+        assert!(
+            r_e < 1.386,
+            "polarized bond {} is not shorter than the s-only 1.386",
+            r_e
+        );
+    }
 
     #[test]
     fn the_energy_reproduces_the_measured_value() {

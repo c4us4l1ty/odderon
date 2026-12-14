@@ -39,6 +39,25 @@
 //! `r = exp(t)`, costs a unit Jacobian and buys an analytic integrand: the logarithm becomes `ln(2 + r) − t`,
 //! linear in the node coordinate. The measured convergence is better than `n⁻¹⁶` per doubling of the rule, so the
 //! quadrature error is a stated budget rather than a hidden one — see [`h2`](crate::h2) for the number.
+//!
+//! ## What an angular factor costs
+//!
+//! An s-only basis cannot polarise: it has no way to put density between the nuclei rather than on them, and at
+//! `R = 1.4` that costs 14 kJ/mol of binding energy. The cheapest function that can is a `2p_σ`,
+//! `(z − z_C) exp(−ζ r_C)`, which is still φ-independent and so keeps the whole `m = 0` kernel above. Both new
+//! pieces are local: the function gains a factor `(z − z_C)^k`, and its gradient gains a second part, because
+//! `∇[(z − z_C) f(r)] = f ẑ − ζ (z − z_C) f r̂`. A gradient with an `ẑ` component makes the kinetic energy a sum of
+//! four terms, not one:
+//!
+//! ```text
+//! 2T = ∫ [ A_a A_b (r̂_a·r̂_b) + A_a B_b (r̂_a·ẑ) + B_a A_b (r̂_b·ẑ) + B_a B_b ] dV,
+//! ```
+//!
+//! with `A` the radial part and `B` the axial part of each gradient, and `(r̂_C·ẑ) = (z − z_C)/r_C` on each centre's
+//! own radius. Dropping the three terms that involve a unit vector keeps the s-only answer and returns `ζ²/2` for
+//! `T_pp/S_pp` — which is the *correct* value, so that is not where the error shows; see the identities test.
+//! The one thing that does break, silently, is sign bookkeeping: the reflection that swaps the centres sends
+//! `p_A` to `−p_B`, so an adaptor that adds p functions on the two centres is ungerade and cannot mix with σ_g.
 
 use helicity_dmath::{cos, exp, fabs, fmin, ln, sqrt, PI};
 
@@ -93,17 +112,48 @@ pub const COARSE: Order = Order {
     n_s: 16,
 };
 
-/// A 1s Slater function on one of the two centres: `exp(−ζ r_C)`, unnormalised, as everywhere else in this crate.
-#[derive(Clone, Copy, Debug)]
+/// A Slater function on one of the two centres: `r^q (z − z_C)^k exp(−ζ r_C)`, unnormalised, as everywhere else in
+/// this crate. `(q, k) = (0, 0)` is 1s and `(0, 1)` is `2p_σ`; any `(q, k)` stays φ-independent, which is the only
+/// condition the two-electron kernel asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slater {
     pub centre: u8,
     pub zeta: f64,
+    /// Power of the radius.
+    pub q: u32,
+    /// Power of the axial offset `z − z_C`.
+    pub k: u32,
 }
 
 impl Slater {
+    /// A 1s function, which is what every caller of this file's one-electron integrals had before B3.6.
     pub const fn new(centre: u8, zeta: f64) -> Self {
-        Self { centre, zeta }
+        Self {
+            centre,
+            zeta,
+            q: 0,
+            k: 0,
+        }
     }
+
+    /// An unspecified radial power and one axial power: `axial(0, ζ, 1)` is a `2p_σ` pointing along `+z`.
+    pub const fn axial(centre: u8, zeta: f64, k: u32) -> Self {
+        Self {
+            centre,
+            zeta,
+            q: 0,
+            k,
+        }
+    }
+}
+
+/// `x^n` by repeated multiplication. Exact for the small powers used here, and free of the host `powf`.
+fn ipow(x: f64, n: u32) -> f64 {
+    let mut acc = 1.0;
+    for _ in 0..n {
+        acc *= x;
+    }
+    acc
 }
 
 /// `n`-point Gauss–Legendre nodes and weights on `[a, b]`, by Newton on `P_n`.
@@ -232,14 +282,39 @@ impl Spheroid {
         (h * (lam + mu), h * (lam - mu))
     }
 
+    /// `z − z_C` for a point at `(λ, μ)`, with `z = (R/2) λ μ` and the nuclei at `z_C = ∓R/2`.
+    fn axial_offset(&self, centre: u8, lam: f64, mu: f64) -> f64 {
+        let h = 0.5 * self.r;
+        let z = h * lam * mu;
+        if centre == 0 {
+            z + h
+        } else {
+            z - h
+        }
+    }
+
     fn chi(&self, f: Slater, lam: f64, mu: f64) -> f64 {
         let (r_a, r_b) = self.radii(lam, mu);
         let r = if f.centre == 0 { r_a } else { r_b };
-        exp(-f.zeta * r)
+        let dz = self.axial_offset(f.centre, lam, mu);
+        ipow(r, f.q) * ipow(dz, f.k) * exp(-f.zeta * r)
     }
 
-    fn dchi(&self, f: Slater, r: f64) -> f64 {
-        -f.zeta * exp(-f.zeta * r)
+    /// `(A, B)` with `∇χ = A r̂_C + B ẑ`, for `χ = f(r) (z − z_C)^k`: the product rule gives `A = f′ P` and
+    /// `B = f P′`. For `k = 0` the axial part vanishes and the radial part is the s-only derivative.
+    fn grad_parts(&self, f: Slater, lam: f64, mu: f64) -> (f64, f64) {
+        let (r_a, r_b) = self.radii(lam, mu);
+        let r = if f.centre == 0 { r_a } else { r_b };
+        let dz = self.axial_offset(f.centre, lam, mu);
+        let e = exp(-f.zeta * r);
+        let radial = ipow(r, f.q) * e;
+        // `q r^(q−1) − ζ r^q`; at `q = 0` the coefficient is zero anyway, and the saturating subtraction keeps a
+        // `r^(−1)` out of the expression rather than trusting it to cancel.
+        let power_term = f.q as f64 * ipow(r, f.q.saturating_sub(1));
+        let radial_prime = (power_term - f.zeta * ipow(r, f.q)) * e;
+        let axial = ipow(dz, f.k);
+        let axial_prime = f.k as f64 * ipow(dz, f.k.saturating_sub(1));
+        (radial_prime * axial, radial * axial_prime)
     }
 
     /// A pair density times the volume factor: `χ_a χ_b (λ² − μ²)`, which is what every two-electron sum needs.
@@ -262,8 +337,8 @@ impl Spheroid {
         PI * 2.0 * h * h * h * total
     }
 
-    /// `½∫∇χ_a·∇χ_b`: the gradient of a spherical function on a centre is `χ′(r_C) r̂_C`, and the two centre unit
-    /// vectors satisfy `r̂_A·r̂_B = (λ² + μ² − 2)/(λ² − μ²)`.
+    /// `½∫∇χ_a·∇χ_b`: each gradient is `A r̂_C + B ẑ`, so the integrand is four terms. The two centre unit vectors
+    /// satisfy `r̂_A·r̂_B = (λ² + μ² − 2)/(λ² − μ²)`, and each `r̂_C·ẑ` is that centre's own `(z − z_C)/r_C`.
     pub fn kinetic(&self, a: Slater, b: Slater) -> f64 {
         let h = 0.5 * self.r;
         let mut total = 0.0;
@@ -272,14 +347,22 @@ impl Spheroid {
             for j in 0..self.order.n_mu {
                 let mu = self.mu[j];
                 let (r_a, r_b) = self.radii(lam, mu);
-                let ga = self.dchi(a, if a.centre == 0 { r_a } else { r_b });
-                let gb = self.dchi(b, if b.centre == 0 { r_a } else { r_b });
-                let dot = if a.centre == b.centre {
+                let (radial_a, axial_a) = self.grad_parts(a, lam, mu);
+                let (radial_b, axial_b) = self.grad_parts(b, lam, mu);
+                let centre_dot = if a.centre == b.centre {
                     1.0
                 } else {
                     (lam * lam + mu * mu - 2.0) / (lam * lam - mu * mu)
                 };
-                total += self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu) * ga * gb * dot;
+                let ra = if a.centre == 0 { r_a } else { r_b };
+                let rb = if b.centre == 0 { r_a } else { r_b };
+                let a_dot_z = self.axial_offset(a.centre, lam, mu) / ra;
+                let b_dot_z = self.axial_offset(b.centre, lam, mu) / rb;
+                let dot = radial_a * radial_b * centre_dot
+                    + radial_a * axial_b * a_dot_z
+                    + axial_a * radial_b * b_dot_z
+                    + axial_a * axial_b;
+                total += self.w_lam[i] * self.w_mu[j] * (lam * lam - mu * mu) * dot;
             }
         }
         PI * h * h * h * total
@@ -420,6 +503,72 @@ mod tests {
     extern crate std;
 
     use super::*;
+
+    /// One-centre integrals have closed forms that do not care where the other nucleus is, and they bracket every
+    /// part of the axial machinery: the overlap sees `(z − z_C)²`, the attraction sees it once against `1/r`, and the
+    /// kinetic sees it through both gradient parts. `T_pp/S_pp` is `ζ²/2` — the same value as for 1s, because the
+    /// three gradient terms of a `2p_σ` cancel against each other exactly. That identity is the one a missing `ẑ`
+    /// term or a mispaired `(z − z_C)/r` shows up in.
+    #[test]
+    fn the_axial_function_identities_hold() {
+        let zeta = 1.3;
+        let spheroid = Spheroid::new(1.4, zeta, DEFAULT);
+        let s = Slater::new(0, zeta);
+        let p = Slater::axial(0, zeta, 1);
+
+        let s_ss = spheroid.overlap(s, s);
+        let s_pp = spheroid.overlap(p, p);
+        let s_sp = spheroid.overlap(s, p);
+        let exact_ss = PI / (zeta * zeta * zeta);
+        let exact_pp = PI / (zeta * zeta * zeta * zeta * zeta);
+        assert!(
+            fabs(s_ss - exact_ss) / exact_ss < 1e-9,
+            "S_ss {} vs {}",
+            s_ss,
+            exact_ss
+        );
+        assert!(
+            fabs(s_pp - exact_pp) / exact_pp < 1e-9,
+            "S_pp {} vs {}",
+            s_pp,
+            exact_pp
+        );
+        // s and p on one centre are orthogonal by parity about that centre, and no quadrature has to know it
+        assert!(fabs(s_sp) < 1e-9, "S_sp {}", s_sp);
+
+        let half_zeta_squared = 0.5 * zeta * zeta;
+        let t_ss_ratio = spheroid.kinetic(s, s) / s_ss;
+        let t_pp_ratio = spheroid.kinetic(p, p) / s_pp;
+        assert!(
+            fabs(t_ss_ratio - half_zeta_squared) < 1e-9,
+            "T_ss/S_ss {} vs ζ²/2 {}",
+            t_ss_ratio,
+            half_zeta_squared
+        );
+        assert!(
+            fabs(t_pp_ratio - half_zeta_squared) < 1e-9,
+            "T_pp/S_pp {} vs ζ²/2 {} — the three gradient terms must cancel",
+            t_pp_ratio,
+            half_zeta_squared
+        );
+        // the attraction of the function to its *own* nucleus: adding the second one is a different integral,
+        // −ζ − ⟨χ|1/r_B|χ⟩, and comparing that sum with −ζ would look like a factor-of-two failure
+        let v_ss = spheroid.attraction(s, s, 0);
+        let v_pp = spheroid.attraction(p, p, 0);
+        assert!(
+            fabs(v_ss / s_ss + zeta) < 1e-9,
+            "V_ss/S_ss {} vs −ζ {}",
+            v_ss / s_ss,
+            -zeta
+        );
+        // the axial function sits further from its nucleus on average, and pays exactly half
+        assert!(
+            fabs(v_pp / s_pp + 0.5 * zeta) < 1e-9,
+            "V_pp/S_pp {} vs −ζ/2 {}",
+            v_pp / s_pp,
+            -0.5 * zeta
+        );
+    }
 
     #[test]
     fn the_gauss_rule_is_exact_to_its_degree() {
