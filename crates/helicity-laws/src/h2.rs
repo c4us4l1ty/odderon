@@ -19,12 +19,14 @@
 //!
 //! ## What this measures, and what it does not
 //!
-//! At `R = 1.4` bohr the scale optimum is ζ = 1.19 and the energy there is −1.128 280 Ha. Scanning `R` at the
-//! ζ-optimum of each point puts the minimum at **1.403 bohr = 74.23 pm** against the measured 74.14 pm — two parts
-//! in a thousand, and the bond length is the one number an s-only description gets right.
+//! At `R = 1.4` bohr the scale optimum is ζ = 1.19 and the energy there is −1.128 186 Ha. Scanning `R` at that
+//! exponent puts the minimum at **1.386 bohr = 73.4 pm** against the measured 74.14 pm — one part in a hundred,
+//! and the bond length is the one number an s-only description gets roughly right. (The step size of the scan
+//! matters here: a parabola through 0.1-bohr points says 1.403, through 0.02-bohr points 1.386, and the curve
+//! between them is flat enough that the coarse answer was an artefact of the fit.)
 //!
 //! The binding energy is where it fails, and the failure is not subtle. Taking `E(2H) = −1` exactly (ζ = 1 is the
-//! exact hydrogen 1s) the dissociation energy is **0.1283 Ha = 336.8 kJ/mol**, against 458.0 kJ/mol for the
+//! exact hydrogen 1s) the dissociation energy is **0.1282 Ha = 336.6 kJ/mol**, against 458.0 kJ/mol for the
 //! non-relativistic exact value. Two things are missing and the arithmetic says how much each is worth:
 //!
 //! * the basis. The Hartree–Fock limit at this geometry is −1.133 629 Ha, a dissociation energy of 350.8 kJ/mol, so

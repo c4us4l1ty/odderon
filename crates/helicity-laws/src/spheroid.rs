@@ -204,8 +204,8 @@ impl Spheroid {
         let mut p = [0.0; L_MAX + 1];
         for m in 0..order.n_mu {
             legendre_p(this.mu[m], L_MAX, &mut p);
-            for l in 0..=L_MAX {
-                this.p_mu[l][m] = p[l];
+            for (l, value) in p.iter().enumerate() {
+                this.p_mu[l][m] = *value;
             }
         }
         // One-electron λ rule. The first panel takes λ from 1 to 2 with λ = 1 + exp(s), which turns the logarithm
@@ -221,10 +221,8 @@ impl Spheroid {
             this.w_lam[i] = wt[i] * e;
         }
         gauss_legendre(n2, 2.0, lam_max, &mut t, &mut wt);
-        for i in 0..n2 {
-            this.lam[n1 + i] = t[i];
-            this.w_lam[n1 + i] = wt[i];
-        }
+        this.lam[n1..(n2 + n1)].copy_from_slice(&t[..n2]);
+        this.w_lam[n1..(n2 + n1)].copy_from_slice(&wt[..n2]);
         this
     }
 
@@ -429,10 +427,7 @@ mod tests {
         let mut w = [0.0; N_MAX];
         for n in [8usize, 24, 64] {
             gauss_legendre(n, -1.0, 1.0, &mut x, &mut w);
-            let mut sum = 0.0;
-            for i in 0..n {
-                sum += w[i];
-            }
+            let sum: f64 = w.iter().take(n).sum();
             assert!(fabs(sum - 2.0) < 1e-14, "weights sum to {}", sum);
             // ∫ x^(2n-2) dx = 2/(2n-1)
             let mut moment = 0.0;

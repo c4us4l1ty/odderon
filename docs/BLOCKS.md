@@ -395,11 +395,85 @@ single determinant, so a stretched bond or a strongly-correlated anion will be w
 module reports the number rather than refusing to. The rung that fixes it is a different wavefunction ansatz, not a
 longer sum.
 
+**B3.5 — the second focus.** Every energy above, from B3.1's hydrogen to B3.4's neon, is a one-centre object:
+spherical Slater functions on one nucleus and a two-electron integral expanded as `Σ_k A_k R^k` about it. A
+molecule has two nuclei, and that ladder cannot reach the second one however many terms it takes. The coordinates
+that fit a diatomic are prolate spheroidal — `λ = (r_A + r_B)/R ≥ 1`, `μ = (r_A − r_B)/R ∈ [−1, 1]`, foci at the
+nuclei, volume element `(R/2)³(λ² − μ²) dλ dμ dφ`. A 1s function on either centre is pointwise trivial there.
+`1/r₁₂` is not.
+
+`spheroid.rs` is the engine, and three things in it are why it works rather than merely runs.
+
+The addition theorem runs over `l` *and* `m`, but only `m = 0` survives a two-electron integral: both densities are
+φ-independent and `∫∫ cos(m(φ₁ − φ₂)) dφ₁dφ₂ = 0` for every `m ≥ 1`. The kernel is therefore the φ-*average* of
+`1/r₁₂`, `(2/R) Σ_l (2l+1) P_l(λ_<) Q_l(λ_>) P_l(μ₁) P_l(μ₂)`. It is not the pointwise distance — at `Δφ = 0` every
+`m` contributes — and comparing the two at a point is a mistake this rung made and then had to find. Against a
+Cartesian φ-average the series agrees to 1e−9, and that is the test.
+
+`Q_l` needs a direction. Forward recurrence carries the growing `P_l` solution with it and is worthless by
+`l ≈ 20`; the closed form `P_l L/2 − W_{l−1}` subtracts two numbers of order `λ^l` to leave one of order
+`λ^(−l−1)`. `Q_l` is the *minimal* solution of the three-term recurrence for `λ > 1`, so the stable direction is
+downward: Miller's algorithm, normalised on `Q₀`. Against the integral representation
+`Q_l(x) = ∫₀^∞ (x + √(x²−1) cosh t)^(−l−1) dt` it is good to 1e−16 at every degree used here.
+
+The quadrature is where the digits are. `P_l(λ_<)Q_l(λ_>)` has a kink along the diagonal and a logarithm at the
+corner `λ = 1`; a square Gauss grid resolves those at O(n⁻²) and O(n⁻³), which is 1e−3 where the analytic answer is
+known. Integrating each triangle of the `(λ₁, λ₂)` square with its own rule — measuring the pair from the corner as
+`r = λ_> − 1`, `ρ = λ_> − λ_<`, then substituting `r = exp(t)` — makes the integrand analytic, and the same
+measurement then comes back better than n⁻¹⁶ per doubling. The box has to follow the decay rate too,
+`λ_max = 1 + 60/(ζ_min R)`: fixed at 14 it cost 8.7e−7 on the overlap, which is exactly the tail
+`e^(−1.4·14)·2λ²/a` it was dropping.
+
+Nothing here is trusted because it agrees with itself. The gates are closed forms that owe the engine nothing:
+
+| quantity | closed form | agreement |
+|---|---|---|
+| two-centre overlap | `(π/ζ³)e^(−ζR)(1 + ζR + (ζR)²/3)` | 1e−9 (the λ rule's limit) |
+| `T/S` and `V/S`, one centre | `ζ²/2` and `−ζ` | 1e−9 |
+| `(χχ|χχ)`, four indices on one nucleus | `π²·5/(8ζ⁵)` | 5e−3 at the survey order — both clouds at a focus is the hardest geometry |
+| `(aa|bb)`, two centres | `π²J(ζR)/ζ⁵`, `J` the textbook Coulomb integral | 1e−6 |
+| kernel at a pair of points | the φ-average of `1/r₁₂` | 1e−9 |
+
+`h2.rs` puts the smallest possible molecule on top: two 1s functions, one per proton. With equal exponents the σ_g
+orbital is fixed by symmetry, so no SCF iteration is needed — and the closed form that follows and a Ritz solve of
+the two-by-two problem agree to 4e−16 in the prototype, which is what pins the factor of four on the
+one-electron term.
+
+Measured, at the production order and `L_MAX = 24`:
+
+| quantity | this code | reference | gap |
+|---|---|---|---|
+| `E(R = 1.4, ζ = 1.2)` | −1.128 077 09 Ha | −1.128 077 14, order raised to 80 × 80 | 5e−8 |
+| scale optimum at `R = 1.4` | ζ = 1.19 | `∂E/∂ζ = 0` | — |
+| `−V/T` there | 1.9909 | 2, required at the scale optimum | 0.5 % |
+| bond length | 1.386 bohr = 73.4 pm | 74.14 pm (measured) | 1.0 %, 0.8 pm |
+| `D_e` | 0.1282 Ha = 336.6 kJ/mol | 458.0 (exact, non-relativistic) | −26 % |
+| `D_e` at the Hartree–Fock limit | — | 350.8 kJ/mol | the basis is worth 14 |
+
+The bond length is what this rung gets; the binding energy is what it does not, and the arithmetic says why in two
+named parts rather than one shrug. An s-only minimal basis is 14 kJ/mol above the Hartree–Fock limit — it has no
+`σ_u` and no `p_σ` polarisation to spend — and correlation is another 107. Both gaps are gated in the direction a
+variational method must err in: the energy is above the Hartree–Fock limit as well as above the exact one, which is
+the statement that this is a subspace of a subspace rather than a mistake.
+
+The anchor needs one warning, because skipping it is a category error. 435.99 kJ·mol⁻¹ is the 298 K atomization
+enthalpy — twice hydrogen's 217.998 kJ·mol⁻¹ heat of formation — not `D_e`. It differs from `D_e` by the zero-point
+energy (26 kJ/mol, lowering) and the thermal functions (a few kJ/mol, raising), and a calculation of this kind
+produces `D_e`. Crossing that bridge needs a vibrational frequency from the curvature of `E(R)`, which this rung
+does not compute; so the comparison above is made against `D_e` and labelled, rather than against a number a
+different quantity happens to be near. The bond length needs no bridge: 74.14 pm is `r_e` on both sides.
+
+Not here: `σ_u` and `p_σ` functions (so the Hartree–Fock limit is not reached), correlation on two centres (so
+B3.4's second-order machinery has no molecular counterpart yet), more than two nuclei, π symmetry, and any geometry
+beyond a 1D scan in `R`. One of the ten molecules B3's exit criterion asks for now exists, and it exists at 1 per
+cent on the bond length and 26 per cent on the energy. The next rung is the basis, because 14 of those 26 points
+are the basis and only the remainder is the method.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
 Fixes: F5, F2.
-Decides it on: H₂ at 74.14 pm / 435.99 kJ·mol⁻¹; water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
+Decides it on: H₂ at 74.14 pm and 435.99 kJ·mol⁻¹ (a 298 K atomization enthalpy, not `D_e` — see B3.5); water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
 floating on water whose density peaks at 3.98 °C; benzene C–C 139.7 pm; NaCl lattice energy −787 kJ·mol⁻¹;
 ionisation energies H 13.598 / He 24.587 / Ne 21.565 / Cs 3.894 eV; Cl electron affinity 3.613 eV; **gold's
 interband edge at ~2.3 eV with silver's above 3.5 eV**; mercury melting at −38.83 °C; n(water) = 1.333.
