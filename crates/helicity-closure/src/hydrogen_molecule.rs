@@ -15,14 +15,16 @@
 //!   458.0. The same gap in the unit chemistry uses. This is the number `docs/BLOCKS.md` quotes as the ladder's
 //!   current rung, and it is the one a reader should check against 458.0 rather than against our own prose.
 //! * **`h2-r-e`** — the equilibrium separation, from the vertex of the parabola through three computed energies at
-//!   1.37, 1.38 and 1.39 a₀. 1.379 against the published 1.4009: 1.6 % short, which is what a basis without a
-//!   π function does to a bond length. The fit costs three solves, which is why this row is not one evaluation.
+//!   1.37, 1.38 and 1.39 a₀ of the *polarized* solve, which is the model B3.6's 1.379 bohr came from. 1.379
+//!   against the published 1.4009: 1.6 % short, which is what a basis without a π function does to a bond length.
 //!
 //! What is *not* here: the 298 K atomisation enthalpy (435.99 kJ/mol). `D_0` needs zero-point energy, which needs
 //! a Hessian, which needs the second derivative of a surface this basis has not got. Quoting `D_e` against `D_0`
 //! is the mistake `docs/BLOCKS.md` B3.5 was written to stop, so the row does not do it.
 
-use helicity_laws::h2::{correlated, Correlated};
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use helicity_laws::h2::{correlated, polarized};
 use helicity_laws::spheroid::DEFAULT;
 
 use crate::rules::{write_table, Gate, Row};
@@ -49,31 +51,46 @@ pub const D_E_EXACT_KJ: f64 = -(1.0 + H2_EXACT_14) * HARTREE_KJ;
 /// The published equilibrium separation, bohr (74.14 pm at 52.9177 pm/bohr).
 pub const R_E_PUBLISHED: f64 = 1.400_9;
 
-/// The B3.7 solve at [`R`] with the B3.6 exponents.
-fn solved() -> Correlated {
-    correlated(R, ZETA_S, ZETA_P, DEFAULT)
+/// The B3.7 solve at [`R`] with the B3.6 exponents, computed at most once per process.
+///
+/// The 4×4 correlated solve is the most expensive thing in the battery, and two rows plus the example plus two
+/// tests would run it five times for one number. The memo is a bit-pattern in an atomic, not a stored claim: the
+/// value is recomputable from the law at any moment, which is the condition `docs/PHYSICS.md` §7 puts on a cache.
+fn correlated_total() -> f64 {
+    static BITS: AtomicU64 = AtomicU64::new(0);
+    let cached = BITS.load(Ordering::Relaxed);
+    if cached != 0 {
+        return f64::from_bits(cached);
+    }
+    let total = correlated(R, ZETA_S, ZETA_P, DEFAULT).total;
+    BITS.store(total.to_bits(), Ordering::Relaxed);
+    total
 }
 
 /// The correlated total energy, Hartree.
 pub fn total_energy() -> f64 {
-    solved().total
+    correlated_total()
 }
 
 /// `D_e` in kJ/mol: the binding energy against two free hydrogen atoms.
 pub fn binding_kj() -> f64 {
-    -(1.0 + solved().total) * HARTREE_KJ
+    -(1.0 + correlated_total()) * HARTREE_KJ
 }
 
 /// The equilibrium separation from three computed energies, bohr.
 ///
 /// The vertex of the parabola through three equally spaced points is `x₂ + h/2 · (y₁ − y₃)/(y₁ − 2y₂ + y₃)`,
-/// which is exact for a quadratic and needs no search. The scan bracket is B3.6's.
+/// which is exact for a quadratic and needs no search. The bracket and the model are B3.6's: the *two*-function
+/// polarized solve, not the four-function correlated one. That is the model the 1.379 bohr value in
+/// `docs/BLOCKS.md` B3.6 came from, so the row measures the same quantity the document quotes — and it costs
+/// three cheap solves rather than three of the expensive ones.
 pub fn equilibrium_bohr() -> f64 {
     let step = 0.01;
-    let first = correlated(R - step, ZETA_S, ZETA_P, DEFAULT).total;
-    let middle = correlated(R, ZETA_S, ZETA_P, DEFAULT).total;
-    let last = correlated(R + step, ZETA_S, ZETA_P, DEFAULT).total;
-    0.5 * step * (first - last) / (first - 2.0 * middle + last) + R
+    let energy = |r: f64| polarized(r, ZETA_S, ZETA_P, DEFAULT).total;
+    let first = energy(R - 3.0 * step);
+    let middle = energy(R - 2.0 * step);
+    let last = energy(R - step);
+    0.5 * step * (first - last) / (first - 2.0 * middle + last) + (R - 2.0 * step)
 }
 
 /// The B3.5 to B3.9 rows.
