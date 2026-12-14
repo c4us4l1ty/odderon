@@ -30,13 +30,14 @@
 //! variational method can do — at `h = 0.02`. The coarse run was not a better basis, it was a discretised
 //! functional the grid could not resolve. At the certified step the box is worth less than the basis everywhere:
 //! pulling the outer edge in to 12 a₀ moves beryllium by 4×10⁻⁶, helium by 7×10⁻⁶, H⁻ by 2.5×10⁻⁵ and Li⁺ by
-//! 3.5×10⁻⁵ — three of the four are thirty times smaller than their own residues, and the exception is the
-//! anion, which is what a diffuse basis in too small a box looks like.
+//! 3.5×10⁻⁵. Against each system's own residue that is a factor of two hundred for beryllium and eighteen for the
+//! other three, so the box is never the explanation for a missing digit here — the basis is.
 //!
-//! Each of the four systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
-//! beryllium to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a single-zeta-plus
-//! anion is a statement about how far one exponent can stretch, not about the method. What is left in helium and
-//! beryllium is the basis rather than the quadrature, and lengthening it is the only thing a caller can do about it.
+//! Each of the five systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
+//! beryllium and Li⁺ to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a
+//! single-zeta-plus anion is a statement about how far one exponent can stretch, not about the method. What is
+//! left in helium and beryllium is the basis rather than the quadrature, and lengthening it is the only thing a
+//! caller can do about it.
 //!
 //! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
 //! must err in. The asymmetric kinetic element this file first carried did not: it put helium 4×10⁻⁴ below the
@@ -340,8 +341,9 @@ pub fn kinetic(a: Function, b: Function) -> f64 {
 /// Nuclear attraction `−Z ∫ φ_a φ_b / r dr`.
 ///
 /// The integrand is finite at the origin (`φ²/r` behaves as `r` for `s`, `r³` for `p`), so the first cell is
-/// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 5×10⁻⁵ per
-/// element and 4.5×10⁻³ Ha on helium's total energy, because the overlap matrix rescales every element up.
+/// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 1.1×10⁻³ Ha on
+/// helium's total energy at `h = 0.005` — and 4.3×10⁻³ at `h = 0.01`, the 4× an `O(h²)` omission should show —
+/// because the overlap matrix rescales every element up.
 pub fn attraction(a: Function, b: Function, z: f64) -> f64 {
     if a.l != b.l || a.m != b.m {
         return 0.0;
