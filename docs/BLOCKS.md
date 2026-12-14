@@ -463,9 +463,9 @@ produces `D_e`. Crossing that bridge needs a vibrational frequency from the curv
 does not compute; so the comparison above is made against `D_e` and labelled, rather than against a number a
 different quantity happens to be near. The bond length needs no bridge: 74.14 pm is `r_e` on both sides.
 
-Not here: `σ_u` and `p_σ` functions (so the Hartree–Fock limit is not reached), correlation on two centres (so
-B3.4's second-order machinery has no molecular counterpart yet), more than two nuclei, π symmetry, and any geometry
-beyond a 1D scan in `R`. One of the ten molecules B3's exit criterion asks for now exists, and it exists at 1 per
+Not here: `σ_u` functions and `p_σ` (so the Hartree–Fock limit is not reached — B3.6 adds the `p_σ` and closes
+all but 0.6 mHa of that gap), correlation on two centres (so B3.4's second-order machinery has no molecular
+counterpart yet), more than two nuclei, π symmetry, and any geometry beyond a 1D scan in `R`. One of the ten molecules B3's exit criterion asks for now exists, and it exists at 1 per
 cent on the bond length and 26 per cent on the energy. The next rung is the basis, because 14 of those 26 points
 are the basis and only the remainder is the method.
 
