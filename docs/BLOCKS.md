@@ -363,7 +363,7 @@ The five systems the crate carries, with the second-order correction beside the 
 Two of those five say things the block has to keep. Beryllium recovers 16 per cent of its correlation against
 helium's 32, and the difference is not the method: beryllium's basis has no `2p`, and the pair that carries
 beryllium's correlation is `2s² → 2p²`. One `2p` set added to the same six functions takes `E₂` from −0.0152 to
-−0.0365, 16 to 39 per cent, with the Hartree–Fock energy unchanged to nine digits — a `p` function cannot enter an
+−0.0365, 16 to 38 per cent, with the Hartree–Fock energy unchanged to nine digits — a `p` function cannot enter an
 `s`-only occupied set, so the determinant does not move and only the correlation does. That is the measurement
 which stops the share being read as an accuracy. H⁻ is the other: its determinant is *above* a proton and a free
 electron at −0.4875, and its second-order total is below it at −0.5004. The anion one determinant cannot bind,

@@ -259,7 +259,7 @@ pub const ROWS: [Row; 14] = [
         gate: Gate::Relative(1e-2),
         dataset: "drake-1999",
         revision: "1999",
-        note: "16 per cent of the correlation, because the basis has no 2p; one p set takes the same sum to 39 per cent",
+        note: "16 per cent of it, because the basis has no 2p; one p set takes the same sum to 38 per cent",
     },
     Row {
         id: "lithium-plus-mp2",
@@ -415,14 +415,14 @@ mod tests {
         // The rows gate the totals; these three numbers are the physical claim underneath them, and they are the
         // ones that move if the transform, the denominator or the spin bookkeeping is wrong. The helium figure sits
         // below the 41.3 per cent that radial correlation is known to be worth, which is what an s-only basis must
-        // do; the beryllium figure is the missing 2p, and one 2p set is measured to lift it to 39 per cent in
+        // do; the beryllium figure is the missing 2p, and one 2p set is measured to lift it to 38 per cent in
         // `helicity_laws::mp2`.
         let helium = helium_mp2_share();
-        assert!(fabs(helium - 0.3195) < 1e-3);
+        assert!(fabs(helium - 0.3185) < 1e-3);
         let beryllium = beryllium_mp2_share();
-        assert!(fabs(beryllium - 0.1613) < 1e-3);
+        assert!(fabs(beryllium - 0.1597) < 1e-3);
         let neon = neon_mp2_share_of_ci_hy();
-        assert!(fabs(neon - 0.5490) < 1e-3);
+        assert!(fabs(neon - 0.5413) < 1e-3);
     }
 
     #[test]

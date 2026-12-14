@@ -39,14 +39,14 @@
 //!
 //! ## What the numbers are, and how far they can be trusted
 //!
-//! | system | `E_HF` | `E₂` | share of the exact correlation | `E_HF + E₂` against exact |
+//! | system | `E_HF` | `E₂` | share of the residue it leaves | `E_HF + E₂` against exact |
 //! |---|---|---|---|---|
-//! | He, 5 functions | −2.861 546 090 | −0.013 433 885 | 32.0 % of 0.042 044 | 0.99 % high |
-//! | Be, 6 functions | −14.572 082 921 | −0.015 214 973 | 16.1 % of 0.094 333 | 0.55 % high |
-//! | Ne, 15 functions | −128.543 074 467 | −0.155 212 224 | 54.9 % of what an 83-term CI reaches | 0.10 % high |
+//! | He, 5 functions | −2.861 546 090 | −0.013 433 885 | 31.9 % of the 0.042 178 it leaves | 0.99 % high |
+//! | Be, 6 functions | −14.572 082 921 | −0.015 214 973 | 16.0 % of the 0.095 273 it leaves | 0.55 % high |
+//! | Ne, 15 functions | −128.543 074 467 | −0.155 212 224 | 54.1 % of what an 83-term CI reaches | 0.10 % high |
 //!
 //! The shares are not the method's accuracy, they are the *basis's*, and the beryllium row says so out loud: add a
-//! single `2p` set to that same six-function basis and `E₂` goes from −0.015 215 to −0.036 550, 16 % to 39 %, with
+//! single `2p` set to that same six-function basis and `E₂` goes from −0.015 215 to −0.036 550, 16 % to 38 %, with
 //! the Hartree–Fock energy unchanged to nine digits because a `p` function cannot enter an `s`-only occupied set.
 //! What the basis was missing was `2s² → 2p²`, which is where beryllium's correlation lives. Neon, which has a
 //! real `p` shell to start from, recovers four times helium's correlation from ten virtual orbitals.
@@ -99,10 +99,13 @@ impl Mp2 {
         self.e_hf + self.e2
     }
 
-    /// What share of the exact correlation energy second order recovered, given the exact non-relativistic total.
+    /// What share of the correlation this determinant left behind that second order recovered, given the exact
+    /// non-relativistic total: `E₂` over `exact − E_HF`.
     ///
-    /// Zero means the determinant was already exact; one means the whole residue was second order, which nothing
-    /// this size is. A value outside `0..1` is not a rounding error — it means the reference, the basis or the
+    /// The denominator is this solution's own residue, not the published correlation energy of the atom, so the
+    /// number says how much of *this* problem was closed rather than how much of a textbook quantity was. Zero
+    /// means the determinant was already exact; one means the whole residue was second order, which nothing this
+    /// size is. A value outside `0..1` is not a rounding error — it means the reference, the basis or the
     /// exact anchor is wrong, and the caller should treat it as such.
     pub fn recovered(&self, exact_hartree: f64) -> f64 {
         self.e2 / (exact_hartree - self.e_hf)
