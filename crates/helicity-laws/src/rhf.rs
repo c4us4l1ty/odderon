@@ -1,4 +1,4 @@
-//! Several radial functions at once — B3.2's rung.
+//! Several radial functions at once, with angular momentum — B3.2's rung and B3.3's.
 //!
 //! [`crate::scf`] solved a two-electron ion with *one* orbital, because with one doubly occupied orbital the
 //! exchange term cancels exactly half the direct term and the Fock equation collapses to a radial Schrödinger
@@ -9,7 +9,7 @@
 //! spherical Slater functions
 //!
 //! ```text
-//! φ_μ(r) = r^(p_μ + 1) e^(−ζ_μ r),      p_μ = 0 is 1s-like, 1 is 2s-like
+//! φ_μ(r) = r^(p_μ + 1) e^(−ζ_μ r) Y_{l_μ m_μ},   p = 0 is 1s-like, 1 is 2s/2p-like
 //! ```
 //!
 //! and the orbitals solve the Roothaan equations `F C = S C ε` with
@@ -18,17 +18,25 @@
 //! F_μν = H_μν + Σ_λσ D_λσ (μν|λσ) − ½ Σ_λσ D_λσ (μλ|νσ),    D_μν = 2 Σ_o C_μo C_νo,
 //! ```
 //!
-//! where `(μν|λσ) = ∫ φ_μ φ_ν Y_λσ dr` is evaluated through the Poisson `Y`-function of the pair. The
+//! where `(μν|λσ) = Σ_k A_k R^k` is evaluated through the `Y_k`-function of the pair. The
 //! generalised eigenproblem is reduced with the Cholesky factor of `S` (`XᵀSX = 1`) and solved by cyclic
 //! Jacobi: small, symmetric, deterministic, which is the whole requirement here.
 //!
 //! ## Where the numbers come from, and what they cost
 //!
-//! The grid is 2000 points at `h = 0.01` bohr out to 20 bohr, trapezoid throughout. Coarser than
-//! [`crate::scf`]'s grid, and enough: beryllium's `2s` still carries 10⁻⁵ of its norm at 20 a₀, and truncating
-//! at 12 a₀ moved the total energy by 6×10⁻⁴. Doubling the grid moves helium by a few times 10⁻⁵ and beryllium
-//! by 2×10⁻⁴, so what is left in beryllium's 5×10⁻⁵ is the basis rather than the quadrature — which is why the
-//! basis, not the grid step, is what a caller should lengthen.
+//! The grid is 4000 points at `h = 0.005` bohr out to 20 bohr, trapezoid throughout. The step is set by the
+//! tightest exponent in the ladder, not by the quadrature error on its own: neon's 1s carries ζ = 19.2, and the
+//! same basis that returns −128.543 Ha at this step returns −128.846 Ha — *below* the Hartree–Fock limit, which no
+//! variational method can do — at `h = 0.02`. The coarse run was not a better basis, it was a discretised
+//! functional the grid could not resolve. At the certified step the box is worth less than the basis everywhere:
+//! pulling the outer edge in to 12 a₀ moves beryllium by 4×10⁻⁶, helium by 7×10⁻⁶, H⁻ by 2.5×10⁻⁵ and Li⁺ by
+//! 3.5×10⁻⁵ — three of the four are thirty times smaller than their own residues, and the exception is the
+//! anion, which is what a diffuse basis in too small a box looks like.
+//!
+//! Each of the four systems is then gated against its Hartree–Fock limit and nothing else: helium to 2×10⁻⁴,
+//! beryllium to 5×10⁻⁴, neon to 2×10⁻⁴, H⁻ to 2×10⁻³ — the last deliberately loose, because a single-zeta-plus
+//! anion is a statement about how far one exponent can stretch, not about the method. What is left in helium and
+//! beryllium is the basis rather than the quadrature, and lengthening it is the only thing a caller can do about it.
 //!
 //! Every energy here sits *above* the analytic Hartree–Fock limit, which is the direction a variational method
 //! must err in. The asymmetric kinetic element this file first carried did not: it put helium 4×10⁻⁴ below the
@@ -38,13 +46,24 @@
 //! That is not fussiness: a central difference on a cusped function misplaces of order a per cent of `T` at
 //! `h = 0.01`, larger than every gate this module has to meet.
 //!
-//! ## What this cannot do, stated where a reader will hit it
+//! ## The angular coupling, and why it is only written down to `p`
 //!
-//! These are `l = 0` functions. A closed-shell atom whose occupied shells are all `s` — helium, beryllium, the
-//! Be-like ions, H⁻ — is described exactly by such a basis, so beryllium's total energy here is a real
-//! Hartree–Fock number. Neon's ground state is 1s²2s²2p⁶ and caesium's needs `l ≤ 3`; those need the angular
-//! `R^k` coupling this file does not have, and no choice of exponents substitutes for it. That is B3.3's work,
-//! not a tuning problem here.
+//! A two-electron integral is `Σ_k A_k R^k`, with `A_k` a product of two Gaunt coefficients over the four
+//! spherical harmonics and `R^k` the radial Slater integral. For `s` functions only `k = 0` survives and `A₀ = 1`,
+//! which is why an all-`s` basis needs no angular machinery at all — and why what replaces it has to reduce to
+//! three rules that can be checked against the textbook expressions, as `the_angular_factors_are_the_textbook_ones`
+//! checks them:
+//!
+//! * `A₀ = 1` when a pair's two members agree in `(l, m)`, which is why `(xx|yy)` carries an `R⁰` as well as its
+//!   dipole term;
+//! * `A₁ = 1/3` between two `s`–`p` pairs of the same direction — the exchange that makes a `p` shell different
+//!   from three independent `s` shells;
+//! * `A₂` from the `p`–`p` Gaunt sum: `(xx|xx) = R⁰ + (4/25)R²`, `(xx|yy) = R⁰ − (2/25)R²` and
+//!   `(xy|xy) = (3/25)R²`. The coefficients are written once, in [`angular`].
+//!
+//! `d` functions would need `A₃` and `A₄`; caesium's 6s valence needs `l ≤ 3` in its core–valence description.
+//! That is not done here, and no choice of exponents substitutes for it: the four gated systems below carry real
+//! `p` functions, and the next one that needs more angular momentum will need more angular momentum.
 
 // The file is index arithmetic from top to bottom: grid points, basis functions, matrix elements. Iterators
 // would obscure which index is which, so the range loops stay.
@@ -55,8 +74,11 @@ use helicity_units::constants::ELEMENTARY_CHARGE;
 
 use crate::hydrogen::hartree_joule;
 
-/// Grid intervals across [`R_MAX`].
-pub const POINTS: usize = 2000;
+/// Grid intervals across [`R_MAX`]. The step is `0.005` bohr, and it is the *tightest exponent* that sets it, not
+/// the accuracy of the quadrature on its own: neon's 1s carries ζ = 19.2, and at `h = 0.02` the same basis returns
+/// a total energy *below* the Hartree–Fock limit, which no variational method can do. That number is not a better
+/// basis, it is a discretised functional the grid cannot resolve.
+pub const POINTS: usize = 4000;
 
 /// Outer edge of the grid, bohr radii. Set by the *diffuse* end of the basis, not the tight end.
 pub const R_MAX: f64 = 20.0;
@@ -64,9 +86,14 @@ pub const R_MAX: f64 = 20.0;
 /// Grid step, bohr radii.
 pub const H: f64 = R_MAX / POINTS as f64;
 
-/// Largest basis this module carries. Six is what the gated systems need (beryllium: three core and three
-/// valence functions); the limit is a fixed-array bound, not physics.
-pub const MAX_FUNCTIONS: usize = 6;
+/// Largest basis this module carries. Fifteen is what neon needs — three ζ per shell, and each `p` radial function
+/// arrives as three `m` components — and sixteen leaves one slot of slack; the limit is a fixed-array bound, not
+/// physics.
+pub const MAX_FUNCTIONS: usize = 16;
+
+/// Index pairs `μ ≤ ν`. A two-electron integral is symmetric in each pair, so the pairs, not the functions, are
+/// what it takes to store one.
+pub const PAIRS: usize = MAX_FUNCTIONS * (MAX_FUNCTIONS + 1) / 2;
 
 /// Self-consistent iterations before the loop gives up.
 const ITERATIONS: usize = 60;
@@ -75,8 +102,9 @@ const ITERATIONS: usize = 60;
 /// 0.7 over the gated systems.
 const MIX: f64 = 0.6;
 
-/// Cyclic Jacobi sweeps. Six already drive a 6×6 matrix below 10⁻³⁰ off the diagonal.
-const SWEEPS: usize = 12;
+/// Cyclic Jacobi sweeps. Each sweep annihilates `n(n−1)/2` rotations, and twenty of them drive the 16×16 matrices
+/// here below 10⁻³⁰ off the diagonal.
+const SWEEPS: usize = 20;
 
 /// A grid function.
 type Grid = [f64; POINTS + 1];
@@ -84,20 +112,52 @@ type Grid = [f64; POINTS + 1];
 /// A basis-sized matrix.
 type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
 
-/// Four-index electron repulsion integrals.
-type Eri = [[[[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+/// Four-index electron repulsion integrals `(μν|λσ)`, indexed by unordered pairs rather than by functions: that is
+/// half the storage, and it makes the pair symmetries a property of the index instead of eight assignments that
+/// have to agree.
+type Eri = [[f64; PAIRS]; PAIRS];
 
-/// An `s`-type Slater function, `φ(r) = r^(power+1) e^(−ζr)`.
+/// `(μ, ν)` and `(ν, μ)` to the same pair index: row `a` starts at `a(2·MAX − a + 1)/2`, which is
+/// `a·MAX − a(a−1)/2` without the `a − 1` that would underflow at `a = 0`.
+const fn pair_index(mu: usize, nu: usize) -> usize {
+    let (a, b) = if mu <= nu { (mu, nu) } else { (nu, mu) };
+    a * (2 * MAX_FUNCTIONS - a + 1) / 2 + (b - a)
+}
+
+/// A Slater function with its angular part, `φ(r) = r^(power+1) e^(−ζr) Y_{lm}`.
+///
+/// One `p` radial function is three entries here, one per `m`, because the self-consistent loop then needs no
+/// special case for `l > 0`: it sees an ordinary basis, and the angular bookkeeping lives entirely in the
+/// two-electron integrals.
 #[derive(Clone, Copy, Debug)]
 pub struct Function {
     /// Exponent, inverse bohr.
     pub zeta: f64,
-    /// Extra powers of `r` on top of the one every `s` orbital carries: 0 for `1s`-like, 1 for `2s`-like.
+    /// Extra powers of `r` on top of the one every orbital carries: 0 for `1s`-like, 1 for `2s`/`2p`-like.
     pub power: u8,
+    /// Angular momentum: 0 for `s`, 1 for `p`.
+    pub l: u8,
+    /// Projection: `0` is `z`; for `l = 1`, `1` is `x` and `−1` is `y`.
+    pub m: i8,
 }
 
 const fn f(zeta: f64, power: u8) -> Function {
-    Function { zeta, power }
+    Function {
+        zeta,
+        power,
+        l: 0,
+        m: 0,
+    }
+}
+
+/// A `p` function in one real direction: `m = 1` is `x`, `0` is `z`, `−1` is `y`.
+const fn fp(zeta: f64, power: u8, m: i8) -> Function {
+    Function {
+        zeta,
+        power,
+        l: 1,
+        m,
+    }
 }
 
 /// Helium: five `1s`-like functions, even-tempered at ratio 1.6 from ζ = 1.2.
@@ -124,6 +184,30 @@ pub const BERYLLIUM: [Function; 6] = [
     f(1.0, 1),
     f(2.2, 1),
     f(4.84, 1),
+];
+
+/// Neon: 1s²2s²2p⁶ — the first system in the ladder that needs `p` functions, and the reason the angular coupling
+/// exists. Three even-tempered ζ per shell (ratio 2, centred on the Clementi exponents 9.6 / 2.88 / 2.55), and every
+/// `p` radial function appears three times, once per direction.
+///
+/// Two ζ per shell is not enough and not close: measured on the same grid, it gives −127.539 Ha, a full Hartree
+/// above the limit, because the valence `p` shell is where neon's energy is decided.
+pub const NEON: [Function; 15] = [
+    f(4.8, 0),
+    f(9.6, 0),
+    f(19.2, 0),
+    f(1.44, 1),
+    f(2.88, 1),
+    f(5.76, 1),
+    fp(1.275, 1, 1),
+    fp(1.275, 1, 0),
+    fp(1.275, 1, -1),
+    fp(2.55, 1, 1),
+    fp(2.55, 1, 0),
+    fp(2.55, 1, -1),
+    fp(5.1, 1, 1),
+    fp(5.1, 1, 0),
+    fp(5.1, 1, -1),
 ];
 
 /// H⁻: diffuse, because the second electron is barely held by the first.
@@ -201,6 +285,9 @@ fn second(func: Function, r: f64) -> f64 {
 /// The closed form is `n!/(ζ_a+ζ_b)^(n+1)` with `n = p_a + p_b + 2`; the grid reproduces it to the trapezoid
 /// error, which `the_overlap_matches_the_analytic_slater_integral` checks.
 pub fn overlap(a: Function, b: Function) -> f64 {
+    if a.l != b.l || a.m != b.m {
+        return 0.0;
+    }
     let mut acc = 0.0;
     for i in 0..POINTS {
         let x = value(a, i as f64 * H) * value(b, i as f64 * H);
@@ -215,9 +302,12 @@ pub fn overlap(a: Function, b: Function) -> f64 {
 /// The two orientations are equal analytically — integration by parts moves the derivative and the boundary
 /// term vanishes — and unequal under a quadrature that resolves them differently. Averaging makes the matrix
 /// symmetric by construction instead of by rounding, and it is the more accurate of the two on this grid: the
-/// disagreement is 3×10⁻⁴ of `T` at `h = 0.01`, which would otherwise land in the total energy as a spurious
-/// attraction of the asymmetric element.
+/// disagreement is a quadrature artefact that shrinks with the step and would otherwise land in the total energy
+/// as a spurious attraction of the asymmetric element.
 pub fn kinetic(a: Function, b: Function) -> f64 {
+    if a.l != b.l || a.m != b.m {
+        return 0.0;
+    }
     let mut forward = 0.0;
     let mut backward = 0.0;
     for i in 0..POINTS {
@@ -226,15 +316,32 @@ pub fn kinetic(a: Function, b: Function) -> f64 {
         forward += 0.5 * (value(a, r0) * second(b, r0) + value(a, r1) * second(b, r1)) * H;
         backward += 0.5 * (value(b, r0) * second(a, r0) + value(b, r1) * second(a, r1)) * H;
     }
-    -0.25 * (forward + backward)
+    let mut t = -0.25 * (forward + backward);
+    if a.l > 0 {
+        // The angular part of ∇² leaves l(l+1)/(2r²) behind; the grid resolves it because P ~ r² for l = 1.
+        let l = f64::from(a.l);
+        let mut centrifugal = 0.0;
+        for i in 1..POINTS {
+            let r0 = i as f64 * H;
+            let r1 = (i + 1) as f64 * H;
+            let x = value(a, r0) * value(b, r0) / (r0 * r0);
+            let y = value(a, r1) * value(b, r1) / (r1 * r1);
+            centrifugal += 0.5 * (x + y) * H;
+        }
+        t += 0.5 * l * (l + 1.0) * centrifugal;
+    }
+    t
 }
 
 /// Nuclear attraction `−Z ∫ φ_a φ_b / r dr`.
 ///
-/// The integrand is finite at the origin for `s` functions (`φ²/r` behaves as `r`), so the first cell is
+/// The integrand is finite at the origin (`φ²/r` behaves as `r` for `s`, `r³` for `p`), so the first cell is
 /// integrated with the value at `r = 0` taken as its limit, zero. Skipping that cell instead costs 5×10⁻⁵ per
 /// element and 4.5×10⁻³ Ha on helium's total energy, because the overlap matrix rescales every element up.
 pub fn attraction(a: Function, b: Function, z: f64) -> f64 {
+    if a.l != b.l || a.m != b.m {
+        return 0.0;
+    }
     let mut acc = 0.0;
     for i in 0..POINTS {
         let r0 = i as f64 * H;
@@ -250,45 +357,110 @@ pub fn attraction(a: Function, b: Function, z: f64) -> f64 {
     -z * acc
 }
 
-/// `Y_fg(r) = ∫ f(s) g(s) / max(r, s) ds` from the product `fg`, in one outward and one inward sweep — the same
-/// construction as [`crate::scf`]'s Hartree potential, generalised from `ρ` to any pair product.
-fn poisson(fg: &[f64], out: &mut [f64]) {
+/// `Y_k(r) = ∫ f(s) r_<^k / r_>^(k+1) ds` from the pair product `f`, in one outward and one inward sweep — the same
+/// construction as [`crate::scf`]'s Hartree potential (`k = 0`), generalised to the higher multipoles the angular
+/// coupling asks for.
+///
+/// `k ≤ 2` here, and the pairs that carry `k ≥ 1` all have at least one `p` member, so `f ~ s³` or steeper at the
+/// origin: the integrands are finite and the innermost cell is the trapezoid it looks like.
+fn yfun(fg: &[f64], out: &mut [f64], k: u8) {
+    let power = u32::from(k);
     let mut inner = [0.0; POINTS + 1];
     let mut acc = 0.0;
     for i in 0..POINTS {
-        acc += 0.5 * (fg[i] + fg[i + 1]) * H;
+        let r0 = i as f64 * H;
+        let r1 = (i + 1) as f64 * H;
+        acc += 0.5 * (ipow(r0, power) * fg[i] + ipow(r1, power) * fg[i + 1]) * H;
         inner[i + 1] = acc;
     }
 
     let mut outer = [0.0; POINTS + 1];
     let mut acc = 0.0;
     for i in (1..POINTS).rev() {
-        acc += 0.5 * (fg[i] / (i as f64 * H) + fg[i + 1] / ((i + 1) as f64 * H)) * H;
+        let r0 = i as f64 * H;
+        let r1 = (i + 1) as f64 * H;
+        acc += 0.5 * (fg[i] / ipow(r0, power + 1) + fg[i + 1] / ipow(r1, power + 1)) * H;
         outer[i] = acc;
     }
-    // The innermost cell: the integrand behaves as fg(h)·s/h² near the origin, which contributes fg(h)·h/2.
-    outer[0] = acc + 0.5 * fg[1];
+    // The innermost cell: ∫₀^h fg·s^(−k−1) ds ≈ fg(h)·h/2/h^k, which is fg(h)·h/2 at k = 0 and negligible after.
+    outer[0] = acc + 0.5 * fg[1] / ipow(H, power);
 
-    out[0] = outer[0];
+    out[0] = if k == 0 { outer[0] } else { 0.0 };
     for i in 1..=POINTS {
-        out[i] = inner[i] / (i as f64 * H) + outer[i];
+        let r = i as f64 * H;
+        out[i] = inner[i] / ipow(r, power + 1) + ipow(r, power) * outer[i];
     }
 }
 
-/// Basis functions on the grid, so the self-consistent loop never re-evaluates an exponential.
-struct Table {
-    phi: [Grid; MAX_FUNCTIONS],
+/// The `m` of the `p` member of an `s`–`p` pair, if that is what the pair is.
+fn p_direction(a: Function, b: Function) -> Option<i8> {
+    if a.l == 1 && b.l == 0 {
+        Some(a.m)
+    } else if a.l == 0 && b.l == 1 {
+        Some(b.m)
+    } else {
+        None
+    }
 }
 
-impl Table {
-    fn build(basis: &[Function]) -> Self {
-        let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
-        for (k, func) in basis.iter().enumerate() {
-            for i in 0..=POINTS {
-                phi[k][i] = value(*func, i as f64 * H);
+/// The multipoles a pair can carry: `|l_a − l_b| ≤ k ≤ l_a + l_b`.
+fn k_range(a: Function, b: Function) -> (u8, u8) {
+    let difference = if a.l >= b.l { a.l - b.l } else { b.l - a.l };
+    (difference, a.l + b.l)
+}
+
+/// The angular factor `A_k` of `(ab|cd) = Σ_k A_k R^k(ab,cd)`, for `l ≤ 1`.
+///
+/// `A_k = (4π/(2k+1)) Σ_m [∫Y_aY_bY_km][∫Y_cY_dY_km]` collapses to three rules for `s` and `p` functions — the
+/// only survivors are `∫Y₀₀Y₀₀Y₀₀ = 1/√4π`, `∫Y₀₀Y_{1m}Y_{1m'} = δ/√4π` and the `p`–`p` `k = 2` Gaunt sum:
+///
+/// * `A₀ = 1` on a pair whose two members agree in `(l, m)` — the whole of what an all-`s` basis ever used;
+/// * `A₁ = 1/3` between two `s`–`p` pairs of the same direction, which is the exchange that makes the `p` shell
+///   different from a set of independent `s` shells;
+/// * `A₂ = (3δ_{m_a m_c}δ_{m_b m_d} + 3δ_{m_a m_d}δ_{m_b m_c} − 2δ_{m_a m_b}δ_{m_c m_d})/25` between two
+///   `p`–`p` pairs — the 4/25, −2/25 and 3/25 of the textbook expressions for `(xx|xx)`, `(xx|yy)`, `(xy|xy)`.
+///
+/// `the_angular_factors_are_the_textbook_ones` holds the three rules to those numbers.
+fn angular(a: Function, b: Function, c: Function, d: Function, k: u8) -> f64 {
+    match k {
+        0 => {
+            if a.l == b.l && c.l == d.l && a.m == b.m && c.m == d.m {
+                1.0
+            } else {
+                0.0
             }
         }
-        Self { phi }
+        1 => match (p_direction(a, b), p_direction(c, d)) {
+            (Some(first), Some(second)) if first == second => 1.0 / 3.0,
+            _ => 0.0,
+        },
+        2 => {
+            if a.l != 1 || b.l != 1 || c.l != 1 || d.l != 1 {
+                return 0.0;
+            }
+            let mut numerator = 0.0;
+            if a.m == c.m && b.m == d.m {
+                numerator += 3.0;
+            }
+            if a.m == d.m && b.m == c.m {
+                numerator += 3.0;
+            }
+            if a.m == b.m && c.m == d.m {
+                numerator -= 2.0;
+            }
+            numerator / 25.0
+        }
+        _ => 0.0,
+    }
+}
+
+/// Basis functions on the grid, so the self-consistent loop never re-evaluates an exponential. Filled in place: at
+/// `POINTS = 4000` the array is half a megabyte, and a constructor returning it by value costs two more of those.
+fn tabulate(phi: &mut [Grid; MAX_FUNCTIONS], basis: &[Function]) {
+    for (k, func) in basis.iter().enumerate() {
+        for i in 0..=POINTS {
+            phi[k][i] = value(*func, i as f64 * H);
+        }
     }
 }
 
@@ -441,39 +613,46 @@ fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
     acc
 }
 
-/// `(μν|λσ) = ∫ φ_μ φ_ν Y_λσ dr`, every element, with all eight permutation symmetries filled.
+/// `(μν|λσ) = Σ_k A_k R^k(μν,λσ)`, every pair, with the eight permutation symmetries built into the index.
 ///
 /// This is the reason the module is cheap as well as correct: the integrals do not depend on the density, so
 /// they are built once and the self-consistent loop is a contraction rather than a quadrature. Storing them
-/// explicitly also removes the one thing that is easy to get wrong here — which pair the Poisson function
-/// belongs to. Exchange is `(μλ|νσ)`, not `(μλ|σν)`, and when both indices were free in the loop the
-/// off-diagonal came out in the wrong place by 4.5×10⁻³ Ha on helium.
-fn integrals(phi: &[Grid; MAX_FUNCTIONS], n: usize) -> Eri {
-    let mut eri = [[[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+/// explicitly also removes the one thing that is easy to get wrong here — which pair the `Y_k` belongs to.
+/// Exchange is `(μλ|νσ)`, not `(μλ|σν)`, and when both indices were free in the loop the off-diagonal came
+/// out in the wrong place by 4.5×10⁻³ Ha on helium.
+///
+/// The sum over `k` runs over the multipoles the pair `(λ, σ)` can carry — `k = 1` for `s`–`p`, `k = 0` and
+/// `k = 2` for `p`–`p` — and [`angular`] returns zero for every `k` the other pair cannot, so a pair-indexed
+/// loop does the work of the full table without ever assembling it.
+fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Eri {
+    let mut eri = [[0.0; PAIRS]; PAIRS];
     let mut pair = [0.0; POINTS + 1];
     let mut y = [0.0; POINTS + 1];
+    let mut block = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for lambda in 0..n {
         for sigma in 0..=lambda {
             for i in 0..=POINTS {
                 pair[i] = phi[lambda][i] * phi[sigma][i];
             }
-            poisson(&pair, &mut y);
-            for mu in 0..n {
-                for nu in 0..n {
-                    let value = weighted(&phi[mu], &phi[nu], &y);
-                    let slots = [
-                        (mu, nu, lambda, sigma),
-                        (nu, mu, lambda, sigma),
-                        (mu, nu, sigma, lambda),
-                        (nu, mu, sigma, lambda),
-                        (lambda, sigma, mu, nu),
-                        (sigma, lambda, mu, nu),
-                        (lambda, sigma, nu, mu),
-                        (sigma, lambda, nu, mu),
-                    ];
-                    for (a, b, c, d) in slots {
-                        eri[a][b][c][d] = value;
+            let (klo, khi) = k_range(basis[lambda], basis[sigma]);
+            for k in klo..=khi {
+                yfun(&pair, &mut y, k);
+                for mu in 0..n {
+                    for nu in 0..=mu {
+                        let a = angular(basis[mu], basis[nu], basis[lambda], basis[sigma], k);
+                        if a != 0.0 {
+                            block[mu][nu] += a * weighted(&phi[mu], &phi[nu], &y);
+                        }
                     }
+                }
+            }
+            let q = pair_index(lambda, sigma);
+            for mu in 0..n {
+                for nu in 0..=mu {
+                    let p = pair_index(mu, nu);
+                    eri[p][q] = block[mu][nu];
+                    eri[q][p] = block[mu][nu];
+                    block[mu][nu] = 0.0;
                 }
             }
         }
@@ -489,11 +668,12 @@ fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix {
         for nu in 0..n {
             let mut direct = 0.0;
             let mut exchange = 0.0;
+            let pq = pair_index(mu, nu);
             for lambda in 0..n {
                 for sigma in 0..n {
                     let d = density[lambda][sigma];
-                    direct += d * eri[mu][nu][lambda][sigma];
-                    exchange += d * eri[mu][lambda][nu][sigma];
+                    direct += d * eri[pq][pair_index(lambda, sigma)];
+                    exchange += d * eri[pair_index(mu, lambda)][pair_index(nu, sigma)];
                 }
             }
             f[mu][nu] += direct - 0.5 * exchange;
@@ -525,8 +705,9 @@ pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
     assert!(nelec % 2 == 0, "closed shells only, got {}", nelec);
     assert!((1..=n).contains(&occupied), "occupation {}", nelec);
 
-    let table = Table::build(basis);
-    let eri = integrals(&table.phi, n);
+    let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
+    tabulate(&mut phi, basis);
+    let eri = integrals(&phi, basis, n);
 
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -607,6 +788,7 @@ mod tests {
     const LI_PLUS_HF: f64 = -7.236_415;
     const BE_HF: f64 = -14.573_023;
     const H_MINUS_HF: f64 = -0.487_930;
+    const NE_HF: f64 = -128.547_098;
     const HE_EXACT: f64 = -2.903_724_377;
     const BE_EXACT: f64 = -14.667_356;
 
@@ -699,11 +881,86 @@ mod tests {
     }
 
     #[test]
+    fn the_angular_factors_are_the_textbook_ones() {
+        // The whole `l > 0` machinery reduces to three rules, and these are the textbook expressions they have to
+        // reproduce: the monopole is 1 on any pair whose members are the *same component* (which is why
+        // `(xx|yy) = R⁰ − (2/25)R²` still carries an `R⁰`), the `s`–`p` exchange is `1/3` within a direction and 0
+        // across two, and the `p`–`p` dipole–dipole term is `(4, −2, 3)/25` for `(xx|xx)`, `(xx|yy)`, `(xy|xy)`.
+        let s = f(1.0, 0);
+        let (x, y) = (fp(1.0, 1, 1), fp(1.0, 1, -1));
+        assert_eq!(angular(s, s, s, s, 0), 1.0);
+        assert_eq!(angular(s, s, s, s, 1), 0.0, "an s–s pair has no dipole");
+        assert_eq!(angular(s, x, s, x, 1), 1.0 / 3.0);
+        assert_eq!(
+            angular(s, x, s, y, 1),
+            0.0,
+            "orthogonal directions do not exchange"
+        );
+        assert_eq!(angular(x, y, x, y, 1), 0.0);
+        assert_eq!(angular(s, x, s, s, 0), 0.0);
+        assert_eq!(angular(x, x, x, x, 0), 1.0);
+        assert_eq!(angular(x, x, y, y, 0), 1.0, "each pair is one component");
+        assert_eq!(angular(x, y, x, y, 0), 0.0, "a mixed pair is not");
+        assert_eq!(angular(x, x, x, x, 2), 4.0 / 25.0);
+        assert_eq!(angular(x, x, y, y, 2), -2.0 / 25.0);
+        assert_eq!(angular(x, y, x, y, 2), 3.0 / 25.0);
+        assert_eq!(angular(x, y, y, x, 2), 3.0 / 25.0);
+        assert_eq!(angular(x, x, x, y, 2), 0.0);
+        assert_eq!(angular(x, x, y, y, 1), 0.0);
+    }
+
+    #[test]
+    fn neon_needs_the_p_shell_and_gets_it_degenerate() {
+        // 1s²2s²2p⁶ in a 15-function basis. The `2p` shell is one radial function in three directions, so the top
+        // three orbitals must be degenerate: if they are not, the angular factor broke a symmetry that the exact
+        // operator has, and no amount of basis would fix it.
+        let s = solve(10.0, 10, &NEON);
+        let rel = fabs(s.energy - NE_HF) / fabs(NE_HF);
+        assert!(rel < 2e-4, "E {} rel {:e}", s.energy, rel);
+        assert_eq!(s.count, 15);
+        assert_eq!(s.occupied, 5);
+        for o in 3..5 {
+            assert!(
+                fabs(s.orbitals[o] - s.orbitals[2]) < 1e-9,
+                "orbitals {:?}",
+                s.orbitals
+            );
+        }
+        // Published: ε(1s) −32.772442, ε(2s) −1.930391, ε(2p) −0.850410. Measured here: −32.7755, −1.9332,
+        // −0.8519 — the 1s to 9×10⁻⁵, the valence shells to 1.5×10⁻³, because the valence is where a fifteen-function
+        // basis is thinnest.
+        assert!(
+            fabs(s.orbitals[0] + 32.772_442) / 32.772_442 < 1e-3,
+            "1s {}",
+            s.orbitals[0]
+        );
+        assert!(
+            fabs(s.orbitals[1] + 1.930_391) / 1.930_391 < 3e-3,
+            "2s {}",
+            s.orbitals[1]
+        );
+        assert!(
+            fabs(s.orbitals[2] + 0.850_410) / 0.850_410 < 5e-3,
+            "2p {}",
+            s.orbitals[2]
+        );
+        assert!(
+            fabs(s.kinetic - 128.510_5) / 128.510_5 < 1e-3,
+            "T {}",
+            s.kinetic
+        );
+    }
+
+    #[test]
     fn the_virial_ratio_measures_how_complete_the_basis_is() {
         // E = −T at the exact Hartree–Fock solution; the residual is the basis, not the physics. Helium's is
         // 5×10⁻⁵, beryllium's 9×10⁻⁴ — and Li⁺ on three functions sits at 6×10⁻³, which is the same statement
         // about a much poorer basis and the reason the gate is a per-system number rather than one constant.
-        for s in [solve(2.0, 2, &HELIUM), solve(4.0, 4, &BERYLLIUM)] {
+        for s in [
+            solve(2.0, 2, &HELIUM),
+            solve(4.0, 4, &BERYLLIUM),
+            solve(10.0, 10, &NEON),
+        ] {
             let residual = s.virial_residual();
             assert!(residual < 5e-3, "residual {:e}", residual);
         }

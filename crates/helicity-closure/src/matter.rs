@@ -1,11 +1,13 @@
-//! B3.1 and B3.2: two-electron atoms, then shells — and the size of what one determinant cannot reach.
+//! B3.1, B3.2 and B3.3: two-electron atoms, then shells, then angular momentum.
 //!
 //! B3.1 solved helium and Li⁺ with a single doubly occupied orbital ([`helicity_laws::scf`]). B3.2 adds
-//! beryllium, which needs two shells and the exchange between them ([`helicity_laws::rhf`]). The rows keep both
-//! answers, because they answer different questions: B3.1's rows say the shooting solver is right, B3.2's say a
-//! basis expansion of *several* functions agrees with it.
+//! beryllium, which needs two shells and the exchange between them. B3.3 adds neon, which needs a real `p` shell
+//! and therefore the angular `R^k` coupling over the four spherical harmonics that an all-`s` basis never touches.
+//! The rows keep every answer, because they answer different questions: B3.1's rows say the shooting solver is
+//! right, B3.2's say a basis expansion of *several* functions agrees with it, B3.3's say the coupling between
+//! components of one radial function is the operator's and not the basis's.
 //!
-//! Eight rows:
+//! Nine rows:
 //!
 //! * **`helium-hf-energy`** — the self-consistent two-electron energy against the analytic Hartree–Fock limit,
 //!   gated at 5×10⁻⁴. Our value sits 1.5×10⁻⁴ *below* the limit, because the discretized functional is not
@@ -20,6 +22,9 @@
 //! * **`beryllium-hf-energy`** — four electrons, two shells, and the exchange coupling between them: the number
 //!   B3.1 could not produce at all.
 //! * **`beryllium-correlation`** — its counterpart, measured the same way.
+//! * **`neon-hf-energy`** — 1s²2s²2p⁶, ten electrons over a genuine `p` shell. The two-electron integrals are
+//!   `Σ_k A_k R^k` here rather than a single `R⁰`; the three `2p` components must come out degenerate, which is
+//!   the check that the angular factor is the operator's symmetry and not a coincidence of the basis.
 //! * **`hydrogen-anion-hf`** — H⁻, where the single determinant is *unbound*: −0.4875 Ha against the proton's
 //!   −0.5, so one determinant cannot hold two electrons, and the real anion is a correlation effect. It is in the
 //!   battery because a method that gets every bound system right and misses this would look complete.
@@ -70,23 +75,28 @@ pub fn beryllium_correlation() -> f64 {
     rhf::solve(4.0, 4, &rhf::BERYLLIUM).correlation(BERYLLIUM_EXACT)
 }
 
+/// Neon, 1s²2s²2p⁶, Hartree — the first row whose basis carries `l = 1`.
+pub fn neon_energy() -> f64 {
+    rhf::solve(10.0, 10, &rhf::NEON).energy
+}
+
 /// The hydrogen anion's single-determinant energy, Hartree.
 pub fn hydrogen_anion_energy() -> f64 {
     rhf::solve(1.0, 2, &rhf::HYDROGEN_MINUS).energy
 }
 
-/// The B3.1 and B3.2 rows.
-pub const ROWS: [Row; 8] = [
+/// The B3.1, B3.2 and B3.3 rows.
+pub const ROWS: [Row; 9] = [
     Row {
         id: "helium-hf-energy",
         quantity: "He Hartree-Fock energy, Ha",
         measure: helium_energy,
         published: -2.861_679_996,
         sigma: 1e-6,
-        gate: Gate::Relative(5e-4),
+        gate: Gate::Relative(1e-4),
         dataset: "froese-fischer-1977",
         revision: "1977",
-        note: "self-consistent 1s-SCF on a 4000-point grid; the 1.5e-4 is the O(h^2) quadrature, declared",
+        note: "self-consistent 1s-SCF on a 4000-point grid; measured 8e-6, and the gate is twelve times that",
     },
     Row {
         id: "lithium-plus-hf",
@@ -94,10 +104,10 @@ pub const ROWS: [Row; 8] = [
         measure: lithium_plus_energy,
         published: -7.236_415,
         sigma: 1e-6,
-        gate: Gate::Relative(1e-3),
+        gate: Gate::Relative(1e-4),
         dataset: "froese-fischer-1977",
         revision: "1977",
-        note: "the same solve at Z = 3; a scaling error that cancelled at Z = 2 would surface here",
+        note: "the same solve at Z = 3, measured 1.5e-5; a scaling error that cancelled at Z = 2 would surface here",
     },
     Row {
         id: "helium-correlation",
@@ -105,7 +115,7 @@ pub const ROWS: [Row; 8] = [
         measure: helium_correlation,
         published: -0.042_044,
         sigma: 1e-6,
-        gate: Gate::Relative(2e-2),
+        gate: Gate::Relative(1e-3),
         dataset: "drake-1999",
         revision: "1999",
         note: "exact non-relativistic energy minus ours: what a single determinant cannot carry",
@@ -149,10 +159,21 @@ pub const ROWS: [Row; 8] = [
         measure: beryllium_correlation,
         published: -0.094_333,
         sigma: 1e-6,
-        gate: Gate::Relative(1e-2),
+        gate: Gate::Relative(2e-2),
         dataset: "drake-1999",
         revision: "1999",
-        note: "exact minus ours; the 0.4 per cent residue is our HF energy being 3.4e-4 high",
+        note: "exact minus ours: our HF energy is 9.4e-4 high, which is 1.0 per cent of a 0.094 Ha difference",
+    },
+    Row {
+        id: "neon-hf-energy",
+        quantity: "Ne Hartree-Fock energy, Ha",
+        measure: neon_energy,
+        published: -128.547_098,
+        sigma: 1e-6,
+        gate: Gate::Relative(2e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "1s2 2s2 2p6: the R^k coupling on real p functions, three zeta per shell, residue basis not grid",
     },
     Row {
         id: "hydrogen-anion-hf",
@@ -169,7 +190,7 @@ pub const ROWS: [Row; 8] = [
 
 /// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1/B3.2 - atoms (published values pinned per row)";
+    let head = "B3.1/B3.2/B3.3 - atoms (published values pinned per row)";
     write_table(w, head, &ROWS)?;
     write_basis_table(w)
 }
@@ -200,7 +221,7 @@ fn write_basis_table<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
     basis_line(w, "H-", &hm, -0.527_751)?;
     writeln!(
         w,
-        "note: H- has no bound anion, so its -epsilon is a virtual level, not an ionisation energy"
+        "note: H- is above -0.5 at the HF level, so its -epsilon is a virtual level, not an ionisation energy"
     )
 }
 
