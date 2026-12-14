@@ -205,6 +205,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use std::format;
     use std::string::String;
 
     #[test]
@@ -248,11 +249,7 @@ mod tests {
                 ));
             }
         }
-        assert!(
-            failures.is_empty(),
-            "rows outside their gate:{}",
-            failures
-        );
+        assert!(failures.is_empty(), "rows outside their gate:{}", failures);
     }
 
     #[test]
