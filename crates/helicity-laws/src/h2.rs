@@ -68,8 +68,21 @@
 //! (correlated) → 458.0 exact.
 //!
 //! That route is also the check on [`polarized`]: a 4 × 4 problem in atomic functions against a 2 × 2 one in
-//! adapted functions share nothing but the integrals, and they agree to 1e−9. A π virtual is what the remaining
-//! 71 kJ/mol needs, and a π function carries an `m ≠ 0` density that the `m = 0` kernel here cannot express.
+//! adapted functions share nothing but the integrals, and they agree to 1e−9.
+//!
+//! ## The π virtual
+//!
+//! A π function carries an `m ≠ 0` density, which the `m = 0` kernel that built every number above cannot express.
+//! B3.10 added the π functions and the m-summed two-electron integral, and [`with_pi`] is the first thing to use
+//! them. It is a **frozen-σ** calculation, exactly rather than approximately: no σ/π element of the Hamiltonian
+//! exists — not one-electron, because the Hamiltonian is φ-free, and not two-electron, because every azimuthal
+//! coefficient pairs an `σ·σ` integral with an `σ·π` one and one of them is always zero — so the π orbitals come
+//! from a 2 × 2 block built on the σ density and the σ answer does not move by a bit.
+//!
+//! The channel is worth **−0.0095 Ha = 24.8 kJ/mol**, taking `D_e` to **411.6 kJ/mol** against the exact 458.1:
+//! 89.9 %. The plan said those 71 kJ/mol *were* the π channel. They are not — it is 24.8 of them, and the rest is
+//! one polarisation function per centre doing the work of a basis. Ladder as of B3.10: 336.6 (s only) → 349.3
+//! (with `p_σ`) → 386.8 (σ correlation) → 411.6 (with π) → 458.1 exact.
 
 use crate::rhf::{orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 use crate::spheroid::{Order, Slater, Spheroid, DEFAULT};
@@ -152,6 +165,9 @@ pub struct Correlated {
     pub total: f64,
     /// Orbital energies of the four molecular orbitals, ascending.
     pub eps: [f64; 4],
+    /// The occupied orbital in the four-function basis. B3.10c needs it: the π Fock block is built from this
+    /// density, which is what makes the decoupling exact rather than approximate.
+    pub c: [f64; 4],
     pub iterations: usize,
 }
 
@@ -180,6 +196,9 @@ struct Class {
     zeta: [u64; 4],
     q: [u32; 4],
     k: [u32; 4],
+    /// The transverse power. It was not here until B3.10c, and without it a π integral and a σ integral of the
+    /// same centre, exponent and powers shared a key: the π block would have been served the σ numbers.
+    w: [u8; 4],
 }
 
 impl Class {
@@ -189,6 +208,7 @@ impl Class {
         zeta: [0; 4],
         q: [0; 4],
         k: [0; 4],
+        w: [0; 4],
     };
 }
 
@@ -203,6 +223,9 @@ fn before(a: Slater, b: Slater) -> bool {
     }
     if a.k != b.k {
         return a.k < b.k;
+    }
+    if a.w != b.w {
+        return a.w < b.w;
     }
     a.zeta < b.zeta
 }
@@ -233,22 +256,23 @@ fn class_of(a: Slater, b: Slater, c: Slater, d: Slater) -> Class {
         ],
         q: [lo[0].q, lo[1].q, hi[0].q, hi[1].q],
         k: [lo[0].k, lo[1].k, hi[0].k, hi[1].k],
+        w: [lo[0].w, lo[1].w, hi[0].w, hi[1].w],
     }
 }
 
 /// A linear-scan cache for the classes a four-function basis visits. `no_std` has no hash map, and a hundred and
 /// twenty-eight slots of linear search cost less than one of these integrals.
 struct Cache {
-    keys: [Class; 128],
-    values: [f64; 128],
+    keys: [Class; 256],
+    values: [f64; 256],
     len: usize,
 }
 
 impl Cache {
     fn new() -> Self {
         Self {
-            keys: [Class::EMPTY; 128],
-            values: [0.0; 128],
+            keys: [Class::EMPTY; 256],
+            values: [0.0; 256],
             len: 0,
         }
     }
@@ -587,7 +611,124 @@ pub fn correlated(r: f64, zeta_s: f64, zeta_p: f64, order: Order) -> Correlated 
         second_order,
         total: energy + 1.0 / r + second_order,
         eps,
+        c: [
+            coefficients[0][0],
+            coefficients[1][0],
+            coefficients[2][0],
+            coefficients[3][0],
+        ],
         iterations,
+    }
+}
+
+/// The same calculation with the π virtuals switched on: B3.10a's functions and B3.10b's kernel, used for the only
+/// thing a π basis is for.
+#[derive(Clone, Copy, Debug)]
+pub struct WithPi {
+    pub r: f64,
+    pub zeta_pi: f64,
+    /// Roothaan–Hartree–Fock, electronic plus nuclear repulsion.
+    pub hf: f64,
+    /// MP2 over the three σ virtuals — the same number [`Correlated::second_order`] holds.
+    pub sigma_second_order: f64,
+    /// MP2 over the two π virtuals, **both axes**: `π_x` and `π_y` are degenerate and each contributes this.
+    pub pi_second_order: f64,
+    /// `hf + sigma_second_order + pi_second_order`.
+    pub total: f64,
+    /// The two π orbital energies, `π_g` then `π_u`.
+    pub pi_eps: [f64; 2],
+    /// `(σ_g π|σ_g π)` for each of them.
+    pub pi_direct: [f64; 2],
+}
+
+/// The π channel of the same calculation: the `m ≠ 0` two-electron integrals B3.10b made computable, used for the
+/// only thing a π basis is for — a virtual orbital.
+///
+/// **The split is exact, not an approximation.** The Hamiltonian is φ-independent, so a σ/π one-electron element
+/// vanishes; and B3.10b's azimuthal tables make every two-electron element with one σ and one π index vanish too,
+/// because the coefficient is the product of an `σ·σ` azimuthal integral (`2π` or `0`) with a `σ·π` one (nonzero
+/// only at `m = 1`), and one factor is always zero. The π block therefore does not see the σ block, and the σ
+/// orbitals are what they were: [`correlated`] returns them unchanged, and the π orbitals are read off a 2×2 Fock
+/// block built from the frozen σ density.
+///
+/// What it is worth, and it is less than the plan predicted: **24.8 kJ/mol** of the 71 that B3.7 was short at
+/// `ζ_π = 1.80`. `docs/BLOCKS.md` B3.10a said the residue *was* the π channel; it is a quarter of it. The rest is
+/// one polarisation function per centre trying to be a basis, which is what B3.11's fork is about.
+///
+/// `ζ_π` is a choice and is disclosed as one: 1.80 minimises this energy at `R = 1.4`. The scan was run at
+/// `MEDIUM` (three solves, not five) and the curve is flat — `D_e` 411.7 kJ/mol at 1.40, 414.7 at 1.80, 412.8 at
+/// 2.20 — so the exact position of the minimum is worth less than 2 kJ/mol and is not claimed further.
+#[allow(clippy::needless_range_loop)]
+pub fn with_pi(r: f64, zeta_s: f64, zeta_p: f64, zeta_pi: f64, order: Order) -> WithPi {
+    let sigma = correlated(r, zeta_s, zeta_p, order);
+    let spheroid = Spheroid::new(r, fmin(fmin(zeta_s, zeta_p), zeta_pi), order);
+    let ao = [
+        Slater::new(0, zeta_s),
+        Slater::axial(0, zeta_p, 1),
+        Slater::new(1, zeta_s),
+        Slater::axial(1, zeta_p, 1),
+    ];
+    let pi_ao = [Slater::pi(0, zeta_pi, 1), Slater::pi(1, zeta_pi, 1)];
+
+    let mut cache = Cache::new();
+    let mut s2: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut f2: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..2 {
+        for q in 0..2 {
+            s2[p][q] = spheroid.overlap(pi_ao[p], pi_ao[q]);
+            let mut acc = spheroid.kinetic(pi_ao[p], pi_ao[q])
+                + spheroid.attraction(pi_ao[p], pi_ao[q], 0)
+                + spheroid.attraction(pi_ao[p], pi_ao[q], 1);
+            for k in 0..4 {
+                for l in 0..4 {
+                    let pair = 2.0 * cache.eri(&spheroid, pi_ao[p], pi_ao[q], ao[k], ao[l])
+                        - cache.eri(&spheroid, pi_ao[p], ao[k], pi_ao[q], ao[l]);
+                    acc += sigma.c[k] * sigma.c[l] * pair;
+                }
+            }
+            f2[p][q] = acc;
+        }
+    }
+
+    let x = orthonormaliser(&s2, 2);
+    let (values, vectors) = solve_generalised(&f2, &x, 2);
+    let mut pi_eps = [0.0; 2];
+    let mut pi_direct = [0.0; 2];
+    for m in 0..2 {
+        pi_eps[m] = values[m];
+        let mut acc = 0.0;
+        for i in 0..4 {
+            for j in 0..4 {
+                for k in 0..2 {
+                    for l in 0..2 {
+                        acc += sigma.c[i]
+                            * sigma.c[j]
+                            * vectors[k][m]
+                            * vectors[l][m]
+                            * cache.eri(&spheroid, ao[i], pi_ao[k], ao[j], pi_ao[l]);
+                    }
+                }
+            }
+        }
+        pi_direct[m] = acc;
+    }
+
+    // One occupied orbital, so the MP2 sum over `(a, b)` collapses to `a = b = π_m`, and `π_x` and `π_y` are
+    // degenerate: each term is counted twice, which is where the factor of two has gone.
+    let mut pi_second_order = 0.0;
+    for m in 0..2 {
+        pi_second_order += pi_direct[m] * pi_direct[m] / (sigma.eps[0] - pi_eps[m]);
+    }
+
+    WithPi {
+        r,
+        zeta_pi,
+        hf: sigma.hf,
+        sigma_second_order: sigma.second_order,
+        pi_second_order,
+        total: sigma.hf + sigma.second_order + pi_second_order,
+        pi_eps,
+        pi_direct,
     }
 }
 
@@ -655,6 +796,40 @@ mod tests {
         // 37.5 kJ/mol of the 107 that separate the HF limit from the exact value
         let recovered = 2_625.499_64 * (-scf.second_order);
         assert!(fabs(recovered - 37.5) < 1.0, "E2 {} kJ/mol", recovered);
+    }
+
+    /// The π virtual: B3.10a's functions and B3.10b's kernel, used for the one thing a π basis is for.
+    ///
+    /// The σ half has to come back *unchanged*, because the σ/π decoupling is exact rather than assumed, and that is
+    /// asserted first — it is what makes the split legitimate instead of convenient. The π anchors are the
+    /// prototype's run of the same formula in an engine written independently of this one. There is no published
+    /// two-centre π MP2 in a four-function basis to compare against, and saying there is would be the mistake this
+    /// project keeps naming; what the row is judged on is the exact total, which is `hydrogen_molecule`'s business.
+    #[test]
+    fn the_pi_virtual_is_worth_a_quarter_of_the_missing_binding() {
+        let sigma = correlated(1.4, 1.19, 2.0, DEFAULT);
+        let pi = with_pi(1.4, 1.19, 2.0, 1.8, DEFAULT);
+
+        let moved = pi.hf - sigma.hf;
+        assert!(fabs(moved) < 1e-12, "HF moved by {}", moved);
+        let moved = pi.sigma_second_order - sigma.second_order;
+        assert!(fabs(moved) < 1e-12, "σ E₂ moved by {}", moved);
+
+        let e0 = pi.pi_eps[0] - 1.033_712_97;
+        assert!(fabs(e0) < 1e-5, "π_g off by {}", e0);
+        let e1 = pi.pi_eps[1] - 2.163_732_96;
+        assert!(fabs(e1) < 1e-5, "π_u off by {}", e1);
+        let d0 = pi.pi_direct[0] - 0.115_298_13;
+        assert!(fabs(d0) < 1e-5, "(σ_gπ_g|σ_gπ_g) off by {}", d0);
+        let d1 = pi.pi_direct[1] - 0.059_030_65;
+        assert!(fabs(d1) < 1e-5, "(σ_gπ_u|σ_gπ_u) off by {}", d1);
+        let dt = pi.total + 1.156_763_372;
+        assert!(fabs(dt) < 1e-5, "total off by {}", dt);
+
+        // the physics the ladder is scored on: negative, and worth 24.8 of the 71 kJ/mol B3.7 was short
+        let worth = -pi.pi_second_order * 2_625.499_639_479_9;
+        assert!(fabs(worth - 24.812) < 0.5, "π channel {} kJ/mol", worth);
+        assert!(pi.total < sigma.total, "the π channel raised the energy");
     }
 
     #[test]
