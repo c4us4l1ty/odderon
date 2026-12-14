@@ -891,7 +891,12 @@ mod tests {
         );
 
         let v = spheroid.attraction(pi_x, pi_x, 0);
-        assert!(fabs(v / s + 0.5 * zeta) < 1e-9, "V/S = {} vs {}", v / s, -0.5 * zeta);
+        assert!(
+            fabs(v / s + 0.5 * zeta) < 1e-9,
+            "V/S = {} vs {}",
+            v / s,
+            -0.5 * zeta
+        );
 
         // x and y are the same integral, and y's attraction to *its* nucleus is the same as x's
         assert!(fabs(s - spheroid.overlap(pi_y, pi_y)) < 1e-14, "x/y overlap differ");
@@ -917,7 +922,11 @@ mod tests {
         assert_eq!(spheroid.overlap(pi_xa, pi_ya), 0.0, "π_x–π_y overlap");
         assert_eq!(spheroid.kinetic(s_a, pi_xa), 0.0, "σ–π_x kinetic");
         assert_eq!(spheroid.attraction(s_a, pi_xa, 0), 0.0, "σ–π_x attraction");
-        assert_eq!(spheroid.attraction(pi_xa, pi_ya, 1), 0.0, "π_x–π_y attraction");
+        assert_eq!(
+            spheroid.attraction(pi_xa, pi_ya, 1),
+            0.0,
+            "π_x–π_y attraction"
+        );
 
         // The one-electron π Hamiltonian in {π_xA, π_xB}: the σ_g orbital is below both, and the two combinations
         // are the π_g (bonding, lower) and π_u (antibonding, higher) orbitals.
@@ -931,7 +940,12 @@ mod tests {
             + spheroid.attraction(pi_xa, pi_xb, 0)
             + spheroid.attraction(pi_xa, pi_xb, 1);
         let s_ab = spheroid.overlap(pi_xa, pi_xb);
-        assert!(fabs(h_aa - h_bb) < 1e-12, "the two centres differ: {} vs {}", h_aa, h_bb);
+        assert!(
+            fabs(h_aa - h_bb) < 1e-12,
+            "the two centres differ: {} vs {}",
+            h_aa,
+            h_bb
+        );
         assert!(
             s_ab > 0.0 && h_ab < 0.0,
             "the π overlap and hopping must be bonding: {} {}",
