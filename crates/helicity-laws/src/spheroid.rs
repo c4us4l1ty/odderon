@@ -500,66 +500,112 @@ pub fn neumann(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, lmax: usize) ->
     2.0 * total / r
 }
 
-/// `P_l^1(λ)` for `λ > 1`: the continuation the addition theorem uses on the λ axis, with no Condon–Shortley phase.
+/// `P_l^m(λ)` for `λ > 1`: the continuation the addition theorem uses on the λ axis, with no Condon–Shortley phase.
 ///
-/// `(1 − λ²) P_l′ = l (P_{l−1} − λ P_l)`, so `P_l^1 = +√(λ²−1) P_l′ = −l(P_{l−1} − λ P_l)/√(λ²−1)`, which comes
-/// straight from the plain `P_l` table and needs nothing new tabulated. Note the minus: it is what makes this
-/// routine's sign differ from the μ-axis one below, and that difference is the phase convention, not a slip. The two axes carry *different* phase conventions, and that is not a choice: the μ axis needs the
-/// Condon–Shortley sign because it is the `cos θ` of the usual spherical harmonic, and the λ axis does not because
-/// it is the analytic continuation past `λ = 1`. Which combination is right is settled by the Fourier gate below,
-/// not by argument.
-pub fn legendre_p_lambda_1(x: f64, lmax: usize, out: &mut [f64]) {
-    let mut p = [0.0; L_MAX + 1];
-    legendre_p(x, lmax, &mut p);
+/// `P_l^m = (λ²−1)^{m/2} d^m P_l/dλ^m`, seeded at `l = m` with `(2m−1)!!(λ²−1)^{m/2}` and carried up in `l` by the
+/// three-term recurrence. The μ-axis routine below cannot be reused: its `√(1−μ²)` is imaginary here, and the
+/// continuation drops the `(−1)^m` that the `|x| ≤ 1` definition carries. The two axes therefore run with
+/// *different* phase conventions, and that is not a choice — the μ axis needs the Condon–Shortley sign because it
+/// is the `cos θ` of the usual spherical harmonic, the λ axis does not because it is the analytic continuation
+/// past `λ = 1`. Which combination the addition theorem wants is settled by the Fourier gate below, not by
+/// argument. At `m = 1` this reduces to `−l(P_{l−1} − λ P_l)/√(λ²−1)`, which is what B3.8 shipped.
+pub fn legendre_p_lambda_m(x: f64, lmax: usize, m: usize, out: &mut [f64]) {
+    for slot in out.iter_mut().take(lmax + 1) {
+        *slot = 0.0;
+    }
+    if m > lmax {
+        return;
+    }
     let rad = sqrt(x * x - 1.0);
-    out[0] = 0.0;
-    for l in 1..=lmax {
-        out[l] = -(l as f64) * (p[l - 1] - x * p[l]) / rad;
+    let mut pmm = 1.0;
+    for k in 1..=m {
+        pmm *= (2 * k - 1) as f64 * rad;
+    }
+    out[m] = pmm;
+    if lmax > m {
+        out[m + 1] = x * (2 * m + 1) as f64 * pmm;
+        for l in (m + 2)..=lmax {
+            out[l] = (((2 * l - 1) as f64) * x * out[l - 1] - ((l + m - 1) as f64) * out[l - 2])
+                / ((l - m) as f64);
+        }
     }
 }
 
-/// `P_l^1(μ)` for `|μ| ≤ 1`, with the Condon–Shortley phase: `P_l^1 = −√(1 − μ²) P_l′ = +l(P_{l−1} − μ P_l)/√(1−μ²)`.
-/// The opposite overall sign to the λ routine above is the point of the two conventions agreeing about nothing.
-pub fn legendre_p_mu_1(x: f64, lmax: usize, out: &mut [f64]) {
-    let mut p = [0.0; L_MAX + 1];
-    legendre_p(x, lmax, &mut p);
+/// `P_l^m(μ)` for `|μ| ≤ 1`, with the Condon–Shortley phase: `(−1)^m (1−μ²)^{m/2} d^m P_l/dμ^m`.
+///
+/// The sign is the entire difference from the λ routine above, and the Fourier gate is what found it: using this
+/// axis's convention on both flips every `m = 1` row by exactly `−1`.
+pub fn legendre_p_mu_m(x: f64, lmax: usize, m: usize, out: &mut [f64]) {
+    for slot in out.iter_mut().take(lmax + 1) {
+        *slot = 0.0;
+    }
+    if m > lmax {
+        return;
+    }
     let rad = sqrt(1.0 - x * x);
-    out[0] = 0.0;
-    for l in 1..=lmax {
-        out[l] = l as f64 * (p[l - 1] - x * p[l]) / rad;
+    let mut pmm = 1.0;
+    for k in 1..=m {
+        pmm *= -(2 * k - 1) as f64 * rad;
+    }
+    out[m] = pmm;
+    if lmax > m {
+        out[m + 1] = x * (2 * m + 1) as f64 * pmm;
+        for l in (m + 2)..=lmax {
+            out[l] = (((2 * l - 1) as f64) * x * out[l - 1] - ((l + m - 1) as f64) * out[l - 2])
+                / ((l - m) as f64);
+        }
     }
 }
 
-/// `Q_l^1(x)` for `x > 1`, from the same derivative identity applied to `Q_l`.
+/// `Q_l^m(x)` for `x > 1`, any `m`, from the derived `m`-upward identity.
 ///
-/// This was first written the other way round — carrying `Q_l`, `Q_l′` and `Q_l″` down Miller's recurrence
-/// together. That fails for a reason worth recording: the derivative components are *driven* by the value
-/// component, and starting them at zero leaves a contamination that decays only like the subdominant solution, so
-/// the table looks plausible and is wrong by an l-dependent factor. The derivative identity costs nothing and is
-/// exact.
-pub fn legendre_q_1(x: f64, lmax: usize, out: &mut [f64]) {
-    let mut q = [0.0; L_MAX + 1];
-    legendre_q(x, lmax, &mut q);
+/// `Q_l^1` had a one-line identity behind it — differentiate the `l`-recurrence once. Carrying `Q_l′` and `Q_l″`
+/// down Miller's recurrence instead was tried first and fails for a reason worth keeping (see B3.8): the
+/// derivative components are *driven* by the value component, so starting them at zero leaves a contamination
+/// that decays only like the subdominant solution.
+///
+/// For `m ≥ 2` there is still a one-line identity, and it is derived rather than recalled. From
+///
+/// ```text
+/// (x² − 1) dQ_l^m/dx = l x Q_l^m − (l + m) Q_{l−1}^m           (the derivative identity, valid for any m)
+/// Q_l^{m+1} = [m x Q_l^m − (x² − 1) dQ_l^m/dx] / √(x² − 1)     (differentiate Q_l^m = (−1)^m (x²−1)^{m/2} d^m Q_l)
+/// ```
+///
+/// comes `Q_l^{m+1} = [(l + m) Q_{l−1}^m − (l − m) x Q_l^m] / √(x² − 1)`. At `m = 0` that is exactly the `Q_l^1`
+/// line B3.8 shipped, which checks the derivation by construction; the check on `m = 2` is the Fourier gate.
+/// Two wrong identities were tried before this one — iterating the `m = 1` form in `m`, and the `μ`-upward
+/// recurrence — and both miss `m = 2` by 70 %, so guessing here is not a viable method.
+///
+/// It is done column by column because `Q_l^{m+1}` needs `Q_{l−1}^m` and `Q_l^m` only, so the whole table costs
+/// one pass per `m` and no scratch beyond one column.
+pub fn legendre_q_m(x: f64, lmax: usize, m: usize, out: &mut [f64]) {
+    let mut prev = [0.0; L_MAX + 1];
+    legendre_q(x, lmax, &mut prev);
     let rad = sqrt(x * x - 1.0);
-    out[0] = 0.0;
-    for l in 1..=lmax {
-        out[l] = l as f64 * (q[l - 1] - x * q[l]) / rad;
+    for k in 0..m {
+        let mut cur = [0.0; L_MAX + 1];
+        for l in (k + 1)..=lmax {
+            cur[l] = (((l + k) as f64) * prev[l - 1] - ((l - k) as f64) * x * prev[l]) / rad;
+        }
+        prev = cur;
     }
+    out[..=lmax].copy_from_slice(&prev[..=lmax]);
 }
 
-/// The `m`-th Fourier component of `1/r₁₂`, `m = 0` or `m = 1`.
+/// The `m`-th Fourier component of `1/r₁₂`, for any `m`.
 ///
 /// ```text
 /// K_m = (2/R) Σ_l c_m (2l + 1) [(l − m)!/(l + m)!]² P_l^m(λ_<) Q_l^m(λ_>) P_l^m(μ₁) P_l^m(μ₂),
 /// ```
 ///
-/// with `c₀ = 1` and `c₁ = 2`. The `(−1)^m` that the complex form of the addition theorem carries is *not* there
-/// once the two axes use the phase conventions above — the Fourier gate is the thing that says so.
+/// with `c₀ = 1` and `c_m = 2` for `m ≥ 1`. The `(−1)^m` that the complex form of the addition theorem carries is
+/// *not* there once the two axes use the phase conventions above — the Fourier gate is the thing that says so.
 ///
-/// Only `m ≤ 1` is implemented, because `m = 2` needs `Q_l^2` and nothing in the basis yet produces one. That is
-/// where a π–π density would start: `cos²φ = ½ + ½cos 2φ`.
+/// `m = 2` is what a π–π density needs, because `cos²φ = ½ + ½cos 2φ`: that is the line that made `m ≤ 1`
+/// insufficient, and it is now no longer a limit. The degree is clamped to `L_MAX` and the terms go like
+/// `(λ_</λ_>)^l`, so a pair with `λ_</λ_>` near one is truncation-limited; the gate's geometries are chosen
+/// where that truncation is at the last bits rather than where it is the answer.
 pub fn neumann_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, lmax: usize) -> f64 {
-    assert!(m <= 1, "only m = 0 and m = 1 are implemented");
     let (less, more, first_mu, second_mu) = if lam1 <= lam2 {
         (lam1, lam2, mu1, mu2)
     } else {
@@ -570,24 +616,20 @@ pub fn neumann_m(lam1: f64, mu1: f64, lam2: f64, mu2: f64, r: f64, m: usize, lma
     let mut q_more = [0.0; L_MAX + 1];
     let mut p_first = [0.0; L_MAX + 1];
     let mut p_second = [0.0; L_MAX + 1];
-    if m == 0 {
-        legendre_p(less, degree, &mut p_less);
-        legendre_q(more, degree, &mut q_more);
-        legendre_p(first_mu, degree, &mut p_first);
-        legendre_p(second_mu, degree, &mut p_second);
-    } else {
-        legendre_p_lambda_1(less, degree, &mut p_less);
-        legendre_q_1(more, degree, &mut q_more);
-        legendre_p_mu_1(first_mu, degree, &mut p_first);
-        legendre_p_mu_1(second_mu, degree, &mut p_second);
-    }
+    legendre_p_lambda_m(less, degree, m, &mut p_less);
+    legendre_q_m(more, degree, m, &mut q_more);
+    legendre_p_mu_m(first_mu, degree, m, &mut p_first);
+    legendre_p_mu_m(second_mu, degree, m, &mut p_second);
     let mut total = 0.0;
     for l in m..=degree {
-        let mut coeff = (2 * l + 1) as f64;
-        if m == 1 {
-            // [(l − 1)!/(l + 1)!] = 1/(l(l + 1)), and the m ≠ 0 components carry an extra factor of two
-            let ratio = 1.0 / (l * (l + 1)) as f64;
-            coeff *= 2.0 * ratio * ratio;
+        // [(l − m)!/(l + m)!] = Π 1/j over j = l − m + 1 … l + m, which needs no factorial table
+        let mut ratio = 1.0;
+        for j in (l + 1 - m)..=(l + m) {
+            ratio /= j as f64;
+        }
+        let mut coeff = (2 * l + 1) as f64 * ratio * ratio;
+        if m > 0 {
+            coeff *= 2.0;
         }
         total += coeff * p_less[l] * q_more[l] * p_first[l] * p_second[l];
     }
@@ -715,8 +757,10 @@ mod tests {
             (1.10, 0.70, 3.0, 0.10),
             (1.08, 0.20, 2.6, -0.30),
         ];
+        // The oracle is a midpoint rule, and its own error at m = 3 is 5e−13 — two orders inside the gate, so
+        // the gate is measuring the kernel rather than the quadrature it is compared against.
         for &(lam1, mu1, lam2, mu2) in &cases {
-            for m in [0usize, 1] {
+            for m in [0usize, 1, 2, 3] {
                 let series = neumann_m(lam1, mu1, lam2, mu2, r, m, 40);
                 let exact = angle_average_m(lam1, mu1, lam2, mu2, r, m, 512);
                 assert!(

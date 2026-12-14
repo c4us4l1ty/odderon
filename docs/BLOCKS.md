@@ -627,10 +627,51 @@ starting them at zero leaves a contamination that decays only like the subdomina
 plausible and wrong by an `l`-dependent factor, which is exactly what the Fourier gate caught. The derivative
 identity is exact and free; the recurrence is neither.
 
-What this rung does **not** yet do is the integral. The kernel is the hard part and it is now verified; the
-`m ≠ 0` two-electron integral, the π basis functions and the π virtual's contribution to MP2 — which is where the
-remaining 71 kJ/mol starts — are the next step. `m = 2` is also not implemented, and it is what `(π_x π_x|π_x π_x)`
-needs: `Q_l^2` is the one table with no one-line identity behind it.
+What this rung did **not** do is `m = 2`. It closed with the claim that `Q_l^2` is the one table with no one-line
+identity behind it. **That claim was wrong**, and B3.9 is the correction.
+
+**B3.9 — general `m`, and the identity that was there all along.** `m = 2` is not a curiosity: `cos²φ = ½ + ½cos 2φ`, so a π–π density — which is what the remaining 71 kJ/mol of
+H₂'s binding energy needs — couples through exactly the `m = 0`, `2` components. B3.8's `assert!(m <= 1)` said
+that was out of reach.
+
+It was not. The identity is derived, not recalled, in two lines. The derivative identity
+
+```text
+(x² − 1) dQ_l^m/dx = l x Q_l^m − (l + m) Q_{l−1}^m
+```
+
+holds for every `m`, and differentiating `Q_l^m = (−1)^m (x²−1)^{m/2} d^m Q_l` gives
+
+```text
+Q_l^{m+1} = [(l + m) Q_{l−1}^m − (l − m) x Q_l^m] / √(x² − 1).
+```
+
+At `m = 0` this *is* the `Q_l^1` line B3.8 shipped, which checks the derivation by construction; the check on
+`m = 2` is the same Fourier gate, extended. Two guesses were tried first and both fail by 70 % on `m = 2` — the
+`m = 1` form iterated in `m`, and the `μ`-upward recurrence of DLMF's shape (which fails on `P_l^m` too, where
+ground truth exists, so the "recurrence" being misremembered was visible without the oracle). Guessing on
+associated Legendre identities is not a method; deriving them is cheap.
+
+The gate now runs `m ∈ {0, 1, 2, 3}` on the same three geometries:
+
+| `m` | worst relative gap over the three geometries, at `L_MAX = 24` | truncation, `l = 24 → 96` |
+|---|---|---|
+| 0 | 2.5e−15 | — |
+| 1 | 1.1e−14 | — |
+| 2 | 2.5e−13 | 2.5e−13 |
+| 3 | 6.2e−12 | 1.2e−12 |
+
+The `m = 3` row is limited by the oracle, not the kernel: its midpoint quadrature at 512 samples carries 5e−13,
+and raising the quadrature to 12 800 Gauss points makes the *oracle* the moving target rather than the series.
+The kernel's own truncation error at `L_MAX = 24`, measured against `lmax = 96`, is ≤5e−13 for `m ≤ 3` on these
+geometries — so the gate at 1e−7 is two orders looser than either error, and deliberately so: its subject is the
+algebra, and a gate tight enough to fail on floating-point summation order would fail on nothing real.
+
+What B3.9 changes for B3.10: `neumann_m` takes any `m` up to the degree clamp, `legendre_p_lambda_m`,
+`legendre_p_mu_m` and `legendre_q_m` are general, and the three `_1`-suffixed routines are gone rather than kept
+beside their generalisations — a second implementation of the same function is a second thing to be wrong. What it
+does not change: there is still no π basis function, no `(πx πx|πx πx)`, and no number about MP2 that B3.7 did
+not already produce.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
