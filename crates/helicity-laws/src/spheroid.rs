@@ -971,9 +971,15 @@ mod tests {
             h_ab
         );
 
-        // symmetric (gerade) combination energy in the normalised form (H_aa + H_ab)/(1 + S_ab)
-        let sym = (h_aa + h_ab) / (1.0 + s_ab);
-        let asym = (h_aa - h_ab) / (1.0 - s_ab);
+        // The two combinations, divided through by `S_aa` first. The overlaps here are of *unnormalised* Slater
+        // functions, so `S_ab` is 1.016 — greater than one — while the normalised overlap is 0.772. Using the
+        // unnormalised `S_ab` in `(H_aa ∓ H_ab)/(1 ∓ S_ab)` gives a McDonald's-sign denominator and a π_u of
+        // −3.7 Ha; that arithmetic error is the one this test first made.
+        let s_aa = spheroid.overlap(pi_xa, pi_xa);
+        let s_norm = s_ab / s_aa;
+        let sym = (h_aa + h_ab) / (s_aa * (1.0 + s_norm));
+        let asym = (h_aa - h_ab) / (s_aa * (1.0 - s_norm));
+        assert!(s_norm < 1.0, "the π overlap must be a proper overlap: {}", s_norm);
         assert!(sym < asym, "π_g {} is not below π_u {}", sym, asym);
         // and the π_g must sit above the σ_g: a π orbital has no density on the axis to bind with
         let s_s = spheroid.overlap(s_a, s_a);
