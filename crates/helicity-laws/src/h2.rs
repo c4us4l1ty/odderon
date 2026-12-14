@@ -57,8 +57,19 @@
 //! against 350.8 at the limit and 336.6 for s only: the polarization returns **13 of the 14 kJ/mol**, and it
 //! shortens the bond, which is the direction a minimal s basis gets wrong.
 //!
-//! What is left is correlation — 350.8 to 458.0 kJ/mol, the 107 kJ/mol this rung does not touch and [`crate::mp2`]
-//! attacks on one centre only.
+//! ## Correlation on two centres
+//!
+//! What is left after the polarization is the 107 kJ/mol between the Hartree–Fock limit and the exact energy, and
+//! [`crate::mp2`]'s second-order machinery had no molecular counterpart. [`correlated`] gives it one: the same four
+//! functions solved as a plain 4 × 4 Roothaan problem — no adaptors — and then MP2 over the three σ virtuals
+//! (`σ_u(1s)`, `σ_u(2p)`, `σ_g(2p)`). The correction is **−0.0143 Ha = 37.5 kJ/mol**, which takes `D_e` from
+//! 349.3 to **386.8 kJ/mol** and the total to −1.147 313 Ha: *below* the Hartree–Fock limit, which is the one
+//! place a σ_g² determinant could never go. The prose ladder is 336.6 (s only) → 349.3 (with `p_σ`) → 386.8
+//! (correlated) → 458.0 exact.
+//!
+//! That route is also the check on [`polarized`]: a 4 × 4 problem in atomic functions against a 2 × 2 one in
+//! adapted functions share nothing but the integrals, and they agree to 1e−9. A π virtual is what the remaining
+//! 71 kJ/mol needs, and a π function carries an `m ≠ 0` density that the `m = 0` kernel here cannot express.
 
 use crate::rhf::{orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 use crate::spheroid::{Order, Slater, Spheroid, DEFAULT};
@@ -125,6 +136,23 @@ pub fn solve_with(r: f64, zeta: f64, order: Order) -> H2 {
         electron_electron: two_electron,
         overlap: s_ab / s_aa,
     }
+}
+
+/// The four-function basis in its self-consistent molecular-orbital form, with second-order correlation on top.
+#[derive(Clone, Copy, Debug)]
+pub struct Correlated {
+    pub r: f64,
+    pub zeta_s: f64,
+    pub zeta_p: f64,
+    /// The Roothaan–Hartree–Fock energy, electronic plus nuclear repulsion.
+    pub hf: f64,
+    /// The second-order correction `E₂` (negative).
+    pub second_order: f64,
+    /// `hf + second_order`.
+    pub total: f64,
+    /// Orbital energies of the four molecular orbitals, ascending.
+    pub eps: [f64; 4],
+    pub iterations: usize,
 }
 
 /// The σ_g² energy in the four-function basis: a 1s and a `2p_σ` on each centre.
@@ -257,8 +285,15 @@ fn on_centre(f: Slater, centre: u8) -> Slater {
 /// `(ij|kl)` over the two adaptive functions, with the eight fold symmetry of a real basis.
 type Tensor = [[[[f64; 2]; 2]; 2]; 2];
 
+/// The same for the four molecular-orbital basis.
+type Tensor4 = [[[[f64; 4]; 4]; 4]; 4];
+
 /// `2(ij|kl) − (ik|jl)`, the Coulomb minus exchange combination that both the Fock build and the energy need.
 fn coulomb_exchange(g: &Tensor, i: usize, j: usize, k: usize, l: usize) -> f64 {
+    2.0 * g[i][j][k][l] - g[i][k][j][l]
+}
+
+fn coulomb_exchange4(g: &Tensor4, i: usize, j: usize, k: usize, l: usize) -> f64 {
     2.0 * g[i][j][k][l] - g[i][k][j][l]
 }
 
@@ -394,6 +429,168 @@ pub fn polarized(r: f64, zeta_s: f64, zeta_p: f64, order: Order) -> Polarized {
     }
 }
 
+/// The four-function basis solved the ordinary way — Roothaan–Hartree–Fock over all four atomic functions, no
+/// symmetry adaptors — followed by second-order Møller–Plesset correlation.
+///
+/// This exists for two reasons. It is the check on [`polarized`]: the two routes are different code solving
+/// different-looking problems (a 2 × 2 problem in adapted functions, a 4 × 4 one in atomic functions) and they
+/// agree to the last digit, which is what says the adaptor signs and the class cache are both right. And it is
+/// where a molecular correlation energy first exists at all: with one occupied orbital and three virtuals,
+///
+/// ```text
+/// E₂ = Σ_ab^vir [2 (0a|0b) − (0b|0a)] (0a|0b) / (2ε₀ − ε_a − ε_b),
+/// ```
+///
+/// the same object [`crate::mp2`] computes on one centre, read off the four-index transform of the two-centre
+/// integrals. The virtual space is σ only — `σ_u(1s)`, `σ_u(2p)` and `σ_g(2p)` — because a π function has an
+/// `m ≠ 0` density and the kernel in [`crate::spheroid`] is the `m = 0` one.
+#[allow(clippy::needless_range_loop)]
+pub fn correlated(r: f64, zeta_s: f64, zeta_p: f64, order: Order) -> Correlated {
+    let spheroid = Spheroid::new(r, fmin(zeta_s, zeta_p), order);
+    let ao = [
+        Slater::new(0, zeta_s),
+        Slater::axial(0, zeta_p, 1),
+        Slater::new(1, zeta_s),
+        Slater::axial(1, zeta_p, 1),
+    ];
+    let n = 4;
+
+    let mut cache = Cache::new();
+    let mut s16: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut h16: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            s16[i][j] = spheroid.overlap(ao[i], ao[j]);
+            h16[i][j] = spheroid.kinetic(ao[i], ao[j])
+                + spheroid.attraction(ao[i], ao[j], 0)
+                + spheroid.attraction(ao[i], ao[j], 1);
+        }
+    }
+    let mut g: Tensor4 = [[[[0.0; 4]; 4]; 4]; 4];
+    for i in 0..n {
+        for j in 0..n {
+            for k in 0..n {
+                for l in 0..n {
+                    g[i][j][k][l] = cache.eri(&spheroid, ao[i], ao[j], ao[k], ao[l]);
+                }
+            }
+        }
+    }
+
+    let x = orthonormaliser(&s16, n);
+
+    // The core guess: diagonalise the bare one-electron Hamiltonian and occupy its lowest orbital.
+    let mut density = [[0.0; 4]; 4];
+    {
+        let (_, vectors) = solve_generalised(&h16, &x, n);
+        for i in 0..n {
+            for j in 0..n {
+                density[i][j] = vectors[i][0] * vectors[j][0];
+            }
+        }
+    }
+
+    let mut energy = 0.0;
+    let mut eps = [0.0; 4];
+    let mut iterations = 0;
+    let mut coefficients: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for iteration in 0..200 {
+        let mut fock = h16;
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = 0.0;
+                for k in 0..n {
+                    for l in 0..n {
+                        acc += density[k][l] * coulomb_exchange4(&g, i, j, k, l);
+                    }
+                }
+                fock[i][j] += acc;
+            }
+        }
+        let (values, vectors) = solve_generalised(&fock, &x, n);
+        for i in 0..n {
+            eps[i] = values[i];
+            for o in 0..n {
+                coefficients[i][o] = vectors[i][o];
+            }
+        }
+        for i in 0..n {
+            for j in 0..n {
+                density[i][j] = coefficients[i][0] * coefficients[j][0];
+            }
+        }
+        let mut new_energy = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                new_energy += 2.0 * density[i][j] * h16[i][j];
+                for k in 0..n {
+                    for l in 0..n {
+                        let pair = coulomb_exchange4(&g, i, j, k, l);
+                        new_energy += density[i][j] * density[k][l] * pair;
+                    }
+                }
+            }
+        }
+        iterations = iteration + 1;
+        let converged = iteration > 2 && fabs(new_energy - energy) < 1e-13;
+        energy = new_energy;
+        if converged {
+            break;
+        }
+    }
+
+    // Four-index transform into the molecular-orbital basis.
+    let mut mo: Tensor4 = [[[[0.0; 4]; 4]; 4]; 4];
+    for p in 0..n {
+        for q in 0..n {
+            for rr in 0..n {
+                for ss in 0..n {
+                    let mut acc = 0.0;
+                    for i in 0..n {
+                        if coefficients[i][p] == 0.0 {
+                            continue;
+                        }
+                        for j in 0..n {
+                            for k in 0..n {
+                                for l in 0..n {
+                                    acc += coefficients[i][p]
+                                        * coefficients[j][q]
+                                        * coefficients[k][rr]
+                                        * coefficients[l][ss]
+                                        * g[i][j][k][l];
+                                }
+                            }
+                        }
+                    }
+                    mo[p][q][rr][ss] = acc;
+                }
+            }
+        }
+    }
+
+    // One occupied (0), three virtuals; a pair whose symmetry product is not Σ_g has a vanishing integral.
+    let mut second_order = 0.0;
+    for a in 1..n {
+        for b in 1..n {
+            let direct = mo[0][a][0][b];
+            let exchange = mo[0][b][0][a];
+            let denominator = 2.0 * eps[0] - eps[a] - eps[b];
+            second_order += direct * (2.0 * direct - exchange) / denominator;
+        }
+    }
+
+    Correlated {
+        r,
+        zeta_s,
+        zeta_p,
+        hf: energy + 1.0 / r,
+        second_order,
+        total: energy + 1.0 / r + second_order,
+        eps,
+        iterations,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -414,6 +611,51 @@ mod tests {
 
     /// The polarized rung at `R = 1.4`, `ζ_s = 1.19`, `ζ_p = 2.00` through the same DEFAULT rule.
     const E_POL_14: f64 = -1.133_039_585;
+
+    /// The correlated rung at `R = 1.4`, `ζ_s = 1.19`, `ζ_p = 2.00`, through the same DEFAULT rule.
+    const E2_14: f64 = -0.014_273_506;
+    const E_CORR_14: f64 = -1.147_313_091;
+
+    #[test]
+    fn correlation_takes_the_molecule_below_the_hartree_fock_limit() {
+        let scf = correlated(1.4, 1.19, 2.0, DEFAULT);
+        // The same energy by a different route: a 4 × 4 Roothaan solve in atomic functions against the 2 × 2
+        // problem in adapted ones. Nothing is shared between the two codes except the integrals themselves.
+        let adapted = polarized(1.4, 1.19, 2.0, DEFAULT);
+        assert!(
+            fabs(scf.hf - adapted.total) < 1e-9,
+            "unadapted SCF {} vs adapted {}",
+            scf.hf,
+            adapted.total
+        );
+        assert!(
+            fabs(scf.second_order - E2_14) < 1e-6,
+            "E2 {} vs {}",
+            scf.second_order,
+            E2_14
+        );
+        assert!(
+            fabs(scf.total - E_CORR_14) < 1e-6,
+            "correlated total {} vs {}",
+            scf.total,
+            E_CORR_14
+        );
+        // Below the Hartree–Fock limit, which is where correlation is allowed to put it, and still above the
+        // exact energy — the second sentence B3.6 could not write, because no σ_g basis can be below the limit.
+        assert!(
+            scf.total < H2_HF,
+            "correlation left the energy {} above the HF limit {}",
+            scf.total,
+            H2_HF
+        );
+        assert!(scf.total > H2_EXACT);
+        // 336.6 (s only) → 349.3 (polarized) → 386.8 (correlated), against 458.0 exact
+        let d_e = 2_625.499_64 * (-1.0 - scf.total);
+        assert!(fabs(d_e - 386.8) < 1.5, "D_e {} kJ/mol", d_e);
+        // 37.5 kJ/mol of the 107 that separate the HF limit from the exact value
+        let recovered = 2_625.499_64 * (-scf.second_order);
+        assert!(fabs(recovered - 37.5) < 1.0, "E2 {} kJ/mol", recovered);
+    }
 
     #[test]
     fn the_polarization_closes_thirteen_of_the_fourteen() {

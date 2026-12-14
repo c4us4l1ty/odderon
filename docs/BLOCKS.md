@@ -538,6 +538,51 @@ Not here: `σ_u` functions (the same axial function in its odd combination, whic
 rung does not have), π symmetry, more than one exponent per shell, correlation on two centres, and any geometry
 beyond the 1D scan.
 
+**B3.7 — correlation on two centres, and the third of it a σ space reaches.** B3.5 and B3.6 both ended by
+naming the same 107 kJ/mol — the Hartree–Fock limit to the exact energy — and both ended with the same admission:
+B3.4's second-order machinery is one-centre and has no molecular counterpart. This rung supplies it, and the
+arithmetic closes into a ladder rather than a list:
+
+| rung | `D_e` at `r_e` | what it adds |
+|---|---|---|
+| B3.5, two 1s | 336.6 kJ/mol | nothing — the minimal basis |
+| B3.6, plus `2p_σ` | 349.3 → 349.6 | the basis: density *between* the protons |
+| **B3.7, plus MP2** | **386.8** | correlation: `σ_u(1s)`, `σ_u(2p)`, `σ_g(2p)` virtuals |
+| exact (non-relativistic) | 458.0 | π correlation and the rest of the basis |
+
+The correlated solve is deliberately *not* the adapted one: it is a plain 4 × 4 Roothaan problem over
+`{1s, 2p_σ} ⊗ {A, B}` with no symmetry adaptors at all, and then the standard closed-shell sum over the three σ
+virtuals,
+
+```text
+E₂ = Σ_ab^vir [2 (0a|0b) − (0b|0a)] (0a|0b) / (2ε₀ − ε_a − ε_b),
+```
+
+with the four-index transform of the two-centre integrals in place of `mp2.rs`'s pair table. It gives
+**E₂ = −0.0143 Ha = 37.5 kJ/mol**, so `D_e` moves 349.3 → 386.8 and the total energy to −1.147 313 Ha.
+
+| quantity | value | check |
+|---|---|---|
+| `E_HF`, 4 × 4 unadapted | −1.133 039 585 Ha | **= the 2 × 2 adapted answer to 1e−9** |
+| `E₂` | −0.014 273 506 Ha | 37.5 kJ/mol |
+| `E_HF + E₂` | −1.147 313 091 Ha | below the HF limit, above the exact one |
+| `D_e` | 386.8 kJ/mol | of 458.0 |
+
+The first row is the strongest internal check in the module and it is free: two codes, two different-looking
+problems — a 2 × 2 generalised eigenproblem in the adapted functions against a 4 × 4 one in atomic functions —
+sharing nothing but the integrals, agreeing to nine digits. It is what makes the adaptor signs and the integral
+cache trustworthy rather than merely unrebutted.
+
+The third row is the sentence B3.6 could not write. There the gate was *above* the Hartree–Fock limit, because no
+space built from σ_g functions can be below it; with correlation the energy goes below, which is where the exact
+answer sits and what the missing physics is supposed to do. (MP2 is not variational, so "below the limit" is a
+measurement here, not a theorem — it is gated as one.)
+
+What the remaining 71 kJ/mol needs is named rather than mysterious: a π virtual, and a π function carries an
+`m ≠ 0` density that the `m = 0` Neumann kernel this whole file rests on cannot express. Nothing in B3.7's
+machinery is wrong for that; the kernel itself has to grow a second index. Also absent: more than one exponent per
+shell, coupled cluster, and any geometry beyond the 1D scan.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
