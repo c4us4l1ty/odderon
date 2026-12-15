@@ -432,7 +432,7 @@ Recorded so they are not mistaken for oversights.
 | ~~Bigger route: is the world one octree of catalogues, or one kernel with several?~~ **Closed by D8** | — | Resolved in `SCALE.md` §3: one kernel, tiles are a cache of truth, and the `no_std` + `forbid(unsafe)` seam forbids a compiled-in backend. |
 | Mobile fidelity | A zero-UI first-person sim on a 2017 mid-range phone is the riskiest requirement in the set. | The bible's pre-mortem already sets the pivot: mobile becomes design-and-review only. Say so publicly if it happens. |
 | Where the player's *first* moment of awe is | The doctrine says "never announce it" and "ration by act", which is deliberately under-specified. | Playtesting. It cannot be designed on paper. |
-| `GAME-DESIGN-BIBLE.md` §17 (Block 1 is the room, Blocks 2–27 follow) vs `PHYSICS.md` §9 (M0–M6, the room returns at M5) | Two orderings, recorded rather than silently reconciled: the room was deleted (D13), and M5 is where a room comes back. | The session that plans play decides which order the player meets; until then §9 orders the code and §17 describes the game. |
+| `GAME-DESIGN-BIBLE.md` §17 (Block 1 is the room, Blocks 2–27 follow) vs `PHYSICS.md` §9 (M0–M6, the room returns at M5) | Narrower than it looks: `BLOCKS.md` Part B0 now maps B0–B9 onto M0–M6 and shows the two agree except on the player's first hour. That one question is genuinely open. | The session that plans play decides which order the player meets; until then §9 orders the project, B0–B9 orders the code inside it, and §17 describes the game. |
 
 ---
 
