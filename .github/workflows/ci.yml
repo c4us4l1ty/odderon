@@ -21,12 +21,39 @@ jobs:
   # successful run, because the first run is compile-unverified by construction).
   # -------------------------------------------------------------------------------------------
 
-  test-native:
-    name: test (native)
+  # -------------------------------------------------------------------------------------------
+  # The test suite, sharded.
+  #
+  # It used to be one job that compiled the whole workspace and then ran the closure battery serially.
+  # Measured on 2026-12-15 (job 152422836522): 6 m 32 s inside `cargo test`, then 3 m 00 s of battery — a
+  # ten-minute gate around every push, and nothing about the physics required it: apart from `dmath` and
+  # `units`, the crates are independent. Three shards plus a parallel battery job make the gate as slow as
+  # the slowest shard rather than the sum.
+  #
+  # `test (native)` is still the check a branch is judged by, and it is still one check: it is now a job
+  # that aggregates the shards and is green only when every one of them is. Renaming it would have quietly
+  # dropped whatever requires it, which is exactly the kind of silent change this file is written against.
+  # -------------------------------------------------------------------------------------------
+
+  shard:
+    name: test (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: dmath
+            packages: -p helicity-dmath -p helicity-units -p helicity-state
+          - shard: laws
+            packages: -p helicity-laws
+          - shard: astro
+            packages: -p helicity-astro
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Two jobs belong to exactly one shard: the workflow-parse check (it is a property of the file, not of
+      # a crate) and the determinism hash (one value, one comparison, one artifact). Both ride on `dmath`.
+      - if: matrix.shard == 'dmath'
+        uses: actions/setup-node@v4
         with:
           node-version: "20"
       # A workflow that does not parse fails SILENTLY: no job, no log, no annotation, and no checks on
@@ -36,8 +63,10 @@ jobs:
       #
       # It runs on a checkout of the branch under test, so the file being validated is the one that
       # would run rather than the one on main.
-      - run: npm install --no-audit --no-fund
-      - name: workflows parse
+      - if: matrix.shard == 'dmath'
+        run: npm install --no-audit --no-fund
+      - if: matrix.shard == 'dmath'
+        name: workflows parse
         run: node tools/check-workflows.mjs
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -45,13 +74,16 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.shard }}
       - name: cargo test (hard gate)
         # Two deliberate oddities, both about where diagnostics can be read rather than about how
         # strict the gate is:
         #
-        # * `--exclude helicity-dmath-wasm` — that crate is a `no_std` cdylib with a wasm-only panic
-        #   handler, so building it for the host cannot work by construction. Its correctness is
-        #   covered by the determinism step, which loads it *as wasm*.
+        # * There is no `--workspace`: the shard names its packages, and `helicity-dmath-wasm` is never
+        #   named because it is a `no_std` cdylib with a wasm-only panic handler, so building it for the
+        #   host cannot work by construction. Its correctness is covered by the determinism step, which
+        #   loads it *as wasm*.
         # * `|| true` followed by an explicit check — a failing step reports one line and keeps its log
         #   in blob storage, which some clients cannot reach; a completing step publishes its output.
         #   So the step completes, prints a summary, and then fails for real.
@@ -60,7 +92,7 @@ jobs:
         # a warning must not mask that answer. The lint jobs enforce style.
         run: |
           set -o pipefail
-          cargo test --workspace --exclude helicity-dmath-wasm --all-targets 2>&1 \
+          cargo test ${{ matrix.packages }} --all-targets 2>&1 \
             | tee /tmp/test.log || true
           # Everything below must reach the *annotation*, not just the job log, because the job log
           # is not always readable. Two files, one purpose each: SUMMARY is printed for humans, and
@@ -94,6 +126,7 @@ jobs:
           grep -E "^test result" /tmp/test.log
 
       - name: determinism hash (always readable)
+        if: matrix.shard == 'dmath'
         # The bootstrap value must be readable from CI with no log access at all, because the only
         # channel that reliably works here is a check-run annotation. So: run the hash example on its
         # own, and echo the result as an annotation whether or not golden.txt exists. This step must
@@ -104,6 +137,7 @@ jobs:
           echo "computed determinism hash: ${HASH:-UNAVAILABLE}"
           echo "::notice title=determinism hash::${HASH:-UNAVAILABLE}"
       - name: determinism gate (golden.txt)
+        if: matrix.shard == 'dmath'
         # Separate from the test run so that its failure says the useful thing as an annotation:
         # which hash was expected, which was computed. A bare "test failed" is unactionable when the
         # log is out of reach.
@@ -124,17 +158,52 @@ jobs:
           echo "${GOT:-unknown}" > native-hash.txt
           exit 1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: matrix.shard == 'dmath'
         with:
           name: native-hash
           path: native-hash.txt
           if-no-files-found: ignore
 
+  battery:
+    name: battery (B0 metrology)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.83.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: battery
       # The battery: block B0's published measurements, recomputed from constants and compared. This is the
-      # first gate in the project that compares the world's physics to the real world's numbers, and it runs
-      # in the same job as the golden hash because both answer "is the arithmetic what we think it is?".
+      # first gate in the project that compares the world's physics to the real world's numbers. It is the
+      # most expensive single computation in CI (53 rows, the electronic-structure ladder among them), so it
+      # is the one thing worth running beside the tests rather than after them — the shard that owns
+      # `helicity-closure` compiles it and runs its tests in the same job, so nothing is compiled twice.
+      - name: closure tests
+        run: cargo test -p helicity-closure --all-targets
       - name: battery report (B0 metrology)
         run: cargo run -q -p helicity-closure --example battery-report
+
+  test-native:
+    name: test (native)
+    needs: [shard, battery]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every shard passed
+        # The aggregation exists so that the check a branch is judged by keeps its name and its meaning:
+        # green here means every shard was green, and red names which one was not.
+        run: |
+          FAILED=0
+          for RESULT in "${{ needs.shard.result }}" "${{ needs.battery.result }}"; do
+            echo "shard: $RESULT"
+            if [ "$RESULT" != "success" ]; then FAILED=1; fi
+          done
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error title=test (native)::a shard failed; see test (dmath), test (laws), test (astro), battery (B0 metrology)"
+            exit 1
+          fi
 
   build-wasm:
     name: build (wasm32)
