@@ -73,6 +73,11 @@ pub use exp::exp;
 pub use hyper::{cosh, sinh};
 pub use inverse::{acos, asin, clamp_unit};
 pub use ln::ln;
+#[cfg(all(
+    debug_assertions,
+    not(target_arch = "wasm32"),
+    target_has_atomic = "64"
+))]
 pub use ops::{ops_reset, ops_since_reset};
 pub use pow::{ipow, pow};
 pub use probes::{golden_hash, probe_count, PROBES};
