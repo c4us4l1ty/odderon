@@ -83,6 +83,6 @@ mod tdb;
 
 pub use civil::{Civil, Scale, TimeError};
 pub use leap::{
-    LEAP_SECONDS, LeapSecond, TAI_UTC_COVERED_THROUGH, TAI_UTC_PINNED_START, TAI_UTC_PINNED_THROUGH,
+    LeapSecond, LEAP_SECONDS, TAI_UTC_COVERED_THROUGH, TAI_UTC_PINNED_START, TAI_UTC_PINNED_THROUGH,
 };
 pub use tdb::{convert_constant_offset, tdb_minus_tt, tdb_to_utc, utc_to_tdb};

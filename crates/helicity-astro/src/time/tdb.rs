@@ -9,7 +9,7 @@ use super::civil::{civil_from_days, days_from_civil, SECONDS_PER_DAY};
 use super::leap::{
     beyond_table, leap_seconds_on, tai_minus_utc_at, tai_start_of_day, TAI_UTC_COVERED_THROUGH_DAY,
 };
-use super::{Civil, Scale, TAI_UTC_COVERED_THROUGH, TimeError};
+use super::{Civil, Scale, TimeError, TAI_UTC_COVERED_THROUGH};
 use helicity_dmath::sin;
 
 /// Seconds from 1970-01-01T00:00:00 to J2000 in **TT**.

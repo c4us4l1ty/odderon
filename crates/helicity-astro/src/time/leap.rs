@@ -6,8 +6,8 @@
 //! row. Every lookup here takes a day number, never a time of day, because an offset change happens at
 //! midnight and a day is therefore entirely before or entirely after it.
 
-use super::TimeError;
 use super::civil::{days_from_civil, Civil, SECONDS_PER_DAY};
+use super::TimeError;
 
 // ---------------------------------------------------------------------------------------------
 // The leap-second table
