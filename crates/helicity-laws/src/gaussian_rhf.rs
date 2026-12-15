@@ -413,11 +413,10 @@ mod tests {
     /// coupling `s` to `p` vanishes by parity, so the `F_sp` block stays exactly zero and the two calculations
     /// agree to rounding — measured 1.1e−14, the last bits of two sums and not a physical residue.
     ///
-    /// The basis is deliberately small. The identity does not depend on its size, and the angular two-electron
-    /// integrals are the expensive ones in an unoptimised test build: sixteen functions with nine `p` on one centre
-    /// cost 18 496 quadruples of the dearest kind — the largest single cost this file could add to CI, for a gate
-    /// that seven functions state just as well. Beryllium with four `s` functions is nowhere near converged, and that is the
-    /// point: the gate is an identity, not an accuracy claim.
+    /// The basis is deliberately small. The identity does not depend on its size, and angular two-electron
+    /// integrals are the dearest kind this file works in: sixteen functions with nine `p` on one centre is 18 496
+    /// quadruples of them, for a statement seven functions make just as sharply. Beryllium with four `s` functions
+    /// is nowhere near converged, and that is the point: the gate is an identity, not an accuracy claim.
     #[test]
     fn parity_keeps_p_functions_out_of_an_s_only_atom() {
         let plain = even_tempered(4, 0.05, 2.3, [0.0, 0.0, 0.0]);
