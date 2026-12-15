@@ -529,17 +529,6 @@ impl State {
 ///
 /// The callers under `(−π, π]` (every `atan2` result) take the same branch they always did: with `|x| < TAU`
 /// the quotient truncates to `0` or `−1`, so the remainder is `x` or `x + TAU`.
-
-/// Wrap an angle into `[0, 2π)`.
-///
-/// The input can be large: `Ẇ·t` over a year at Earth is about 2.3e6 radians, so a single conditional is not
-/// enough and this reduces against `TAU` first. `f64::rem_euclid` would express it in one call and is *not*
-/// available: it lives in `std`, not `core`, because it is built on the float remainder operation. This
-/// function exists for the same reason the rest of the arithmetic does — to specify the behaviour rather than
-/// inherit it. NaN propagates, which is what we want.
-///
-/// The callers under `(−π, π]` (every `atan2` result) take the same branch they always did: with `|x| < TAU`
-/// the quotient truncates to `0` or `−1`, so the remainder is `x` or `x + TAU`.
 #[inline]
 pub(crate) fn wrap_two_pi(x: f64) -> f64 {
     if !x.is_finite() {
