@@ -35,6 +35,7 @@
 //! and `ART-DIRECTION.md` owns them. It describes **where things are and how big**, which is the part a
 //! picture cannot check by looking at itself.
 
+use crate::hash;
 use helicity_dmath::{cosh, fabs, is_finite};
 
 // =============================================================================================
@@ -287,7 +288,7 @@ pub fn roof_pitch_slope() -> f64 {
 /// The design hash: every pinned constant above folded together, so a street built under different
 /// dimensions is detectable from a replay (`VISION.md` §5.2's rule for authored constants).
 pub fn street_design_hash() -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h: u64 = hash::OFFSET;
     for v in [
         WIRE_CLEARANCE_M,
         WIRE_ATTACH_M,
@@ -306,9 +307,8 @@ pub fn street_design_hash() -> u64 {
         // The constants are decimal metres and degrees, so a fixed-point scale of 1e6 folds them exactly;
         // `no_std` has no `round`, and truncation of a scaled decimal is the same integer for every
         // constant here (all of them are given to at most six places).
-        h ^= (v * 1_000_000.0) as i64 as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        hash::mix(&mut h, (v * 1_000_000.0) as i64 as u64);
     }
-    h ^= HOUSES_ALONG as u64;
-    h.wrapping_mul(0x0000_0100_0000_01b3)
+    hash::mix(&mut h, HOUSES_ALONG as u64);
+    hash::fold(h)
 }

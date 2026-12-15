@@ -36,6 +36,7 @@
 //! point at or below it dominates no area. This is the "floor-published" property: the metric is
 //! bounded below by the reference and cannot be inflated by points that do not clear it.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 /// The maximum number of contract points the kernel accepts. Pinned and folded into
@@ -221,11 +222,7 @@ pub fn pareto_summary(points: &[ParetoPoint], n: usize, rx: f64, ry: f64) -> Par
 /// The design hash of the Pareto constants: the point cap. Mixed so a front computed under a
 /// different cap is detectable. FNV-1a, the project's standard.
 pub fn pareto_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    mix(&mut hash, PARETO_MAX_POINTS as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, PARETO_MAX_POINTS as u64);
     hash
 }

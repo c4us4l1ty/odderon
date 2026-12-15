@@ -35,6 +35,7 @@
 
 use helicity_dmath::is_finite;
 
+use crate::hash;
 use crate::rocket::RocketVerdict;
 
 /// The reputation threshold for tier 1 (junior): 2 or more correct briefings.
@@ -133,14 +134,9 @@ pub fn protege_notice_level(tier: u32) -> u32 {
 /// Folds in the three tier thresholds, so a replay bundle or an Akashi entry can detect a stale
 /// arc model. A pure function: the same kernel produces the same hash on every platform, every run.
 pub fn protege_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: u32| {
-        let bits = (v as f64).to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(TIER1_REPUTATION);
-    mix(TIER2_REPUTATION);
-    mix(TIER3_REPUTATION);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, TIER1_REPUTATION as f64);
+    hash::mix_f64(&mut hash, TIER2_REPUTATION as f64);
+    hash::mix_f64(&mut hash, TIER3_REPUTATION as f64);
     hash
 }

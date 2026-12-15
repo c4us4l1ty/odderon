@@ -45,6 +45,7 @@
 //! the modulation, and the channel thresholds are pinned and folded into [`city_design_hash`], so
 //! a contract generated under different catalog ranges or channel rules is detectable.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 // =============================================================================================
@@ -228,29 +229,8 @@ impl Contract {
 }
 
 // =============================================================================================
-// The deterministic hash
+// The deterministic draw
 // =============================================================================================
-
-/// Mix a `u64` into the FNV-1a hash, the project's standard.
-fn mix(hash: &mut u64, v: u64) {
-    *hash ^= v;
-    *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-}
-
-/// Draw a deterministic `f64` in `[0, 1)` from a hash state, advancing the state.
-///
-/// A counter-based hash: each draw mixes a distinct counter into the running hash, so consecutive
-/// draws from the same seed produce a deterministic, well-distributed sequence — no `Math.random`,
-/// no clock, no hidden state. "Infinite without being random nonsense" is this function applied
-/// to the seed.
-fn draw_unit(state: &mut u64) -> f64 {
-    let mut h = *state;
-    mix(&mut h, 0x9e37_79b9_7f4a_7c15); // a distinct mixing constant per draw
-    *state = h;
-    // Map the top 53 bits of the hash to [0, 1). 53 bits is the exact integer precision of an
-    // f64's mantissa, so the mapping is uniform over the representable values in [0, 1).
-    (h >> 11) as f64 / (1u64 << 53) as f64
-}
 
 /// Map a value drawn from `[0, 1)` into `[lo, hi]`.
 fn map_range(u: f64, lo: f64, hi: f64) -> f64 {
@@ -313,15 +293,15 @@ pub fn contract_generate(seed: u64, path_code: u32) -> Contract {
 
     // Seed the hash with the seed and the path code, so the same (seed, path) pair always produces
     // the same contract, and different paths produce different contracts for the same seed.
-    let mut state = 0xcbf2_9ce4_8422_2325;
-    mix(&mut state, seed);
-    mix(&mut state, path_code as u64);
+    let mut state = hash::OFFSET;
+    hash::mix(&mut state, seed);
+    hash::mix(&mut state, path_code as u64);
 
     // Draw the four parameters from [0, 1) and map each into its range around the reference point.
-    let dv_u = draw_unit(&mut state);
-    let mass_u = draw_unit(&mut state);
-    let risk_u = draw_unit(&mut state);
-    let window_u = draw_unit(&mut state);
+    let dv_u = hash::draw_unit(&mut state);
+    let mass_u = hash::draw_unit(&mut state);
+    let risk_u = hash::draw_unit(&mut state);
+    let window_u = hash::draw_unit(&mut state);
 
     // The base ranges, centred on the price model's reference point.
     let dv_lo = DV_CENTRE_KM_S - DV_HALF_WIDTH_KM_S;
@@ -443,7 +423,7 @@ fn derive_channel(price_mcu: f64, risk: f64, state: &mut u64) -> ContractChannel
         return ContractChannel::Phone;
     }
     // Three routine channels, picked deterministically from the next draw.
-    let u = draw_unit(state);
+    let u = hash::draw_unit(state);
     if u < 0.34 {
         ContractChannel::Paper
     } else if u < 0.67 {
@@ -458,26 +438,26 @@ fn derive_channel(price_mcu: f64, risk: f64, state: &mut u64) -> ContractChannel
 /// so a contract generated under different catalog ranges, modulation, or channel rules is
 /// detectable. FNV-1a, the project's standard.
 pub fn city_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    mix(&mut hash, DV_CENTRE_KM_S.to_bits());
-    mix(&mut hash, MASS_CENTRE_KG.to_bits());
-    mix(&mut hash, WINDOW_CENTRE_DAYS.to_bits());
-    mix(&mut hash, DV_HALF_WIDTH_KM_S.to_bits());
-    mix(&mut hash, MASS_HALF_WIDTH_KG.to_bits());
-    mix(&mut hash, WINDOW_HALF_WIDTH_DAYS.to_bits());
-    mix(&mut hash, RISK_CENTRE.to_bits());
-    mix(&mut hash, RISK_HALF_WIDTH.to_bits());
-    mix(&mut hash, SHED_DV_MULT.to_bits());
-    mix(&mut hash, SHED_MASS_MULT.to_bits());
-    mix(&mut hash, SHED_RISK_MULT.to_bits());
-    mix(&mut hash, FREELANCER_DV_MULT.to_bits());
-    mix(&mut hash, FREELANCER_RISK_MULT.to_bits());
-    mix(&mut hash, FREELANCER_WINDOW_MULT.to_bits());
-    mix(&mut hash, PIRATE_DV_MULT.to_bits());
-    mix(&mut hash, PIRATE_MASS_MULT.to_bits());
-    mix(&mut hash, PIRATE_RISK_MULT.to_bits());
-    mix(&mut hash, PHONE_PRICE_THRESHOLD_MCU.to_bits());
-    mix(&mut hash, PHONE_RISK_THRESHOLD.to_bits());
-    mix(&mut hash, CITY_MAX_CONTRACTS as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, DV_CENTRE_KM_S.to_bits());
+    hash::mix(&mut hash, MASS_CENTRE_KG.to_bits());
+    hash::mix(&mut hash, WINDOW_CENTRE_DAYS.to_bits());
+    hash::mix(&mut hash, DV_HALF_WIDTH_KM_S.to_bits());
+    hash::mix(&mut hash, MASS_HALF_WIDTH_KG.to_bits());
+    hash::mix(&mut hash, WINDOW_HALF_WIDTH_DAYS.to_bits());
+    hash::mix(&mut hash, RISK_CENTRE.to_bits());
+    hash::mix(&mut hash, RISK_HALF_WIDTH.to_bits());
+    hash::mix(&mut hash, SHED_DV_MULT.to_bits());
+    hash::mix(&mut hash, SHED_MASS_MULT.to_bits());
+    hash::mix(&mut hash, SHED_RISK_MULT.to_bits());
+    hash::mix(&mut hash, FREELANCER_DV_MULT.to_bits());
+    hash::mix(&mut hash, FREELANCER_RISK_MULT.to_bits());
+    hash::mix(&mut hash, FREELANCER_WINDOW_MULT.to_bits());
+    hash::mix(&mut hash, PIRATE_DV_MULT.to_bits());
+    hash::mix(&mut hash, PIRATE_MASS_MULT.to_bits());
+    hash::mix(&mut hash, PIRATE_RISK_MULT.to_bits());
+    hash::mix(&mut hash, PHONE_PRICE_THRESHOLD_MCU.to_bits());
+    hash::mix(&mut hash, PHONE_RISK_THRESHOLD.to_bits());
+    hash::mix(&mut hash, CITY_MAX_CONTRACTS as u64);
     hash
 }

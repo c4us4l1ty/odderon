@@ -69,6 +69,7 @@
 //! poisoned entry is not a peak — a verified replay has only valid entries, and an invalid one means
 //! the input log is not a replay the peak can be computed from.
 
+use crate::hash;
 use helicity_dmath::{fabs, is_finite};
 
 /// The peak score above which the golden hour fires. Pinned, and folded into
@@ -318,16 +319,11 @@ pub fn epistemic_peak(samples: &[EpistemicSample]) -> EpistemicPeak {
 /// changing any of them changes the hash, which is the point: the peak is a documented model, and
 /// the hash is how a verifier knows which model produced a session's ending.
 pub fn epistemic_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(PEAK_THRESHOLD);
-    mix(PEAK_PROVISIONAL_N as f64);
-    mix(NOVELTY_DECAY);
-    mix(CONVERGENCE_SIGMA_MULT);
-    mix(GOLDEN_HOUR_FULL);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, PEAK_THRESHOLD);
+    hash::mix_f64(&mut hash, PEAK_PROVISIONAL_N as f64);
+    hash::mix_f64(&mut hash, NOVELTY_DECAY);
+    hash::mix_f64(&mut hash, CONVERGENCE_SIGMA_MULT);
+    hash::mix_f64(&mut hash, GOLDEN_HOUR_FULL);
     hash
 }

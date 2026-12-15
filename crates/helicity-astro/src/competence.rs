@@ -52,6 +52,7 @@
 //! verified replay has only valid entries, and an invalid one means the input log is not a replay the
 //! mirror can be computed from.
 
+use crate::hash;
 use helicity_dmath::{fabs, is_finite};
 
 /// The minimum N before the mirror is *measured* rather than *provisional*. The bible's debrief
@@ -191,12 +192,7 @@ pub fn competence_mirror(predictions: &[PointPrediction]) -> CompetenceMirror {
 /// it changes the hash, which is the point: the mirror is a documented model, and the hash is how a
 /// verifier knows which model produced a debrief.
 pub fn competence_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(MIRROR_PROVISIONAL_N as f64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, MIRROR_PROVISIONAL_N as f64);
     hash
 }

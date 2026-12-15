@@ -31,6 +31,7 @@
 //! "two or three missions, or one large one." The bound is pinned and folded into
 //! [`session_design_hash`], so an arc computed under different rules is detectable.
 
+use crate::hash;
 // =============================================================================================
 // The pinned constants
 // =============================================================================================
@@ -163,15 +164,11 @@ pub fn session_arc(missions: u32, met: u32, peak_fired: bool) -> SessionArc {
 /// phase codes. Mixed so an arc computed under different rules is detectable. FNV-1a, the
 /// project's standard.
 pub fn session_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    mix(&mut hash, ARC_COMPLETE_MISSIONS as u64);
-    mix(&mut hash, SessionPhase::First.code() as u64);
-    mix(&mut hash, SessionPhase::Struggle.code() as u64);
-    mix(&mut hash, SessionPhase::Works.code() as u64);
-    mix(&mut hash, SessionPhase::Return.code() as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, ARC_COMPLETE_MISSIONS as u64);
+    hash::mix(&mut hash, SessionPhase::First.code() as u64);
+    hash::mix(&mut hash, SessionPhase::Struggle.code() as u64);
+    hash::mix(&mut hash, SessionPhase::Works.code() as u64);
+    hash::mix(&mut hash, SessionPhase::Return.code() as u64);
     hash
 }

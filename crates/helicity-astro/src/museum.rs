@@ -34,6 +34,7 @@
 //! positions in gallery metres, scales, rotations — and the page turns those numbers into
 //! geometry. The kernel stays `forbid(unsafe_code)` and pure, the same as every other module.
 
+use crate::hash;
 use helicity_dmath::TAU;
 
 /// The golden ratio, `(1 + √5) / 2`.
@@ -222,7 +223,7 @@ pub fn museum_layout(entries: &[EntryDesc], out: &mut [Exhibit]) -> usize {
 pub fn museum_design_hash() -> u64 {
     // FNV-1a, the same hash the page's archive uses, so a verifier who recomputes the hash
     // from the same constants gets the same number.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h: u64 = hash::OFFSET;
     let constants: [f64; 6] = [
         GOLDEN_ANGLE,
         BASE_RADIUS_M,
@@ -239,15 +240,13 @@ pub fn museum_design_hash() -> u64 {
         let mut b: u64 = bits;
         let mut shift = 0;
         while shift < 64 {
-            h ^= b & 0xff;
-            h = h.wrapping_mul(0x0100_0000_01b3);
+            hash::mix(&mut h, b & 0xff);
             b >>= 8;
             shift += 8;
         }
     }
     // Fold the kind count so a new exhibit kind changes the hash.
-    h ^= 7u64;
-    h = h.wrapping_mul(0x0100_0000_01b3);
+    hash::mix(&mut h, 7);
     h
 }
 

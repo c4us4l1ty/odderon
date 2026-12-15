@@ -41,6 +41,7 @@
 //! checkpoint cap and the state-word cap are pinned and folded into [`proof_design_hash`], so a
 //! bundle built under a different kernel is detectable.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 // =============================================================================================
@@ -73,18 +74,6 @@ pub const PROOF_BUNDLE_DOMAIN: u64 = 0x7072_6f6f_665f_6275;
 /// non-finite value has no hash; the ABI reports this exact value so the page can tell a refusal
 /// from a real hash. Pinned and folded into [`proof_design_hash`].
 pub const PROOF_REFUSAL_HASH: u64 = 0xffff_ffff_ffff_fffe;
-
-/// The FNV-1a prime, the project's standard mixer.
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-/// The FNV-1a offset basis.
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-
-/// Mix one `u64` into the running FNV-1a hash: XOR then multiply. The project's standard fold.
-fn mix(hash: &mut u64, v: u64) {
-    *hash ^= v;
-    *hash = hash.wrapping_mul(FNV_PRIME);
-}
 
 // =============================================================================================
 // The types
@@ -167,13 +156,13 @@ pub fn replay_state_hash(state: &[f64], n: usize) -> Option<u64> {
     if n > PROOF_MAX_STATE_WORDS {
         return None;
     }
-    let mut hash: u64 = FNV_OFFSET;
-    mix(&mut hash, PROOF_STATE_DOMAIN);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, PROOF_STATE_DOMAIN);
     for w in state.iter().take(n) {
         if !is_finite(*w) {
             return None;
         }
-        mix(&mut hash, w.to_bits());
+        hash::mix(&mut hash, w.to_bits());
     }
     Some(hash)
 }
@@ -185,10 +174,10 @@ pub fn replay_state_hash(state: &[f64], n: usize) -> Option<u64> {
 /// but different ticks hash differently, and a checkpoint whose state hash was swapped hashes
 /// differently — which is what lets [`replay_bundle_hash`] detect a moved or edited line.
 pub fn replay_checkpoint_hash(t_us: u64, state_hash: u64) -> u64 {
-    let mut hash: u64 = FNV_OFFSET;
-    mix(&mut hash, PROOF_CHECKPOINT_DOMAIN);
-    mix(&mut hash, t_us);
-    mix(&mut hash, state_hash);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, PROOF_CHECKPOINT_DOMAIN);
+    hash::mix(&mut hash, t_us);
+    hash::mix(&mut hash, state_hash);
     hash
 }
 
@@ -217,16 +206,16 @@ pub fn replay_bundle_hash(
     if n > PROOF_MAX_CHECKPOINTS {
         return None;
     }
-    let mut hash: u64 = FNV_OFFSET;
-    mix(&mut hash, PROOF_BUNDLE_DOMAIN);
-    mix(&mut hash, epoch_hash);
-    mix(&mut hash, kernel_hash);
-    mix(&mut hash, design_hash);
-    mix(&mut hash, prediction_hash);
-    mix(&mut hash, seeds_hash);
-    mix(&mut hash, result_hash);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, PROOF_BUNDLE_DOMAIN);
+    hash::mix(&mut hash, epoch_hash);
+    hash::mix(&mut hash, kernel_hash);
+    hash::mix(&mut hash, design_hash);
+    hash::mix(&mut hash, prediction_hash);
+    hash::mix(&mut hash, seeds_hash);
+    hash::mix(&mut hash, result_hash);
     for cp in checkpoints.iter().take(n) {
-        mix(&mut hash, replay_checkpoint_hash(cp.t_us, cp.state_hash));
+        hash::mix(&mut hash, replay_checkpoint_hash(cp.t_us, cp.state_hash));
     }
     Some(hash)
 }
@@ -311,12 +300,12 @@ pub fn replay_verify(recorded: &[Checkpoint], recomputed: &[Checkpoint], n: usiz
 /// the three domain separators. Mixed so a bundle or verdict produced under a different cap or a
 /// different separator is detectable. FNV-1a, the project's standard.
 pub fn proof_design_hash() -> u64 {
-    let mut hash: u64 = FNV_OFFSET;
-    mix(&mut hash, PROOF_MAX_CHECKPOINTS as u64);
-    mix(&mut hash, PROOF_MAX_STATE_WORDS as u64);
-    mix(&mut hash, PROOF_STATE_DOMAIN);
-    mix(&mut hash, PROOF_CHECKPOINT_DOMAIN);
-    mix(&mut hash, PROOF_BUNDLE_DOMAIN);
-    mix(&mut hash, PROOF_REFUSAL_HASH);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, PROOF_MAX_CHECKPOINTS as u64);
+    hash::mix(&mut hash, PROOF_MAX_STATE_WORDS as u64);
+    hash::mix(&mut hash, PROOF_STATE_DOMAIN);
+    hash::mix(&mut hash, PROOF_CHECKPOINT_DOMAIN);
+    hash::mix(&mut hash, PROOF_BUNDLE_DOMAIN);
+    hash::mix(&mut hash, PROOF_REFUSAL_HASH);
     hash
 }

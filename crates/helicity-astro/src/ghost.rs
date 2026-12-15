@@ -49,6 +49,7 @@
 //! is `NaN`. The ghost module adds no second degeneracy rule: it delegates to the rocket module's, so
 //! a counterfactual is refused for exactly the same reasons a real launch is.
 
+use crate::hash;
 use crate::rocket::{rocket_flight, LaunchParams, RocketFlight};
 
 /// Which of the four launch inputs a Ghost Run changes.
@@ -190,14 +191,9 @@ pub fn ghost_params(real: &LaunchParams, change: &GhostChange) -> LaunchParams {
 /// so a replay bundle or an Akashi entry can detect a stale Ghost Run kernel. A pure function: the
 /// same kernel produces the same hash on every platform, every run.
 pub fn ghost_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(GhostInput::count() as f64);
-    mix(4.0); // the four deltas a GhostRun reports
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, GhostInput::count() as f64);
+    hash::mix_f64(&mut hash, 4.0); // the four deltas a GhostRun reports
     hash
 }
 

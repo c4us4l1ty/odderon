@@ -59,6 +59,7 @@
 //! return the same instant on every run, on every platform, which is what makes it a gate rather than a
 //! story.
 
+use crate::hash;
 use crate::is_positive_finite;
 use crate::provenance::{Prov, Quantity};
 use helicity_dmath::{exp, fabs, fmin, is_finite, ln};
@@ -815,23 +816,18 @@ pub fn attribution(
 /// a cryptographic commitment.
 pub fn design_hash() -> u64 {
     // FNV-1a, 64-bit. Each constant is folded in as its bit pattern.
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(LOX_NBP_K);
-    mix(ATMOSPHERE_KPA);
-    mix(LOX_GAS_CONSTANT);
-    mix(LOX_LATENT_HEAT.value);
-    mix(LOX_CP.value);
-    mix(LINE_INITIAL_TEMP_K.value);
-    mix(LINE_CHILL_FLOOR_K.value);
-    mix(CHILL_TAU_S.value);
-    mix(BLEED_FRACTION.value);
-    mix(CAVITATION_THRESHOLD.value);
-    mix(REFERENCE_FILL_RATE.value);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, LOX_NBP_K);
+    hash::mix_f64(&mut hash, ATMOSPHERE_KPA);
+    hash::mix_f64(&mut hash, LOX_GAS_CONSTANT);
+    hash::mix_f64(&mut hash, LOX_LATENT_HEAT.value);
+    hash::mix_f64(&mut hash, LOX_CP.value);
+    hash::mix_f64(&mut hash, LINE_INITIAL_TEMP_K.value);
+    hash::mix_f64(&mut hash, LINE_CHILL_FLOOR_K.value);
+    hash::mix_f64(&mut hash, CHILL_TAU_S.value);
+    hash::mix_f64(&mut hash, BLEED_FRACTION.value);
+    hash::mix_f64(&mut hash, CAVITATION_THRESHOLD.value);
+    hash::mix_f64(&mut hash, REFERENCE_FILL_RATE.value);
     hash
 }
 

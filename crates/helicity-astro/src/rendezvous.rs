@@ -31,6 +31,7 @@
 
 use helicity_dmath::{fabs, is_finite, sqrt, TAU};
 
+use crate::hash;
 use crate::integrate::integrate_zonal;
 use crate::j2::{EARTH_J2, EARTH_J3, EARTH_J4};
 use crate::mu;
@@ -237,14 +238,9 @@ pub fn rendezvous_window_s(r_from_km: f64, r_to_km: f64, theta: f64, mu_body: f6
 /// an Akashi entry can detect a stale rendezvous kernel. A pure function: the same kernel produces
 /// the same hash on every platform, every run.
 pub fn rendezvous_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(BI_ELLIPTIC_THRESHOLD);
-    mix(mu::EARTH);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, BI_ELLIPTIC_THRESHOLD);
+    hash::mix_f64(&mut hash, mu::EARTH);
     hash
 }
 

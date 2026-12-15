@@ -37,6 +37,7 @@
 //! ledger is bounded by them. No allocation, no hidden state, no clock — the same rules every kernel
 //! module follows.
 
+use crate::hash;
 use helicity_dmath::{fabs, fmax, fmin, is_finite, pow};
 
 // =============================================================================================
@@ -392,19 +393,14 @@ pub fn rack_fires(rule: &RackRule, reading: f64) -> bool {
 /// documented model, and the hash is how a verifier knows which model produced an anomaly or a
 /// rule.
 pub fn anomaly_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(DRAWER_CAP as f64);
-    mix(ELO_K);
-    mix(ELO_BASE);
-    mix(DIVERGENCE_THRESHOLD);
-    mix(ELO_SCALE);
-    mix(WINDOW_REF_DAYS);
-    mix(RISK_DEPTH_WEIGHT);
-    mix(Op::MAX as f64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, DRAWER_CAP as f64);
+    hash::mix_f64(&mut hash, ELO_K);
+    hash::mix_f64(&mut hash, ELO_BASE);
+    hash::mix_f64(&mut hash, DIVERGENCE_THRESHOLD);
+    hash::mix_f64(&mut hash, ELO_SCALE);
+    hash::mix_f64(&mut hash, WINDOW_REF_DAYS);
+    hash::mix_f64(&mut hash, RISK_DEPTH_WEIGHT);
+    hash::mix_f64(&mut hash, Op::MAX as f64);
     hash
 }

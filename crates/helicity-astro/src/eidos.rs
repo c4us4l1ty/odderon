@@ -26,6 +26,7 @@
 //! approximation that the page could compute itself, defeating the point. The kernel computes them
 //! analytically so the answer is the kernel's, recomputable from the verified replay, and exact.
 
+use crate::hash;
 use crate::mission::{
     contract_price, DV_REF_KM_S, MASS_REF_KG, PRICE_BASE_MCU, PRICE_DV_EXP, PRICE_MASS_EXP,
     PRICE_TIME_EXP, WINDOW_REF_DAYS,
@@ -131,18 +132,13 @@ pub fn eidos_sensitivity(
 /// economy the price is. A sensitivity computed under a different constant set has a different hash.
 /// FNV-1a, the project's standard.
 pub fn eidos_design_hash() -> u64 {
-    fn mix(hash: &mut u64, v: f64) {
-        let bits = v.to_bits();
-        *hash ^= bits;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    mix(&mut hash, PRICE_DV_EXP);
-    mix(&mut hash, PRICE_MASS_EXP);
-    mix(&mut hash, PRICE_TIME_EXP);
-    mix(&mut hash, DV_REF_KM_S);
-    mix(&mut hash, MASS_REF_KG);
-    mix(&mut hash, WINDOW_REF_DAYS);
-    mix(&mut hash, PRICE_BASE_MCU);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, PRICE_DV_EXP);
+    hash::mix_f64(&mut hash, PRICE_MASS_EXP);
+    hash::mix_f64(&mut hash, PRICE_TIME_EXP);
+    hash::mix_f64(&mut hash, DV_REF_KM_S);
+    hash::mix_f64(&mut hash, MASS_REF_KG);
+    hash::mix_f64(&mut hash, WINDOW_REF_DAYS);
+    hash::mix_f64(&mut hash, PRICE_BASE_MCU);
     hash
 }

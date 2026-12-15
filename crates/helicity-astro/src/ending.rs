@@ -55,6 +55,7 @@
 //! valid entries, and an invalid one means the input log is not a replay the ending can be computed
 //! from.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 /// The exit type for a session ending, per §9.2.
@@ -228,14 +229,9 @@ fn refusal(_n_loops: usize, _n_missions: usize) -> EndingState {
 /// pins the peak and [`crate::competence::competence_design_hash`] pins the mirror. A pure function:
 /// the same kernel produces the same hash on every platform, every run.
 pub fn ending_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
+    let mut hash: u64 = hash::OFFSET;
     // The significance formula: depth × stakes, both factors pinned at 1.0 (their maximum).
-    mix(1.0); // depth upper bound
-    mix(1.0); // stakes upper bound
+    hash::mix_f64(&mut hash, 1.0); // depth upper bound
+    hash::mix_f64(&mut hash, 1.0); // stakes upper bound
     hash
 }

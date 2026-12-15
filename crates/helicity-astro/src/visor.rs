@@ -41,6 +41,7 @@
 //! into [`visor_design_hash`], so a mode or a stuck verdict computed under different tiers is
 //! detectable.
 
+use crate::hash;
 // =============================================================================================
 // The pinned constants
 // =============================================================================================
@@ -271,17 +272,13 @@ pub fn help_state(outcomes: &[u8]) -> HelpState {
 /// and the outcome cap. Mixed so a mode or a stuck verdict computed under different tiers is
 /// detectable. FNV-1a, the project's standard.
 pub fn visor_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    mix(&mut hash, STUCK_STREAK as u64);
-    mix(&mut hash, COLLEAGUE_STREAK as u64);
-    mix(&mut hash, PROTEGE_STREAK as u64);
-    mix(&mut hash, DRAWER_STREAK as u64);
-    mix(&mut hash, HELP_MAX_OUTCOMES as u64);
-    mix(&mut hash, Visor::Down.code() as u64);
-    mix(&mut hash, Visor::Up.code() as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, STUCK_STREAK as u64);
+    hash::mix(&mut hash, COLLEAGUE_STREAK as u64);
+    hash::mix(&mut hash, PROTEGE_STREAK as u64);
+    hash::mix(&mut hash, DRAWER_STREAK as u64);
+    hash::mix(&mut hash, HELP_MAX_OUTCOMES as u64);
+    hash::mix(&mut hash, Visor::Down.code() as u64);
+    hash::mix(&mut hash, Visor::Up.code() as u64);
     hash
 }

@@ -38,6 +38,7 @@
 
 use helicity_dmath::{cos, pow, sqrt};
 
+use crate::hash;
 use crate::lighttime::SPEED_OF_LIGHT_KM_S;
 
 /// The inverse-square exponent: signal power falls as the distance squared.
@@ -237,13 +238,8 @@ pub fn signal_power_ratio(d_km: f64, d_ref_km: f64) -> Option<f64> {
 /// inverse-square exponent, so a replay bundle or an Akashi entry can detect a stale light-cone
 /// kernel. A pure function: the same kernel produces the same hash on every platform, every run.
 pub fn lightcone_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(SPEED_OF_LIGHT_KM_S);
-    mix(INVERSE_SQUARE_EXPONENT);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, SPEED_OF_LIGHT_KM_S);
+    hash::mix_f64(&mut hash, INVERSE_SQUARE_EXPONENT);
     hash
 }

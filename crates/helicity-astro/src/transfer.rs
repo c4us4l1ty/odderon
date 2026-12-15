@@ -39,6 +39,7 @@
 //!   Hohmann planner, which is the right first answer for a co-planar transfer.
 
 use crate::ecliptic::Ecliptic;
+use crate::hash;
 use helicity_dmath::{fabs, fmax, fmin, is_finite, sqrt, TAU};
 
 /// The ratio above which a bi-elliptic transfer is cheaper than a Hohmann transfer. Above this
@@ -334,14 +335,9 @@ pub fn hohmann_is_optimal(departure: &OrbitalElements, arrival: &OrbitalElements
 /// entry can detect a stale transfer kernel. A pure function: the same kernel produces the same hash
 /// on every platform, every run.
 pub fn transfer_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(BI_ELLIPTIC_THRESHOLD);
-    mix(COPLANAR_TOL_RAD);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, BI_ELLIPTIC_THRESHOLD);
+    hash::mix_f64(&mut hash, COPLANAR_TOL_RAD);
     hash
 }
 
