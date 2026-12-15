@@ -164,7 +164,7 @@ became unavoidable:
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
 | **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 53-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
-| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; **the astronomical propagator is not inside the books yet**; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-astro` closes a period to 1e−12 but does not move through the books |
+| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both astronomical propagators book an orbit through the books from outside the stepper; eight gravity rows in the printed report; **the stepper has no sink into the books**; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | not started | — |
@@ -222,8 +222,22 @@ is the seed of the ledger, not the ledger.
 propagator (`::dynamics` — symplectic leapfrog, a law that must declare its books, bit-exact replay), and eight
 gravity rows in `helicity-closure::gravity` (Mercury, limb deflection, Pound–Rebka, three GPS offsets, Cassini
 γ, LLR Ġ/G), and the expanding frame (`::expand` — redshift as division, the energy it removes booked to the
-open book under the cause "expansion", audit closes on energy + open). Outstanding: Gravity Probe B (needs the
-gyroscope equation and the Earth's quadrupole), and folding the eight rows into the report the example prints.
+open book under the cause "expansion", audit closes on energy + open).
+
+**The eight rows are in the printed report** — `examples/battery-report.rs` calls `gravity::write_report`
+alongside the battery's own table — so the earlier "outstanding: fold them in" is done, and the footer's
+count over `all_rows` includes them.
+
+**The astronomical propagators now book through the same five books** (`crates/helicity-astro/tests/
+conservation.rs`, merged 2026-12-15): one full period of the closed-form solution across four orbits, gated at
+`edge-cases.rs`' published absolute bound; three days of J2+J3+J4 in 24 pieces, gated at `zonal.rs`' 1e−9; and
+a failing case behind each — a GM one ppm heavy, and the two-body energy booked as though oblateness did no
+work. So the world's conservation claim no longer rests on the toy step alone.
+
+Outstanding, in order: **a sink from the stepper into the books** — `integrate_*` returns a final state and has
+no callback, so the books are checked at 24 points across three days rather than at every accepted step, and
+closing that is a change to the stepper's public surface rather than another test. Then Gravity Probe B, which
+needs the gyroscope equation of motion and the Earth's quadrupole (`gravity.rs` says so in its own header).
 
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.
