@@ -122,7 +122,7 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
    | rung | what it adds | the gate |
    |---|---|---|
    | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature — **2.7e−13** measured, the gate at **5e−13**, `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 1e−11 |
-   | B3.11b | the two-electron integral: Hermite expansion and Obara–Saika, so `(μν|λσ)` for any four centres | Schwarz bounds, permutation symmetries, and a 6-D Cartesian quadrature on small cases |
+   | ~~**B3.11b**~~ **Landed** — [`gaussian`]: the angular nuclear attraction and `(μν\|λσ)` for any four centres, both from one differentiated-Boys series | `(ss\|ss)` against its closed form **1e−13**; angular elements against an `s`-potential integrated on a Cartesian grid, bra side and ket side separately (the ket carries a sign), **1e−10**; eightfold permutation **4e−16**; the Schwarz bound over 1296 quadruples; and the pinned `(p_x\|1/r\|s) = −0.1090887817853`, the case the prototype got 79 % wrong |
    | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
    | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |
    | B3.11e | the basis sets themselves, as data with a licence and a provenance | 6-31G/H₂O against PySCF, and the class gate on the data |
@@ -159,7 +159,7 @@ question mark, and the route is B3.11a–e.
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
-| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~ **landed** (basis + one-electron integrals, no physics row yet) — **next is B3.11b, the two-electron integral** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; and the first rung is machinery, so it is gated by quadrature rather than by a measured number |
+| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~ and ~~**B3.11b**~~ **landed** (basis, one- and two-electron integrals — still no physics row) — **next is B3.11c, many-centre RHF, which carries the first row** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs are gated by quadrature, and the first measured number arrives when an RHF energy can be compared to a published HF limit |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
