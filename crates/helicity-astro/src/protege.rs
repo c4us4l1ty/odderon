@@ -33,9 +33,9 @@
 //! readings for the error entry (the verdict and apogee), so a third party can re-derive which
 //! depth the protégé should ask at.
 
-use crate::hash;
 use helicity_dmath::is_finite;
 
+use crate::hash;
 use crate::rocket::RocketVerdict;
 
 /// The reputation threshold for tier 1 (junior): 2 or more correct briefings.

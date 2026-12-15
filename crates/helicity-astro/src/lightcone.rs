@@ -36,9 +36,9 @@
 //! the reachability predicate), never a fabricated value. The same discipline [`crate::lighttime`]
 //! and [`crate::passes`] use.
 
-use crate::hash;
 use helicity_dmath::{cos, pow, sqrt};
 
+use crate::hash;
 use crate::lighttime::SPEED_OF_LIGHT_KM_S;
 
 /// The inverse-square exponent: signal power falls as the distance squared.

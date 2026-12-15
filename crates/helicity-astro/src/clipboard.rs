@@ -449,6 +449,6 @@ pub struct FireDebrief {
 /// detect a stale build.
 pub fn design_hash() -> u64 {
     let mut h: u64 = hash::OFFSET;
-    hash::hash::mix(&mut h, Checklist::CORRECT_CHILL_S.to_bits());
+    hash::mix(&mut h, Checklist::CORRECT_CHILL_S.to_bits());
     h
 }

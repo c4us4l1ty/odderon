@@ -38,8 +38,8 @@
 //!   in [`crate::lambert`] handles arbitrary two-position transfers; this module is the closed-form
 //!   Hohmann planner, which is the right first answer for a co-planar transfer.
 
-use crate::hash;
 use crate::ecliptic::Ecliptic;
+use crate::hash;
 use helicity_dmath::{fabs, fmax, fmin, is_finite, sqrt, TAU};
 
 /// The ratio above which a bi-elliptic transfer is cheaper than a Hohmann transfer. Above this

@@ -36,9 +36,9 @@
 //! is bounded by it. No allocation, no hidden state, no clock — the same rules every kernel module
 //! follows.
 
-use crate::hash;
 use helicity_dmath::{fmax, is_finite, sqrt};
 
+use crate::hash;
 use crate::mission::log_score;
 
 // =============================================================================================

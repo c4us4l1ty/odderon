@@ -29,9 +29,9 @@
 //!   cheaper, and this module does not compute it — the caller gets the Hohmann answer, which is
 //!   the standard first approximation and the one the bible's "first real rendezvous" calls for.
 
-use crate::hash;
 use helicity_dmath::{fabs, is_finite, sqrt, TAU};
 
+use crate::hash;
 use crate::integrate::integrate_zonal;
 use crate::j2::{EARTH_J2, EARTH_J3, EARTH_J4};
 use crate::mu;

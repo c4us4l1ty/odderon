@@ -34,9 +34,9 @@
 //! platform, every run. That determinism is the P3 replay claim and it is what makes the score
 //! recomputable from a verified replay (§4.3 rule 4).
 
-use crate::hash;
 use helicity_dmath::{fmax, is_finite, ln, pow};
 
+use crate::hash;
 use crate::rocket::{rocket_flight, LaunchParams, RocketVerdict};
 
 // =============================================================================================
