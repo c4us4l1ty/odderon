@@ -58,6 +58,32 @@ together, and the achievable error grows with Z.
 worse than declared*, band by band. Harper's rule applies: a number that cannot meet its band is reported at the
 band it does meet.
 
+B3's band, as declared and as measured. *Achieved* is the relative deviation of the computed quantity from the
+anchor named beside it; *gate* is the band the row in `helicity-closure` allows, which is the declaration F5 asks
+for — where a row is gated, the two numbers are the same promise stated twice. Neon is the one system with no exact
+anchor: no exact non-relativistic total for it has been located, so its rows are gated against the 83-term CI-Hy of
+Clary and Handy, which is a lower bound on the residue and not the residue.
+
+| method | anchor | systems | achieved | gate |
+|---|---|---|---|---|
+| one determinant, `h = 0.005` | HF limit | He, Li⁺, Be, Ne | 3.1×10⁻⁵ to 8.5×10⁻⁵ | 1×10⁻⁴ to 5×10⁻⁴ |
+| one determinant, `h = 0.005` | HF limit | H⁻ | 9.7×10⁻⁴ | 2×10⁻³ |
+| one determinant | exact total | He, Li⁺, Be | 6.1×10⁻³ to 1.45×10⁻² | not gated |
+| + second order | exact total | He | 9.9×10⁻³ | 1.5×10⁻² |
+| + second order | exact total | Li⁺, Be | 4.3×10⁻³, 5.5×10⁻³ | 1×10⁻² |
+| + second order | CI-Hy (a bound) | Ne | 1.0×10⁻³ | 2×10⁻³ |
+| + second order | exact total | H⁻ | 5.2×10⁻² | 8×10⁻² |
+
+The determinant rows against the exact total carry no gate on purpose: the block's contract is that a one
+determinant calculation reproduces the Hartree–Fock limit, and what it is short of the exact energy is reported as
+the correlation the next rung has to find rather than gated as an error. He's 1.45×10⁻² is three per cent inside
+the 1.5×10⁻² a naive band would have declared, which is exactly the sort of margin that should not have a pass or
+fail attached to it.
+
+The heavier bands are not declared because nothing here computes them: `l ≤ 3` is a longer Gaunt sum, and an
+element past neon needs a reference that is not a truncated CI. Declaring a band in that direction would be the
+failure F5 exists to prevent.
+
 ### F6. Pixel invertibility fails after tone mapping
 
 `PHYSICS.md` M3 requires a rendered pixel to invert to its quantity. After tone mapping, display gamma and an
@@ -314,11 +340,580 @@ factors are the same Gaunt sums one rung further (`A₃`, `A₄`) rather than a 
 needs the spin–orbit and core–valence treatment that a four-component or pseudopotential calculation supplies, and
 that is a separate decision, not a longer exponent list.
 
+**B3.4 — correlation, and the residue the determinant cannot name.** Everything above is one determinant, and one
+determinant sits above the exact non-relativistic energy by an amount it cannot say: 0.042 Ha on helium, 0.094 on
+beryllium, and 0.283 on neon before an 83-term CI stops finding more. That residue is *correlation* — the part of
+the Coulomb repulsion a single product of orbitals cannot express — and B3.4's job is to name it with a number
+instead of a shrug.
+
+`mp2.rs` is second-order Rayleigh–Schrödinger theory about the converged Roothaan determinant, and it adds no
+integral class at all. The amplitude is `(ia|jb)`, a four-index transform of the same pair-indexed table the Fock
+matrix comes from; the denominators are differences of the orbital energies the SCF already returns. The transform
+is two half-transforms over the pair table — `occ·vir × PAIRS²` then `(occ·vir)² × PAIRS`, about 1.3 million
+operations for neon, less than one SCF iteration — and it holds 70 kB where the table it reads holds 150.
+
+The index that matters is which slot of the pair is which. The Hamiltonian element between the reference
+determinant and a doubly excited one is `(ia|jb)` — occupied, virtual, occupied, virtual — and writing `(ij|ab)`
+instead is not a small error: on helium it inflates the answer by a factor of twenty-one, and it does so while
+still returning a plausible negative number. So the crate offers no way to reach the integrals except through
+`t[(i,a)][(j,b)]`, and the test that would catch a slip in it is the identity transform: with `C` the identity the
+block must reproduce the atomic table entry for entry.
+
+The five systems the crate carries, with the second-order correction beside the determinant:
+
+| system | basis | `E_HF` | `E₂` | `E_HF + E₂` against the exact total |
+|---|---|---|---|---|
+| He | 5 `s` | −2.861 546 090 | −0.013 434 | 0.99 % (determinant leaves 1.45 %) |
+| Li⁺ | 3 `s` | −7.235 801 932 | −0.013 067 | 0.43 % (0.61 %) |
+| Be | 6 `s` | −14.572 082 921 | −0.015 215 | 0.55 % (0.65 %) |
+| Ne | 15 `s`/`p` | −128.543 074 467 | −0.155 212 | 0.10 % of Clary–Handy's CI-Hy (0.22 %) |
+| H⁻ | 4 `s` | −0.487 456 709 | −0.012 900 | 5.2 % (7.6 %) |
+
+Two of those five say things the block has to keep. Beryllium recovers 16 per cent of its correlation against
+helium's 32, and the difference is not the method: beryllium's basis has no `2p`, and the pair that carries
+beryllium's correlation is `2s² → 2p²`. One `2p` set added to the same six functions takes `E₂` from −0.0152 to
+−0.0365, 16 to 38 per cent, with the Hartree–Fock energy unchanged to nine digits — a `p` function cannot enter an
+`s`-only occupied set, so the determinant does not move and only the correlation does. That is the measurement
+which stops the share being read as an accuracy. H⁻ is the other: its determinant is *above* a proton and a free
+electron at −0.4875, and its second-order total is below it at −0.5004. The anion one determinant cannot bind,
+correlation binds — and 5 per cent of it is still missing, which is what the rung after this one is for.
+
+The scale is fixed by an exact answer, not by the percentages. Three helium functions are small enough to
+diagonalise with no approximation at all — six spin-orbitals, fifteen determinants, the same Jacobi the SCF uses —
+and the in-basis answer is −2.8774 against `E_HF` = −2.8612. Second order recovers 78 per cent of that 0.0163 Ha
+and lands 0.0035 Ha *above* it, which is the direction a non-variational theory may err in but is not obliged to.
+That test is what separates "small because the basis is small" from "wrong", and it is why every share above is
+quoted with its basis attached.
+
+Neon's anchor is the one number here that is not an exact energy. No exact non-relativistic total for neon was
+located, so that row is measured against Clary and Handy's 83-term CI-Hy (−128.8298 Ha, 73.5 per cent of the
+correlation) and labelled a truncated calculation rather than the limit. A published number of a real calculation
+is a bound worth gating; a number imagined to be the limit is not.
+
+Not here: third order, coupled cluster, density fitting, integral-direct, and any molecule. The reference is a
+single determinant, so a stretched bond or a strongly-correlated anion will be worse than the atoms above, and the
+module reports the number rather than refusing to. The rung that fixes it is a different wavefunction ansatz, not a
+longer sum.
+
+**B3.5 — the second focus.** Every energy above, from B3.1's hydrogen to B3.4's neon, is a one-centre object:
+spherical Slater functions on one nucleus and a two-electron integral expanded as `Σ_k A_k R^k` about it. A
+molecule has two nuclei, and that ladder cannot reach the second one however many terms it takes. The coordinates
+that fit a diatomic are prolate spheroidal — `λ = (r_A + r_B)/R ≥ 1`, `μ = (r_A − r_B)/R ∈ [−1, 1]`, foci at the
+nuclei, volume element `(R/2)³(λ² − μ²) dλ dμ dφ`. A 1s function on either centre is pointwise trivial there.
+`1/r₁₂` is not.
+
+`spheroid.rs` is the engine, and three things in it are why it works rather than merely runs.
+
+The addition theorem runs over `l` *and* `m`, but only `m = 0` survives a two-electron integral: both densities are
+φ-independent and `∫∫ cos(m(φ₁ − φ₂)) dφ₁dφ₂ = 0` for every `m ≥ 1`. The kernel is therefore the φ-*average* of
+`1/r₁₂`, `(2/R) Σ_l (2l+1) P_l(λ_<) Q_l(λ_>) P_l(μ₁) P_l(μ₂)`. It is not the pointwise distance — at `Δφ = 0` every
+`m` contributes — and comparing the two at a point is a mistake this rung made and then had to find. Against a
+Cartesian φ-average the series agrees to 1e−9, and that is the test.
+
+`Q_l` needs a direction. Forward recurrence carries the growing `P_l` solution with it and is worthless by
+`l ≈ 20`; the closed form `P_l L/2 − W_{l−1}` subtracts two numbers of order `λ^l` to leave one of order
+`λ^(−l−1)`. `Q_l` is the *minimal* solution of the three-term recurrence for `λ > 1`, so the stable direction is
+downward: Miller's algorithm, normalised on `Q₀`. Against the integral representation
+`Q_l(x) = ∫₀^∞ (x + √(x²−1) cosh t)^(−l−1) dt` it is good to 1e−16 at every degree used here.
+
+The quadrature is where the digits are. `P_l(λ_<)Q_l(λ_>)` has a kink along the diagonal and a logarithm at the
+corner `λ = 1`; a square Gauss grid resolves those at O(n⁻²) and O(n⁻³), which is 1e−3 where the analytic answer is
+known. Integrating each triangle of the `(λ₁, λ₂)` square with its own rule — measuring the pair from the corner as
+`r = λ_> − 1`, `ρ = λ_> − λ_<`, then substituting `r = exp(t)` — makes the integrand analytic, and the same
+measurement then comes back better than n⁻¹⁶ per doubling. The box has to follow the decay rate too,
+`λ_max = 1 + 60/(ζ_min R)`: fixed at 14 it cost 8.7e−7 on the overlap, which is exactly the tail
+`e^(−1.4·14)·2λ²/a` it was dropping.
+
+Nothing here is trusted because it agrees with itself. The gates are closed forms that owe the engine nothing:
+
+| quantity | closed form | agreement |
+|---|---|---|
+| two-centre overlap | `(π/ζ³)e^(−ζR)(1 + ζR + (ζR)²/3)` | 1e−9 (the λ rule's limit) |
+| `T/S` and `V/S`, one centre | `ζ²/2` and `−ζ` | 1e−9 |
+| `(χχ|χχ)`, four indices on one nucleus | `π²·5/(8ζ⁵)` | 5e−3 at the survey order — both clouds at a focus is the hardest geometry |
+| `(aa|bb)`, two centres | `π²J(ζR)/ζ⁵`, `J` the textbook Coulomb integral | 1e−6 |
+| kernel at a pair of points | the φ-average of `1/r₁₂` | 1e−9 |
+
+`h2.rs` puts the smallest possible molecule on top: two 1s functions, one per proton. With equal exponents the σ_g
+orbital is fixed by symmetry, so no SCF iteration is needed — and the closed form that follows and a Ritz solve of
+the two-by-two problem agree to 4e−16 in the prototype, which is what pins the factor of four on the
+one-electron term.
+
+Measured, at the production order and `L_MAX = 24`:
+
+| quantity | this code | reference | gap |
+|---|---|---|---|
+| `E(R = 1.4, ζ = 1.2)` | −1.128 077 09 Ha | −1.128 077 14, order raised to 80 × 80 | 5e−8 |
+| scale optimum at `R = 1.4` | ζ = 1.19 | `∂E/∂ζ = 0` | — |
+| `−V/T` there | 1.9909 | 2, required at the scale optimum | 0.5 % |
+| bond length | 1.386 bohr = 73.4 pm | 74.14 pm (measured) | 1.0 %, 0.8 pm |
+| `D_e` | 0.1282 Ha = 336.6 kJ/mol | 458.0 (exact, non-relativistic) | −26 % |
+| `D_e` at the Hartree–Fock limit | — | 350.8 kJ/mol | the basis is worth 14 |
+
+The bond length is what this rung gets; the binding energy is what it does not, and the arithmetic says why in two
+named parts rather than one shrug. An s-only minimal basis is 14 kJ/mol above the Hartree–Fock limit — it has no
+`σ_u` and no `p_σ` polarisation to spend — and correlation is another 107. Both gaps are gated in the direction a
+variational method must err in: the energy is above the Hartree–Fock limit as well as above the exact one, which is
+the statement that this is a subspace of a subspace rather than a mistake.
+
+The anchor needs one warning, because skipping it is a category error. 435.99 kJ·mol⁻¹ is the 298 K atomization
+enthalpy — twice hydrogen's 217.998 kJ·mol⁻¹ heat of formation — not `D_e`. It differs from `D_e` by the zero-point
+energy (26 kJ/mol, lowering) and the thermal functions (a few kJ/mol, raising), and a calculation of this kind
+produces `D_e`. Crossing that bridge needs a vibrational frequency from the curvature of `E(R)`, which this rung
+does not compute; so the comparison above is made against `D_e` and labelled, rather than against a number a
+different quantity happens to be near. The bond length needs no bridge: 74.14 pm is `r_e` on both sides.
+
+Not here: `σ_u` functions and `p_σ` (so the Hartree–Fock limit is not reached — B3.6 adds the `p_σ` and closes
+all but 0.6 mHa of that gap), correlation on two centres (so B3.4's second-order machinery has no molecular
+counterpart yet), more than two nuclei, π symmetry, and any geometry beyond a 1D scan in `R`. One of the ten molecules B3's exit criterion asks for now exists, and it exists at 1 per
+cent on the bond length and 26 per cent on the energy. The next rung is the basis, because 14 of those 26 points
+are the basis and only the remainder is the method.
+
+**B3.6 — the polarization, and thirteen of the fourteen.** B3.5 ended with an arithmetic split: 14 kJ/mol of the
+binding energy is basis and 107 is correlation, and the basis part is the one an s-only space cannot reach because
+it can put density *on* the protons but not *between* them. The cheapest function that can is a `2p_σ`,
+`(z − z_C)e^(−ζ_p r_C)`, which is still φ-independent and so costs nothing in the two-electron kernel that B3.5
+did not already pay. Both new pieces are local to the function:
+
+```text
+χ = r^q (z − z_C)^k e^(−ζ r_C)          ∇χ = A r̂_C + B ẑ,   A = f′P,  B = f P′
+2T = ∫ [A_a A_b (r̂_a·r̂_b) + A_a B_b (r̂_a·ẑ) + B_a A_b (r̂_b·ẑ) + B_a B_b] dV
+```
+
+The `ẑ ẑ` and mixed terms are the whole content of the rung. They cannot be tested on an s function, where the axial
+part vanishes: `T_ss/S_ss = ζ²/2` comes back right from the radial term alone, so an identity checked there proves
+nothing about a `2p_σ`. Checked on the axial function it is decisive, because the three gradient terms have to
+cancel against each other exactly: `T_pp/S_pp` is `ζ²/2` as well, not `5ζ²/6` and not `ζ²`. The one-centre
+identities, all at `R = 1.4`, `ζ = 1.3`:
+
+| quantity | closed form | largest relative error |
+|---|---|---|
+| `S_ss` | `π/ζ³` | 5e−11 |
+| `S_pp` | `π/ζ⁵` | 1e−10 |
+| `S_sp` | 0, parity about the centre | 3e−11 (absolute) |
+| `T_ss/S_ss` | `ζ²/2` | 7e−16 |
+| `T_pp/S_pp` | `ζ²/2` | 9e−11 |
+| `V_ss/S_ss` | `−ζ` | 7e−11 |
+| `V_pp/S_pp` | `−ζ/2` | 1e−10 |
+
+`V` in that table is the attraction to the function's *own* nucleus. Adding the second one gives
+`−ζ − ⟨χ|1/r_B|χ⟩` — at `R = 1.4` that is −1.961 for 1s against −1.3 — and comparing that sum to `−ζ` is a
+different test, not a stricter one.
+
+The adaptor is where the sign lives, and it is the one thing that fails silently. The reflection `z → −z` with
+`A ↔ B` sends `(z − z_A)` to `−(z − z_B)`: `p_A`'s mirror image is **`−p_B`**, so the gerade polarization is
+`p_A − p_B`. With a plus sign the second basis function is ungerade, its matrix elements with the occupied σ_g
+vanish, the iteration converges to the s-only energy, and the only visible symptom is a polarization function that
+did nothing. The prototype's second failure was of the same kind: folding the four centre terms of
+`⟨g_i|g_j⟩` into `2(⟨AA⟩ + ⟨AB⟩)` assumes `⟨s_A|p_B⟩ = ⟨p_A|s_B⟩` when in fact they are negatives, and the overlap
+matrix comes out non-symmetric, which the generalised eigenproblem then reports as a degenerate orbital energy.
+
+Measured, at the production order, against the two limits B3.5 named:
+
+| quantity | s only | with one `2p_σ` per centre | reference |
+|---|---|---|---|
+| `E(R = 1.4)` | −1.128 188 Ha | **−1.133 040 Ha** | −1.133 629 (HF limit) |
+| gap to the HF limit | 5.4 mHa | **0.6 mHa** | — |
+| `D_e` at `R = 1.4` | 336.6 kJ/mol | **349.3 kJ/mol** | 350.8 (HF limit) |
+| bond length | 1.386 bohr = 73.4 pm | **1.379 bohr = 73.0 pm** | 74.14 pm |
+| `D_e` at `r_e` | — | **349.6 kJ/mol** | 458.0 (exact) |
+
+Optimised on this rung the exponents are `ζ_s = 1.19` and `ζ_p = 2.00`, and both are optima rather than guesses:
+at `R = 1.38`, `ζ_s = 1.10` costs 6.4 mHa and `ζ_s = 1.28` costs 9.0, while `ζ_p = 1.9` and `2.1` each cost
+0.01 mHa. The three-point parabola in `R` at `0.01` bohr gives −1.133 126, −1.133 148, −1.133 118 at 1.37, 1.38,
+1.39, whose vertex is 1.379 bohr — so adding polarization **shortens** the bond, which is the direction a minimal s
+basis misses in, and does not touch the 1 per cent agreement with the measurement.
+
+So the polarization returns 13 of the 14 kJ/mol, and the residue is the 107 that was always correlation. That
+arithmetic is now the whole story of hydrogen: 336.6 (s only) → 349.6 (with `p_σ`) → 458.0 (exact), the middle step
+closed to a tenth of a kJ/mol, the last one untouched and named.
+
+One prototype defect worth recording because it is invisible in a single run: the integral cache was keyed on the
+canonical class of a quadruple and not on the geometry, so a scan in `R` silently reused the integrals of the first
+separation and reported an energy below the Hartree–Fock limit. The cache in the crate lives inside one call to
+`polarized`, where `R` cannot change; it also carries the pair-exchange symmetries only, never the centre
+reflection, because that one is not sign-free.
+
+Not here: `σ_u` functions (the same axial function in its odd combination, which needs a two-determinant space this
+rung does not have), π symmetry, more than one exponent per shell, correlation on two centres, and any geometry
+beyond the 1D scan.
+
+**B3.7 — correlation on two centres, and the third of it a σ space reaches.** B3.5 and B3.6 both ended by
+naming the same 107 kJ/mol — the Hartree–Fock limit to the exact energy — and both ended with the same admission:
+B3.4's second-order machinery is one-centre and has no molecular counterpart. This rung supplies it, and the
+arithmetic closes into a ladder rather than a list:
+
+| rung | `D_e` at `r_e` | what it adds |
+|---|---|---|
+| B3.5, two 1s | 336.6 kJ/mol | nothing — the minimal basis |
+| B3.6, plus `2p_σ` | 349.3 → 349.6 | the basis: density *between* the protons |
+| **B3.7, plus MP2** | **386.8** | correlation: `σ_u(1s)`, `σ_u(2p)`, `σ_g(2p)` virtuals |
+| exact (non-relativistic) | 458.0 | π correlation and the rest of the basis |
+
+The correlated solve is deliberately *not* the adapted one: it is a plain 4 × 4 Roothaan problem over
+`{1s, 2p_σ} ⊗ {A, B}` with no symmetry adaptors at all, and then the standard closed-shell sum over the three σ
+virtuals,
+
+```text
+E₂ = Σ_ab^vir [2 (0a|0b) − (0b|0a)] (0a|0b) / (2ε₀ − ε_a − ε_b),
+```
+
+with the four-index transform of the two-centre integrals in place of `mp2.rs`'s pair table. It gives
+**E₂ = −0.0143 Ha = 37.5 kJ/mol**, so `D_e` moves 349.3 → 386.8 and the total energy to −1.147 313 Ha.
+
+| quantity | value | check |
+|---|---|---|
+| `E_HF`, 4 × 4 unadapted | −1.133 039 585 Ha | **= the 2 × 2 adapted answer to 1e−9** |
+| `E₂` | −0.014 273 506 Ha | 37.5 kJ/mol |
+| `E_HF + E₂` | −1.147 313 091 Ha | below the HF limit, above the exact one |
+| `D_e` | 386.8 kJ/mol | of 458.0 |
+
+The first row is the strongest internal check in the module and it is free: two codes, two different-looking
+problems — a 2 × 2 generalised eigenproblem in the adapted functions against a 4 × 4 one in atomic functions —
+sharing nothing but the integrals, agreeing to nine digits. It is what makes the adaptor signs and the integral
+cache trustworthy rather than merely unrebutted.
+
+The third row is the sentence B3.6 could not write. There the gate was *above* the Hartree–Fock limit, because no
+space built from σ_g functions can be below it; with correlation the energy goes below, which is where the exact
+answer sits and what the missing physics is supposed to do. (MP2 is not variational, so "below the limit" is a
+measurement here, not a theorem — it is gated as one.)
+
+What the remaining 71 kJ/mol needs is named rather than mysterious: a π virtual, and a π function carries an
+`m ≠ 0` density that the `m = 0` Neumann kernel this whole file rests on cannot express. **B3.10c later measured
+that claim and it was half wrong**: the π virtual is worth 24.8 of those 71 kJ/mol, not all of them. Nothing in B3.7's
+machinery is wrong for that; the kernel itself has to grow a second index. Also absent: more than one exponent per
+shell, coupled cluster, and any geometry beyond the 1D scan.
+
+**B3.8 — the m ≠ 0 kernel, and the Fourier gate that says what it is.** Every two-electron integral in B3.5 to
+B3.7 leaned on one sentence: the densities are φ-independent, so the `m = 0` term of the addition theorem is the
+whole answer. A π function breaks the sentence. `x e^(−ζr)` has an `m = 1` density, `cos²φ = ½ + ½cos 2φ` has
+`m = 0` and `m = ±2`, and an integral like `(σ_g π_x | σ_g π_x)` — which is what a π virtual contributes to MP2 —
+exists *only* through the `m = ±1` terms, because the `m = 0` average annihilates both `cos φ` factors.
+
+The component is the same theorem with a second index,
+
+```text
+K_m = (2/R) Σ_l c_m (2l + 1) [(l − m)!/(l + m)!]² P_l^m(λ_<) Q_l^m(λ_>) P_l^m(μ₁) P_l^m(μ₂),
+```
+
+`c₀ = 1`, `c₁ = 2`, and it needs three new tables. Two of them cost nothing, because
+`(x² − 1) P_l′ = l(P_{l−1} − x P_l)` turns `P_l^1` and `Q_l^1` into one line each over the `P_l` and `Q_l` already
+trusted. The third is a phase bookkeeping question with only two possible answers and no way to argue it out: the
+λ axis is the continuation past `λ = 1` and takes **no** Condon–Shortley sign, while the μ axis is the `cos θ` of
+the usual spherical harmonic and takes it. Which combination, and whether the coefficient carries a `(−1)^m`, is
+settled by a gate that has never heard of a Legendre function:
+
+| point pair (`λ₁,μ₁ \| λ₂,μ₂`) | `m` | kernel | φ-Fourier of the exact distance | gap |
+|---|---|---|---|---|
+| 1.02, 0.35 \| 2.40, −0.55 | 0 | 0.576 563 903 188 | 0.576 563 903 188 | 6e−16 |
+| 1.02, 0.35 \| 2.40, −0.55 | 1 | 0.032 182 556 845 | 0.032 182 556 845 | 4e−16 |
+| 1.10, 0.70 \| 3.00, 0.10 | 0 | 0.502 208 066 748 | 0.502 208 066 748 | 7e−16 |
+| 1.10, 0.70 \| 3.00, 0.10 | 1 | 0.056 886 576 241 | 0.056 886 576 241 | 7e−15 |
+| 1.08, 0.20 \| 2.60, −0.30 | 0 | 0.574 078 120 058 | 0.574 078 120 058 | 2e−15 |
+| 1.08, 0.20 \| 2.60, −0.30 | 1 | 0.084 147 272 245 | 0.084 147 272 245 | 4e−15 |
+
+The geometries are chosen, not picked: the series is truncated at `L_MAX = 24` and its terms go like
+`(λ_</λ_>)^l`, so `λ = 1.7` against `2.4` is *not* converged there and looks like a kernel error of 3e−7 when it
+is only truncation. `(1.08/2.60)^24 ≈ 1e−10` and the table above is at the last few bits.
+
+The right-hand column is `(1/π)∫ dΔφ cos(mΔφ)/r₁₂` computed from Cartesian distances, which is the coefficient of
+`cos(mΔφ)` in the Fourier series of `1/r₁₂` and involves no special function at all. Agreement to 1e−14
+across three geometries and both `m` is what pins `P_l^1` on both axes, `Q_l^1`, and the coefficient — and it
+answered the sign question: the `(−1)^m` is *not* in the coefficient once the two axes disagree about phase, and
+the first version, which had it, was out by exactly that minus sign on every `m = 1` row.
+
+One dead end, recorded because it looks so reasonable: `Q_l^1` was first computed by carrying `Q_l`, `Q_l′` and
+`Q_l″` down Miller's recurrence together. The derivative components are *driven* by the value component, so
+starting them at zero leaves a contamination that decays only like the subdominant solution — the table comes out
+plausible and wrong by an `l`-dependent factor, which is exactly what the Fourier gate caught. The derivative
+identity is exact and free; the recurrence is neither.
+
+What this rung did **not** do is `m = 2`. It closed with the claim that `Q_l^2` is the one table with no one-line
+identity behind it. **That claim was wrong**, and B3.9 is the correction.
+
+**B3.9 — general `m`, and the identity that was there all along.** `m = 2` is not a curiosity: `cos²φ = ½ + ½cos 2φ`, so a π–π density — which B3.10 expected to be the
+remaining 71 kJ/mol of H₂'s binding energy — couples through exactly the `m = 0`, `2` components. B3.8's `assert!(m <= 1)` said
+that was out of reach.
+
+It was not. The identity is derived, not recalled, in two lines. The derivative identity
+
+```text
+(x² − 1) dQ_l^m/dx = l x Q_l^m − (l + m) Q_{l−1}^m
+```
+
+holds for every `m`, and differentiating `Q_l^m = (−1)^m (x²−1)^{m/2} d^m Q_l` gives
+
+```text
+Q_l^{m+1} = [(l + m) Q_{l−1}^m − (l − m) x Q_l^m] / √(x² − 1).
+```
+
+At `m = 0` this *is* the `Q_l^1` line B3.8 shipped, which checks the derivation by construction; the check on
+`m = 2` is the same Fourier gate, extended. Two guesses were tried first and both fail by 70 % on `m = 2` — the
+`m = 1` form iterated in `m`, and the `μ`-upward recurrence of DLMF's shape (which fails on `P_l^m` too, where
+ground truth exists, so the "recurrence" being misremembered was visible without the oracle). Guessing on
+associated Legendre identities is not a method; deriving them is cheap.
+
+The gate now runs `m ∈ {0, 1, 2, 3}` on the same three geometries:
+
+| `m` | worst relative gap over the three geometries, at `L_MAX = 24` | truncation, `l = 24 → 96` |
+|---|---|---|
+| 0 | 2.5e−15 | — |
+| 1 | 1.1e−14 | — |
+| 2 | 2.5e−13 | 2.5e−13 |
+| 3 | 6.2e−12 | 1.2e−12 |
+
+The `m = 3` row is limited by the oracle, not the kernel: its midpoint quadrature at 512 samples carries 5e−13,
+and raising the quadrature to 12 800 Gauss points makes the *oracle* the moving target rather than the series.
+The kernel's own truncation error at `L_MAX = 24`, measured against `lmax = 96`, is ≤5e−13 for `m ≤ 3` on these
+geometries — so the gate at 1e−7 is two orders looser than either error, and deliberately so: its subject is the
+algebra, and a gate tight enough to fail on floating-point summation order would fail on nothing real.
+
+What B3.9 changes for B3.10: `neumann_m` takes any `m` up to the degree clamp, `legendre_p_lambda_m`,
+`legendre_p_mu_m` and `legendre_q_m` are general, and the three `_1`-suffixed routines are gone rather than kept
+beside their generalisations — a second implementation of the same function is a second thing to be wrong. What it
+does not change: there is still no π basis function, no `(πx πx|πx πx)`, and no number about MP2 that B3.7 did
+not already produce.
+
+**B3.9 also closes a gap that was not a rung: the two-centre numbers were never in the closure table.** B3.5 to
+B3.8's results were gated inside `helicity-laws`' tests — a real gate, but not the table a player or a reviewer
+reads, and the table is the product (part C, "the unknown is displayed"). Three rows now carry them
+(`helicity-closure::hydrogen_molecule`), and all three are weak on purpose, because that is the truth:
+
+| row | ours | published | gate | measured |
+|---|---|---|---|---|
+| `h2-total-energy` | −1.147 313 091 Ha | −1.174 475 6 (exact, same R) | 3e−2 | 2.3e−2 |
+| `h2-binding-energy` | 386.8 kJ/mol | 458.0 (= `2E(H) − E_exact`) | 2e−1 | 1.6e−1 |
+| `h2-r-e` | 1.379 3 a₀ | 1.400 9 a₀ | 3e−2 | 1.6e−2 |
+
+The `r_e` row is the vertex of the parabola through three computed energies, which is exact for a quadratic and
+costs three solves — that is why it is the one row in the table that is not a single evaluation. `D_0` is
+deliberately absent: it needs a Hessian, and quoting `D_e` against the 435.99 kJ/mol atomisation enthalpy is the
+comparison B3.5 exists to stop.
+
+The same commit made the footer honest. `summarise()` iterated `battery::ROWS` — the 17 metrology rows — while
+`examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
+one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
+`Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
+`block_rows()` plus two loops rather than one `chain`: **50 rows, one summary.**
+
+That footer cost something worth recording. With every row scored in every context, `test (native)` went from
+2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per
+row (printed value, deviation, verdict), and the summary, the report and the example each walked all 33 block rows.
+`rules::measured` now memoises each row's evaluation for the life of the process — a pure function of the law, a
+slot written once and never reused, so a race can repeat a computation but never pair a key with a wrong value.
+Back to 7 min 39 s; the residue is two processes (the test binary and the example) each scoring the table once,
+which is the price of the table being a gate and not a newsletter.
+
+**B3.10a — π functions, and the one-electron block they live in.** B3.9 made the `m = 2` kernel available; the
+functions that need it are π functions, and there were none. This rung adds them to the spheroidal basis — and the
+first decision in it is what a π function *is*.
+
+**A transverse Cartesian power, not a `cos φ`.** The obvious ansatz is `exp(−ζr) cos φ`, and it is wrong in a way
+that has nothing to do with taste: that function is direction-dependent on the axis, its `φ̂` gradient component goes
+like `1/ρ`, and its kinetic energy diverges logarithmically. `x exp(−ζr)` is a `p_x` orbital — `χ = r^q (z − z_C)^k
+ρ^w e^{−ζr}` with the azimuth carried by a table of `∫ az_a az_b dφ` — and its one-centre integrals have closed forms:
+
+| integral | closed form | our value at ζ = 1.19 (a₀ units) |
+|---|---|---|
+| `S = ⟨π_x|π_x⟩` | `π/ζ⁵` | 1.316 31 |
+| `T/S` | `ζ²/2` | 0.708 050 00 |
+| `⟨1/r⟩/S` | `−ζ/2` | −0.595 000 00 |
+
+Those three gates are the whole one-electron statement: `S` catches the transverse factor and the volume element,
+`T/S` catches the gradient — including the sign of the `x̂·r̂` cross term, which gives `ζ² − ζ` instead of `ζ²/2` if
+it is dropped — and `⟨1/r⟩/S` is what distinguishes π from σ (`−ζ/2` against `−ζ`). All three hold to 1e−9.
+
+**The π block.** Orthogonality to σ is exact and tested as zeros, not as small numbers: ⟨s|π_x⟩, ⟨p_σ|π_x⟩ and
+⟨π_x|π_y⟩ vanish in overlap, kinetic and attraction alike. The one-electron Hamiltonian in `{π_xA, π_xB}` then gives
+
+```text
+σ_g  −1.128 21      π_g  −0.417 82      π_u  +0.201 29      (normalised S_ππ = 0.772 0)
+```
+
+π_g below π_u, both far above σ_g — the ordering a π orbital must have, because it has no density on the axis to
+bind with. Every number in that line was reproduced to six figures by a direct three-dimensional Cartesian
+quadrature that knows nothing about the spheroidal machinery.
+
+**Two mistakes this rung made, both caught by a gate rather than by review.** The first: the transverse cross terms
+of the kinetic energy were added unconditionally, so a 1s pair gained a `ρ/r` contribution and every σ energy in the
+battery moved — `the_battery_passes_on_this_machine` named it. The second: the π overlaps here are of *unnormalised*
+Slater functions, so `S_ab = 1.016` is greater than one, and using it in `(H_aa ∓ H_ab)/(1 ∓ S_ab)` produced a π_u of
+−3.7 Ha — a McDonald's-sign denominator, since the normalised overlap is 0.772. Both are recorded here because both
+are the kind of thing a "plausible-looking" number would have hidden.
+
+What this rung does **not** do is the two-electron half: `eri` still asserts that all four functions are σ, because
+the `m = 0` kernel is only correct for axisymmetric pair densities. `(ππ|ππ)`, `(σ_gσ_g|π_gπ_g)` and the π virtual's
+contribution to MP2 are **B3.10b**, and they need the m-summed ERI whose formula is settled — `Σ_m [A_m(ij)A_m(kl) +
+B_m(ij)B_m(kl)] × K_m` with `A_m = ∫cos(mφ)·az_i·az_j dφ` — and whose m = 0 special case already reproduces the
+existing σ ERIs to 1e−13.
+
+**B3.10b — the m-summed two-electron integral.** B3.10a left `eri` asserting that all four functions were σ, which
+is the honest state of an `m = 0` kernel and no way to compute a π Coulomb integral. The sum that replaces the
+assertion is
+
+```text
+(ab|cd) = Σ_m [A_m(ab) A_m(cd) + B_m(ab) B_m(cd)] K_m(ab, cd),     m = 0, 1, 2
+```
+
+with `A_m = ∫cos(mφ) az_a az_b dφ` and `B_m = ∫sin(mφ) az_a az_b dφ` exact — **six entries in the cosine table and
+two in the sine**, with `4π²` as the `m = 0, σσ` one — and `K_m` the kernel of `neumann_m` integrated against the two
+pair densities, carrying `c_m = 2` above `m = 0` and the `[(l−m)!/(l+m)!]²` weight. `m` stops at two for a reason, not for
+a budget: a π factor is a Cartesian power, so the highest frequency in any product of two basis factors is
+`cos 2φ`.
+
+**The `m = 0` half is checked against the ladder itself.** The coefficient there is `A_0(σσ)² = 4π²`, exactly the
+constant the old code carried, so the σ ERIs must not move — and they do not, to 1e−9:
+`(aa|aa) 2.584 907 407`, `(aa|ab) 1.537 889 364`, `(aa|bb) 1.937 740 470`, `(ab|ab) 1.057 056 588`. That is what makes
+this a generalisation rather than a rewrite, and it is a gate over the four numbers every H₂ energy since B3.5 was
+built from.
+
+**The `m ≠ 0` half has no published value behind it, so it needed a second oracle.** The honest answer would be an
+external table of π Coulomb integrals; there is none, so the second route is the *other* expansion of the same
+physics. Put all four functions on one centre and expand in spherical harmonics about it: with
+`1/r₁₂ = Σ_l r_<^l r_>^{−l−1} P_l(cos γ)`, each density touches only its own `l`, and for the three factors that
+appear here (`1`, `sinθcosφ`, `sin²θcos²φ`) the angular content collapses to three numbers —
+
+| pair of angular factors | channel | coefficient |
+|---|---|---|
+| `x e^{−2ζr}` against `x e^{−2ζr}` | `l = 1` | `16π²/9` |
+| `x²` against `x²` | `l = 2` | `64π²/225` |
+| `x²` against `y²` | `l = 2` | `−32π²/225` |
+
+— with the radial factors 2-D quadratures split at `r₁ = r₂`, where the kernel has its kink. That oracle first
+reproduces the one-centre **σ** element from `π²·5/(8ζ⁵)` to 1e−10, which is the only thing that makes it usable as
+the other side of a comparison. It then gives
+
+| integral | our series | channel sum | rel. |
+|---|---|---|---|
+| `(π_x π_x\|π_x π_x)` | 0.807 246 537 | 0.807 244 043 | 3.1e−6 |
+| `(π_x π_x\|π_y π_y)` | 0.720 237 800 | 0.720 235 703 | 2.9e−6 |
+| `(π_x π_y\|π_x π_y)` | 0.043 504 368 | 0.043 504 170 | 4.6e−6 |
+| `(π_x σ\|π_x σ)` | 0.212 959 618 | 0.212 959 894 | 1.3e−6 |
+| `(π_x π_x\|σσ)` | 1.277 758 573 | 1.277 759 366 | 6.2e−7 |
+| `(σσ\|σσ)` | 2.584 907 407 | 2.584 907 197 | 8.1e−8 |
+
+The rows are chosen to cover `m` exhaustively rather than conveniently: `(σπ|σπ)` has `A_0 = 0` and is *entirely*
+`m = 1`; `(ππ|σσ)` is `m = 0` alone; `(π_xπ_x|π_xπ_x)` is `m = 0` and `m = 2` together; and `(π_xπ_y|π_xπ_y)` is the
+only one of the six that is nonzero through the **sine** half of the theorem. The gate is 2e−5 because the
+quadrature, not the formula, is what limits it: the σ row is already 8e−8 off with nothing π in it.
+
+**The mistake this rung shipped, and the gate that caught it.** The cosine table got the `σ·π_x` entry —
+`∫cos φ·cos φ dφ = π` — and the sine table got only the `x·y` one. But `σ·π_y` has *no* cosine content at all: its
+whole `m = 1` value is `∫sin φ·sin φ dφ = π`, sitting in the sine half. So `(π_x σ|π_x σ)` was right and
+`(π_y σ|π_y σ)` came back *exactly zero*, for a pair of integrals that a quarter turn of the molecule makes equal.
+Every one-centre value in the test was π_x, so none of them could see it; the x→y symmetry gate on the two-centre
+element failed by 0.12 Ha, which is precisely what a symmetry test is for and precisely why it is not decoration.
+The tables are now the complete ones — six cosine entries, two sine — read off a 200-node azimuthal quadrature
+rather than off the algebra, and the π_y version of `(π σ|π σ)` is a row in the one-centre test.
+
+**A NaN that the prototype caught and the compiler would not.** The λ nodes are built as `1 + r − sr`, which
+cancels to one *ulp below* one when `r` is small — and `(λ² − 1)^{m/2}`, which is exactly zero there, came out as
+the square root of a negative number. In Python that is a `math domain error`; in Rust it is a NaN that only the
+quadrature orders that happen to land on such a node would ever see. The clamp is `√max(λ² − 1, 0)`. This is the
+one place in this rung where writing the prototype first paid for itself directly, and it is worth remembering that
+the existing `m = 0` code was already carrying the same one-ulp-below-one nodes and surviving only because `P_l`'s
+recurrence never takes that square root.
+
+**What B3.10b does not do** is use the integrals. `(ππ|ππ)`, `(σ_gσ_g|π_gπ_g)` and the π virtual's contribution to
+MP2 are the next rung — the functions exist, the one-electron block exists, and the ERI now exists; what is missing
+is the orbital transformation and the MP2 sum over the π space.
+
+**B3.10c — the π virtual, and the 71 kJ/mol it is not.** The three rungs before this one built the machinery a
+π virtual needs — the functions (B3.10a), the one-electron block, the m-summed Coulomb kernel (B3.10b) — and this
+one spends it. [`with_pi`] adds a 2 × 2 π block to B3.7's 4 × 4 σ solve and sums MP2 over the result.
+
+**The split is exact, and that is a theorem here, not a convenience.** A σ/π element of the Hamiltonian vanishes
+one-electron because the Hamiltonian is φ-free, and two-electron because every coefficient in B3.10b's sum is the
+product of an `σ·σ` azimuthal integral (`2π` or `0`) with an `σ·π` one (nonzero only at `m = 1`) — one factor is
+always zero. So the π block never sees the σ block: the σ orbitals come back untouched, which is asserted as an
+identity to 1e−12, and the π orbitals are read off a 2 × 2 Fock block built on the frozen σ density.
+
+At `R = 1.4`, `ζ_s = 1.19`, `ζ_p = 2.00`, `ζ_π = 1.80`:
+
+| quantity | value |
+|---|---|
+| `ε(π_g)` | +1.0337 Ha |
+| `ε(π_u)` | +2.1637 Ha |
+| `(σ_g π_g\|σ_g π_g)` | 0.115 298 |
+| `(σ_g π_u\|σ_g π_u)` | 0.059 031 |
+| `E₂(π)`, both axes | −0.009 450 Ha = **24.8 kJ/mol** |
+| total | −1.156 763 Ha |
+| `D_e` | **411.6 kJ/mol** of 458.1 — 89.9 % |
+
+**The prediction was wrong and the measurement is the point.** B3.7, B3.9 and B3.10a all say the residue *is* the
+π channel, in those words. It is 24.8 kJ/mol of the 71. The other **46.5** is a σ-basis residue: one polarisation
+function per centre cannot describe the left–right correlation that most of H₂'s 0.041 Ha of correlation energy
+actually is. That is a statement about the basis, and a basis problem is B3.11's fork — the spheroidal two-centre
+instrument is at the end of what more exponents inside it can buy. The ladder, honestly read:
+
+```text
+D_e   0.128 → 336.6 → 349.3 → 386.8 → 411.6 │ 458.1   kJ/mol   (89.9 % of exact)
+```
+
+**`ζ_π = 1.80` is a chosen parameter, disclosed as one.** It minimises the total at this separation: the scan at
+`MEDIUM` gives 411.7 kJ/mol at 1.40, 414.7 at 1.80 and 412.8 at 2.20, so the curve is flat to 2 kJ/mol and the
+minimum's third digit is not claimed. It sits beside `ζ_p = 2.00`, which B3.6 chose the same way.
+
+**A latent bug that was found by reading rather than by failing.** The integral cache in `h2.rs` is keyed by a
+`Class` of centre, exponent, `q` and `k` — and not by the transverse power `w`. A π integral and a σ integral of
+the same centre, exponent and powers would have shared a key, and the π block would have been served σ numbers:
+plausible-looking, wrong by a factor of a few, and invisible to anything but the anchors. `w` is in the key now.
+The test anchors would in fact have caught it — they come from a prototype with no class cache at all — but the
+honest order of events is that the key was read before the code that would have tripped it was written.
+
+What the rung does **not** do: it does not move `h2-r-e`. A π function is non-bonding, so the bond length would not
+change, and the row stays on the two-function solve B3.6's 1.379 bohr came from rather than costing three
+correlated solves to report the same number.
+
+**B3.11a — the basis that survives many centres.** Every two-centre number in this crate came from Slater
+functions in prolate spheroidal coordinates, and the reason is honest: hydrogen has an exact `exp(−ζr)` answer to
+compare against. Nothing else in chemistry does. Water has three nuclei and there is no prolate spheroidal frame
+with three foci, so the instrument that carried B3.5–B3.10c cannot be extended — it has to be replaced. The basis
+that replaces it is the Cartesian Gaussian, and it is replaced here rather than imported for the reason B3.11
+records: `DETERMINISM.md` §2.3 forbids a kernel dependency, so PySCF is an offline oracle and the solver is
+written in this repository.
+
+[`gaussian`] is the first rung: `N (x−X)^i (y−Y)^j (z−Z)^k exp(−α|r−R|²)`, the product theorem
+`exp(−α|r−A|²)exp(−β|r−B|²) = K exp(−γ|r−P|²)` that collapses every two-centre integral to one centre, the Hermite
+coefficients `E_t^{ij}` that carry the polynomial factors, and the three one-electron integrals. Overlap and
+kinetic are general in `i j k`; the nuclear attraction is `s`-only and asserts it. That boundary is deliberate — the
+angular case needs the Hermite–Coulomb integrals, which are the same machinery the two-electron integral needs, and
+they arrive with B3.11b rather than being derived twice.
+
+**Four gates, and each one is an oracle rather than a restatement.**
+
+| gate | what it checks | measured |
+|---|---|---|
+| Boys | `F_m(t) = ∫₀¹ u^{2m}e^{−tu²}du` against Gauss–Legendre, `m ≤ 6`, `t` from 1e−9 to 1e4 | worst **2.7e−13** relative, gate **5e−13** |
+| overlaps | `⟨s\|s⟩ = 1` at any centre; the two-centre closed form `(π/γ)^{3/2}K N_aN_b`; `⟨s\|p⟩ = 0` by parity | 1e−13, and the parity zeros are exact |
+| kinetic | `T_ss = 3α/2`, `T_pp = 5α/2`, `T_sp = 0` at one centre | 1e−13 for `T_ss`, 1e−12 for `T_pp`, and the `s`–`p` zero is exact to 1e−15 |
+| nuclear | `−N²π/α` on the nucleus; `(2π/γ)F₀` displaced, against an `erf` series | 1e−13 at the nucleus, 1e−12 displaced |
+
+Plus a quadrature of all three integrals for elements that have no closed form at all — the two-centre kinetic
+element and the two-centre nuclear attraction — and a rotation/translation test, which is the one that catches a
+centre coordinate used where a difference was meant.
+
+**Three numbers in this rung were wrong before they were right, and each is recorded because the gate is what
+fixed it.** The Boys reference by direct quadrature over `u` is worthless at large `t`: the integrand is a bump of
+width `1/√t`, a fixed grid cannot see it, and the *reference* was 1e−2 wrong at `t = 10⁴` — the function was
+right and the oracle was not. The substitution `u = v/√t` moves the bump to fixed width and the gate then holds
+to 2.7e−13 over six decades of `t`. Second, `F₀`'s large-`t` remainder is *exponential* (`~ e^{−t}/2t√t`), not
+the algebraic `1/2t` I first wrote down from the wrong expansion, so at `t = 10⁴` returning `½√(π/t)` is exact
+rather than approximate — the gate now says so rather than allowing 2e−5 of slack. Third, a Cartesian quadrature
+of the nuclear attraction is 1.5 % out: the integrand has a cusp at the nucleus. The gate integrates in
+`C`-centred spherical coordinates, where `1/|r−C| dV = r dr dμ dφ` and the cusp has been divided away; it then
+agrees with the closed form to 4e−15.
+
+**This rung moves no physics number, and does not pretend to.** It adds no battery row: the first row a Gaussian
+basis can carry is the one B3.11c closes, and a row fronted before then would be machinery quoted as a result. What
+it does add is the thing every later rung is gated against — a basis whose integrals are checked against
+quadratures that know nothing about the recursion they are checking.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
 Fixes: F5, F2.
-Decides it on: H₂ at 74.14 pm / 435.99 kJ·mol⁻¹; water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
+Decides it on: H₂ at 74.14 pm and 435.99 kJ·mol⁻¹ (a 298 K atomization enthalpy, not `D_e` — see B3.5); water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
 floating on water whose density peaks at 3.98 °C; benzene C–C 139.7 pm; NaCl lattice energy −787 kJ·mol⁻¹;
 ionisation energies H 13.598 / He 24.587 / Ne 21.565 / Cs 3.894 eV; Cl electron affinity 3.613 eV; **gold's
 interband edge at ~2.3 eV with silver's above 3.5 eV**; mercury melting at −38.83 °C; n(water) = 1.333.

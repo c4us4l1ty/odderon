@@ -25,6 +25,7 @@
 pub mod battery;
 pub mod entanglement;
 pub mod gravity;
+pub mod hydrogen_molecule;
 pub mod matter;
 pub mod measures;
 pub mod rules;
@@ -95,7 +96,27 @@ pub struct Summary {
     pub speculative: usize,
 }
 
-/// Score every row.
+/// Every row outside the metrology battery: the four block tables (B1–B3).
+///
+/// There are two row types on purpose. A metrology row ([`battery::Row`]) carries a `Class` and a `Tier` because
+/// B0's contract is bit-exactness for defining constants; a block row ([`rules::Row`]) carries a `Gate`, because
+/// B1 onward compare against measurements with an uncertainty. The cost of that split was that the summary
+/// scored one type and the example counted the other, so no single number described the whole table. B9's product
+/// is *one* fraction over *every* observable, so [`summarise`] now walks both.
+pub fn block_rows() -> impl Iterator<Item = &'static rules::Row> {
+    gravity::ROWS
+        .iter()
+        .chain(spectra::ROWS.iter())
+        .chain(entanglement::ROWS.iter())
+        .chain(matter::ROWS.iter())
+        .chain(hydrogen_molecule::ROWS.iter())
+}
+
+/// Score every row, of both kinds.
+///
+/// `exact` / `measured` describe the metrology battery, where the distinction is bit-exactness. Block rows are
+/// counted as measured: each of them is a published measurement with an uncertainty. The `speculative` count is
+/// the T3 budget (F10), and it stays a count of metrology rows because only those carry a tier.
 pub fn summarise() -> Summary {
     let mut s = Summary::default();
     for row in battery::ROWS {
@@ -112,6 +133,15 @@ pub fn summarise() -> Summary {
         }
         if row.tier == helicity_units::Tier::Speculative {
             s.speculative += 1;
+        }
+    }
+    for row in block_rows() {
+        s.total += 1;
+        s.measured += 1;
+        if rules::passes(row) {
+            s.passed += 1;
+        } else {
+            s.failed += 1;
         }
     }
     s
@@ -175,6 +205,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use std::format;
     use std::string::String;
 
     #[test]
@@ -182,18 +213,43 @@ mod tests {
         let mut s = String::new();
         write_report(&mut s).expect("report writes");
         assert!(s.contains("B0 metrology"));
-        assert_eq!(summarise().total, battery::ROWS.len());
+        // every row of both kinds, not just the metrology battery
+        assert_eq!(
+            summarise().total,
+            battery::ROWS.len() + block_rows().count()
+        );
+        assert!(summarise().total > battery::ROWS.len());
     }
 
     #[test]
     fn the_battery_passes_on_this_machine() {
         // The gate itself. A red build here means a constant, an identity or the arithmetic has moved — which
         // is exactly what B0 is for, because every later block inherits these numbers.
-        let s = summarise();
-        assert_eq!(
-            s.failed, 0,
-            "battery failures: cargo run -p helicity-closure --example battery-report"
-        );
+        //
+        // A bare count is not a diagnosis: this test used to fail with `left == right` and no hint of which of the
+        // fifty rows had moved. It now names each failure with its numbers, because a gate that cannot say what
+        // broke sends someone to the report by hand — and the report is the thing being gated.
+        let mut failures = String::new();
+        for row in block_rows() {
+            if !rules::passes(row) {
+                let computed = (row.measure)();
+                let d = rules::deviation(row);
+                failures.push_str(&format!(
+                    "\n  {} computed {:.9e} published {:.9e} deviation {:.3e}",
+                    row.id, computed, row.published, d
+                ));
+            }
+        }
+        for row in battery::ROWS {
+            let e = evaluate(row);
+            if !e.passed {
+                failures.push_str(&format!(
+                    "\n  {} computed {:.9e} published {:.9e} deviation {:.3e}",
+                    e.id, e.computed, e.published, e.rel
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "rows outside their gate:{}", failures);
     }
 
     #[test]

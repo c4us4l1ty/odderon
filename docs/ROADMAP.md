@@ -1,0 +1,181 @@
+# Helicity — the roadmap, measured (2026-12-13)
+
+**Status: a map, not the record.** The record is `BUILD-PLAN.md` §4b (rung by rung) and `BLOCKS.md`
+(block by block, with the numbers each landed). The target is `PHYSICS.md` v3 (M0–M6). The gap analysis is
+`REMAINING.md`, dated 2026-12-09, and §6 there is stale in three measurable ways, listed at the bottom of this
+file rather than quietly patched out.
+
+This document exists to answer one question in one page: **how far along is this, and what is left?** It is
+written the way the other documents are not — as a snapshot, with counts. Counts go stale; the counting method
+is in §1 so anyone can rerun it.
+
+---
+
+## 1. What is in the tree, counted today
+
+| Measurement | Value | How it was counted |
+| --- | --- | --- |
+| Rust | **45,842 lines** across 7 crates | `wc -l crates/*/**/*.rs` |
+| Of which the physics kernel | **9,252 lines** (`units` 832 + `state` 1,121 + `closure` 2,019 + `laws` 5,280) | same |
+| Of which the game kernel | **30,788 lines** (`astro`: orbits, J2, Lambert, frames, sessions, city, economy) | same |
+| Tests | **934 `#[test]` sites** (astro 751, laws 91, closure 33, state 27, units 17, dmath 11, wasm 4) | `grep -rc '#\[test\]'` |
+| CI gates | **6 jobs, all armed** — `test (native)`, `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch |
+| Battery rows | **47** — 17 metrology (B0), 8 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 14 matter (B3) | `ROWS` in `helicity-closure` |
+| Class gate | **11 OPEN, 3 GATED, 2 present** over **118 kernel files** | `node tools/check-classes.mjs` |
+| Data shipped | **zero** — there is no `data/` directory | `ls` |
+| Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
+
+The two numbers that matter most: **the physics kernel is already the size the plan says the whole core would
+be** (`PHYSICS.md` §10: ~9,000 lines), and **it covers one of six milestones**. The code is not the gap. The
+coverage is.
+
+---
+
+## 2. Two coordinate systems, and their mapping
+
+`BLOCKS.md` splits the build into eleven blocks. `PHYSICS.md` splits it into seven milestones. They were
+written a week apart and never cross-referenced, so here is the mapping:
+
+| Milestone | What it is | Block(s) that deliver it | State |
+| --- | --- | --- | --- |
+| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 8 gravity rows) | **almost** — Gravity Probe B open |
+| **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
+| **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** |
+| **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |
+| **M4** | the sky: a radiance field from a 3-D catalogue | the `Survey` seam + class-gated data | **zero** (seam exists, no backend) |
+| **M5** | the surface: irradiance in, temperature out — the room returns | B8's display layer | **zero**, and now without a renderer |
+| **M6** | instruments: player-run metrology, closure table, the player | B9 | **zero** |
+
+B5 (BBN) and B6 (CMB) are not on any M row: they are the tests that the nuclear and thermal pieces work at
+temperatures nothing else in the game reaches, and they belong to M1/M4's validation rather than to a milestone
+of their own.
+
+---
+
+## 3. The blocks, one line each
+
+| Block | State | The number that decides it | Hit? |
+| --- | --- | --- | --- |
+| **B0** metrology | **shipped** | c, h, e, k_B, N_A bit-exact; α⁻¹, R∞, m_p/m_e, G within σ | **yes**; open: PDG ingestion, full `Prov` |
+| **B1** ledger + gravity | **in progress** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G | **8 of 9**; Gravity Probe B open |
+| **B2** quantum substrate | **3 rungs landed** | Lyman-α 121.567 nm, Hα 656.28, 21 cm 1420.405 751 768 MHz, CMB 2.725 48 K, CHSH 2√2, two-slit 0.633 mm | **all but sodium's D doublet** (needs B3's multi-electron solve); named residuals: Lindblad decoherence, fine structure + Lamb |
+| **B3** the electronic ladder | **8 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
+| **B4** nuclear data | **spec only** | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** |
+| **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
+| **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; |μ| < 9×10⁻⁵ | **zero** |
+| **B7** gravity + star | **spec only** | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **zero** |
+| **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
+| **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
+
+So: **1 block shipped, 3 in progress, 6 untouched.** The class gate's "11 OPEN / 3 GATED / 2 present" is the
+same statement in data terms — two of fourteen data classes are present, and neither ships a byte.
+
+---
+
+## 4. B3 in detail — eight rungs, and what they bought
+
+B3 is where the work is, and it is the only genuinely large component in the plan (`PHYSICS.md` §10 calls the
+solver stack "large *once*"). Its rungs, each landed with a gate:
+
+| Rung | What it added | The measured result |
+| --- | --- | --- |
+| **B3.1** | two-electron atoms, self-consistent radial HF | He −2.861 704 Ha vs −2.861 68 (8×10⁻⁶); Li⁺ −7.236 52 |
+| **B3.2** | several radial functions: closed-shell Roothaan | many-function bases, `rhf.rs` |
+| **B3.3** | angular momentum, the ceiling that moved | `l` in the basis; the spheroidal route opens here |
+| **B3.4** | correlation on one centre: MP2 | Ne −128.543 074 + −0.155 212 (54.1 % of correlation) |
+| **B3.5** | the second focus: two-centre ERIs, spheroidal expansion | H₂ 1s-only: r_e 1.386 bohr, D_e 0.1282 Ha |
+| **B3.6** | polarization | **D_e 349.3 kJ/mol, r_e 1.379 bohr (73.0 pm)** |
+| **B3.7** | MP2 on two centres | **D_e 386.8 kJ/mol** (E_HF −1.133 040, E₂ −0.014 274) |
+| **B3.8** | the `m ≠ 0` kernel, gated by the φ-Fourier of `1/r₁₂` | 6 rows to **1e−14**; `m = 1` ready, `m = 2` not |
+| **B3.9** | general `m`, and the identity B3.8 said was missing | `m ≤ 3` to **6e−12**, where the oracle is the limit |
+| **B3.10a** | π functions: a transverse Cartesian power, not a `cos φ` | `S = π/ζ⁵`, `T/S = ζ²/2`, `⟨1/r⟩/S = −ζ/2`; π_g −0.4178, π_u +0.2013 |
+| **B3.10b** | the m-summed ERI (`m = 0, 1, 2`) | six one-centre π Coulomb integrals to **3e−6** of the spherical channel sum |
+| **B3.10c** | the π virtual in MP2 | **D_e 411.6 kJ/mol** of 458.1 (89.9 %); the π channel is 24.8 of the missing 71 |
+
+The ladder against the exact answer, which is the honest scoreboard for the whole block:
+
+```
+D_e    0.128 → 336.6 → 349.3 → 386.8 → 411.6 │ 458.1   kJ/mol   (89.9 % of exact)
+r_e                                                     73.0 │ 74.14 pm  (98.5 %)
+```
+
+**What is left inside B3**, in dependency order:
+
+1. ~~**B3.9 — general `m`.**~~ **Landed**, and the identity B3.8 said did not exist was there in a line of algebra
+   — `Q_l^{m+1}` from the derivative identity. `m ≤ 3` now gates to 6e−12.
+2. ~~**B3.10a — π functions.**~~ **Landed**: `x e^{−ζr}`, with closed forms as its gate. ~~**B3.10b — the
+   m-summed ERI.**~~ **Landed**: `Σ_m [A_m A_m + B_m B_m] K_m`, σ anchors unmoved, π checked against a spherical
+   channel sum. ~~**B3.10c — the π virtual's MP2.**~~ **Landed**: 411.6 kJ/mol, and it *measured* the claim B3.7
+   made — the π channel is 24.8 of the missing 71, not all of it. **The remaining 46.5 is a σ-basis residue**, and
+   that is B3.11's question.
+3. **B3.11 — the fork in the road: DECIDED, 2026-12-14 — *ported*, with the offline oracle.** Everything after
+   this needs a *many-centre, many-electron* solver, and the spheroidal two-centre basis is an H₂-shaped
+   instrument. `PHYSICS.md` §11 named PySCF (BSD-3) as the candidate to vendor; the decision is **not** to link
+   it. PySCF is Python and C, it cannot be a dependency of a `core`-only wasm kernel, and `DETERMINISM.md` §2.3
+   forbids kernel dependencies outright — so "vendor" would have meant a runtime seam, which trades the one asset
+   this repository has (*the number is a computation, and the computation replays*) for features. The many-centre
+   solver is **written here**, and PySCF's role is the one B3.10b already demonstrated: an **offline oracle**,
+   generating anchors on a machine that never ships, that the ported kernel is gated against.
+
+   The sub-rungs, in dependency order — each one gated by a closed form or an oracle, like everything in B3:
+
+   | rung | what it adds | the gate |
+   |---|---|---|
+   | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature — **2.7e−13** measured, the gate at **5e−13**, `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 1e−11 |
+   | B3.11b | the two-electron integral: Hermite expansion and Obara–Saika, so `(μν|λσ)` for any four centres | Schwarz bounds, permutation symmetries, and a 6-D Cartesian quadrature on small cases |
+   | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
+   | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |
+   | B3.11e | the basis sets themselves, as data with a licence and a provenance | 6-31G/H₂O against PySCF, and the class gate on the data |
+
+Against B3's own `Decides it on` list — H₂, water's angle/dipole/bond length, ice's density, benzene's C–C,
+NaCl's lattice energy, H/He/Ne/Cs ionisation, Cl's electron affinity, gold's interband edge, mercury's melting
+point, water's refractive index — **one is landed (H₂, to 89.9 % of D_e) and one partially (H and He ionisation
+energies are battery rows)**. Nine of ten groups are untouched; eight of those nine now have a route rather than a
+question mark, and the route is B3.11a–e.
+
+---
+
+## 5. What is left outside the ladder
+
+- **The universe is empty.** No `data/`, no catalogue, no ephemeris; `Survey` is a seam with no backend. The
+  sky is a shader dome or nothing, and since 2026-12-13 it is nothing.
+- **Chemistry beyond 2 electrons is absent.** `LAW-3` (equilibrium chemistry, `thermo-cea`) is zero.
+- **There is no star.** M1's gate — a bolometer at 1 AU reading 1361 W m⁻² off a network rather than a lamp —
+  has nothing behind it.
+- **There is no renderer.** Deleted in one commit, on purpose, because it was a painted universe. Nothing
+  renders until a scene's pixels are readings of the ledger. This is the bravest and the most expensive
+  decision in the repository, and it moved the finish line backwards on purpose.
+- **Nothing is playable end to end.** The session-era kernel (Blocks 20–27) exists and is gated; the page it
+  drove does not.
+- **Shipping and business:** nothing exists.
+
+---
+
+## 6. The next ten rungs, in dependency order
+
+| # | Rung | Why here |
+| --- | --- | --- |
+| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**; **next is the B3.11 fork** | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung is the scope decision, not another exponent |
+| 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
+| 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
+| 4 | B1's Gravity Probe B row | the last row of a shipped block |
+| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~ **landed** (basis + one-electron integrals, no physics row yet) — **next is B3.11b, the two-electron integral** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; and the first rung is machinery, so it is gated by quadrature rather than by a measured number |
+| 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
+| 7 | M1: the star | the first light that is not a constant |
+| 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
+| 9 | M5: the room returns — as a reading | needs 7 (light) and B3 (materials) |
+| 10 | M6: the closure table published | the number the project exists to make meaningful |
+
+---
+
+## 7. Three places this repository's own documents disagree with the tree
+
+Recorded because a roadmap that inherits stale claims is worse than none.
+
+1. **`REMAINING.md` §1 (2026-12-09)** reports "64 `tools/check-*.mjs`" and "7 armed CI jobs (… `shell claims` …)".
+   The tree has **6** checkers and **6** CI jobs; `shell-claims` was removed with the page it asserted things
+   about. The rest of that document survives the room's deletion; its counts do not.
+2. ~~**There is no `Summary` over the whole battery.**~~ **Closed on this branch.** `summarise()` now walks the
+   metrology rows *and* `block_rows()`, and the footer prints one count. 50 rows, 50 scored.
+3. ~~**B3.5–B3.8's results have no battery row.**~~ **Closed on this branch:** three rows in
+   `helicity-closure::hydrogen_molecule`, and the summary now covers every row of both kinds (§6 rungs 2–3).

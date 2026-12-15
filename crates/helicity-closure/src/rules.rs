@@ -46,9 +46,49 @@ pub struct Row {
     pub note: &'static str,
 }
 
+/// Evaluate a row's measure once per process.
+///
+/// Every measure is a pure function of the law, and the table asks the same row for the same number several times:
+/// `summarise`, the printed report and the example each walk all 33 block rows, and `write_table` called
+/// `measure` three times per row (the printed value, the deviation, the verdict). Wiring the H₂ rows into the
+/// table took CI's `test (native)` from 2 min 38 s to 10 min 45 s without computing a single new number, which is
+/// what this exists to stop.
+///
+/// It holds nothing that cannot be recomputed from the law — the condition `docs/PHYSICS.md` §7 puts on a cache —
+/// and a slot is written once and never reused, so a race between two threads can only cause a second
+/// computation, never a mismatch between a key and a value.
+fn measured(row: &Row) -> f64 {
+    use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+    const SLOTS: usize = 64;
+    static KEYS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+    static VALUES: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    let key = row.id.as_ptr() as usize;
+    let claimed = NEXT.load(Ordering::Relaxed);
+    let claimed = if claimed > SLOTS { SLOTS } else { claimed };
+    for slot in 0..claimed {
+        if KEYS[slot].load(Ordering::Relaxed) == key {
+            return f64::from_bits(VALUES[slot].load(Ordering::Relaxed));
+        }
+    }
+    let value = (row.measure)();
+    let slot = NEXT.fetch_add(1, Ordering::Relaxed);
+    if slot < SLOTS {
+        VALUES[slot].store(value.to_bits(), Ordering::Relaxed);
+        KEYS[slot].store(key, Ordering::Relaxed);
+    }
+    value
+}
+
 /// The deviation a row is judged on: relative for a quantitative row, in σ for a null row.
 pub fn deviation(row: &Row) -> f64 {
-    let computed = (row.measure)();
+    deviation_of(row, measured(row))
+}
+
+/// The same, from an already computed value, so a caller printing and judging a row pays for it once.
+fn deviation_of(row: &Row, computed: f64) -> f64 {
     match row.gate {
         Gate::Relative(_) => {
             if row.published == 0.0 {
@@ -67,22 +107,26 @@ pub fn deviation(row: &Row) -> f64 {
     }
 }
 
-/// Whether a row is inside its gate.
-pub fn passes(row: &Row) -> bool {
-    let d = deviation(row);
-    match row.gate {
+/// Whether a deviation is inside its band.
+fn inside(gate: Gate, d: f64) -> bool {
+    match gate {
         Gate::Relative(band) => fabs(d) <= band,
         Gate::Sigma(sigmas) => fabs(d) <= sigmas,
     }
+}
+
+/// Whether a row is inside its gate.
+pub fn passes(row: &Row) -> bool {
+    inside(row.gate, deviation(row))
 }
 
 /// Write a table of rows under a heading, one line each.
 pub fn write_table<W: fmt::Write>(w: &mut W, head: &str, rows: &[Row]) -> fmt::Result {
     writeln!(w, "{head}")?;
     for row in rows {
-        let computed = (row.measure)();
-        let d = deviation(row);
-        let verdict = if passes(row) { "pass" } else { "FAIL" };
+        let computed = measured(row);
+        let d = deviation_of(row, computed);
+        let verdict = if inside(row.gate, d) { "pass" } else { "FAIL" };
         writeln!(
             w,
             "{:<18} {:>14.6e} {:>14.6e} {:>8.1e} {}",
