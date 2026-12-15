@@ -55,7 +55,12 @@ pub(crate) fn state_at(dt: f64) -> helicity_astro::State {
 ///
 /// The single place the four ABI arguments become a kernel struct, so the eight accessors below cannot
 /// describe four different launches.
-pub(crate) fn launch_params(lat: f64, az: f64, el: f64, v: f64) -> helicity_astro::rocket::LaunchParams {
+pub(crate) fn launch_params(
+    lat: f64,
+    az: f64,
+    el: f64,
+    v: f64,
+) -> helicity_astro::rocket::LaunchParams {
     helicity_astro::rocket::LaunchParams {
         latitude_rad: lat,
         azimuth_rad: az,

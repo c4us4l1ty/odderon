@@ -86,7 +86,7 @@
 //! curvature, because a page that moved only `setpoint_k` would produce a straight line that looked entirely
 //! plausible.
 
-use crate::scene::{A_KM, ECC, reference_state};
+use crate::scene::{reference_state, A_KM, ECC};
 
 /// The reference room the game ships: 25 m² floor, 3 m² glazing, SHGC 0.60 open.
 fn reference_zone(curtain: bool) -> helicity_astro::thermal::Zone {
