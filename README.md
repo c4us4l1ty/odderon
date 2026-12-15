@@ -33,6 +33,20 @@ and measured, the session exists and is gated, **the room does not look like a r
 the game is still a DOM button. That debt is recorded as **D7** in
 [`docs/DECISIONS.md`](docs/DECISIONS.md) rather than left to be discovered.
 
+**Underneath the game, the science ladder is the same code.** Blocks B0–B3 sit in the kernel and answer a
+narrower question than the room does: *is the arithmetic the physics we think it is?* B0 recomputes
+published metrology, and the closure table now has **50 rows**, each pinned to a published value and
+compared against an oracle that is not the code under test. B2 solves hydrogen and reproduces the 21 cm
+line. B3 is matter's electronic ladder, and it is where the honest number lives: H₂ correlation in a
+two-centre spheroidal basis reaches **411.6 of 458.1 kJ/mol** of `D_e` — 89.9 % — and the remaining
+residue is a *basis* residue, measured rather than argued: 24.8 kJ/mol of the 71 is the π channel and
+46.5 is the σ basis, which is not what the earlier docs predicted and is now what they say. The answer
+to a basis residue is a basis, so B3.11 ports a many-centre Gaussian solver rather than linking one
+(`DETERMINISM.md` §2.3 rules a kernel dependency out, so PySCF is an offline oracle only): **B3.11a**,
+the basis, the product theorem and Boys' function, is merged and held to quadrature at 2.7e−13;
+**B3.11b**, the two-electron integral, is next. `cargo run -p helicity-closure --example battery-report`
+prints the whole table, misses included.
+
 **Start here: [`docs/README.md`](docs/README.md)** — the documentation index, in reading order, with an
 authority table for which document decides what.
 
