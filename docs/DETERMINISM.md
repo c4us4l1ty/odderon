@@ -43,7 +43,7 @@ with that paragraph.
 
 | # | Rule | Enforced by |
 | --- | --- | --- |
-| 1 | Transcendentals come from `helicity-dmath`, never from the host. | `kernel-policy` job: `grep` for `.sin(`/`.exp(`/`.ln(`/`.powf(`/`.atan2(` under `crates/` outside `helicity-dmath/src/lib.rs` → build fails. |
+| 1 | Transcendentals come from `helicity-dmath`, never from the host. | `kernel-policy` job: `grep` for `.sin(`/`.exp(`/`.ln(`/`.powf(`/`.atan2(` under `crates/` outside `helicity-dmath/src/` → build fails. |
 | 2 | Time is an argument (`t: i64`, µs since J2000 TDB), never a query. | `kernel-policy`: `Instant::now`/`SystemTime`/`std::time` under `crates/` → build fails. |
 | 3 | No hash-order dependence. | `kernel-policy`: `HashMap`/`HashSet` under `crates/` → build fails. `BTreeMap` or indexed vectors instead. |
 | 4 | The kernel never touches the presentation layer. | `kernel-policy`: `web_sys`/`js_sys`/`wasm_bindgen` referenced from a kernel crate → build fails. |
