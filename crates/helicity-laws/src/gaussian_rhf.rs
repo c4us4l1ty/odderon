@@ -43,7 +43,7 @@ use helicity_dmath::{fabs, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
+    fock, orthonormaliser, pair_index, solve_generalised, total, Matrix, MAX_FUNCTIONS, PAIRS,
 };
 
 /// Linear mixing of successive densities. Stiff enough for the gated atoms from a zero density, and one number
