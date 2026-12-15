@@ -249,7 +249,7 @@ and the same move generalises:
 | fuse box / breaker | bus voltage, load budget, inrush | DC bus | switch, trip, reset |
 | valve | flow coefficient, torque, detent | fluid network | quarter-turn, hold, crack open |
 | stage / vehicle | mass, `Isp`, area, attitude | rocket equation, astro | fuel, arm, light, gimbal |
-| site / orbit | lat, lon, elements | `observe.rs`, `passes.rs` | request a pass, aim, wait |
+| site / orbit | lat, lon, elements | `observe.rs`, `passes/` | request a pass, aim, wait |
 | planet | radius, `J2`, rotation, atmosphere | `frames.rs`, thermal | enter, land, orbit, heat |
 | star | position, magnitude, `T_eff`, `Prov` | catalogue + extinction | look, measure, compare |
 
@@ -269,7 +269,7 @@ floor and a ceiling, and both are stated here rather than discovered later:
 | 10⁻²–10⁰ | mug, kettle, curtain, door | contact, lift, turn | thermal + structure | **specified**, no code |
 | 10⁰–10¹ | valve, bolt, breaker | torque, detent, inrush | fluid + DC bus | **specified** (bible §5.2 gestures) |
 | 10¹–10⁷ | vehicle, stage, tank | attitude, throttle, Δv | rocket equation | **partly built** (rocket, pad, clipboard panels) |
-| 10⁷–10¹¹ | site, atmosphere column, orbit | request a pass, window, aim | `passes.rs`, `observe.rs`, rendezvous | **built** |
+| 10⁷–10¹¹ | site, atmosphere column, orbit | request a pass, window, aim | `passes/`, `observe.rs`, rendezvous | **built** |
 | 10¹⁶ | star | photometry, spectrum, proper motion | catalogue + `Prov` | **seam built, no catalogue** |
 | 10²⁰–10²³ | galaxy, cluster, dust lane | extinction look-up, redshift | survey + provenance | **not in scope of the 4,000 ly brief** |
 

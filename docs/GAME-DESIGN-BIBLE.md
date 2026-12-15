@@ -672,7 +672,7 @@ physics engine** — and we have shipped one solver instead of two games.
 This is also why the room can be modelled to absurd fidelity without any bespoke content: fidelity is
 a property of the solver, and the solver is the whole game.
 
-*Measured, not quoted.* The numbers above are now produced by `crates/helicity-astro/src/thermal.rs` and
+*Measured, not quoted.* The numbers above are now produced by `crates/helicity-astro/src/thermal/` and
 checked in `tests/thermal.rs`: 1440 W open and 120 W closed exactly, a draw of **713 W falling to 304 W**
 (a 57 % drop) on a 12 000 BTU/h unit, and **5.9 K in the first ten minutes** against a 44.4 min time constant. The 5.9 K chose the
 zone's 120 kJ/K heat capacity — a room's air is ~75 kJ/K (75 kg of air at 1005 J/kg·K) and would cool far

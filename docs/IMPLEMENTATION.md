@@ -70,8 +70,8 @@ new claim on the dependency graph and has to earn it.
 | `helicity-data` | manifest, `build.rs`, generated tables, subset policy | 500 + generated |
 | `helicity-closure` | the battery, the measures, the report | 700 |
 
-`helicity-astro`'s `thermal.rs` and `frames.rs` **migrate** into `helicity-laws` rather than being duplicated —
-two implementations of one law is the failure `integrate.rs` already warns about in its own header.
+`helicity-astro`'s `thermal/` and `frames.rs` **migrate** into `helicity-laws` rather than being duplicated —
+two implementations of one law is the failure `integrate/` already warns about in its own header.
 
 ---
 
