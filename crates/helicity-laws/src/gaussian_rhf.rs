@@ -40,7 +40,9 @@
 use helicity_dmath::{fabs, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
-use crate::rhf::{orthonormaliser, pair_index, solve_generalised, Eri, Matrix, MAX_FUNCTIONS, PAIRS};
+use crate::rhf::{
+    orthonormaliser, pair_index, solve_generalised, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
+};
 
 /// Linear mixing of successive densities. Stiff enough for the gated atoms from a zero density, and one number
 /// rather than a scheme, because a scheme would be a claim this rung does not make.
@@ -78,6 +80,7 @@ pub struct Solution {
 /// `[F, P] = 0` is the orthonormal-basis statement and is *not* the condition here: with `S ≠ 1` the requirement
 /// is `F P S = S P F`. Writing the simpler one gives a number of order 0.3 for a converged calculation, which is
 /// how this file discovered the difference.
+#[allow(clippy::needless_range_loop)] // labels, not iterator positions
 fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
     let mut worst = 0.0;
     for i in 0..n {
@@ -489,7 +492,10 @@ mod tests {
             let (left, right) = (place(axis, 0.0, shift), place(axis, r, shift));
             let mut basis = Basis::new();
             for centre in [left, right] {
-                basis = basis.s(centre, 0.7).s(centre, 2.0).p(centre, 1.4, axis as u8);
+                basis = basis
+                    .s(centre, 0.7)
+                    .s(centre, 2.0)
+                    .p(centre, 1.4, axis as u8);
             }
             (basis, [(left, 1.0), (right, 1.0)])
         };
