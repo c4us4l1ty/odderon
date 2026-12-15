@@ -12,9 +12,11 @@
 //! converges in under sixty iterations from a zero density, which is said plainly because a solver that needs a
 //! good guess would make the convergence part of the physics.
 //!
-//! The linear algebra is not new. [`crate::rhf`] has had the symmetric orthonormaliser, the cyclic Jacobi
-//! eigensolver and the generalised solve since B3.7, written for the spheroidal engine. Reusing them means the two
-//! engines share exactly the part that has no chemistry in it.
+//! Almost nothing here is new. [`crate::rhf`] has had the symmetric orthonormaliser, the cyclic Jacobi eigensolver
+//! and the generalised solve since B3.7, written for the spheroidal engine, and the Fock build and the Roothaan
+//! energy now live there too. What is left in this file is what a Gaussian basis needs on top: many centres, a
+//! basis that is not a set of hydrogenic radial functions, and the gates that follow. The two engines differ in
+//! where their integrals come from, not in what they do with them.
 //!
 //! ## The gates, and why these
 //!
@@ -41,7 +43,7 @@ use helicity_dmath::{fabs, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::rhf::{
-    orthonormaliser, pair_index, solve_generalised, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
+    fock, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
 };
 
 /// Linear mixing of successive densities. Stiff enough for the gated atoms from a zero density, and one number
@@ -100,31 +102,6 @@ fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
         }
     }
     worst
-}
-
-/// `F = H + Σ_λσ P_λσ [(μν|λσ) − ½(μλ|νσ)]`, symmetric by construction.
-#[allow(clippy::needless_range_loop)] // labels, not iterator positions
-fn fock(h: &Matrix, tensor: &Eri, density: &Matrix, n: usize) -> Matrix {
-    let mut f = *h;
-    for i in 0..n {
-        for j in 0..=i {
-            let mut acc = h[i][j];
-            for k in 0..n {
-                for l in 0..n {
-                    let weight = density[k][l];
-                    if weight == 0.0 {
-                        continue;
-                    }
-                    acc += weight
-                        * (tensor[pair_index(i, j)][pair_index(k, l)]
-                            - 0.5 * tensor[pair_index(i, k)][pair_index(j, l)]);
-                }
-            }
-            f[i][j] = acc;
-            f[j][i] = acc;
-        }
-    }
-    f
 }
 
 /// Run the closed-shell Roothaan loop for `electrons` electrons in `basis`, with nuclei at `(centre, charge)`.
@@ -204,7 +181,7 @@ pub fn solve(
     let mut eigenvalues = [0.0; MAX_FUNCTIONS];
     let mut used = 0;
     for iteration in 0..iterations {
-        let current = fock(&h, &tensor, &density, n);
+        let current = fock(&tensor, &h, &density, n);
         let (values, c) = solve_generalised(&current, &x, n);
         eigenvalues = values;
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -240,7 +217,7 @@ pub fn solve(
         }
     }
 
-    let final_fock = fock(&h, &tensor, &density, n);
+    let final_fock = fock(&tensor, &h, &density, n);
     let mut one = 0.0;
     let mut two = 0.0;
     let mut kin = 0.0;
@@ -253,7 +230,7 @@ pub fn solve(
             attr += density[i][j] * v[i][j];
         }
     }
-    let energy = 0.5 * (one + two) + nuclear_repulsion;
+    let energy = total(&h, &final_fock, &density, n) + nuclear_repulsion;
 
     let mut idempotency = 0.0;
     for i in 0..n {

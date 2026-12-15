@@ -732,6 +732,20 @@ pub fn pow(a: f64, b: f64) -> f64 {
     exp(b * ln(a))
 }
 
+/// `x^n` for a non-negative integer exponent, by repeated multiplication.
+///
+/// Exact for the small powers a basis needs and free of the host `powf`. It lives in the kernel because three
+/// basis modules in `helicity-laws` had each written this same eleven-line loop: an integer power is arithmetic,
+/// and arithmetic with no libm in it gets one home. It does not touch the operation counter, which exists to make
+/// the *order of transcendental calls* observable and this function makes none.
+pub fn ipow(x: f64, n: u32) -> f64 {
+    let mut acc = 1.0;
+    for _ in 0..n {
+        acc *= x;
+    }
+    acc
+}
+
 // ---------------------------------------------------------------------------------------------
 // inverse trig
 // ---------------------------------------------------------------------------------------------
@@ -1139,6 +1153,20 @@ mod tests {
         assert_eq!(pow(0.0, 0.0), 1.0);
         assert_eq!(pow(1.0, 123.0), 1.0);
         assert_eq!(pow(0.0, 2.0), 0.0);
+    }
+
+    /// Integer powers are exact, which is the property the basis modules rely on: `α^n` feeds normalisation
+    /// constants, and a host `powf` rounding the last bit would move an overlap by 1e-16 for no reason.
+    #[test]
+    fn integer_powers_are_exact() {
+        assert_eq!(ipow(2.0, 10), 1024.0);
+        assert_eq!(ipow(3.0, 0), 1.0);
+        assert_eq!(ipow(0.0, 0), 1.0);
+        assert_eq!(ipow(0.0, 3), 0.0);
+        assert_eq!(ipow(-2.0, 3), -8.0);
+        assert_eq!(ipow(-2.0, 4), 16.0);
+        // 0.5 is exact in binary, so eleven of them are too
+        assert_eq!(ipow(0.5, 11), 1.0 / 2048.0);
     }
 
     /// The signed-zero conventions of `atan2` at the origin, bit-for-bit against the platform.

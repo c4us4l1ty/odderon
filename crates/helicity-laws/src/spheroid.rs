@@ -64,7 +64,7 @@
 //! The one thing that does break, silently, is sign bookkeeping: the reflection that swaps the centres sends
 //! `p_A` to `−p_B`, so an adaptor that adds p functions on the two centres is ungerade and cannot mix with σ_g.
 
-use helicity_dmath::{cos, exp, fabs, fmax, fmin, ln, sqrt, PI};
+use helicity_dmath::{cos, exp, fabs, fmax, fmin, ipow, ln, sqrt, PI};
 
 /// Where the Neumann series is truncated. Twenty is converged to 1e−12 on every geometry in the tests; the extra
 /// four are there so that the statement survives a tighter geometry rather than being tuned to the one tested.
@@ -217,15 +217,6 @@ pub fn azimuthal_sin(a: u8, b: u8, m: usize) -> f64 {
         (1, 2, 2) => 0.5 * PI,
         _ => 0.0,
     }
-}
-
-/// `x^n` by repeated multiplication. Exact for the small powers used here, and free of the host `powf`.
-fn ipow(x: f64, n: u32) -> f64 {
-    let mut acc = 1.0;
-    for _ in 0..n {
-        acc *= x;
-    }
-    acc
 }
 
 /// `n`-point Gauss–Legendre nodes and weights on `[a, b]`, by Newton on `P_n`.
