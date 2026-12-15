@@ -370,7 +370,7 @@ pub const ROWS: [Row; 17] = [
 
 /// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1-B3.4 - atoms (published values pinned per row)";
+    let head = "B3.1-B3.4 and B3.11c - atoms (published values pinned per row)";
     write_table(w, head, &ROWS)?;
     write_basis_table(w)
 }
