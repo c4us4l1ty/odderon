@@ -70,7 +70,7 @@
 // would obscure which index is which, so the range loops stay.
 #![allow(clippy::needless_range_loop)]
 
-use helicity_dmath::{exp, fabs, sqrt};
+use helicity_dmath::{exp, fabs, ipow, sqrt};
 use helicity_units::constants::ELEMENTARY_CHARGE;
 
 use crate::hydrogen::hartree_joule;
@@ -254,15 +254,6 @@ impl Solution {
     pub fn virial_residual(&self) -> f64 {
         fabs(self.energy + self.kinetic) / fabs(self.energy)
     }
-}
-
-/// `r^n` for a small non-negative exponent, by multiplication.
-fn ipow(r: f64, n: u32) -> f64 {
-    let mut acc = 1.0;
-    for _ in 0..n {
-        acc *= r;
-    }
-    acc
 }
 
 /// `φ(r) = r^(power+1) e^(−ζr)`.
@@ -684,7 +675,7 @@ fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Eri {
 
 /// The Fock matrix for a given density: `H + J − ½K` with `J_μν = Σ_λσ D_λσ (μν|λσ)` and
 /// `K_μν = Σ_λσ D_λσ (μλ|νσ)`.
-fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix {
+pub(crate) fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix {
     let mut f = *h;
     for mu in 0..n {
         for nu in 0..n {
@@ -705,7 +696,10 @@ fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix {
 }
 
 /// `E = ½ tr[D(H + F)]`, the closed-shell Roothaan total energy.
-fn total(h: &Matrix, f: &Matrix, density: &Matrix, n: usize) -> f64 {
+///
+/// Shared with [`crate::gaussian_rhf`]: the two engines differ in where their integrals come from and agree on
+/// what to do with them, and a reader should not have to compare two Fock loops to discover that.
+pub(crate) fn total(h: &Matrix, f: &Matrix, density: &Matrix, n: usize) -> f64 {
     let mut acc = 0.0;
     for i in 0..n {
         for j in 0..n {
