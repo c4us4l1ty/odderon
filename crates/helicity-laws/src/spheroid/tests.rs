@@ -443,8 +443,8 @@ fn the_overlap_is_the_analytic_two_centre_integral() {
         let a = Slater::new(0, z);
         let b = Slater::new(1, z);
         let numeric = spheroid.overlap(a, b);
-        let exact = PI * exp(-z * r) * (1.0 + z * r + z * z * r * r / 3.0)
-            / helicity_dmath::pow(z, 3.0);
+        let exact =
+            PI * exp(-z * r) * (1.0 + z * r + z * z * r * r / 3.0) / helicity_dmath::pow(z, 3.0);
         // 1e−9 rather than 1e−12: the λ rule is what limits the one-electron integrals, while the identity
         // itself is exact. The two-electron values below are the tight gates.
         assert!(
