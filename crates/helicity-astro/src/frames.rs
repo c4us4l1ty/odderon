@@ -49,7 +49,7 @@
 
 use crate::provenance::Quantity;
 use crate::{cos_rad, sin_rad, Vec3};
-use helicity_dmath::{atan2, sqrt, TAU};
+use helicity_dmath::{atan2, sqrt};
 
 /// A body's rotation model: where its prime meridian points, and how fast it turns.
 ///
@@ -91,7 +91,7 @@ impl BodyFixed {
             return None;
         }
         let raw = w0 + rate * dt;
-        Some(wrap_two_pi(raw))
+        Some(crate::wrap_two_pi(raw))
     }
 
     /// Inertial → body-fixed.
@@ -121,29 +121,6 @@ impl BodyFixed {
             body.x * s + body.y * c,
             body.z,
         ))
-    }
-}
-
-/// Wrap an angle into `[0, 2π)`.
-///
-/// The input can be large: `Ẇ·t` over a year at Earth is about 2.3e6 radians. A single conditional is not
-/// enough, so this uses a remainder against `TAU`. `f64::rem_euclid` is `std`, hence the manual form.
-fn wrap_two_pi(x: f64) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    // `f64::floor` is a host method and unavailable; the cast to i64 truncates toward zero, which is what
-    // a floor is for a positive quotient and one step off for a negative one - corrected immediately below
-    // by the `r < 0` branch. Truncation is also exact here, because `x/TAU` is far inside i64's range.
-    let q = x / TAU;
-    let n = if q >= 0.0 { q as i64 } else { (q as i64) - 1 };
-    let r = x - (n as f64) * TAU;
-    if r < 0.0 {
-        r + TAU
-    } else if r >= TAU {
-        r - TAU
-    } else {
-        r
     }
 }
 

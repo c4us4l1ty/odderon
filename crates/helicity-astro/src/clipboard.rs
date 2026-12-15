@@ -26,6 +26,7 @@
 //! deterministic `u64`, so a verifier can detect a stale or edited checklist without comparing it
 //! line by line.
 
+use crate::hash;
 // `no_std` with no allocator: the checklist is a fixed-size array, not a `Vec`. The reference
 // checklist has four items; the maximum is a named constant so the ABI boundary can size its
 // buffers the same way the kernel sizes its own.
@@ -266,23 +267,19 @@ impl Checklist {
     /// Folds in every active item's label, quantity, expected value, and tolerance, plus the wrong
     /// index. A pure function: the same checklist produces the same hash on every platform.
     pub fn design_hash(&self) -> u64 {
-        fn mix(h: &mut u64, v: u64) {
-            *h ^= v;
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut h: u64 = hash::OFFSET;
         for i in 0..self.count {
             let item = &self.items[i];
             for byte in item.label.bytes() {
-                mix(&mut h, byte as u64);
+                hash::mix(&mut h, byte as u64);
             }
             for byte in item.quantity.bytes() {
-                mix(&mut h, byte as u64);
+                hash::mix(&mut h, byte as u64);
             }
-            mix(&mut h, item.expected.to_bits());
-            mix(&mut h, item.tolerance.to_bits());
+            hash::mix(&mut h, item.expected.to_bits());
+            hash::mix(&mut h, item.tolerance.to_bits());
         }
-        mix(
+        hash::mix(
             &mut h,
             self.wrong_index.map(|i| i as u64).unwrap_or(0xffff_ffff),
         );
@@ -451,13 +448,7 @@ pub struct FireDebrief {
 /// Folds in the correct chill threshold and the reference wrong-item index, so a verifier can
 /// detect a stale build.
 pub fn design_hash() -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    {
-        let mut mix = |v: u64| {
-            h ^= v;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        mix(Checklist::CORRECT_CHILL_S.to_bits());
-    }
+    let mut h: u64 = hash::OFFSET;
+    hash::hash::mix(&mut h, Checklist::CORRECT_CHILL_S.to_bits());
     h
 }

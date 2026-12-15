@@ -42,6 +42,7 @@
 //!   surface radius. There is no landing burn, no parachute, no recovery sequence — the impact
 //!   time and range are the point at which the trajectory returns to `r = R`, and nothing after.
 
+use crate::hash;
 use crate::{mu, propagate, radius, true_anomaly, Elements, State, Vec3};
 use helicity_dmath::{acos, atan2, clamp_unit, cos, is_finite, sin, sqrt};
 
@@ -401,14 +402,9 @@ pub fn rocket_state_at(params: &LaunchParams, t: f64) -> State {
 /// constants change, the hash changes, and a stale replay is detected rather than silently
 /// accepted.
 pub fn rocket_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(KARMAN_LINE_KM);
-    mix(radius::EARTH);
-    mix(mu::EARTH);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, KARMAN_LINE_KM);
+    hash::mix_f64(&mut hash, radius::EARTH);
+    hash::mix_f64(&mut hash, mu::EARTH);
     hash
 }

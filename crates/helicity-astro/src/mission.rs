@@ -34,6 +34,7 @@
 //! platform, every run. That determinism is the P3 replay claim and it is what makes the score
 //! recomputable from a verified replay (§4.3 rule 4).
 
+use crate::hash;
 use helicity_dmath::{fmax, is_finite, ln, pow};
 
 use crate::rocket::{rocket_flight, LaunchParams, RocketVerdict};
@@ -232,18 +233,13 @@ pub fn crps(predicted_lo: f64, predicted_hi: f64, actual: f64) -> f64 {
 /// them changes the hash -- which is the point: the economy is a documented model, and the hash is
 /// how a verifier knows which model produced a price.
 pub fn mission_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(DV_REF_KM_S);
-    mix(MASS_REF_KG);
-    mix(WINDOW_REF_DAYS);
-    mix(PRICE_BASE_MCU);
-    mix(PRICE_DV_EXP);
-    mix(PRICE_MASS_EXP);
-    mix(PRICE_TIME_EXP);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, DV_REF_KM_S);
+    hash::mix_f64(&mut hash, MASS_REF_KG);
+    hash::mix_f64(&mut hash, WINDOW_REF_DAYS);
+    hash::mix_f64(&mut hash, PRICE_BASE_MCU);
+    hash::mix_f64(&mut hash, PRICE_DV_EXP);
+    hash::mix_f64(&mut hash, PRICE_MASS_EXP);
+    hash::mix_f64(&mut hash, PRICE_TIME_EXP);
     hash
 }

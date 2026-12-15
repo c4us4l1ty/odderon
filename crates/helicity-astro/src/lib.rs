@@ -68,6 +68,12 @@ pub(crate) fn is_positive_finite(x: f64) -> bool {
     x > 0.0 && x.is_finite()
 }
 
+/// The one FNV-1a step every design hash in this crate folds through.
+///
+/// Private: a design hash is a module's own recomputable identity, and the mixer is how they are all built — not
+/// something a caller should reach for.
+mod hash;
+
 /// Pass prediction: when the target rises above the observer's mask, how long it stays up, and when it peaks.
 pub mod passes;
 
@@ -1167,21 +1173,32 @@ fn to_reference_frame(v: Vec3, p_axis: Vec3, q_axis: Vec3, w_axis: Vec3) -> Vec3
     )
 }
 
-/// Reduce an angle in `(−π, π]` to `[0, 2π)`.
+/// Wrap an angle into `[0, 2π)`.
 ///
-/// The domain is a precondition, not a hope: every caller passes an [`atan2`] result, and `atan2`
-/// returns in `(−π, π]` by definition. So at most one correction is ever needed, and the correction is
-/// a single addition.
+/// The input can be large: `Ẇ·t` over a year at Earth is about 2.3e6 radians, so a single conditional is not
+/// enough and this reduces against `TAU` first. `f64::rem_euclid` would express it in one call and is *not*
+/// available: it lives in `std`, not `core`, because it is built on the float remainder operation. This
+/// function exists for the same reason the rest of the arithmetic does — to specify the behaviour rather than
+/// inherit it. NaN propagates, which is what we want.
 ///
-/// `f64::rem_euclid` would express this in one call and is *not* available: it lives in `std`, not
-/// `core`, because it is built on the float remainder operation. This function exists in the crate for
-/// the same reason the rest of the arithmetic does — to specify the behaviour rather than inherit it.
-/// NaN propagates, which is what we want.
+/// The callers under `(−π, π]` (every `atan2` result) take the same branch they always did: with `|x| < TAU`
+/// the quotient truncates to `0` or `−1`, so the remainder is `x` or `x + TAU`.
 #[inline]
 pub(crate) fn wrap_two_pi(x: f64) -> f64 {
-    if x < 0.0 {
-        x + helicity_dmath::TAU
+    if !x.is_finite() {
+        return x;
+    }
+    // `f64::floor` is a host method and unavailable; the cast to i64 truncates toward zero, which is what a
+    // floor is for a positive quotient and one step off for a negative one — corrected immediately below.
+    // Truncation is also exact here, because `x/TAU` is far inside i64's range.
+    let q = x / helicity_dmath::TAU;
+    let n = if q >= 0.0 { q as i64 } else { (q as i64) - 1 };
+    let r = x - (n as f64) * helicity_dmath::TAU;
+    if r < 0.0 {
+        r + helicity_dmath::TAU
+    } else if r >= helicity_dmath::TAU {
+        r - helicity_dmath::TAU
     } else {
-        x
+        r
     }
 }

@@ -34,6 +34,7 @@
 //! [`economy_design_hash`], so a cost computed under a different engine, price-of-propellant, or
 //! labour rate is detectable.
 
+use crate::hash;
 use helicity_dmath::{exp, is_finite};
 
 // =============================================================================================
@@ -180,18 +181,14 @@ pub fn mission_margin(price_mcu: f64, total_cost_mcu: f64) -> f64 {
 /// material costs, and the labour rate and team. Mixed so a cost or margin computed under a
 /// different engine or price-of-propellant is detectable. FNV-1a, the project's standard.
 pub fn economy_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    let mut hash: u64 = hash::OFFSET;
     // Fold the integer-valued constants directly and the fractional ones through their bits, so a
     // change to any of them changes the hash.
-    mix(&mut hash, ENGINE_ISP_S.to_bits());
-    mix(&mut hash, STANDARD_GRAVITY_M_S2.to_bits());
-    mix(&mut hash, PROPELLANT_COST_PER_KG.to_bits());
-    mix(&mut hash, MATERIAL_COST_PER_KG.to_bits());
-    mix(&mut hash, LABOUR_RATE_PER_DAY.to_bits());
-    mix(&mut hash, LABOUR_TEAM.to_bits());
+    hash::mix(&mut hash, ENGINE_ISP_S.to_bits());
+    hash::mix(&mut hash, STANDARD_GRAVITY_M_S2.to_bits());
+    hash::mix(&mut hash, PROPELLANT_COST_PER_KG.to_bits());
+    hash::mix(&mut hash, MATERIAL_COST_PER_KG.to_bits());
+    hash::mix(&mut hash, LABOUR_RATE_PER_DAY.to_bits());
+    hash::mix(&mut hash, LABOUR_TEAM.to_bits());
     hash
 }

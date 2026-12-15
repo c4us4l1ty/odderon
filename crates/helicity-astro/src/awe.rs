@@ -52,6 +52,7 @@
 //! are pinned and folded into [`awe_design_hash`], so a budget or a contrast computed under
 //! different rules is detectable.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 // =============================================================================================
@@ -316,18 +317,14 @@ pub fn awe_verdict(
 /// budget, contrast, or overview computed under different rules is detectable. FNV-1a, the
 /// project's standard.
 pub fn awe_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    mix(&mut hash, MAX_DESIGNED_PER_ACT as u64);
-    mix(&mut hash, CONTRAST_ROOM.to_bits());
-    mix(&mut hash, CONTRAST_SKY.to_bits());
-    mix(&mut hash, OVERVIEW_CONTRAST_THRESHOLD.to_bits());
-    mix(&mut hash, FOUND_VALUE_MULTIPLIER.to_bits());
-    mix(&mut hash, AWE_MAX_EVENTS as u64);
-    mix(&mut hash, AweSource::Designed.code() as u64);
-    mix(&mut hash, AweSource::Found.code() as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, MAX_DESIGNED_PER_ACT as u64);
+    hash::mix(&mut hash, CONTRAST_ROOM.to_bits());
+    hash::mix(&mut hash, CONTRAST_SKY.to_bits());
+    hash::mix(&mut hash, OVERVIEW_CONTRAST_THRESHOLD.to_bits());
+    hash::mix(&mut hash, FOUND_VALUE_MULTIPLIER.to_bits());
+    hash::mix(&mut hash, AWE_MAX_EVENTS as u64);
+    hash::mix(&mut hash, AweSource::Designed.code() as u64);
+    hash::mix(&mut hash, AweSource::Found.code() as u64);
     hash
 }

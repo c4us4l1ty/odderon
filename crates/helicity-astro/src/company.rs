@@ -25,6 +25,7 @@
 //! the same rules every kernel module follows. The debt limits are pinned and folded into
 //! [`company_design_hash`], so a balance or path computed under different tiers is detectable.
 
+use crate::hash;
 use helicity_dmath::is_finite;
 
 // =============================================================================================
@@ -167,13 +168,9 @@ pub fn company_state(balance_mcu: f64) -> Option<CompanyState> {
 /// margin cap. Mixed so a balance or path computed under different tiers is detectable. FNV-1a,
 /// the project's standard.
 pub fn company_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fn mix(hash: &mut u64, v: u64) {
-        *hash ^= v;
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    mix(&mut hash, SHED_DEBT_LIMIT_MCU.to_bits());
-    mix(&mut hash, FREELANCER_DEBT_LIMIT_MCU.to_bits());
-    mix(&mut hash, COMPANY_MAX_MARGINS as u64);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix(&mut hash, SHED_DEBT_LIMIT_MCU.to_bits());
+    hash::mix(&mut hash, FREELANCER_DEBT_LIMIT_MCU.to_bits());
+    hash::mix(&mut hash, COMPANY_MAX_MARGINS as u64);
     hash
 }

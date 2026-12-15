@@ -36,6 +36,7 @@
 //! is bounded by it. No allocation, no hidden state, no clock — the same rules every kernel module
 //! follows.
 
+use crate::hash;
 use helicity_dmath::{fmax, is_finite, sqrt};
 
 use crate::mission::log_score;
@@ -245,14 +246,9 @@ fn empty_bins() -> [ReliabilityBin; BIN_COUNT] {
 /// changing any of them changes the hash, which is the point: the aggregation is a documented model,
 /// and the hash is how a verifier knows which model produced a rating.
 pub fn essence_design_hash() -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: f64| {
-        let bits = v.to_bits();
-        hash ^= bits;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    };
-    mix(BIN_COUNT as f64);
-    mix(PROVISIONAL_N as f64);
-    mix(CI95_Z);
+    let mut hash: u64 = hash::OFFSET;
+    hash::mix_f64(&mut hash, BIN_COUNT as f64);
+    hash::mix_f64(&mut hash, PROVISIONAL_N as f64);
+    hash::mix_f64(&mut hash, CI95_Z);
     hash
 }
