@@ -218,7 +218,7 @@ is the seed of the ledger, not the ledger.
 
 ### B1 — Ledger and propagator
 
-**In progress.** Landed so far: the five books and the clock (`helicity-state::ledger`, `::clock`), the
+**Done**, 2026-12-15, with one caveat named below. The five books and the clock (`helicity-state::ledger`, `::clock`), the
 propagator (`::dynamics` — symplectic leapfrog, a law that must declare its books, bit-exact replay), and eight
 gravity rows in `helicity-closure::gravity` (Mercury, limb deflection, Pound–Rebka, three GPS offsets, Cassini
 γ, LLR Ġ/G), and the expanding frame (`::expand` — redshift as division, the energy it removes booked to the
@@ -251,10 +251,17 @@ km. The row's note and the derivation's doc both say so. Its **frame-dragging** 
 outstanding, it is refused: `LAW-2` refuses Lense–Thirring permanently (`LAWS.md` §refusals, `relativity.rs`
 header), so that measurement prints as a refusal in the same table as the successes, per Part C rule 6.
 
-**Outstanding, and it is the one that matters: the books are gated on energy only.** `Ledger` can move
-nucleons, charge, energy and momentum, but the **angular** book has a getter and no `move_angular` at all, and
-`audit()` compares a single scalar. So M0's gate — *energy and momentum, including angular, close over a full
-period* — is enforced for energy and merely declared for the rest. M0 is not claimed until that is closed.
+**The angular book was a declaration until 2026-12-15, and is now a book.** It had a getter and no mover: a law
+claiming to conserve angular momentum was claiming something the ledger could not see. `move_angular` and
+`audit_angular` close that, and `tests/conservation.rs` gates the vector on four orbits across a period
+(1e−11, widening for the near-parabolic case) and `h_z` under the zonal field at **every accepted step**, with a
+case that must fail: the J2 field is axially symmetric, not spherically so, and booking the full vector under it
+is caught at 1e−5.
+
+**One caveat, stated rather than ticked.** M0's gate names *energy and momentum, including angular*. Energy and
+angular are now enforced. **Linear** momentum has a mover and no gate, because no law in the tree has a conserved
+linear momentum to test — the fixed-primary problem does not have one, and inventing a two-body system to give the
+book something to do would be building a test for the test rather than for the world.
 
 **Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
 the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
