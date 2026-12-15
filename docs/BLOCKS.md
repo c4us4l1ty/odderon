@@ -164,7 +164,7 @@ became unavoidable:
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
 | **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 53-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
-| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; eight gravity rows in the printed report; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
+| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; eight gravity rows in the printed report; Gravity Probe B's geodetic row outstanding, its frame-dragging row refused | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | not started | — |
@@ -242,13 +242,27 @@ observer is a closure rather than a ledger on purpose — `helicity-astro` moves
 decides what it owes, and the integrator has no business knowing what a book is. The closed-form propagator has
 no steps: one period is one closed evaluation, so its gate is a single audit and says so.
 
-Outstanding: Gravity Probe B, which needs the gyroscope equation of motion and the Earth's quadrupole
-(`gravity.rs` says so in its own header).
+Outstanding: Gravity Probe B's **geodetic** row, which needs the parallel-transport precession of a gyroscope
+in the zonal field — implementable from the Schwarzschild metric this crate already uses for the periapsis
+advance. Its **frame-dragging** row is not outstanding, it is refused: `LAW-2` refuses Lense–Thirring
+permanently (`LAWS.md` §refusals, `relativity.rs` header), so the 37.2 ± 7.2 mas/yr measurement is displayed
+as a refusal in the same table as the successes, per Part C rule 6 — see the correction below.
+
+**Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
+the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
+and in `LAWS.md`. So the block was promising as its gate a measurement it had already ruled out, and the other
+GPB result, the geodetic precession, was missing from the list. Both are now stated as what they are: geodetic
+**6601.8 ± 18.3 mas/yr** is the row to build, and frame-dragging is a refusal row that prints beside it. Source
+for both: Everitt et al., *Phys. Rev. Lett.* 106, 221101 (2011), the final GPB results — the same paper the
+37.2 already came from, which is why its companion number should have been in the list. A
+refusal that prints is not a gap; a promise that cannot be kept is.
 
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.
 Fixes: F9, F7.
-Decides it on: Mercury 42.98″/century; Pound–Rebka 2.5×10⁻¹⁵; Gravity Probe B 37.2 ± 7.2 mas/yr; GPS net
+Decides it on: Mercury 42.98″/century; Pound–Rebka 2.5×10⁻¹⁵; Gravity Probe B's geodetic precession
+6601.8 ± 18.3 mas/yr (its 37.2 ± 7.2 mas/yr frame-dragging row is a *refusal*, per LAW-2 — printed, not promised);
+GPS net
 38.6 µs/day; light deflection 1.75″ at the solar limb; Cassini's γ = 1 + (2.1 ± 2.3)×10⁻⁵; lunar-laser
 Ġ/G = (−5.0 ± 9.6)×10⁻¹⁵/yr (Biskupek et al. 2021, *Universe* 7, 34 — the 2018 Hofmann–Müller value was
 (7.1 ± 7.6)×10⁻¹⁴/yr, and quoting the older one as current is exactly the revision drift F11 is about).
