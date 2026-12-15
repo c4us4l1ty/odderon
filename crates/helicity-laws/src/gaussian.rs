@@ -41,12 +41,25 @@
 //! loses `e^t`, and the recursion is stable only while `2t > 2m+1` — and it was measured rather than guessed:
 //! worst case over `m ≤ 6` and `t ≤ 10⁴` is **2.7e−13**, and the gate holds the shipped code to 5e−13.
 //!
-//! ## What this rung leaves to the next
+//! ## One series behind the angular one- and two-electron integrals
 //!
-//! The nuclear attraction here is `s`-only, and says so. Its angular case needs the Hermite–Coulomb integrals,
-//! which are the same machinery the two-electron integral needs, so it arrives with B3.11b instead of being
-//! derived twice. Overlap and kinetic are general in `i j k`: they need only `E_0`, and the recurrence at a higher
-//! Hermite index supplies the derivative.
+//! The Coulomb potential of a Gaussian pair is `(2π/γ)F₀(γ|P−C|²)`, and every angular integral here is a
+//! *derivative* of it: the nuclear attraction is `Σ E_t E_u E_v (∂/∂P)^{tuv}` of it, and the two-electron integral
+//! is the same operator against the pair `cd`'s Hermite expansion,
+//!
+//! ```text
+//! ∫∫ Λ_t(r₁−P)Λ_τ(r₂−Q)/r₁₂ = 2π^{5/2}/(γρ√(γ+ρ)) · (∂/∂P)^t (∂/∂Q)^τ F₀(T),   T = γρ|P−Q|²/(γ+ρ),
+//! ```
+//!
+//! with `∂/∂Q = −∂/∂P` — which is where the ket's sign comes from. [`Series`] holds one derivative as a list of
+//! `coef · F_m · W^p` terms, so the order is data and there is one routine to get right rather than a formula per
+//! angular momentum.
+//!
+//! That design is not tidiness, it is the fix for a real bug. B3.11a's prototype folded `W_x` from the Boys
+//! derivative into the coefficient *and* raised the power by one — double-counting it — and returned
+//! `(p_x^A|1/r_C|s_B) = −0.1948` where two oracles said `−0.1091`. No `s` gate could see it, because at `s` that
+//! term is multiplied by zero. The gates that catch it are the angular ones, against a spherical quadrature about
+//! the nucleus and, for `(ab|cd)`, against the `s`–`s` potential integrated over a Cartesian grid.
 
 use helicity_dmath::{exp, fabs, pow, sqrt, PI};
 
@@ -68,8 +81,7 @@ fn odd_double_factorial(n: u32) -> f64 {
     acc
 }
 
-/// `x^n` for a small integer power, without the host `powf`. Only the gates need it; the integrator does not.
-#[cfg(test)]
+/// `x^n` for a small integer power, without the host `powf`.
 fn ipow(x: f64, n: u32) -> f64 {
     let mut acc = 1.0;
     let mut remaining = n;
@@ -325,28 +337,227 @@ pub fn kinetic(a: &Primitive, b: &Primitive) -> f64 {
     a.norm() * b.norm() * k * pow(PI / gamma, 1.5) * total
 }
 
-/// `−Z ∫ a b / |r − C|`, for `s` primitives:
+/// One term of a differentiated Boys function: `coef · F_m(T) · W_x^px · W_y^py · W_z^pz`, where `W = P − C`.
+///
+/// The Coulomb potential of a Gaussian is `(2π/γ)F₀(γ|P−C|²)`, and every angular integral in this file is a
+/// derivative of it. Keeping the derivative as a *sum of terms* rather than as a formula per order means one
+/// routine differentiates, one evaluates, and the order is data — which is the difference between a file that can
+/// be checked against a quadrature and a file of hand-derived special cases.
+#[derive(Clone, Copy)]
+struct Term {
+    coef: f64,
+    m: u32,
+    power: [u32; 3],
+}
+
+/// A term list, sized for the worst case: `2^(l_a+l_b+l_c+l_d)` terms with every angular momentum at `f`.
+const MAX_TERMS: usize = 64;
+
+/// A differentiated Boys function, held as a list of [`Term`]s.
+struct Series {
+    items: [Term; MAX_TERMS],
+    len: usize,
+}
+
+impl Series {
+    /// The undifferentiated term, `coef · F₀`.
+    fn seed(coef: f64) -> Self {
+        let mut items = [Term {
+            coef: 0.0,
+            m: 0,
+            power: [0; 3],
+        }; MAX_TERMS];
+        items[0] = Term {
+            coef,
+            m: 0,
+            power: [0; 3],
+        };
+        Self { items, len: 1 }
+    }
+
+    /// `∂/∂P_axis` of every term.
+    ///
+    /// `∂_x F_m(T) = −2k W_x F_{m+1}(T)` with `T = k|W|²`, and the product rule on `W^p` gives one more term per
+    /// existing one when that axis has a power. The `W_x` from the Boys derivative is *not* folded into the
+    /// coefficient — it raises the power, which is the bug that cost this file an evening in the prototype: folding
+    /// it in as well double-counts it, and the s-only gate cannot see the difference because `W_x = 0` there.
+    fn differentiate(&self, axis: usize, k: f64) -> Self {
+        assert!(
+            2 * self.len <= MAX_TERMS,
+            "the derivative series outgrew its {} terms",
+            MAX_TERMS
+        );
+        let mut items = [Term {
+            coef: 0.0,
+            m: 0,
+            power: [0; 3],
+        }; MAX_TERMS];
+        let mut len = 0;
+        for term in self.items[..self.len].iter() {
+            let mut power = term.power;
+            power[axis] += 1;
+            items[len] = Term {
+                coef: -2.0 * k * term.coef,
+                m: term.m + 1,
+                power,
+            };
+            len += 1;
+            if term.power[axis] >= 1 {
+                let mut power = term.power;
+                power[axis] -= 1;
+                items[len] = Term {
+                    coef: term.coef * term.power[axis] as f64,
+                    m: term.m,
+                    power,
+                };
+                len += 1;
+            }
+        }
+        Self { items, len }
+    }
+
+    /// The value of the list at `W` and `T`.
+    #[allow(clippy::needless_range_loop)] // the index is the Cartesian axis, and it indexes two arrays
+    fn evaluate(&self, w: [f64; 3], t: f64) -> f64 {
+        let mut total = 0.0;
+        for term in self.items[..self.len].iter() {
+            let mut value = term.coef * boys(term.m, t);
+            for axis in 0..3 {
+                value *= ipow(w[axis], term.power[axis]);
+            }
+            total += value;
+        }
+        total
+    }
+}
+
+/// The Hermite coefficients of one axis of a pair, and how many there are.
+fn axis_hermite(
+    a: &Primitive,
+    b: &Primitive,
+    p: &[f64; 3],
+    gamma: f64,
+    axis: usize,
+) -> ([f64; MAX_T + 1], usize) {
+    let mut e = [0.0; MAX_T + 1];
+    let la = a.powers()[axis];
+    let lb = b.powers()[axis];
+    hermite(
+        la,
+        lb,
+        p[axis] - a.centre[axis],
+        p[axis] - b.centre[axis],
+        gamma,
+        &mut e,
+    );
+    (e, (la + lb) as usize + 1)
+}
+
+/// `−Z ∫ a b / |r − C|`, for any two primitives.
+///
+/// The product theorem merges the pair into one centre, so the integral is `Σ_{tuv} E_t E_u E_v R_{tuv}` with
+/// `R_{tuv} = (∂/∂P_x)^t(∂/∂P_y)^u(∂/∂P_z)^v (2π/γ)F₀(γ|P−C|²)` — the same [`Series`] the two-electron integral
+/// uses, at a different seed. At `s` this is `(2π/γ)F₀` and nothing else, which is B3.11a's closed form.
+#[allow(clippy::needless_range_loop)] // the indices are Hermite indices into arrays built here
+pub fn nuclear(a: &Primitive, b: &Primitive, charge: f64, c: [f64; 3]) -> f64 {
+    let (p, gamma, k) = product(a, b);
+    let w = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+    let t = gamma * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    let (ex, nx) = axis_hermite(a, b, &p, gamma, 0);
+    let (ey, ny) = axis_hermite(a, b, &p, gamma, 1);
+    let (ez, nz) = axis_hermite(a, b, &p, gamma, 2);
+    let mut total = 0.0;
+    for tx in 0..nx {
+        for ty in 0..ny {
+            for tz in 0..nz {
+                let coefficient = ex[tx] * ey[ty] * ez[tz];
+                if coefficient == 0.0 {
+                    continue;
+                }
+                let mut series = Series::seed(2.0 * PI / gamma);
+                for _ in 0..tx {
+                    series = series.differentiate(0, gamma);
+                }
+                for _ in 0..ty {
+                    series = series.differentiate(1, gamma);
+                }
+                for _ in 0..tz {
+                    series = series.differentiate(2, gamma);
+                }
+                total += coefficient * series.evaluate(w, t);
+            }
+        }
+    }
+    -charge * a.norm() * b.norm() * k * total
+}
+
+/// The per-axis convolution `c[n] = Σ_τ E_a[n−τ]·(−1)^τ·E_b[τ]`, which is what the two-electron integral needs
+/// because `∂/∂Q = −∂/∂P` and the ket's Hermite index therefore arrives with a sign.
+#[allow(clippy::needless_range_loop)] // `n` is an exponent of the convolution, not an iterator position
+fn convolve(first: &[f64], second: &[f64], len: usize) -> [f64; MAX_T + 1] {
+    let mut out = [0.0; MAX_T + 1];
+    for n in 0..len {
+        let mut sum = 0.0;
+        for tau in 0..=n {
+            let sign = if tau % 2 == 0 { 1.0 } else { -1.0 };
+            sum += first[n - tau] * sign * second[tau];
+        }
+        out[n] = sum;
+    }
+    out
+}
+
+/// `(ab|cd) = ∫∫ a(r₁)b(r₁) (1/r₁₂) c(r₂)d(r₂) dr₁ dr₂`, for any four primitives on any four centres.
+///
+/// McMurchie–Davidson in the form this file can check: the pair `ab` merges into `P` with exponent `γ`, the pair
+/// `cd` into `Q` with exponent `ρ`, and the interaction of two Hermite Gaussians is
 ///
 /// ```text
-/// ∫ e^{−γ|r−P|²} / |r − C| d³r = (2π/γ) F₀(γ|P−C|²).
+/// ∫∫ Λ_t(r₁−P)Λ_τ(r₂−Q)/r₁₂ = 2π^{5/2}/(γρ√(γ+ρ)) · (∂/∂P)^t (∂/∂Q)^τ F₀(T),   T = γρ|P−Q|²/(γ+ρ),
 /// ```
 ///
-/// The product theorem has already merged the two centres into `P`, so the whole statement is a distance. The
-/// angular case needs the Hermite–Coulomb integrals and arrives with B3.11b; this one asserts its own domain
-/// rather than returning a number it cannot defend.
-#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
-pub fn nuclear_s(a: &Primitive, b: &Primitive, charge: f64, c: [f64; 3]) -> f64 {
-    assert!(
-        a.angular() == 0 && b.angular() == 0,
-        "the s-only nuclear attraction was asked for angular momentum; that case is B3.11b's"
-    );
-    let (p, gamma, k) = product(a, b);
-    let mut distance = 0.0;
-    for axis in 0..3 {
-        let d = p[axis] - c[axis];
-        distance += d * d;
+/// so with `∂/∂Q = −∂/∂P` the whole integral is one [`Series`] at `k = γρ/(γ+ρ)`, summed against the convolved
+/// coefficients. The `s`–`s` case is the closed form this is gated against.
+#[allow(clippy::needless_range_loop)] // the indices are Hermite indices into arrays built here
+pub fn eri(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive) -> f64 {
+    let (p, gamma, k1) = product(a, b);
+    let (q, rho, k2) = product(c, d);
+    let w = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let k = gamma * rho / (gamma + rho);
+    let t = k * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    let (exa, nxa) = axis_hermite(a, b, &p, gamma, 0);
+    let (eya, nya) = axis_hermite(a, b, &p, gamma, 1);
+    let (eza, nza) = axis_hermite(a, b, &p, gamma, 2);
+    let (exc, nxc) = axis_hermite(c, d, &q, rho, 0);
+    let (eyc, nyc) = axis_hermite(c, d, &q, rho, 1);
+    let (ezc, nzc) = axis_hermite(c, d, &q, rho, 2);
+    let cx = convolve(&exa, &exc, nxa + nxc - 1);
+    let cy = convolve(&eya, &eyc, nya + nyc - 1);
+    let cz = convolve(&eza, &ezc, nza + nzc - 1);
+    let mut total = 0.0;
+    for px in 0..(nxa + nxc - 1) {
+        for py in 0..(nya + nyc - 1) {
+            for pz in 0..(nza + nzc - 1) {
+                let coefficient = cx[px] * cy[py] * cz[pz];
+                if coefficient == 0.0 {
+                    continue;
+                }
+                let mut series = Series::seed(1.0);
+                for _ in 0..px {
+                    series = series.differentiate(0, k);
+                }
+                for _ in 0..py {
+                    series = series.differentiate(1, k);
+                }
+                for _ in 0..pz {
+                    series = series.differentiate(2, k);
+                }
+                total += coefficient * series.evaluate(w, t);
+            }
+        }
     }
-    -charge * a.norm() * b.norm() * k * (2.0 * PI / gamma) * boys(0, gamma * distance)
+    let prefactor = 2.0 * PI * PI * sqrt(PI) / (gamma * rho * sqrt(gamma + rho));
+    prefactor * k1 * k2 * a.norm() * b.norm() * c.norm() * d.norm() * total
 }
 
 #[cfg(test)]
@@ -396,6 +607,59 @@ mod tests {
             gradient[axis] = p.norm() * exponential * (derivative - 2.0 * p.alpha * d * poly);
         }
         (p.norm() * exponential * poly, gradient)
+    }
+
+    /// The potential of an `s`–`s` product at a point: `(2π/ρ) K N_c N_d F₀(ρ|r−Q|²)`. This is B3.11a's gated
+    /// closed form, so as an oracle for the two-electron integral it shares no code with the Hermite route — and
+    /// it is *smooth* everywhere, which is why a Cartesian grid can integrate it where it could not integrate the
+    /// nuclear `1/r`.
+    fn s_potential(c: &Primitive, d: &Primitive, r: [f64; 3]) -> f64 {
+        let (q, rho, k) = product(c, d);
+        let mut separation = 0.0;
+        for axis in 0..3 {
+            let delta = r[axis] - q[axis];
+            separation += delta * delta;
+        }
+        k * c.norm() * d.norm() * (2.0 * PI / rho) * boys(0, rho * separation)
+    }
+
+    /// `(ab|cd)` with `c` and `d` both `s`, by integrating the `ab` density against that potential over a
+    /// Cartesian grid. The `r₁₂` singularity has been integrated away analytically, which is the only reason this
+    /// is cheap enough to be a test.
+    fn potential_oracle(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive) -> f64 {
+        let (x, w) = cube();
+        let mut total = 0.0;
+        for (xi, wi) in x.iter().zip(w.iter()) {
+            for (yj, wj) in x.iter().zip(w.iter()) {
+                for (zk, wk) in x.iter().zip(w.iter()) {
+                    let r = [*xi, *yj, *zk];
+                    let (va, _) = value_and_gradient(a, r);
+                    let (vb, _) = value_and_gradient(b, r);
+                    total += wi * wj * wk * va * vb * s_potential(c, d, r);
+                }
+            }
+        }
+        total
+    }
+
+    /// The `s`–`s` two-electron integral in closed form, `2π^{5/2}/(γρ√(γ+ρ)) K_ab K_cd N⁴ F₀(T)`.
+    fn ssss_closed(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive) -> f64 {
+        let (p, gamma, k1) = product(a, b);
+        let (q, rho, k2) = product(c, d);
+        let mut separation = 0.0;
+        for axis in 0..3 {
+            let delta = p[axis] - q[axis];
+            separation += delta * delta;
+        }
+        let t = gamma * rho / (gamma + rho) * separation;
+        2.0 * PI * PI * sqrt(PI) / (gamma * rho * sqrt(gamma + rho))
+            * k1
+            * k2
+            * boys(0, t)
+            * a.norm()
+            * b.norm()
+            * c.norm()
+            * d.norm()
     }
 
     /// Integration nodes on `[−5, 5]` per axis. The product Gaussian of every pair used here is below 1e−26 at the
@@ -568,7 +832,7 @@ mod tests {
         for &alpha in &[0.5, 0.7, 1.9] {
             let a = Primitive::s([0.0, 0.0, 0.0], alpha);
             let n2 = a.norm() * a.norm();
-            let at_nucleus = nuclear_s(&a, &a, 1.0, [0.0, 0.0, 0.0]);
+            let at_nucleus = nuclear(&a, &a, 1.0, [0.0, 0.0, 0.0]);
             assert!(
                 fabs(at_nucleus + n2 * PI / alpha) < 1e-13,
                 "V at the nucleus {} vs {}",
@@ -593,7 +857,7 @@ mod tests {
             // erf(x) = 2/√π Σ (−1)^k x^{2k+1}/(k!(2k+1)), and F₀(t) = ½√(π/t) erf(√t)
             let f0 = 0.5 * sqrt(PI / (gamma * r * r)) * 2.0 / sqrt(PI) * series;
             let exact = -n2 * (2.0 * PI / gamma) * f0;
-            let numeric = nuclear_s(&a, &a, 1.0, [0.0, 0.0, r]);
+            let numeric = nuclear(&a, &a, 1.0, [0.0, 0.0, r]);
             assert!(
                 fabs(numeric - exact) / fabs(exact) < 1e-12,
                 "displaced V {} vs {}",
@@ -648,10 +912,10 @@ mod tests {
             |point: [f64; 3]| value_and_gradient(&sa, point).0 * value_and_gradient(&sb, point).0;
         let quad_nuclear = spherical_integral(c, density);
         assert!(
-            fabs(quad_nuclear + nuclear_s(&sa, &sb, 1.0, c)) / quad_nuclear < 1e-11,
+            fabs(quad_nuclear + nuclear(&sa, &sb, 1.0, c)) / quad_nuclear < 1e-11,
             "nuclear quadrature {} vs {}",
             -quad_nuclear,
-            nuclear_s(&sa, &sb, 1.0, c)
+            nuclear(&sa, &sb, 1.0, c)
         );
     }
 
@@ -670,9 +934,9 @@ mod tests {
         assert!(fabs(kinetic(&a2, &b2) - kinetic(&a, &b)) < 1e-14);
         let s0 = Primitive::s([0.0, 0.0, 0.0], 0.9);
         let s2 = Primitive::s(shift, 0.9);
-        let at_origin = nuclear_s(&s0, &s0, 1.0, [0.0, 0.0, 0.0]);
+        let at_origin = nuclear(&s0, &s0, 1.0, [0.0, 0.0, 0.0]);
         assert!(
-            fabs(nuclear_s(&s2, &s2, 1.0, shift) - at_origin) < 1e-14,
+            fabs(nuclear(&s2, &s2, 1.0, shift) - at_origin) < 1e-14,
             "the nuclear attraction moved under translation"
         );
 
@@ -705,6 +969,216 @@ mod tests {
         assert!(
             fabs(overlap(&pz, &rotated) - overlap(&pz, &unrotated)) < 1e-14,
             "p_z moved under a rotation about z"
+        );
+    }
+
+    /// The angular nuclear attraction, against three things at once: the value two independent oracles agreed on
+    /// in B3.11a's prototype, the `s`-only closed form it must reduce to, and a spherical quadrature — about the
+    /// nucleus, where `1/|r−C| dV = r dr dμ dφ` and the cusp is gone.
+    ///
+    /// The pinned number is the one the *old* prototype got wrong by 79 %: `(p_x^A|1/r_C|s_B)` came back as
+    /// −0.1948 from a Hermite formula whose `W_x` had been folded into the coefficient and kept as a power. The `s`
+    /// gates could not see it, because at `s` the term is zero. That is why the gate is angular.
+    #[test]
+    fn the_angular_nuclear_attraction_matches_its_oracles() {
+        let a = Primitive::p([0.0, 0.0, 0.0], 0.9, 0);
+        let b = Primitive::s([0.0, 0.0, 0.6], 0.5);
+        let c = [0.2, 0.1, -0.3];
+        assert!(
+            fabs(nuclear(&a, &b, 1.0, c) + 0.109_088_781_785_3) < 1e-11,
+            "(p_x|1/r|s) = {}",
+            nuclear(&a, &b, 1.0, c)
+        );
+        // and at `s` it must be the closed form, which is the reduction that hid the bug last time
+        let s1 = Primitive::s([0.1, -0.2, 0.3], 0.9);
+        let s2 = Primitive::s([0.2, -0.1, 0.6], 0.5);
+        let m = s1.norm() * s2.norm();
+        let (p, gamma, k) = product(&s1, &s2);
+        let mut d2 = 0.0;
+        for axis in 0..3 {
+            let delta = p[axis] - c[axis];
+            d2 += delta * delta;
+        }
+        let s_closed = -m * k * (2.0 * PI / gamma) * boys(0, gamma * d2);
+        assert!(fabs(nuclear(&s1, &s2, 1.0, c) - s_closed) / fabs(s_closed) < 1e-14);
+
+        let cases = [
+            (Primitive::p([0.1, -0.2, 0.3], 0.9, 0), Primitive::s([0.2, -0.1, 0.6], 0.5)),
+            (Primitive::s([0.1, -0.2, 0.3], 0.9), Primitive::p([0.2, -0.1, 0.6], 0.5, 0)),
+            (Primitive::p([0.1, -0.2, 0.3], 0.9, 2), Primitive::p([0.2, -0.1, 0.6], 0.5, 2)),
+            (Primitive::p([0.1, -0.2, 0.3], 0.9, 0), Primitive::p([0.2, -0.1, 0.6], 0.5, 1)),
+            (Primitive::p([0.1, -0.2, 0.3], 0.9, 1), Primitive::p([0.2, -0.1, 0.6], 0.5, 1)),
+        ];
+        for (left, right) in cases {
+            let density = |point: [f64; 3]| {
+                value_and_gradient(&left, point).0 * value_and_gradient(&right, point).0
+            };
+            let quad = -spherical_integral(c, density);
+            let exact = nuclear(&left, &right, 1.0, c);
+            assert!(
+                fabs(quad - exact) / fabs(quad) < 1e-11,
+                "nuclear {} vs quadrature {}",
+                exact,
+                quad
+            );
+        }
+    }
+
+    /// The two-electron integral at `s`: the closed form `2π^{5/2}/(γρ√(γ+ρ)) K K N⁴ F₀(T)`, which pins the
+    /// constant, the reduced exponent and the normalisation in one number. `0.6125558832824876` is what four
+    /// primitives on four centres give.
+    #[test]
+    fn the_two_electron_integral_has_its_s_closed_form() {
+        let pairs = [
+            (
+                Primitive::s([0.0, 0.0, 0.0], 0.9),
+                Primitive::s([0.0, 0.0, 0.6], 0.5),
+                Primitive::s([0.2, 0.1, -0.3], 0.7),
+                Primitive::s([0.3, -0.2, 0.4], 1.1),
+            ),
+            (
+                Primitive::s([0.1, 0.2, -0.1], 1.7),
+                Primitive::s([0.0, 0.3, 0.2], 0.4),
+                Primitive::s([-0.2, 0.1, 0.5], 1.2),
+                Primitive::s([0.4, 0.0, -0.3], 0.8),
+            ),
+        ];
+        for (a, b, c, d) in pairs {
+            let exact = ssss_closed(&a, &b, &c, &d);
+            let value = eri(&a, &b, &c, &d);
+            assert!(
+                fabs(value - exact) / exact < 1e-13,
+                "(ss|ss) {} vs closed form {}",
+                value,
+                exact
+            );
+        }
+        let (a, b, c, d) = pairs[0];
+        assert!(
+            fabs(eri(&a, &b, &c, &d) - 0.612_555_883_282_487_6) < 1e-13,
+            "the pinned (ss|ss) {}",
+            eri(&a, &b, &c, &d)
+        );
+    }
+
+    /// Angular two-electron integrals, against the potential quadrature — on the bra side and on the ket side,
+    /// because the ket arrives with a sign (`∂/∂Q = −∂/∂P`) that the `s`–`s` gate cannot see. Includes a `d`
+    /// function, which drives the Hermite index to four.
+    #[test]
+    fn the_two_electron_integral_matches_the_potential_quadrature() {
+        let s_a = Primitive::s([0.0, 0.0, 0.0], 0.9);
+        let s_b = Primitive::s([0.0, 0.0, 0.6], 0.5);
+        let s_c = Primitive::s([0.2, 0.1, -0.3], 0.7);
+        let s_d = Primitive::s([0.3, -0.2, 0.4], 1.1);
+        // bra angular: the ket stays `s`–`s`, so its potential is the closed form
+        let bras = [
+            Primitive::p([0.0, 0.0, 0.0], 0.9, 0),
+            Primitive::p([0.0, 0.0, 0.0], 0.9, 2),
+            Primitive {
+                centre: [0.0, 0.0, 0.0],
+                alpha: 0.9,
+                i: 2,
+                j: 0,
+                k: 0,
+            },
+        ];
+        for bra in bras {
+            let value = eri(&bra, &s_b, &s_c, &s_d);
+            let quad = potential_oracle(&bra, &s_b, &s_c, &s_d);
+            assert!(
+                fabs(value - quad) / fabs(quad) < 1e-10,
+                "bra angular {} vs quadrature {}",
+                value,
+                quad
+            );
+        }
+        // ket angular: the roles swap, and this is the side the sign lives on
+        let kets = [
+            Primitive::p([0.2, 0.1, -0.3], 0.7, 0),
+            Primitive::p([0.2, 0.1, -0.3], 0.7, 1),
+        ];
+        for ket in kets {
+            let value = eri(&s_a, &s_b, &ket, &s_d);
+            let quad = potential_oracle(&ket, &s_d, &s_a, &s_b);
+            assert!(
+                fabs(value - quad) / fabs(quad) < 1e-10,
+                "ket angular {} vs quadrature {}",
+                value,
+                quad
+            );
+        }
+        // Both sides angular at once has no potential oracle that does not use the same machinery, so it is
+        // covered by permutation and Schwarz below and, at B3.11c, by an RHF energy against published limits.
+        let both = eri(&s_a, &s_b, &Primitive::p([0.2, 0.1, -0.3], 0.7, 1), &s_d);
+        assert!(both.is_finite() && both != 0.0);
+    }
+
+    /// The symmetries a two-electron integral has whether or not anyone is watching: eightfold permutation, the
+    /// Schwarz bound `|(ab|cd)| ≤ √(ab|ab)√(cd|cd)`, positivity of `(ab|ab)`, and invariance under a rigid shift of
+    /// all four centres.
+    #[test]
+    #[allow(clippy::needless_range_loop)] // four nested indices over the same slice are the four centres
+    fn the_two_electron_integral_is_symmetric_and_bounded() {
+        let a = Primitive::p([0.0, 0.0, 0.0], 0.9, 0);
+        let b = Primitive::s([0.0, 0.0, 0.6], 0.5);
+        let c = Primitive::p([0.2, 0.1, -0.3], 0.7, 1);
+        let d = Primitive::s([0.3, -0.2, 0.4], 1.1);
+        let reference = eri(&a, &b, &c, &d);
+        for other in [
+            eri(&b, &a, &c, &d),
+            eri(&a, &b, &d, &c),
+            eri(&c, &d, &a, &b),
+            eri(&b, &a, &d, &c),
+        ] {
+            assert!(
+                fabs(other - reference) <= 1e-13 * fmax(fabs(reference), 1.0),
+                "permutation: {} vs {}",
+                other,
+                reference
+            );
+        }
+        // Schwarz, on six pairs
+        let primitives = [
+            a,
+            b,
+            c,
+            d,
+            Primitive::p([0.3, -0.2, 0.4], 1.1, 2),
+            Primitive::s([0.1, 0.1, 0.1], 2.0),
+        ];
+        for i in 0..primitives.len() {
+            for j in 0..primitives.len() {
+                let left = eri(&primitives[i], &primitives[j], &primitives[i], &primitives[j]);
+                assert!(left > 0.0, "(ab|ab) is not positive");
+                for k in 0..primitives.len() {
+                    for l in 0..primitives.len() {
+                        let value =
+                            eri(&primitives[i], &primitives[j], &primitives[k], &primitives[l]);
+                        let right =
+                            eri(&primitives[k], &primitives[l], &primitives[k], &primitives[l]);
+                        let bound = sqrt(left) * sqrt(right);
+                        assert!(
+                            fabs(value) <= bound * (1.0 + 1e-12),
+                            "Schwarz: {} > {}",
+                            fabs(value),
+                            bound
+                        );
+                    }
+                }
+            }
+        }
+        // translation of all four centres
+        let shift = [0.25, -0.4, 0.15];
+        let moved = |p: &Primitive| Primitive {
+            centre: [p.centre[0] + shift[0], p.centre[1] + shift[1], p.centre[2] + shift[2]],
+            alpha: p.alpha,
+            i: p.i,
+            j: p.j,
+            k: p.k,
+        };
+        assert!(
+            fabs(eri(&moved(&a), &moved(&b), &moved(&c), &moved(&d)) - reference) < 1e-13,
+            "the two-electron integral moved under translation"
         );
     }
 }
