@@ -163,8 +163,8 @@ became unavoidable:
 
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
-| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 53-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
-| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; eight gravity rows in the printed report; Gravity Probe B's geodetic row outstanding, its frame-dragging row refused | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
+| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 54-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
+| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | not started | — |
@@ -224,7 +224,7 @@ gravity rows in `helicity-closure::gravity` (Mercury, limb deflection, Pound–R
 γ, LLR Ġ/G), and the expanding frame (`::expand` — redshift as division, the energy it removes booked to the
 open book under the cause "expansion", audit closes on energy + open).
 
-**The eight rows are in the printed report** — `examples/battery-report.rs` calls `gravity::write_report`
+**The rows are in the printed report** — `examples/battery-report.rs` calls `gravity::write_report`
 alongside the battery's own table — so the earlier "outstanding: fold them in" is done, and the footer's
 count over `all_rows` includes them.
 
@@ -242,11 +242,19 @@ observer is a closure rather than a ledger on purpose — `helicity-astro` moves
 decides what it owes, and the integrator has no business knowing what a book is. The closed-form propagator has
 no steps: one period is one closed evaluation, so its gate is a single audit and says so.
 
-Outstanding: Gravity Probe B's **geodetic** row, which needs the parallel-transport precession of a gyroscope
-in the zonal field — implementable from the Schwarzschild metric this crate already uses for the periapsis
-advance. Its **frame-dragging** row is not outstanding, it is refused: `LAW-2` refuses Lense–Thirring
-permanently (`LAWS.md` §refusals, `relativity.rs` header), so the 37.2 ± 7.2 mas/yr measurement is displayed
-as a refusal in the same table as the successes, per Part C rule 6 — see the correction below.
+**Landed, 2026-12-15: the geodetic row.** `gravity::geodetic_precession_mas_per_year` — `Ω = (3/2) GM v/(c²r²)`
+for a gyroscope in the 642 km orbit, inclination-independent because the precession lies in the orbital plane —
+prints as `gpb-geodetic` against 6601.8 ± 18.3 mas/yr (Everitt et al. 2011) at **1.0σ**. That residual is the
+input, not the physics: the model needs `r = 7026.5 km` to reproduce the paper's own 6606.1, so their "642 km
+altitude" is measured from a radius ~6 km above the nominal equatorial one, and the sensitivity is 3 mas/yr per
+km. The row's note and the derivation's doc both say so. Its **frame-dragging** sibling (37.2 ± 7.2) is not
+outstanding, it is refused: `LAW-2` refuses Lense–Thirring permanently (`LAWS.md` §refusals, `relativity.rs`
+header), so that measurement prints as a refusal in the same table as the successes, per Part C rule 6.
+
+**Outstanding, and it is the one that matters: the books are gated on energy only.** `Ledger` can move
+nucleons, charge, energy and momentum, but the **angular** book has a getter and no `move_angular` at all, and
+`audit()` compares a single scalar. So M0's gate — *energy and momentum, including angular, close over a full
+period* — is enforced for energy and merely declared for the rest. M0 is not claimed until that is closed.
 
 **Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
 the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
@@ -767,7 +775,7 @@ The same commit made the footer honest. `summarise()` iterated `battery::ROWS` �
 `examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
 one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
 `Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
-`block_rows()` plus two loops rather than one `chain`: **53 rows, one summary.**
+`block_rows()` plus two loops rather than one `chain`: **54 rows, one summary.**
 
 That footer cost something worth recording. With every row scored in every context, `test (native)` went from
 2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per

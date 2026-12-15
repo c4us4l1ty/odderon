@@ -20,7 +20,7 @@ is in §1 so anyone can rerun it.
 | Of which the game kernel | **30,788 lines** (`astro`: orbits, J2, Lambert, frames, sessions, city, economy) | same |
 | Tests | **934 `#[test]` sites** (astro 751, laws 91, closure 33, state 27, units 17, dmath 11, wasm 4) | `grep -rc '#\[test\]'` |
 | CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
-| Battery rows | **47** — 17 metrology (B0), 8 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 14 matter (B3) | `ROWS` in `helicity-closure` |
+| Battery rows | **54** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 17 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
 | Class gate | **11 OPEN, 3 GATED, 2 present** over **118 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
@@ -157,7 +157,7 @@ question mark, and the route is B3.11a–e.
 | --- | --- | --- |
 | 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**; **next is the B3.11 fork** | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung is the scope decision, not another exponent |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
-| 3 | ~~one `Summary` over every row~~ **landed** — 53 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
+| 3 | ~~one `Summary` over every row~~ **landed** — 54 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
 | 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **next is B3.11d, MP2 on many centres, which is where water's correlation energy arrives** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
@@ -176,6 +176,6 @@ Recorded because a roadmap that inherits stale claims is worse than none.
    The tree has **6** checkers and **6** CI jobs; `shell-claims` was removed with the page it asserted things
    about. The rest of that document survives the room's deletion; its counts do not.
 2. ~~**There is no `Summary` over the whole battery.**~~ **Closed on this branch.** `summarise()` now walks the
-   metrology rows *and* `block_rows()`, and the footer prints one count. 53 rows, 53 scored.
+   metrology rows *and* `block_rows()`, and the footer prints one count. 54 rows, 54 scored.
 3. ~~**B3.5–B3.8's results have no battery row.**~~ **Closed on this branch:** three rows in
    `helicity-closure::hydrogen_molecule`, and the summary now covers every row of both kinds (§6 rungs 2–3).

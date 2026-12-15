@@ -59,6 +59,10 @@ const TOWER_H: f64 = 22.5;
 /// The nominal GPS orbital radius, m (26 560 km), for a clock in a near-circular orbit.
 const GPS_A: f64 = 2.656_0e7;
 
+/// Gravity Probe B's orbital altitude, m. Quoted as 642 km, and the reference radius it is measured from is
+/// part of the problem — see the note on its row.
+const GPB_ALTITUDE: f64 = 642_000.0;
+
 /// Mercury's anomalous perihelion advance, arcseconds per Julian century.
 ///
 /// `Δϖ = 6πGM/(c²p)` radians per orbit with `p = a(1 − e²)`, multiplied by the number of orbits in a century.
@@ -110,6 +114,30 @@ pub fn gps_net_microseconds_per_day() -> f64 {
     gps_gravitational_microseconds_per_day() + gps_kinematic_microseconds_per_day()
 }
 
+/// Geodetic precession of a gyroscope in a circular orbit, milliarcseconds per year.
+///
+/// `Ω = (3/2) GM v / (c² r²)` with `v = √(GM/r)` — the parallel-transport rate of a spin carried around a
+/// central mass. It is inclination-independent (the precession lies in the orbital plane), which is why a polar
+/// orbit and an equatorial one at the same radius precess alike, and why this row needs no orbit orientation.
+///
+/// The frame-dragging half of the same experiment — Lense–Thirring, 37.2 mas/yr — is **refused** by `LAW-2`
+/// (`docs/LAWS.md`), not omitted: at a 642 km orbit it is ~0.6 % of the geodetic term, and a model that cannot
+/// state why it excludes a term should not include it.
+///
+/// **Why the row reads +1.0σ and what that is not.** The model comes out at 6621 mas/yr; the measurement is
+/// 6601.8 ± 18.3. The gap is a *reference radius*, not a missing term: GPB's own prediction, 6606.1, requires
+/// `r = 7026.5 km`, so their "642 km altitude" is measured from a radius about 6 km above the nominal
+/// equatorial one used here. The sensitivity is 3 mas/yr per km, so where the altitude is measured *from* is
+/// worth rather more than the model error — which is exactly the kind of input ambiguity a Δ/σ column exists to
+/// expose, and the reason the gate is 2σ rather than a relative band that would call this agreement a failure.
+pub fn geodetic_precession_mas_per_year() -> f64 {
+    let c = C;
+    let r = R_EARTH + GPB_ALTITUDE;
+    let v = sqrt(GM_EARTH / r);
+    let omega = 1.5 * GM_EARTH * v / (c * c * r * r);
+    omega * ARCSEC * 1000.0 * YEAR_S
+}
+
 /// `γ − 1`. General relativity fixes it at exactly zero, which is what Cassini tests.
 pub fn gamma_minus_one() -> f64 {
     0.0
@@ -122,7 +150,7 @@ pub fn gdot_over_g() -> f64 {
 }
 
 /// The B1 rows.
-pub const ROWS: [Row; 8] = [
+pub const ROWS: [Row; 9] = [
     Row {
         id: "mercury-perihelion",
         quantity: "anomalous perihelion advance",
@@ -210,6 +238,18 @@ pub const ROWS: [Row; 8] = [
         dataset: "biskupek-2021",
         revision: "2021",
         note: "a null row at the current LLR level; the 2018 value was 7.1e-14, which is F11 in the wild",
+    },
+    Row {
+        id: "gpb-geodetic",
+        quantity: "geodetic precession of a gyroscope",
+        measure: geodetic_precession_mas_per_year,
+        published: 6601.8,
+        sigma: 18.3,
+        gate: Gate::Sigma(2.0),
+        dataset: "everitt-2011",
+        revision: "2011",
+        note: "GPB's geodetic result; the frame-dragging half (37.2) is a refusal, not a miss. The +1.0 sigma \
+               is the reference radius, and the derivation above shows the arithmetic",
     },
 ];
 
