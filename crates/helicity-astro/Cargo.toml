@@ -8,3 +8,9 @@ license.workspace = true
 
 [dependencies]
 helicity-dmath = { path = "../helicity-dmath" }
+
+# The conservations gate drives the propagators through the five books, so the test binary needs the
+# crate that owns them. A dev-dependency, not a dependency: the kernel graph is unchanged, nothing is
+# linked into the shipped wasm, and `ci/kernel-policy.sh` sees the same seven crates it always has.
+[dev-dependencies]
+helicity-state = { path = "../helicity-state" }
