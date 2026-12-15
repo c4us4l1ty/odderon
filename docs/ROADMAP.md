@@ -123,7 +123,7 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
    |---|---|---|
    | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature — **2.7e−13** measured, the gate at **5e−13**, `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 1e−11 |
    | ~~**B3.11b**~~ **Landed** — [`gaussian`]: the angular nuclear attraction and `(μν\|λσ)` for any four centres, both from one differentiated-Boys series | `(ss\|ss)` against its closed form **1e−13**; angular elements against an `s`-potential integrated on a Cartesian grid, bra side and ket side separately (the ket carries a sign), **1e−10**; eightfold permutation **4e−16**; the Schwarz bound over 1296 quadruples; and the pinned `(p_x\|1/r\|s) = −0.1090887817853`, the case the prototype got 79 % wrong |
-   | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
+   | ~~**B3.11c**~~ **Landed** — [`gaussian_rhf`]: Roothaan's equations on the gated integrals, reusing `rhf.rs`'s orthonormaliser, Jacobi eigensolver and generalised solve; plain 0.5 mixing, no DIIS | He, Li⁺, Be within **5.5e−7**, **3.2e−6** and **5.3e−5** Ha of their published Hartree–Fock limits, and never below them; stationarity `F P S − S P F` **7.9e−12**; parity on beryllium **3.6e−15**; H₂ at `R = 1.4` monotone from above the limit with the four-function row pinned. Three battery rows — the first from the many-centre path |
    | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |
    | B3.11e | the basis sets themselves, as data with a licence and a provenance | 6-31G/H₂O against PySCF, and the class gate on the data |
 
@@ -157,9 +157,9 @@ question mark, and the route is B3.11a–e.
 | --- | --- | --- |
 | 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**; **next is the B3.11 fork** | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung is the scope decision, not another exponent |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
-| 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
+| 3 | ~~one `Summary` over every row~~ **landed** — 53 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
-| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~ and ~~**B3.11b**~~ **landed** (basis, one- and two-electron integrals — still no physics row) — **next is B3.11c, many-centre RHF, which carries the first row** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs are gated by quadrature, and the first measured number arrives when an RHF energy can be compared to a published HF limit |
+| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **next is B3.11d, MP2 on many centres, which is where water's correlation energy arrives** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
@@ -176,6 +176,6 @@ Recorded because a roadmap that inherits stale claims is worse than none.
    The tree has **6** checkers and **6** CI jobs; `shell-claims` was removed with the page it asserted things
    about. The rest of that document survives the room's deletion; its counts do not.
 2. ~~**There is no `Summary` over the whole battery.**~~ **Closed on this branch.** `summarise()` now walks the
-   metrology rows *and* `block_rows()`, and the footer prints one count. 50 rows, 50 scored.
+   metrology rows *and* `block_rows()`, and the footer prints one count. 53 rows, 53 scored.
 3. ~~**B3.5–B3.8's results have no battery row.**~~ **Closed on this branch:** three rows in
    `helicity-closure::hydrogen_molecule`, and the summary now covers every row of both kinds (§6 rungs 2–3).
