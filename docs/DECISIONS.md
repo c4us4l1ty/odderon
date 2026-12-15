@@ -386,6 +386,42 @@ visor renders them — a manifest-only `Prov` is a code-review artefact, not a f
 
 ---
 
+### D13 — The room is deleted, and matter is a solver rather than an engine (opened 2026-12-13)
+
+**What disagreed.** Two ways of producing a world. The room produced one by *authoring* it: a kyo-ma
+machiya, a 17,711-line renderer, 57 material branches keyed on an object id, light from a colour
+constant. The ladder produced numbers by *computing* them, and its own residue said which way the
+argument went: B3.10c reaches 89.9 % of H₂'s `D_e`, and the missing 71 kJ/mol is **basis**, not solver —
+so the way to a surface's appearance is a dielectric function of its composition, not a painted branch.
+Authored behaviour and computed behaviour cannot share one world; the room was where they met.
+
+**Which document won.** `PHYSICS.md` v3 (2026-12-13). §0 records the deletion and why; §1 states the
+principle (**one state, many readings**); §2 records the three retractions (no per-phenomenon modules, no
+cache standing in for a cause, no per-element property columns); §4 is the load-bearing one — **chemistry
+is applied QED**, so an element is a solution and the only authored per-element data are nuclear numbers,
+which come from QCD and are measurements. `GENESIS.md` is the authority above it: what may be authored at
+all. Where D12 and PHYSICS v3 disagree on LAW-3, PHYSICS v3 wins and D12's "CEA-backed engine" is
+retracted below.
+
+**What was deleted.** `web/index.html`'s scene and the furniture in it, `src/scene.json`, the
+floor-region compiler, the room benchmark page and its instructions, the radiance-topology prototype,
+the ~70 tools whose entire subject was that page, and the CI checks that asserted things about them —
+CI went **1,191 → 245 lines**. `HYPER-REALISM.md`'s material-branch table and archetype list go with
+them; the reading layer (one detail field, five mechanisms, surfaces that respond to light) survives, with
+the response computed from composition. `thermo-cea` stops being the first data task and becomes one
+contraction of the electronic law.
+
+**What survives, and is now more load-bearing than before.** D12's refusals (no absolute precision, no
+reaction enumeration, no silent estimates, no frame-dragging) are untouched; `Prov`, the class gate, the
+determinism golden hash, the closure battery (53 rows) and the merge loop are untouched, because none of
+them ever depended on the room. `GAME-DESIGN-BIBLE.md` §17's block ladder remains the *game* order.
+
+**Costs, plainly.** Nothing player-visible exists until M2 produces a periodic table and M5 returns a
+room whose warmth is a reading of the star's ledger — that is a long silence, and the page that renders
+nothing is the honest statement of it. `PHYSICS.md` §9 is a plan with no code behind it yet.
+
+---
+
 ## 3. Contradictions left open on purpose
 
 Recorded so they are not mistaken for oversights.
@@ -396,6 +432,7 @@ Recorded so they are not mistaken for oversights.
 | ~~Bigger route: is the world one octree of catalogues, or one kernel with several?~~ **Closed by D8** | — | Resolved in `SCALE.md` §3: one kernel, tiles are a cache of truth, and the `no_std` + `forbid(unsafe)` seam forbids a compiled-in backend. |
 | Mobile fidelity | A zero-UI first-person sim on a 2017 mid-range phone is the riskiest requirement in the set. | The bible's pre-mortem already sets the pivot: mobile becomes design-and-review only. Say so publicly if it happens. |
 | Where the player's *first* moment of awe is | The doctrine says "never announce it" and "ration by act", which is deliberately under-specified. | Playtesting. It cannot be designed on paper. |
+| `GAME-DESIGN-BIBLE.md` §17 (Block 1 is the room, Blocks 2–27 follow) vs `PHYSICS.md` §9 (M0–M6, the room returns at M5) | Two orderings, recorded rather than silently reconciled: the room was deleted (D13), and M5 is where a room comes back. | The session that plans play decides which order the player meets; until then §9 orders the code and §17 describes the game. |
 
 ---
 

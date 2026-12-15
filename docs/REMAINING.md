@@ -2,7 +2,15 @@
 
 **Status: the completion gap analysis. Authority: `BUILD-PLAN.md` §4b (the rung-by-rung status of
 record); this document summarises it and adds the categories the ladder does not track. Where the
-two disagree, BUILD-PLAN §4b wins.** Opened after D12 (`LAWS.md`), because the question it answers is
+two disagree, BUILD-PLAN §4b wins.**
+
+> **Note, 2026-12-13, after D13:** the room was deleted, and four rows of §1 are now wrong rather than
+> merely dated. The renderer row describes `web/index.html` as ~13,970 lines — it is 54 lines and renders
+> nothing, by decision. The Rust row counts three crates at ~20,700 lines — there are seven, at 48,861.
+> The test row counts 766 `#[test]` sites — there are 961. The gate row counts 64 `tools/check-*.mjs`
+> and 7 CI jobs — there are 16 tool files, 3 of them gates, and 8 jobs producing 10 checks. The analysis
+> in §2 stands; its *subject* has moved from a rendered room to a kernel, which is what §2's chemistry
+> and data categories were always about. Opened after D12 (`LAWS.md`), because the question it answers is
 the one D12 was opened by: *is this game completable at all, and what does complete mean?*
 
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
