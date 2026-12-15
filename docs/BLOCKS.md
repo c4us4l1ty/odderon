@@ -884,10 +884,10 @@ they arrive with B3.11b rather than being derived twice.
 
 | gate | what it checks | measured |
 |---|---|---|
-| Boys | `F_m(t) = ∫₀¹ u^{2m}e^{−tu²}du` against Gauss–Legendre, `m ≤ 6`, `t` from 1e−9 to 1e4 | worst **2.7e−13** relative |
+| Boys | `F_m(t) = ∫₀¹ u^{2m}e^{−tu²}du` against Gauss–Legendre, `m ≤ 6`, `t` from 1e−9 to 1e4 | worst **2.7e−13** relative, gate **5e−13** |
 | overlaps | `⟨s\|s⟩ = 1` at any centre; the two-centre closed form `(π/γ)^{3/2}K N_aN_b`; `⟨s\|p⟩ = 0` by parity | 1e−13, and the parity zeros are exact |
-| kinetic | `T_ss = 3α/2`, `T_pp = 5α/2`, `T_sp = 0` at one centre | 1e−13 |
-| nuclear | `−N²π/α` on the nucleus; `(2π/γ)F₀` displaced, against an `erf` series | 1e−13 |
+| kinetic | `T_ss = 3α/2`, `T_pp = 5α/2`, `T_sp = 0` at one centre | 1e−13 for `T_ss`, 1e−12 for `T_pp`, and the `s`–`p` zero is exact to 1e−15 |
+| nuclear | `−N²π/α` on the nucleus; `(2π/γ)F₀` displaced, against an `erf` series | 1e−13 at the nucleus, 1e−12 displaced |
 
 Plus a quadrature of all three integrals for elements that have no closed form at all — the two-centre kinetic
 element and the two-centre nuclear attraction — and a rotation/translation test, which is the one that catches a

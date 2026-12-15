@@ -121,7 +121,7 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
 
    | rung | what it adds | the gate |
    |---|---|---|
-   | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature **2.7e−13** over `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 4e−15 |
+   | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature — **2.7e−13** measured, the gate at **5e−13**, `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 1e−11 |
    | B3.11b | the two-electron integral: Hermite expansion and Obara–Saika, so `(μν|λσ)` for any four centres | Schwarz bounds, permutation symmetries, and a 6-D Cartesian quadrature on small cases |
    | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
    | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |

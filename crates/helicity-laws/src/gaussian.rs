@@ -39,7 +39,7 @@
 //! where it does not cancel, and above it `F_0` from the error function's continued fraction plus the upward
 //! recursion `F_{m+1} = [(2m+1)F_m − e^{−t}]/(2t)`. The boundary is where two error budgets cross — the series
 //! loses `e^t`, and the recursion is stable only while `2t > 2m+1` — and it was measured rather than guessed:
-//! worst case over `m ≤ 6` and `t ≤ 10⁴` is **2.7e−13**, against 1e−12 in the gate.
+//! worst case over `m ≤ 6` and `t ≤ 10⁴` is **2.7e−13**, and the gate holds the shipped code to 5e−13.
 //!
 //! ## What this rung leaves to the next
 //!
@@ -466,7 +466,7 @@ mod tests {
             }
         }
         assert!(
-            worst < 1e-12,
+            worst < 5e-13,
             "Boys worst relative deviation {} at m = {}, t = {}",
             worst,
             at.0,
