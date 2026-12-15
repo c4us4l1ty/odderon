@@ -285,7 +285,7 @@ Build-time oracles may be GPL; runtime may not.
 
 | need | project | licence | use |
 |---|---|---|---|
-| electronic structure | **PySCF** | BSD-3 | candidate to vendor for the solver stack |
+| electronic structure | **PySCF** | BSD-3 | **offline oracle only** (B3.11 decided 2026-12-14: the solver is ported, not linked) |
 | high-level references | **Psi4**, **NWChem** | LGPL / ECL-2.0 | offline oracle only |
 | solid-state / bands | **Quantum ESPRESSO** | GPL-2.0 | offline oracle |
 | basis sets, geometry, QC data | **Basis Set Exchange**, **QCElemental** | open / BSD | data + schemas |

@@ -108,15 +108,30 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
    channel sum. ~~**B3.10c — the π virtual's MP2.**~~ **Landed**: 411.6 kJ/mol, and it *measured* the claim B3.7
    made — the π channel is 24.8 of the missing 71, not all of it. **The remaining 46.5 is a σ-basis residue**, and
    that is B3.11's question.
-3. **B3.11 — the fork in the road.** Everything after this needs a *many-centre, many-electron* solver. The
-   spheroidal two-centre basis is an H₂-shaped instrument; water, benzene, NaCl and gold are not H₂-shaped.
-   `PHYSICS.md` §11 says the answer is a solver stack vendored from a permissive project (PySCF, BSD-3) rather
-   than written here. **That is a scope decision, not a rung**, and it is the single largest one in the plan.
+3. **B3.11 — the fork in the road: DECIDED, 2026-12-14 — *ported*, with the offline oracle.** Everything after
+   this needs a *many-centre, many-electron* solver, and the spheroidal two-centre basis is an H₂-shaped
+   instrument. `PHYSICS.md` §11 named PySCF (BSD-3) as the candidate to vendor; the decision is **not** to link
+   it. PySCF is Python and C, it cannot be a dependency of a `core`-only wasm kernel, and `DETERMINISM.md` §2.3
+   forbids kernel dependencies outright — so "vendor" would have meant a runtime seam, which trades the one asset
+   this repository has (*the number is a computation, and the computation replays*) for features. The many-centre
+   solver is **written here**, and PySCF's role is the one B3.10b already demonstrated: an **offline oracle**,
+   generating anchors on a machine that never ships, that the ported kernel is gated against.
+
+   The sub-rungs, in dependency order — each one gated by a closed form or an oracle, like everything in B3:
+
+   | rung | what it adds | the gate |
+   |---|---|---|
+   | **B3.11a** | Gaussian primitives: the product theorem, normalisation, and the three one-electron integrals over Cartesian `i j k` — plus Boys' function, which the nuclear attraction needs and which has no `core` implementation | `F_m(t) = ∫₀¹ u^{2m} e^{−tu²} du` by quadrature; `S`, `T`, `V` against closed forms and a 3-D Cartesian quadrature |
+   | B3.11b | the two-electron integral: Hermite expansion and Obara–Saika, so `(μν|λσ)` for any four centres | Schwarz bounds, permutation symmetries, and a 6-D Cartesian quadrature on small cases |
+   | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
+   | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |
+   | B3.11e | the basis sets themselves, as data with a licence and a provenance | 6-31G/H₂O against PySCF, and the class gate on the data |
 
 Against B3's own `Decides it on` list — H₂, water's angle/dipole/bond length, ice's density, benzene's C–C,
 NaCl's lattice energy, H/He/Ne/Cs ionisation, Cl's electron affinity, gold's interband edge, mercury's melting
-point, water's refractive index — **one is landed (H₂, to 84 % of D_e) and one partially (H and He ionisation
-energies are battery rows)**. Nine of ten groups are untouched, and eight of those nine are blocked on B3.11.
+point, water's refractive index — **one is landed (H₂, to 89.9 % of D_e) and one partially (H and He ionisation
+energies are battery rows)**. Nine of ten groups are untouched; eight of those nine now have a route rather than a
+question mark, and the route is B3.11a–e.
 
 ---
 
@@ -144,7 +159,7 @@ energies are battery rows)**. Nine of ten groups are untouched, and eight of tho
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
-| 5 | **B3.11 decision: vendor a solver stack or stay spheroidal** | everything chemical waits on it |
+| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only** — **B3.11a is the first rung** | everything chemical waited on it; the port keeps the replay, a seam would have sold it |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
