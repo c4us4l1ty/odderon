@@ -229,7 +229,9 @@
       "must_exist": true,
       "kernel_const_expressible": true,
       "implements": [
-        "crates/helicity-astro/src/thermal.rs"
+        "crates/helicity-astro/src/thermal/mod.rs",
+        "crates/helicity-astro/src/thermal/room.rs",
+        "crates/helicity-astro/src/thermal/unit.rs"
       ],
       "publisher": "derived: first-principles energy balance + Copeland COP correlation",
       "distributor": "none: no data is shipped",

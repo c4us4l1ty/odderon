@@ -78,7 +78,6 @@
 //!
 //! The two constants in this file are `Defined`, so they belong to neither half.
 
-
 mod room;
 mod unit;
 

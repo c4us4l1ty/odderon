@@ -8,7 +8,7 @@ use super::room::{InternalGain, Outdoors, Zone, ZoneState};
 use super::{STEFAN_BOLTZMANN, ZERO_CELSIUS};
 use crate::is_positive_finite;
 use crate::provenance::{Prov, Quantity};
-use helicity_dmath::{exp, is_finite, pow};
+use helicity_dmath::{is_finite, pow};
 
 /// A closed-loop vapour-compression heat pump, by its Copeland correlation.
 ///
