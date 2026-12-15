@@ -1003,11 +1003,26 @@ mod tests {
         assert!(fabs(nuclear(&s1, &s2, 1.0, c) - s_closed) / fabs(s_closed) < 1e-14);
 
         let cases = [
-            (Primitive::p([0.1, -0.2, 0.3], 0.9, 0), Primitive::s([0.2, -0.1, 0.6], 0.5)),
-            (Primitive::s([0.1, -0.2, 0.3], 0.9), Primitive::p([0.2, -0.1, 0.6], 0.5, 0)),
-            (Primitive::p([0.1, -0.2, 0.3], 0.9, 2), Primitive::p([0.2, -0.1, 0.6], 0.5, 2)),
-            (Primitive::p([0.1, -0.2, 0.3], 0.9, 0), Primitive::p([0.2, -0.1, 0.6], 0.5, 1)),
-            (Primitive::p([0.1, -0.2, 0.3], 0.9, 1), Primitive::p([0.2, -0.1, 0.6], 0.5, 1)),
+            (
+                Primitive::p([0.1, -0.2, 0.3], 0.9, 0),
+                Primitive::s([0.2, -0.1, 0.6], 0.5),
+            ),
+            (
+                Primitive::s([0.1, -0.2, 0.3], 0.9),
+                Primitive::p([0.2, -0.1, 0.6], 0.5, 0),
+            ),
+            (
+                Primitive::p([0.1, -0.2, 0.3], 0.9, 2),
+                Primitive::p([0.2, -0.1, 0.6], 0.5, 2),
+            ),
+            (
+                Primitive::p([0.1, -0.2, 0.3], 0.9, 0),
+                Primitive::p([0.2, -0.1, 0.6], 0.5, 1),
+            ),
+            (
+                Primitive::p([0.1, -0.2, 0.3], 0.9, 1),
+                Primitive::p([0.2, -0.1, 0.6], 0.5, 1),
+            ),
         ];
         for (left, right) in cases {
             let density = |point: [f64; 3]| {
@@ -1148,14 +1163,27 @@ mod tests {
         ];
         for i in 0..primitives.len() {
             for j in 0..primitives.len() {
-                let left = eri(&primitives[i], &primitives[j], &primitives[i], &primitives[j]);
+                let left = eri(
+                    &primitives[i],
+                    &primitives[j],
+                    &primitives[i],
+                    &primitives[j],
+                );
                 assert!(left > 0.0, "(ab|ab) is not positive");
                 for k in 0..primitives.len() {
                     for l in 0..primitives.len() {
-                        let value =
-                            eri(&primitives[i], &primitives[j], &primitives[k], &primitives[l]);
-                        let right =
-                            eri(&primitives[k], &primitives[l], &primitives[k], &primitives[l]);
+                        let value = eri(
+                            &primitives[i],
+                            &primitives[j],
+                            &primitives[k],
+                            &primitives[l],
+                        );
+                        let right = eri(
+                            &primitives[k],
+                            &primitives[l],
+                            &primitives[k],
+                            &primitives[l],
+                        );
                         let bound = sqrt(left) * sqrt(right);
                         assert!(
                             fabs(value) <= bound * (1.0 + 1e-12),
