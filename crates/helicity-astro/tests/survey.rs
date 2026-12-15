@@ -617,7 +617,9 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
         include_str!("../src/passes/window.rs"),
         include_str!("../src/passes/search.rs"),
         include_str!("../src/j2.rs"),
-        include_str!("../src/integrate.rs"),
+        include_str!("../src/integrate/mod.rs"),
+        include_str!("../src/integrate/field.rs"),
+        include_str!("../src/integrate/rk.rs"),
     ];
 
     // Files allowed to name a GATED dataset, because they *explain why it is not here*. Named individually
@@ -641,7 +643,9 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
         "passes/window.rs",
         "passes/search.rs",
         "j2.rs",
-        "integrate.rs",
+        "integrate/mod.rs",
+        "integrate/field.rs",
+        "integrate/rk.rs",
     ];
     assert_eq!(
         sources.len(),
