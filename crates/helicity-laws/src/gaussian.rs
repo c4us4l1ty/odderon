@@ -235,7 +235,7 @@ pub fn hermite(i: u32, j: u32, pa: f64, pb: f64, gamma: f64, out: &mut [f64]) {
                         value += table[a - 1][b][t - 1] / (2.0 * gamma);
                     }
                     value += pa * table[a - 1][b][t];
-                    if t + 1 <= a - 1 + b {
+                    if t < a - 1 + b {
                         value += (t + 1) as f64 * table[a - 1][b][t + 1];
                     }
                 } else {
@@ -243,7 +243,7 @@ pub fn hermite(i: u32, j: u32, pa: f64, pb: f64, gamma: f64, out: &mut [f64]) {
                         value += table[a][b - 1][t - 1] / (2.0 * gamma);
                     }
                     value += pb * table[a][b - 1][t];
-                    if t + 1 <= a + b - 1 {
+                    if t < a + b - 1 {
                         value += (t + 1) as f64 * table[a][b - 1][t + 1];
                     }
                 }
@@ -448,8 +448,8 @@ mod tests {
         let mut at = (0u32, 0.0f64);
         for m in 0..=6u32 {
             for t in [
-                1e-9, 1e-6, 1e-3, 0.01, 0.3, 1.0, 3.0, 5.0, 5.999, 6.0, 7.0, 9.0, 12.0, 25.0,
-                50.0, 100.0, 300.0, 1e3, 1e4,
+                1e-9, 1e-6, 1e-3, 0.01, 0.3, 1.0, 3.0, 5.0, 5.999, 6.0, 7.0, 9.0, 12.0, 25.0, 50.0,
+                100.0, 300.0, 1e3, 1e4,
             ] {
                 let limit = fmin(sqrt(t), 8.0);
                 gauss_legendre(48, 0.0, limit, &mut x, &mut w);
@@ -624,8 +624,7 @@ mod tests {
                     let (va, ga) = value_and_gradient(&a, r);
                     let (vb, gb) = value_and_gradient(&b, r);
                     quad_overlap += weight * va * vb;
-                    quad_kinetic +=
-                        weight * 0.5 * (ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2]);
+                    quad_kinetic += weight * 0.5 * (ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2]);
                 }
             }
         }
@@ -645,9 +644,8 @@ mod tests {
         let sa = Primitive::s([0.0, 0.0, 0.0], 0.9);
         let sb = Primitive::s([0.2, -0.1, 0.6], 0.5);
         let c = [0.3, 0.2, -0.5];
-        let density = |point: [f64; 3]| {
-            value_and_gradient(&sa, point).0 * value_and_gradient(&sb, point).0
-        };
+        let density =
+            |point: [f64; 3]| value_and_gradient(&sa, point).0 * value_and_gradient(&sb, point).0;
         let quad_nuclear = spherical_integral(c, density);
         assert!(
             fabs(quad_nuclear + nuclear_s(&sa, &sb, 1.0, c)) / quad_nuclear < 1e-11,
@@ -684,7 +682,11 @@ mod tests {
         // vanishes and the check would be vacuous.
         let (cosine, sine) = sin_cos(0.645_771_839);
         let rotate = |v: [f64; 3]| {
-            [cosine * v[0] - sine * v[1], sine * v[0] + cosine * v[1], v[2]]
+            [
+                cosine * v[0] - sine * v[1],
+                sine * v[0] + cosine * v[1],
+                v[2],
+            ]
         };
         let px = Primitive::p([0.0, 0.0, 0.0], 0.9, 0);
         let py = Primitive::p([0.0, 0.0, 0.0], 0.9, 1);
