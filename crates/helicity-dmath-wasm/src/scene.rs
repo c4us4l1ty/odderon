@@ -9,7 +9,7 @@
 /// The page drew exactly this orbit before, so wiring the boundary changes where the numbers come from
 /// without changing what is on screen. Values are plain constants rather than a derived `Elements` so
 /// that [`semi_latus_rectum`] is the single place the `a(1-e²)` relation is written.
-const A_KM: f64 = 9800.0;
+pub(crate) const A_KM: f64 = 9800.0;
 
 pub(crate) const ECC: f64 = 0.30;
 
@@ -19,7 +19,7 @@ pub(crate) const INC_RAD: f64 = 0.55;
 ///
 /// Written once, here, because the kernel's `Elements` takes `p` and not `a`: two places computing
 /// `a(1-e²)` is two places that can disagree, and a disagreement there is a silently different orbit.
-fn semi_latus_rectum() -> f64 {
+pub(crate) fn semi_latus_rectum() -> f64 {
     A_KM * (1.0 - ECC * ECC)
 }
 
@@ -31,7 +31,7 @@ fn semi_latus_rectum() -> f64 {
 /// propagator. The native test `reference-orbit.rs` asserts the resulting speed against
 /// `sqrt(mu(2/r - 1/a))` and the position against the periapsis radius, so "consistent" is checked rather
 /// than intended.
-fn reference_state() -> helicity_astro::State {
+pub(crate) fn reference_state() -> helicity_astro::State {
     let elements = helicity_astro::Elements {
         p: semi_latus_rectum(),
         e: ECC,
@@ -47,7 +47,7 @@ fn reference_state() -> helicity_astro::State {
 /// Propagate the reference orbit by `dt` seconds.
 ///
 /// The one place `propagate` is called, so the eight accessors below cannot describe different orbits.
-fn state_at(dt: f64) -> helicity_astro::State {
+pub(crate) fn state_at(dt: f64) -> helicity_astro::State {
     helicity_astro::propagate(&reference_state(), dt, helicity_astro::mu::EARTH).state
 }
 
@@ -55,7 +55,7 @@ fn state_at(dt: f64) -> helicity_astro::State {
 ///
 /// The single place the four ABI arguments become a kernel struct, so the eight accessors below cannot
 /// describe four different launches.
-fn launch_params(lat: f64, az: f64, el: f64, v: f64) -> helicity_astro::rocket::LaunchParams {
+pub(crate) fn launch_params(lat: f64, az: f64, el: f64, v: f64) -> helicity_astro::rocket::LaunchParams {
     helicity_astro::rocket::LaunchParams {
         latitude_rad: lat,
         azimuth_rad: az,

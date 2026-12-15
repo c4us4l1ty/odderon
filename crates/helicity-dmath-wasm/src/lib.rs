@@ -48,71 +48,70 @@ pub extern "C" fn probe_count() -> u32 {
     helicity_dmath::probe_count()
 }
 
-/// The fixtures several modules are drawn against: the reference orbit, its states, the launch parameters.
-mod scene;
-
-/// The propagation boundary
-pub mod propagation;
-/// The room, from the thermal network
-pub mod thermal;
-/// The street: the world outside the window, as the kernel's own dimensions
-pub mod street;
-/// The pad: a cryogenic fluid network and its reproducible failure
-pub mod cryo;
+/// The Anomaly Drawer and the logic rack (P5 Block 5: the failure-design and session layer)
+pub mod anomaly;
+/// Awe budgeting (Block 19: §10)
+pub mod awe;
+/// The city is the quest board (Block 18: §11.1)
+pub mod city;
 /// The clipboard: the checklist and the static fire
 pub mod clipboard;
-/// The sounding rocket: a suborbital flight from a surface launch
-pub mod rocket;
+/// The company balance sheet and the bankruptcy ending (Block 16: §12.2)
+pub mod company;
+/// The Competence Mirror (Block 9: the felt-learning-paradox fix, bible §2.2a)
+pub mod competence;
+/// The pad: a cryogenic fluid network and its reproducible failure
+pub mod cryo;
+/// The mission cost and margin model (Block 15: the other half of §12.1's economy)
+pub mod economy;
+/// Eidos — the lens (Block 12: the analytic sensitivity, §4.5)
+pub mod eidos;
+/// The Ending Ritual (GAME-DESIGN-BIBLE.md §9.2)
+pub mod ending;
+/// The Epistemic Peak and the Golden Hour (GAME-DESIGN-BIBLE.md §9.5)
+pub mod epistemic;
+/// The Esse career ledger (P5: the career core, bible §4.3)
+pub mod essence;
 /// The Ghost Run: one counterfactual, played back against the real flight
 pub mod ghost;
-/// The orbit mission: ground-station pass prediction
-pub mod passes;
+/// Deeper light-cone comms (Block N4: the causal structure beyond light-time)
+pub mod lightcone;
 /// The orbit mission: light-time comms
 pub mod lighttime;
 /// Causal mail — other ships in the sky, messages at the speed of light (bible §11.2)
 pub mod mail;
-/// Deeper light-cone comms (Block N4: the causal structure beyond light-time)
-pub mod lightcone;
-/// The mission economy and Esse (P5: the career core, bible §3.2 / §4.3 / §12.1)
-pub mod mission;
-/// Orbital rendezvous (Block N1: the Hohmann transfer, the phase angle, the window)
-pub mod rendezvous;
-/// The protégé's teaching arc (Block N2: learning by teaching, bible §5.6, §6)
-pub mod protege;
-/// The Esse career ledger (P5: the career core, bible §4.3)
-pub mod essence;
-/// The Competence Mirror (Block 9: the felt-learning-paradox fix, bible §2.2a)
-pub mod competence;
-/// The Epistemic Peak and the Golden Hour (GAME-DESIGN-BIBLE.md §9.5)
-pub mod epistemic;
-/// The Ending Ritual (GAME-DESIGN-BIBLE.md §9.2)
-pub mod ending;
-/// Eidos — the lens (Block 12: the analytic sensitivity, §4.5)
-pub mod eidos;
-/// E_par — the Pareto rating (Block 13: the hypervolume improvement, §4.3)
-pub mod pareto;
-/// The Proof-of-Flight verifier (Block 14: the replay bundle, CREDIBILITY.md §5, §4.3 rule 4)
-pub mod proof;
-/// The mission cost and margin model (Block 15: the other half of §12.1's economy)
-pub mod economy;
-/// The company balance sheet and the bankruptcy ending (Block 16: §12.2)
-pub mod company;
-/// The two visors and the adaptive help (Block 17: §13.1, §13.2)
-pub mod visor;
-/// The city is the quest board (Block 18: §11.1)
-pub mod city;
-/// Awe budgeting (Block 19: §10)
-pub mod awe;
-/// The playable session (Block 20: §3.2, §3.3, §8)
-pub mod session;
-/// The Anomaly Drawer and the logic rack (P5 Block 5: the failure-design and session layer)
-pub mod anomaly;
-/// The museum gallery (Block 7: the archive as a place, bible §11.4)
-pub mod museum;
-/// The Survey seam (bible §3.3, DATA-LICENSING.md §3.3)
-pub mod survey;
 /// `sin`, `cos`, `ln`, `atan2` and `sqrt`, so a browser build can be smoke-tested without the kernel.
 pub mod math;
+/// The mission economy and Esse (P5: the career core, bible §3.2 / §4.3 / §12.1)
+pub mod mission;
+/// The museum gallery (Block 7: the archive as a place, bible §11.4)
+pub mod museum;
+/// E_par — the Pareto rating (Block 13: the hypervolume improvement, §4.3)
+pub mod pareto;
+/// The orbit mission: ground-station pass prediction
+pub mod passes;
+/// The Proof-of-Flight verifier (Block 14: the replay bundle, CREDIBILITY.md §5, §4.3 rule 4)
+pub mod proof;
+/// The propagation boundary
+pub mod propagation;
+/// The protégé's teaching arc (Block N2: learning by teaching, bible §5.6, §6)
+pub mod protege;
+/// Orbital rendezvous (Block N1: the Hohmann transfer, the phase angle, the window)
+pub mod rendezvous;
+/// The sounding rocket: a suborbital flight from a surface launch
+pub mod rocket;
+/// The fixtures several modules are drawn against: the reference orbit, its states, the launch parameters.
+mod scene;
+/// The playable session (Block 20: §3.2, §3.3, §8)
+pub mod session;
+/// The street: the world outside the window, as the kernel's own dimensions
+pub mod street;
+/// The Survey seam (bible §3.3, DATA-LICENSING.md §3.3)
+pub mod survey;
+/// The room, from the thermal network
+pub mod thermal;
+/// The two visors and the adaptive help (Block 17: §13.1, §13.2)
+pub mod visor;
 
 #[cfg(test)]
 mod tests;
