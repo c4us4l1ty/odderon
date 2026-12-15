@@ -48,8 +48,8 @@ runs, one of them on SwiftShader, timings meaningless there.
 - **LAW-4 materials: ZERO.** No tables, no failure criteria; the invention system cannot be
   *calculable* yet.
 - LAW-5 exists and runs in the room (the AC's thermal network). **The 1-D cryo network is also built**
-  (`crates/helicity-astro/src/cryo.rs`: ChillPlan → residual heat → flash fraction → cavitation; 901
-  lines, a pure function of the input log) and gated (`tools/check-pad.mjs`, 20 checks, static half
+  (`crates/helicity-astro/src/cryo/`: ChillPlan → residual heat → flash fraction → cavitation; four
+  files, 936 lines including the module's own argument, a pure function of the input log) and gated (`tools/check-pad.mjs`, 20 checks, static half
   green; the wasm boundary re-runs in CI). What is missing for Block 2 is not the kernel — it is
   **the stand itself**: the physical place the player fills, bleeds and chills, and the hand-on loop in
   the page. The firing bench was deliberately stripped from the room, so today the failure exists only
@@ -146,7 +146,7 @@ honestly hold itself to is:
 2. **`thermo-cea` acquisition + class referencing** (LAWS-3 prerequisite; also the last
    no-code-needed step before any chemistry claim).
 3. ~~Audio pillar~~ **done 2026-12-09** (events drive synthesized cues; `check-audio.mjs`; headless proof: button presses log `buttonTick`).
-4. **The Block 2 stand, wired into the page** — the kernel for the failure exists (cryo.rs,
+4. **The Block 2 stand, wired into the page** — the kernel for the failure exists (cryo/,
    check-pad green); the missing rung is the physical stand the player acts on by hand, where
    "you can watch a rocket die of your own checklist" happens as play, not as a panel readout.
 5. **D7 debt sweep**: move verbs off buttons onto the picking path block-by-block (starting with the

@@ -106,7 +106,7 @@ Two rules, both mechanically checkable:
   the quantity the player can act on is within **2³³ m ≈ 8.6×10⁹ m** of its origin, where f64 resolution
   is **≤ 2 µm**. Beyond that distance the value must be rebased, not carried. Stars are exempt because
   they are not acted on at metre scale — they are *looked at*, and §1 shows 8.192 km is ample.
-- **R2 — time is TDB seconds past J2000 and comes from one place.** `time.rs` already owns
+- **R2 — time is TDB seconds past J2000 and comes from one place.** `time/` already owns
   `Civil ↔ TDB` with a published leap-second table and typed refusals outside 1972–2026. A frame
   transform may not invent its own clock.
 
