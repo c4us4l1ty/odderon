@@ -147,6 +147,45 @@ ingested row.
 Each block: what it builds, the flaw it closes, and the real-world measurements that decide it. Tolerances are
 the published ones unless stated.
 
+### Which ladder is which
+
+Three documents state an order. They are not rivals, and reading them as rivals is how the last plan spent a
+year building the wrong first thing.
+
+| order | document | what it orders |
+| --- | --- | --- |
+| **M0–M6** | [`PHYSICS.md`](PHYSICS.md) §9 | **the project** — which physics exists before which, each milestone ending in something a player can falsify |
+| **B0–B9** | this document, Part B | **the code** inside those milestones — what each crate gains, and the measurement that decides whether it gained it |
+| **Blocks 1–27** | [`GAME-DESIGN-BIBLE.md`](GAME-DESIGN-BIBLE.md) §17 | **the player's experience** — what a life in the world meets, in order |
+
+The mapping is nearly one-to-one, which is why nobody wrote it down until the room was deleted and the question
+became unavoidable:
+
+| block | milestone | status, measured | evidence |
+| --- | --- | --- | --- |
+| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 53-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
+| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; **the astronomical propagator is not inside the books yet**; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-astro` closes a period to 1e−12 but does not move through the books |
+| **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
+| **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
+| **B4** nuclear data and networks | **M1** | not started | — |
+| **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
+| **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
+| **B7** gravity, structure, and the star | **M1** | not started | — |
+| **B8** bulk matter and surfaces | **M3** (bulk), then **M5** (the room's surfaces) | not started | — |
+| **B9** instruments, the closure ledger, the player | **M6** | not started | — |
+
+**B5 and B6 are recorded, not assigned.** BBN and recombination are not steps on the way to anything a player
+touches: they are the boundary conditions the sky inherits — the CMB is a background reading, and BBN is what
+makes the CMB's helium honest. They belong to **M4** by subject and to nothing by sequence, so this table says
+what is true rather than inventing a home. The next session that plans the sky decides whether M4 absorbs them
+or they become an M1b; until then they are two blocks with no milestone, which is a smaller error than a
+milestone with no code.
+
+**The one thing the three ladders genuinely disagree about** is the player's first hour: the bible opens with
+Block 1 (the room, D13), and the room now returns at M5, after the star and the atom. That disagreement is
+recorded as open in [`DECISIONS.md`](DECISIONS.md) §3 rather than resolved here, because it is a design
+decision and this document is not the one that makes it.
+
 ### B0 — Metrology, the kit, the revision ledger
 
 **Shipped.** `helicity-units` (dimension arithmetic, `Q`, the exact constants, the dataset ledger) and
