@@ -225,8 +225,15 @@ fn zonal_integrator_books_close_at_every_accepted_step() {
 
     // The observer saw exactly one state per accepted step: the audited count is the integrator's own count,
     // so this test cannot pass by observing fewer steps than were taken.
-    assert_eq!(seen, out.accepted, "observed {seen} states for {} steps", out.accepted);
-    assert!(seen > 100, "only {seen} steps in three days; the audit is not sampling much");
+    assert_eq!(
+        seen, out.accepted,
+        "observed {seen} states for {} steps",
+        out.accepted
+    );
+    assert!(
+        seen > 100,
+        "only {seen} steps in three days; the audit is not sampling much"
+    );
 
     assert!(
         worst <= 1e-9,
