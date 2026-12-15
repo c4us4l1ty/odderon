@@ -18,6 +18,7 @@
 pub mod bell;
 pub mod ensemble;
 pub mod gaussian;
+pub mod gaussian_rhf;
 pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;
