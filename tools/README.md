@@ -38,19 +38,25 @@ A check that only runs when somebody remembers is a claim, not a check — and t
 here: `check-cache.mjs` and `check-ablation.mjs` were both written, both passing, and both **absent from
 CI** until 2026-11-24. The table below is the answer to "is this enforced, or is it a ritual?".
 
+It was also wrong for a month after the shell page — and the `shell-claims` job that ran its checks —
+were removed: it listed six tools that no longer exist and a job that no longer runs. Corrected
+2026-12-15 against the tree, not against memory.
+
 | tool | gate | runs in CI |
 | --- | --- | --- |
-| `check-workflows.mjs` | every workflow file parses (a bad one fails silently) | `test (native)` |
-| `check-static-path.mjs` | no traversal out of `web/` or `dist/` | `shell-claims` |
-| `check-shell.mjs` | render-on-demand, claim 1, claim 3 | `shell-claims` |
-| `check-cache.mjs` | temporal cache: blit-only when unchanged, full shade on change | `shell-claims` |
-| `check-settle.mjs` | the settle frame: one shade above the clause, buffer grows, input restores it | `shell-claims` |
-| `check-contact.mjs` | contact occlusion: eight boxes, no extra pass, shadows darken and the sun patch does not | `shell-claims` |
-| `check-ablation.mjs` | the ablation report's judgement, its anchors, and the shader it measures (no `${...}` reaches a driver) | `shell-claims` |
-| `check-ablation-clause.mjs` | the matrix measures the buffer the renderer draws, every variant builds, and a page that cannot start says so | `shell-claims` |
-| `screenshot.mjs` | claim 5 artifact (uploaded, never committed) | `shell-claims` |
-| `check-classes.mjs` + `-selftest` | licence classification | `class-certification` |
-| `determinism.mjs` | native↔wasm agreement | step inside `test (native)` |
+| `check-workflows.mjs` | every workflow file parses (a bad one fails silently) | `test (dmath)` |
+| `check-classes.mjs` + `-selftest` | licence classification, and proof that the gate can fail | `class certification lint` |
+| `determinism.mjs` | native↔wasm agreement on the golden hash | step inside `build (wasm32)` |
+| `check-lambert.mjs` | the Lambert solver against its independent anchors | local (`node tools/check-lambert.mjs`) |
+| `check-static-path.mjs` | the path resolver: no traversal out of `web/` or `dist/` | local (`npm run check:paths`) |
+| `check-serve-dist.mjs` | the preview can serve the kernel from a git-ignored `dist/` | local |
+| `verify-math.mjs` | `helicity-dmath`'s numerics re-derived in JavaScript, without Rust | local |
+| `screenshot.mjs`, `capture-page.mjs`, `png-decode.mjs` | frames for a human to look at, and the decoder the pixel gates need | local |
+| `serve.mjs`, `gl-info.mjs`, `unpack-chromium.mjs` | the browser preview and the sandbox's headless browser | local |
+
+"Local" means a person or an agent can run it and it gates nothing. What can fail a branch is what
+runs in `.github/workflows/ci.yml` — ten checks across eight jobs — and `docs/BUILD-PLAN.md`'s "CI as the
+compiler" row is the list of them.
 
 ### The failure that is silent
 
@@ -61,7 +67,7 @@ this, because an unquoted `: ` is invalid YAML inside a plain scalar, and the co
 appeared to do nothing at all.
 
 `node tools/check-workflows.mjs` (`npm run check:workflows`) loads every file in `.github/workflows`,
-prints the parser's line and column when one fails, and is the **first step of `test (native)`** — so
+prints the parser's line and column when one fails, and is a step of **`test (dmath)`** — so
 the file being validated is the branch under test, not the one on `main`. It also names the colon case
 specifically, because the generic parser message does not say "quote it".
 

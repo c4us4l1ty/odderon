@@ -19,7 +19,7 @@ is in §1 so anyone can rerun it.
 | Of which the physics kernel | **9,252 lines** (`units` 832 + `state` 1,121 + `closure` 2,019 + `laws` 5,280) | same |
 | Of which the game kernel | **30,788 lines** (`astro`: orbits, J2, Lambert, frames, sessions, city, economy) | same |
 | Tests | **934 `#[test]` sites** (astro 751, laws 91, closure 33, state 27, units 17, dmath 11, wasm 4) | `grep -rc '#\[test\]'` |
-| CI gates | **6 jobs, all armed** — `test (native)`, `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch |
+| CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **47** — 17 metrology (B0), 8 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 14 matter (B3) | `ROWS` in `helicity-closure` |
 | Class gate | **11 OPEN, 3 GATED, 2 present** over **118 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |

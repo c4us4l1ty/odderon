@@ -51,7 +51,8 @@ first whose integrals were never written in spheroidal coordinates. `cargo run -
 prints the whole table, misses included.
 
 **Start here: [`docs/README.md`](docs/README.md)** — the documentation index, in reading order, with an
-authority table for which document decides what.
+authority table for which document decides what. Working on it with an agent? [`docs/AGENT-BRIEFING.md`](docs/AGENT-BRIEFING.md)
+is the orientation pack and [`docs/WORKSTREAMS.md`](docs/WORKSTREAMS.md) is who owns what.
 
 ## Playing on a phone
 
