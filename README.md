@@ -79,7 +79,7 @@ was that page) was deleted in the same commit and is recoverable from git histor
 
 | | what it adds | its gate | status |
 |---|---|---|---|
-| **M0** | ledger, propagator, gravity | energy and momentum close over a full period; determinism holds | **partly**: the five books exist (`helicity-state::ledger`), the propagator and zonal field are gated (energy self-consistent to under 50 m over 7 days at LEO), the per-step closure gate is not yet wired |
+| **M0** | ledger, propagator, gravity | energy and momentum close over a full period; determinism holds | **partly**: the five books exist and are audited at every step of the state's own dynamics (1e-15), and the astronomical propagator closes a full period to 1e-12 relative with its own drift bound — but `helicity-astro` does not yet move through the books, which is what the gate asks for |
 | **M1** | the star: composition and mass in, nuclear network out, L☉, T_eff, spectrum, neutrino fluxes | L☉ = 3.828×10²⁶ W within SSM error; the player's bolometer at 1 AU reads 1361 W/m² | **not started** |
 | **M2** | the atom: the Hamiltonian, the ladder, the generated periodic table | the ionisation-energy curve across Z, shell structure emergent, three instruments consistent on ten molecules | **in progress**: B3.11a–c merged, B3.11d (MP2 over the occupied/virtual split) and B3.11e (licensed basis sets) next |
 | **M3** | matter in bulk: bonds → bands → phases, allotropes as minima, free energy at (P, T), optical response | gold yellow, mercury liquid, a measured refractive index recovered from the rendered image | not started |
