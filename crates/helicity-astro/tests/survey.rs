@@ -604,7 +604,10 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
     // to describe the kernel.
     let sources = [
         include_str!("../src/lib.rs"),
-        include_str!("../src/time.rs"),
+        include_str!("../src/time/mod.rs"),
+        include_str!("../src/time/civil.rs"),
+        include_str!("../src/time/leap.rs"),
+        include_str!("../src/time/tdb.rs"),
         include_str!("../src/survey.rs"),
         include_str!("../src/catalogue.rs"),
         include_str!("../src/provenance.rs"),
@@ -623,7 +626,10 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
 
     let source_names = [
         "lib.rs",
-        "time.rs",
+        "time/mod.rs",
+        "time/civil.rs",
+        "time/leap.rs",
+        "time/tdb.rs",
         "survey.rs",
         "catalogue.rs",
         "provenance.rs",
