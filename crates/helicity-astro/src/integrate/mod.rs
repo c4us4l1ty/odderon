@@ -52,4 +52,4 @@ mod field;
 mod rk;
 
 pub use field::{accel_j2, accel_zonal, potential_j2, potential_zonal};
-pub use rk::{integrate_j2, integrate_zonal, raan_of, Integrated};
+pub use rk::{integrate_j2, integrate_zonal, integrate_zonal_observed, raan_of, Integrated};
