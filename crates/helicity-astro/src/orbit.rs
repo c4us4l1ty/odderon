@@ -565,7 +565,7 @@ impl Elements {
 ///
 /// Broken out of `Elements::to_state` so the same nine components serve position and velocity — writing
 /// them twice is how a rotation and its transpose get confused with each other.
-
+#[inline]
 fn to_reference_frame(v: Vec3, p_axis: Vec3, q_axis: Vec3, w_axis: Vec3) -> Vec3 {
     Vec3::new(
         v.x * p_axis.x + v.y * q_axis.x + v.z * w_axis.x,
@@ -573,14 +573,3 @@ fn to_reference_frame(v: Vec3, p_axis: Vec3, q_axis: Vec3, w_axis: Vec3) -> Vec3
         v.x * p_axis.z + v.y * q_axis.z + v.z * w_axis.z,
     )
 }
-
-/// Wrap an angle into `[0, 2π)`.
-///
-/// The input can be large: `Ẇ·t` over a year at Earth is about 2.3e6 radians, so a single conditional is not
-/// enough and this reduces against `TAU` first. `f64::rem_euclid` would express it in one call and is *not*
-/// available: it lives in `std`, not `core`, because it is built on the float remainder operation. This
-/// function exists for the same reason the rest of the arithmetic does — to specify the behaviour rather than
-/// inherit it. NaN propagates, which is what we want.
-///
-/// The callers under `(−π, π]` (every `atan2` result) take the same branch they always did: with `|x| < TAU`
-/// the quotient truncates to `0` or `−1`, so the remainder is `x` or `x + TAU`.
