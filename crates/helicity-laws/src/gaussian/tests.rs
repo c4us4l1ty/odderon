@@ -1,8 +1,10 @@
 //! The gates B3.11a and B3.11b were held to: Boys against its own quadrature, `S`/`T`/`V` against closed
 //! forms, the angular elements against a spherical quadrature about the nucleus, and `(ab|cd)` against the `s`–`s`
 //! potential integrated on a Cartesian grid.
-
-extern crate std;
+//!
+//! Nothing here needs the standard library: the crate is `no_std`, the tests compare floats and panic through
+//! `core`, and the kernel policy's `no_std` rule cannot tell a separate test file from kernel code — so this file
+//! imports no `std` rather than asking the rule to trust a filename.
 
 use super::product::product;
 use super::*;

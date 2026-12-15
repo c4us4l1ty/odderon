@@ -5,7 +5,7 @@
 
 use helicity_dmath::exp;
 
-use super::{Primitive, MAX_T};
+use super::{Primitive, MAX_L, MAX_T};
 
 /// The product theorem, as `(P, γ, K)` — the centre, the exponent and the overlap exponential of the merged pair.
 #[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
