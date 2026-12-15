@@ -28,7 +28,7 @@ external dependencies, and a `no_std` arithmetic kernel that owns its own transc
 same inputs give the same bits on every platform — which is what makes a replay verifiable. 48.9k lines
 of Rust and 961 tests; the gate is ten CI checks whose critical path is the closure battery, about three
 minutes. Every number the kernel publishes is compared against something that is not the code under
-test: the closure table has **53 rows** across six report tables, each pinned to a published value, and
+test: the closure table has **54 rows** across six report tables, each pinned to a published value, and
 `cargo run -p helicity-closure --example battery-report` prints the whole table, misses included.
 
 `helicity-astro` carries the model layer: two-body and elements, the J2 secular rates (the ISS-class
