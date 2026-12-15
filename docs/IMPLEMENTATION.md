@@ -15,7 +15,7 @@ Everything below has to live inside rules the repository already enforces (`ci/k
 
 | rule | consequence for physics |
 |---|---|
-| R1 transcendentals only from `helicity-dmath` | `exp`, `ln`, `pow`, `sin` in any rate or EOS call come from one file. Physics becomes bit-identical on every engine — the asset that makes measurement reproducible |
+| R1 transcendentals only from `helicity-dmath` | `exp`, `ln`, `pow`, `sin` in any rate or EOS call come from one crate. Physics becomes bit-identical on every engine — the asset that makes measurement reproducible |
 | R2 time is an argument, `i64` µs since J2000 | **cannot represent cosmic time** — see §6, this rule needs amending |
 | R3 no `HashMap` | every accumulation has a fixed order; sparse state is indexed vectors |
 | R4 no presentation | physics crates never import the shell; readings are data, not draw calls |
