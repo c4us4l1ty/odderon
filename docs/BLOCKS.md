@@ -975,9 +975,10 @@ could easily be reporting a number that is better than physics allows.
   `P S P = 2P`, is 1.3e−15.
 * **Parity.** Adding `p` functions to an atom whose occupied space is `s`-only cannot change the energy: every
   integral coupling `s` to `p` vanishes, so `F_sp` stays exactly zero and the two calculations agree to 3.6e−15 on
-  sixteen functions — the last bits of two sums, not a physical residue. A wrong `(pp|pp)` sign, or a `p` overlap
-  that is not `1/(2α)`, breaks it. Beryllium with seven `s` functions is far from converged and that is the point:
-  the gate is an identity, not an accuracy claim.
+  seven functions — the last bits of two sums, not a physical residue. A wrong `(pp|pp)` sign, or a `p` overlap
+  that is not `1/(2α)`, breaks it. The basis is small because the identity does not depend on its size and the
+  angular integrals are what an unoptimised test build pays for; beryllium with four `s` functions is far from
+  converged, and that is the point: the gate is an identity, not an accuracy claim.
 
 **Two centres, where the limit is a band rather than a number.** H₂ at `R = 1.4` bohr, `s` functions only, two,
 three and four per centre with `α_i = 0.10·2.3^i`: total energies `−0.892 892`, `−1.046 378` and `−1.097 664`

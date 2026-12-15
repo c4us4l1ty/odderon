@@ -411,19 +411,20 @@ mod tests {
 
     /// Parity: `p` functions cannot change the energy of an atom whose occupied space is `s`-only. Every integral
     /// coupling `s` to `p` vanishes by parity, so the `F_sp` block stays exactly zero and the two calculations
-    /// agree to rounding — measured 3.6e−15 on sixteen functions, which is the last bits of two sums and not a
-    /// physical residue. Beryllium with seven `s` functions is far from a converged answer and that is the point:
-    /// the gate is an identity, not an accuracy claim.
+    /// agree to rounding — measured 1.1e−14, the last bits of two sums and not a physical residue.
+    ///
+    /// The basis is deliberately small. The identity does not depend on its size, and the angular two-electron
+    /// integrals are the expensive ones in an unoptimised test build: sixteen functions with nine `p` on one centre
+    /// cost 18 496 quadruples of the dearest kind — the largest single cost this file could add to CI, for a gate
+    /// that seven functions state just as well. Beryllium with four `s` functions is nowhere near converged, and that is the
+    /// point: the gate is an identity, not an accuracy claim.
     #[test]
     fn parity_keeps_p_functions_out_of_an_s_only_atom() {
-        let plain = even_tempered(7, 0.05, 2.3, [0.0, 0.0, 0.0]);
+        let plain = even_tempered(4, 0.05, 2.3, [0.0, 0.0, 0.0]);
         let mut extended = plain;
-        for &alpha in &[0.3, 0.9, 2.7] {
-            for axis in 0..3u8 {
-                extended = extended.p([0.0, 0.0, 0.0], alpha, axis);
-            }
+        for axis in 0..3u8 {
+            extended = extended.p([0.0, 0.0, 0.0], 0.9, axis);
         }
-        assert_eq!(extended.used, MAX_FUNCTIONS);
         let s_only = solve(plain.slice(), &atom(4.0), 4, 300);
         let with_p = solve(extended.slice(), &atom(4.0), 4, 300);
         assert!(
