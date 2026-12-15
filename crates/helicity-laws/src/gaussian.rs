@@ -196,6 +196,7 @@ pub fn boys(m: u32, t: f64) -> f64 {
 }
 
 /// The product theorem, as `(P, γ, K)` — the centre, the exponent and the overlap exponential of the merged pair.
+#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
 fn product(a: &Primitive, b: &Primitive) -> ([f64; 3], f64, f64) {
     let gamma = a.alpha + b.alpha;
     let mut p = [0.0; 3];
@@ -250,12 +251,12 @@ pub fn hermite(i: u32, j: u32, pa: f64, pb: f64, gamma: f64, out: &mut [f64]) {
             }
         }
     }
-    for t in 0..=(i + j) as usize {
-        out[t] = table[i as usize][j as usize][t];
-    }
+    let count = (i + j) as usize + 1;
+    out[..count].copy_from_slice(&table[i as usize][j as usize][..count]);
 }
 
 /// Overlap `⟨a|b⟩` of two normalised primitives, on any two centres and at any angular momentum.
+#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
 pub fn overlap(a: &Primitive, b: &Primitive) -> f64 {
     let (p, gamma, k) = product(a, b);
     let mut e = [0.0; MAX_T + 1];
@@ -279,6 +280,7 @@ pub fn overlap(a: &Primitive, b: &Primitive) -> f64 {
 /// `∂_x (x−A)^i e^{−α(x−A)²} = [i (x−A)^{i−1} − 2α (x−A)^{i+1}] e^{−α(x−A)²}` turns each Cartesian factor into
 /// two, so one axis contributes four terms and the other two axes contribute their overlaps. `−½` makes the
 /// leading `−2α·−2α` term `+4αβ/2`, which is why a normalised `s` has `3α/2`.
+#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
 pub fn kinetic(a: &Primitive, b: &Primitive) -> f64 {
     let (p, gamma, k) = product(a, b);
     let mut total = 0.0;
@@ -332,6 +334,7 @@ pub fn kinetic(a: &Primitive, b: &Primitive) -> f64 {
 /// The product theorem has already merged the two centres into `P`, so the whole statement is a distance. The
 /// angular case needs the Hermite–Coulomb integrals and arrives with B3.11b; this one asserts its own domain
 /// rather than returning a number it cannot defend.
+#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
 pub fn nuclear_s(a: &Primitive, b: &Primitive, charge: f64, c: [f64; 3]) -> f64 {
     assert!(
         a.angular() == 0 && b.angular() == 0,
@@ -355,6 +358,7 @@ mod tests {
     use helicity_dmath::{cos, fmax, fmin, sin, sin_cos};
 
     /// `Π (r − R)^{n}`, the polynomial factor of a primitive.
+    #[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
     fn polynomial(p: &Primitive, r: [f64; 3]) -> f64 {
         let mut value = 1.0;
         for axis in 0..3 {
@@ -365,6 +369,7 @@ mod tests {
 
     /// The value and the gradient of a primitive at `r`, written out from the definition and the product rule,
     /// with nothing borrowed from the integrator under test.
+    #[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
     fn value_and_gradient(p: &Primitive, r: [f64; 3]) -> (f64, [f64; 3]) {
         let mut r2 = 0.0;
         for axis in 0..3 {
@@ -377,7 +382,11 @@ mod tests {
         for axis in 0..3 {
             let d = r[axis] - p.centre[axis];
             let n = p.powers()[axis];
-            let mut derivative = if n == 0 { 0.0 } else { n as f64 * ipow(d, n - 1) };
+            let mut derivative = if n == 0 {
+                0.0
+            } else {
+                n as f64 * ipow(d, n - 1)
+            };
             for other in 0..3 {
                 if other != axis {
                     derivative *= ipow(r[other] - p.centre[other], p.powers()[other]);
@@ -477,7 +486,11 @@ mod tests {
     fn the_diagonal_overlaps_are_one() {
         for &alpha in &[0.11, 0.5, 1.0, 2.7, 9.0] {
             let s = Primitive::s([0.3, -0.2, 0.7], alpha);
-            assert!(fabs(overlap(&s, &s) - 1.0) < 1e-13, "⟨s|s⟩ at α = {}", alpha);
+            assert!(
+                fabs(overlap(&s, &s) - 1.0) < 1e-13,
+                "⟨s|s⟩ at α = {}",
+                alpha
+            );
             for axis in 0..3u8 {
                 let p = Primitive::p([0.3, -0.2, 0.7], alpha, axis);
                 assert!(
@@ -671,11 +684,7 @@ mod tests {
         // vanishes and the check would be vacuous.
         let (cosine, sine) = sin_cos(0.645_771_839);
         let rotate = |v: [f64; 3]| {
-            [
-                cosine * v[0] - sine * v[1],
-                sine * v[0] + cosine * v[1],
-                v[2],
-            ]
+            [cosine * v[0] - sine * v[1], sine * v[0] + cosine * v[1], v[2]]
         };
         let px = Primitive::p([0.0, 0.0, 0.0], 0.9, 0);
         let py = Primitive::p([0.0, 0.0, 0.0], 0.9, 1);
