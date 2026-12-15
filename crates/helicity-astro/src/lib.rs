@@ -468,8 +468,8 @@ pub mod vec3;
 // `crate::` or `helicity_astro::`. Re-exported here so that moving a definition between modules never
 // moves a path.
 pub use orbit::{cos_rad, sin_rad};
-pub use orbit::{Degeneracy, Elements, Propagation};
 pub use orbit::{period, propagate, stumpff, true_anomaly};
+pub use orbit::{Degeneracy, Elements, Propagation};
 pub use vec3::Vec3;
 
 pub(crate) use helicity_dmath::{atan2, sqrt};
@@ -559,4 +559,3 @@ pub(crate) fn wrap_two_pi(x: f64) -> f64 {
         r
     }
 }
-
