@@ -613,7 +613,9 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
         include_str!("../src/provenance.rs"),
         include_str!("../src/frames.rs"),
         include_str!("../src/observe.rs"),
-        include_str!("../src/passes.rs"),
+        include_str!("../src/passes/mod.rs"),
+        include_str!("../src/passes/window.rs"),
+        include_str!("../src/passes/search.rs"),
         include_str!("../src/j2.rs"),
         include_str!("../src/integrate.rs"),
     ];
@@ -635,7 +637,9 @@ fn no_gated_dataset_name_appears_in_the_kernel() {
         "provenance.rs",
         "frames.rs",
         "observe.rs",
-        "passes.rs",
+        "passes/mod.rs",
+        "passes/window.rs",
+        "passes/search.rs",
         "j2.rs",
         "integrate.rs",
     ];
