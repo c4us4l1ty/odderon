@@ -7,7 +7,7 @@ static ownership: each session owns a set of paths, and the sets are disjoint.
 
 | workstream | owns | typical work |
 | --- | --- | --- |
-| **A — astro** | `crates/helicity-astro/**` | the model layer: `vec3` and `orbit` (split out of `lib.rs` on 2026-12-15), the big modules (`cryo`, `time`, `passes`, `thermal`, `integrate`) |
+| **A — astro** | `crates/helicity-astro/**` | the model layer, split one subject at a time on 2026-12-15: `vec3` and `orbit` out of `lib.rs`, then `cryo/` (the cryogen, the chilldown, the network, the story) and `time/` (the calendar, the table, the conversions). Left: `passes`, `thermal`, `integrate` |
 | **B — laws** | `crates/helicity-laws/**`, `crates/helicity-closure/**` | the physics ladder: the spheroidal and Gaussian engines, the battery rows, and B3.11d (MP2) when the refactor pass ends |
 | **C — kernel and docs** | `crates/helicity-dmath/**`, `crates/helicity-dmath-wasm/**`, `crates/helicity-units/**`, `crates/helicity-state/**`, `README.md`, `docs/**` | the arithmetic kernel, the ABI shell, and every document — including `docs/ROADMAP.md`, `docs/BLOCKS.md` and this file |
 
