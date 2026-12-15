@@ -909,6 +909,42 @@ basis can carry is the one B3.11c closes, and a row fronted before then would be
 it does add is the thing every later rung is gated against — a basis whose integrals are checked against
 quadratures that know nothing about the recursion they are checking.
 
+**B3.11b — one series behind the angular integrals.** The nuclear attraction an electron feels and the repulsion
+between two of them are the same operator. The Coulomb potential of a Gaussian pair is `(2π/γ)F₀(γ|P−C|²)`; the
+angular nuclear attraction is a derivative of it against the pair's Hermite coefficients, and the two-electron
+integral is the same derivative against the *other* pair,
+
+```text
+∫∫ Λ_t(r₁−P)Λ_τ(r₂−Q)/r₁₂ = 2π^{5/2}/(γρ√(γ+ρ)) · (∂/∂P)^t (∂/∂Q)^τ F₀(T),   T = γρ|P−Q|²/(γ+ρ),
+```
+
+with `∂/∂Q = −∂/∂P`. That single identity is why `(μν|λσ)` needs no formula per angular momentum: [`Series`] holds
+one derivative as a list of `coef · F_m · W^p` terms, the angular order is data, and the ket's sign is the
+convolution `Σ_τ E_{cd,τ}(−1)^τ`.
+
+**The bug it had to fix, and why B3.11a's gates could not have found it.** The prototype folded `W_x` from the Boys
+derivative into the coefficient *and* raised the power by one, double-counting it, and returned
+`(p_x^A|1/r_C|s_B) = −0.1948` where two independent oracles said `−0.1091`. Every `s` gate in B3.11a passes with that
+bug present, because at `s` the offending term is multiplied by zero. The gate that catches it is angular, and it is
+now the first thing in this rung.
+
+| gate | what it checks | measured |
+|---|---|---|
+| pinned angular | `(p_x^A|1/r_C|s_B) = −0.109 088 781 785 3`, the value two oracles agreed on in the prototype | 1e−11 |
+| spherical quadrature | five angular nuclear elements, integrated about the nucleus where `1/\|r−C\| dV = r dr dμ dφ` | 1e−11 |
+| `(ss\|ss)` | the closed form `2π^{5/2}/(γρ√(γ+ρ))K K N⁴F₀(T)`, plus the pinned `0.612 555 883 282 487 6` | 1e−13 |
+| potential quadrature | angular `(ab\|cd)` against the `s`–`s` potential integrated on a Cartesian grid — **bra side and ket side separately**, because the two carry different signs — including a `d` function | 1e−10 |
+| symmetry | eightfold permutation; the Schwarz bound `|(ab\|cd)| ≤ √(ab\|ab)√(cd\|cd)` over 1296 quadruples; `(ab\|ab) > 0`; translation of all four centres | 4e−16 |
+
+**One gap, stated rather than papered over.** An element angular on *both* sides has no oracle here that does not
+reuse the same machinery. The prototype's full six-dimensional quadrature — written in relative coordinates so the
+`r₁₂` singularity never lands on a node — agrees with the Hermite value to 3e−5 on such a case, which is enough to
+catch a sign or a factor and not enough to be a gate. Shipping it as a test would cost minutes of CI for a weak
+number, so it is not shipped; the coverage is permutation, the Schwarz bound, positivity, and then **B3.11c**, where
+an RHF energy on water is compared against a published limit and every `(pp|pp)` element has to be right at once.
+
+Like B3.11a this rung moves no physics number. The first row a Gaussian basis can carry is still B3.11c's.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
