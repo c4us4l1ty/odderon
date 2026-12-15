@@ -9,7 +9,7 @@ static ownership: each session owns a set of paths, and the sets are disjoint.
 | --- | --- | --- |
 | **A — astro** | `crates/helicity-astro/**` | the model layer, split one subject at a time on 2026-12-15: `vec3` and `orbit` out of `lib.rs`, then `cryo/` (the cryogen, the chilldown, the network, the story) and `time/` (the calendar, the table, the conversions). Then `passes/` (vocabulary, bounds, search), `thermal/` (the room, the unit) and `integrate/` (the field, the stepper). Nothing in the crate is over 575 lines |
 | **B — laws** | `crates/helicity-laws/**`, `crates/helicity-closure/**` | the physics ladder: the spheroidal and Gaussian engines, the battery rows, and B3.11d (MP2) when the refactor pass ends |
-| **C — kernel and docs** | `crates/helicity-dmath/**`, `crates/helicity-dmath-wasm/**`, `crates/helicity-units/**`, `crates/helicity-state/**`, `README.md`, `docs/**` | the arithmetic kernel, the ABI shell, and every document — including `docs/ROADMAP.md`, `docs/BLOCKS.md` and this file |
+| **C — kernel and docs** | `crates/helicity-dmath/**`, `crates/helicity-dmath-wasm/**`, `crates/helicity-units/**`, `crates/helicity-state/**`, `README.md`, `docs/**` | the arithmetic kernel, now eleven files with one function family per coefficient table (the determinism lint still exempts exactly this crate, and nothing else), the ABI shell, and every document — including `docs/ROADMAP.md`, `docs/BLOCKS.md` and this file |
 
 **Shared surface — nobody edits it inside a workstream PR:** `Cargo.toml`, `ci/**`, `.github/**`,
 `tools/**`, `package.json`. A change there is its own PR, scheduled by the user, because it changes the
