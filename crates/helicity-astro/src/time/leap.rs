@@ -244,7 +244,7 @@ const _: () = {
 /// day never enters. That is not a shortcut, it is why the conversion can be exact: an offset change happens
 /// at midnight, so a day is *entirely* before or *entirely* after it. Indexing instead by a naive scalar of
 /// elapsed seconds is the mistake that puts `23:59:60` and the following midnight on the same integer.
-fn tai_minus_utc_at(days: i64) -> Result<i32, TimeError> {
+pub(super) fn tai_minus_utc_at(days: i64) -> Result<i32, TimeError> {
     // The 1972 baseline, by day number. Anything earlier is refused, not clamped: UTC before 1972 used
     // fractional offsets, and clamping would silently apply a 10 s step to a date where no such step existed.
     if days < days_from_civil(1972, 1, 1) {
@@ -267,7 +267,7 @@ fn tai_minus_utc_at(days: i64) -> Result<i32, TimeError> {
 /// announced. The comparison is therefore `>` and not `>=`; `>=` would make the announced
 /// last date unconvertible, which is the sort of off-by-one that reads as "the table is stale" rather than as
 /// a bug.
-fn beyond_table(days: i64) -> bool {
+pub(super) fn beyond_table(days: i64) -> bool {
     days > TAI_UTC_COVERED_THROUGH_DAY
 }
 
@@ -277,7 +277,7 @@ fn beyond_table(days: i64) -> bool {
 /// `23:59:60` on a leap day and `00:00:00` on the following day are the *same* TAI instant, so the day they
 /// are filed under is the only thing that distinguishes them. `None` before 1972, where there is no answer to
 /// give.
-fn tai_start_of_day(day: i64) -> Option<f64> {
+pub(super) fn tai_start_of_day(day: i64) -> Option<f64> {
     let offset = tai_minus_utc_at(day).ok()?;
     Some(day as f64 * SECONDS_PER_DAY + offset as f64)
 }
@@ -286,7 +286,7 @@ fn tai_start_of_day(day: i64) -> Option<f64> {
 ///
 /// Asked as a difference rather than looked up, because "did this day have a leap second" is exactly "did the
 /// offset grow at the next midnight", and deriving it keeps the two facts from disagreeing.
-fn leap_seconds_on(day: i64) -> u8 {
+pub(super) fn leap_seconds_on(day: i64) -> u8 {
     let here = tai_minus_utc_at(day).unwrap_or(0);
     let next = tai_minus_utc_at(day + 1).unwrap_or(here);
     if next > here {
@@ -295,22 +295,3 @@ fn leap_seconds_on(day: i64) -> u8 {
         0
     }
 }
-
-/// Seconds from 1970-01-01T00:00:00 to J2000 in **TT**.
-///
-/// This is the whole epoch conversion, and it is a single subtraction because TT is the scale on which the
-/// offset is a definition rather than an observation. `946 728 000` s is 2000-01-01T12:00:00 — which is
-/// 12:00:00 **TT**, since J2000 is defined in TT.
-///
-/// **Do not "simplify" this constant.** Two plausible-looking variants are both wrong, and both were shipped
-/// before being caught:
-///
-/// * `946_728_000.0 - 32.184` — subtracts TT − TAI here *and* applies it in the conversion, so every date is
-///   32.184 s off J2000.
-/// * `946_728_000.0` with `TT = TAI + 32.184 + (TAI − UTC)` — adds the leap-second offset twice, because
-///   `TAI − UTC` is already inside the TAI count.
-///
-/// Both variants leave the round trip agreeing with itself to 0.1 µs, because a conversion and its inverse
-/// that share a wrong constant cancel. **Only an absolute anchor catches either**: the test
-/// `j2000_in_utc_is_tdb_zero` asserts that `utc_to_tdb(2000-01-01T11:58:55.816)` is within a millisecond of
-/// zero, and it is the only reason these were found.

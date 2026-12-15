@@ -221,7 +221,7 @@ impl Civil {
     ///
     /// Private: the only caller is [`tdb_to_utc`], and the "second of day" here excludes the leap second,
     /// which is precisely the detail a public constructor would invite callers to get wrong.
-    fn from_days_and_second(days: i64, second_of_day: i64, fraction: f64) -> Civil {
+    pub(super) fn from_days_and_second(days: i64, second_of_day: i64, fraction: f64) -> Civil {
         let (year, month, day) = civil_from_days(days);
         Civil {
             year,
