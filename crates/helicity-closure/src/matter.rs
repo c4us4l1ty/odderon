@@ -7,7 +7,7 @@
 //! right, B3.2's say a basis expansion of *several* functions agrees with it, B3.3's say the coupling between
 //! components of one radial function is the operator's and not the basis's.
 //!
-//! Nine rows:
+//! Seventeen rows:
 //!
 //! * **`helium-hf-energy`** — the self-consistent two-electron energy against the analytic Hartree–Fock limit,
 //!   gated at 5×10⁻⁴. Our value sits 1.5×10⁻⁴ *below* the limit, because the discretized functional is not
@@ -34,8 +34,15 @@
 //! * **`hydrogen-anion-hf`** — H⁻, where the single determinant is *unbound*: −0.4875 Ha against the proton's
 //!   −0.5, so one determinant cannot hold two electrons, and the real anion is a correlation effect. It is in the
 //!   battery because a method that gets every bound system right and misses this would look complete.
+//! * **`helium-gaussian-energy`**, **`lithium-plus-gaussian-energy`**, **`beryllium-gaussian-energy`** — the same
+//!   three limits again, from sixteen even-tempered Gaussians ([`helicity_laws::gaussian_rhf`], B3.11c) instead of
+//!   from Slater functions in spheroidal coordinates. A third method on the same limit is the cheapest test this
+//!   table has, and it is the one that puts the many-centre machinery — the basis water will need — into the
+//!   battery at all.
 
-use helicity_laws::{mp2, rhf, scf};
+use helicity_dmath::pow;
+use helicity_laws::gaussian::Primitive;
+use helicity_laws::{gaussian_rhf, mp2, rhf, scf};
 
 use crate::rules::{write_table, Gate, Row};
 
@@ -138,8 +145,40 @@ pub fn hydrogen_anion_energy() -> f64 {
     rhf::solve(1.0, 2, &rhf::HYDROGEN_MINUS).energy
 }
 
-/// The B3.1 to B3.4 rows.
-pub const ROWS: [Row; 14] = [
+/// Sixteen even-tempered `s` functions on the nucleus, `α_i = a·2.3^i` — the basis B3.11c gates on, built here
+/// rather than stored so the row and the test that gates it cannot drift apart.
+fn gaussian_basis(a: f64) -> [Primitive; rhf::MAX_FUNCTIONS] {
+    let mut basis = [Primitive::s([0.0, 0.0, 0.0], a); rhf::MAX_FUNCTIONS];
+    for (i, function) in basis.iter_mut().enumerate() {
+        *function = Primitive::s([0.0, 0.0, 0.0], a * pow(2.3, i as f64));
+    }
+    basis
+}
+
+/// One closed-shell Gaussian RHF energy in Hartree, electronic plus nuclear.
+fn gaussian_energy(charge: f64, electrons: usize, a: f64) -> f64 {
+    let basis = gaussian_basis(a);
+    gaussian_rhf::solve(&basis, &[([0.0, 0.0, 0.0], charge)], electrons, 300).energy
+}
+
+/// He, Li⁺ and Be from a Gaussian basis, Hartree — B3.11c's rows, and the first ones in this table whose integrals
+/// come from the many-centre machinery rather than from prolate spheroidal coordinates.
+pub fn helium_gaussian_energy() -> f64 {
+    gaussian_energy(2.0, 2, 0.10)
+}
+
+/// Li⁺, the same solve at Z = 3.
+pub fn lithium_plus_gaussian_energy() -> f64 {
+    gaussian_energy(3.0, 2, 0.10)
+}
+
+/// Be, four electrons in two shells, from sixteen Gaussian functions with a tighter innermost exponent.
+pub fn beryllium_gaussian_energy() -> f64 {
+    gaussian_energy(4.0, 4, 0.03)
+}
+
+/// The B3.1 to B3.4 rows, and B3.11c's three.
+pub const ROWS: [Row; 17] = [
     Row {
         id: "helium-hf-energy",
         quantity: "He Hartree-Fock energy, Ha",
@@ -294,11 +333,44 @@ pub const ROWS: [Row; 14] = [
         revision: "1976",
         note: "published value is an 83-term CI-Hy, 73.5 per cent of the correlation, not the exact limit: a bound",
     },
+    Row {
+        id: "helium-gaussian-energy",
+        quantity: "He Hartree-Fock energy, Ha",
+        measure: helium_gaussian_energy,
+        published: -2.861_679_996,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "sixteen even-tempered Gaussians: measured 1.9e-7 relative, and the residue is the basis, not the loop",
+    },
+    Row {
+        id: "lithium-plus-gaussian-energy",
+        quantity: "Li+ Hartree-Fock energy, Ha",
+        measure: lithium_plus_gaussian_energy,
+        published: -7.236_415_2,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "Z = 3 in the same Gaussian basis: measured 4.4e-7 relative, so the Gaussian integrals scale as they should",
+    },
+    Row {
+        id: "beryllium-gaussian-energy",
+        quantity: "Be Hartree-Fock energy, Ha",
+        measure: beryllium_gaussian_energy,
+        published: -14.573_023,
+        sigma: 1e-6,
+        gate: Gate::Relative(1e-4),
+        dataset: "froese-fischer-1977",
+        revision: "1977",
+        note: "two shells on a Gaussian basis: measured 3.6e-6 relative, the tightest the even-tempered set allows",
+    },
 ];
 
 /// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1-B3.4 - atoms (published values pinned per row)";
+    let head = "B3.1-B3.4 and B3.11c - atoms (published values pinned per row)";
     write_table(w, head, &ROWS)?;
     write_basis_table(w)
 }

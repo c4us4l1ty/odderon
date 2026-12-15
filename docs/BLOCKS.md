@@ -694,7 +694,7 @@ The same commit made the footer honest. `summarise()` iterated `battery::ROWS` �
 `examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
 one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
 `Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
-`block_rows()` plus two loops rather than one `chain`: **50 rows, one summary.**
+`block_rows()` plus two loops rather than one `chain`: **53 rows, one summary.**
 
 That footer cost something worth recording. With every row scored in every context, `test (native)` went from
 2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per
@@ -944,6 +944,67 @@ number, so it is not shipped; the coverage is permutation, the Schwarz bound, po
 an RHF energy on water is compared against a published limit and every `(pp|pp)` element has to be right at once.
 
 Like B3.11a this rung moves no physics number. The first row a Gaussian basis can carry is still B3.11c's.
+
+**B3.11c — the loop, and the first number a Gaussian basis can carry.** Roothaan's equations, `F C = S C ε` with
+`F = H + J − ½K` and `P = 2C_occ C_occᵀ`, on the integrals B3.11a and B3.11b gated. The linear algebra is
+[`rhf`]'s — the Cholesky orthonormaliser, the cyclic Jacobi eigensolver, the generalised solve — reused rather than
+re-derived, so the spheroidal and the Gaussian engines share exactly the part that has no chemistry in it. There is
+no DIIS and no claim of scale: plain 0.5 density mixing from a zero density, and every gated system below converges
+in under sixty iterations, which is stated because a solver needing a good guess makes convergence part of the
+physics.
+
+**The three atoms whose limits are published and reachable with `s` functions alone.** The basis is hand-built and
+even-tempered, `α_i = a·b^i` — no basis-set data, therefore no licence question at this rung. What is left over is
+*basis incompleteness*, not solver error, and it is the number B3.11e has to shrink:
+
+| system | basis | E (Ha) | HF limit | residue |
+|---|---|---|---|---|
+| He | 16 s, a = 0.10, b = 2.3 | −2.861 679 4520 | −2.861 680 0 | 5.5e−7 |
+| Li⁺ | 16 s, a = 0.10, b = 2.3 | −7.236 412 0482 | −7.236 415 2 | 3.2e−6 |
+| Be | 16 s, a = 0.03, b = 2.3 | −14.572 970 0956 | −14.573 023 | 5.3e−5 |
+
+Each is checked twice: inside 1e−4 of the limit, and *never below it*. The second check is the one that costs
+nothing and catches a sign, because the variational principle is a property of the exact functional and this code
+could easily be reporting a number that is better than physics allows.
+
+**Two gates that carry no published number, and are the stronger for it.**
+
+* **Stationarity, as `F P S − S P F = 0`.** This is the non-orthonormal statement; `[F, P] = 0` is the orthonormal
+  one and reads of order 0.3 for a perfect fixed point here. The prototype "fixed" the SCF twice for a residual
+  that was the wrong residual, and the correct form settles at 7.9e−12 without any help. Idempotency,
+  `P S P = 2P`, is 1.3e−15.
+* **Parity.** Adding `p` functions to an atom whose occupied space is `s`-only cannot change the energy: every
+  integral coupling `s` to `p` vanishes, so `F_sp` stays exactly zero and the two calculations agree to 3.6e−15 on
+  seven functions — the last bits of two sums, not a physical residue. A wrong `(pp|pp)` sign, or a `p` overlap
+  that is not `1/(2α)`, breaks it. The basis is small because the identity does not depend on its size and the
+  angular integrals are what an unoptimised test build pays for; beryllium with four `s` functions is far from
+  converged, and that is the point: the gate is an identity, not an accuracy claim.
+
+**Two centres, where the limit is a band rather than a number.** H₂ at `R = 1.4` bohr, `s` functions only, two,
+three and four per centre with `α_i = 0.10·2.3^i`: total energies `−0.892 892`, `−1.046 378` and `−1.097 664`
+(with `1/R = 0.714 285 7`). Each basis is a subset of the next, so the sequence must fall; and none may go below
+the Hartree–Fock limit at that separation, `−1.1336`. It is monotone and it stops short, which is what a coarse
+even-tempered set on hydrogen should do. The four-function row is pinned at 1e−7 so a change in the two-centre
+integrals shows up as a number rather than as drift inside a tolerance. Plus the invariance test a two-centre
+system needs and a one-centre system cannot give: the energy under the axis permutation `z → x` and under an
+arbitrary translation, both to 1e−10, with `p` functions on **both** centres. A general rotation is not
+expressible here — a rotated `p` function is not an axis-aligned one — and the doc comment says so rather than
+implying more coverage than there is.
+
+**The bugs this rung had, both recorded because the gates are what fixed them.** The first was the stationarity
+form above. The second was subtler and worse: the energy was computed from the Fock matrix that *produced* the
+last density instead of one rebuilt from the density itself, so the reported `E` trailed `P` and the residuals
+looked broken at a perfectly converged density. Both are one-line differences that a quadrature gate can never
+see.
+
+**What it does not do.** No contraction, so neon — which needs one — stays out and the even-tempered sets are cut
+to `n ≤ 16` to fit `MAX_FUNCTIONS`. No DIIS. No water yet: B3.11d and B3.11e bring correlation and real basis
+sets, and the O–H residue is what will show whether this loop is worth extending.
+
+**The first three rows from the many-centre path.** `helium-gaussian-energy`, `lithium-plus-gaussian-energy` and
+`beryllium-gaussian-energy` join the battery beside the shooting and Slater rows that already hold the same three
+limits. They are the same limits a third time, from a basis water will need, and they are the rows that make the
+Gaussian solver part of the published fraction rather than a private test.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
