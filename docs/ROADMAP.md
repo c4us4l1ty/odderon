@@ -121,7 +121,7 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
 
    | rung | what it adds | the gate |
    |---|---|---|
-   | **B3.11a** | Gaussian primitives: the product theorem, normalisation, and the three one-electron integrals over Cartesian `i j k` — plus Boys' function, which the nuclear attraction needs and which has no `core` implementation | `F_m(t) = ∫₀¹ u^{2m} e^{−tu²} du` by quadrature; `S`, `T`, `V` against closed forms and a 3-D Cartesian quadrature |
+   | ~~**B3.11a**~~ **Landed** — `gaussian.rs`: the product theorem, the Hermite coefficients, overlap and kinetic in `i j k`, an `s`-only nuclear attraction, and Boys' function | Boys against its own quadrature **2.7e−13** over `m ≤ 6`, `t ≤ 10⁴`; `S`/`T`/`V` against closed forms to 1e−13; the angular-free elements against a `C`-centred spherical quadrature to 4e−15 |
    | B3.11b | the two-electron integral: Hermite expansion and Obara–Saika, so `(μν|λσ)` for any four centres | Schwarz bounds, permutation symmetries, and a 6-D Cartesian quadrature on small cases |
    | B3.11c | many-centre RHF: a contraction, DIIS, and the Fock build — the machinery `rhf.rs` already has, on a basis that scales | He, Li⁺, Be to the published HF limits; then the existing rows unchanged |
    | B3.11d | correlation on many centres: MP2 over the occupied/virtual split | H₂O correlation energy against a published value, per basis |
@@ -159,7 +159,7 @@ question mark, and the route is B3.11a–e.
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 50 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | B1's Gravity Probe B row | the last row of a shipped block |
-| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only** — **B3.11a is the first rung** | everything chemical waited on it; the port keeps the replay, a seam would have sold it |
+| 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~ **landed** (basis + one-electron integrals, no physics row yet) — **next is B3.11b, the two-electron integral** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; and the first rung is machinery, so it is gated by quadrature rather than by a measured number |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |

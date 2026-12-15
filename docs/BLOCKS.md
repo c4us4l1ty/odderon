@@ -865,6 +865,50 @@ What the rung does **not** do: it does not move `h2-r-e`. A π function is non-b
 change, and the row stays on the two-function solve B3.6's 1.379 bohr came from rather than costing three
 correlated solves to report the same number.
 
+**B3.11a — the basis that survives many centres.** Every two-centre number in this crate came from Slater
+functions in prolate spheroidal coordinates, and the reason is honest: hydrogen has an exact `exp(−ζr)` answer to
+compare against. Nothing else in chemistry does. Water has three nuclei and there is no prolate spheroidal frame
+with three foci, so the instrument that carried B3.5–B3.10c cannot be extended — it has to be replaced. The basis
+that replaces it is the Cartesian Gaussian, and it is replaced here rather than imported for the reason B3.11
+records: `DETERMINISM.md` §2.3 forbids a kernel dependency, so PySCF is an offline oracle and the solver is
+written in this repository.
+
+[`gaussian`] is the first rung: `N (x−X)^i (y−Y)^j (z−Z)^k exp(−α|r−R|²)`, the product theorem
+`exp(−α|r−A|²)exp(−β|r−B|²) = K exp(−γ|r−P|²)` that collapses every two-centre integral to one centre, the Hermite
+coefficients `E_t^{ij}` that carry the polynomial factors, and the three one-electron integrals. Overlap and
+kinetic are general in `i j k`; the nuclear attraction is `s`-only and asserts it. That boundary is deliberate — the
+angular case needs the Hermite–Coulomb integrals, which are the same machinery the two-electron integral needs, and
+they arrive with B3.11b rather than being derived twice.
+
+**Four gates, and each one is an oracle rather than a restatement.**
+
+| gate | what it checks | measured |
+|---|---|---|
+| Boys | `F_m(t) = ∫₀¹ u^{2m}e^{−tu²}du` against Gauss–Legendre, `m ≤ 6`, `t` from 1e−9 to 1e4 | worst **2.7e−13** relative |
+| overlaps | `⟨s\|s⟩ = 1` at any centre; the two-centre closed form `(π/γ)^{3/2}K N_aN_b`; `⟨s\|p⟩ = 0` by parity | 1e−13, and the parity zeros are exact |
+| kinetic | `T_ss = 3α/2`, `T_pp = 5α/2`, `T_sp = 0` at one centre | 1e−13 |
+| nuclear | `−N²π/α` on the nucleus; `(2π/γ)F₀` displaced, against an `erf` series | 1e−13 |
+
+Plus a quadrature of all three integrals for elements that have no closed form at all — the two-centre kinetic
+element and the two-centre nuclear attraction — and a rotation/translation test, which is the one that catches a
+centre coordinate used where a difference was meant.
+
+**Three numbers in this rung were wrong before they were right, and each is recorded because the gate is what
+fixed it.** The Boys reference by direct quadrature over `u` is worthless at large `t`: the integrand is a bump of
+width `1/√t`, a fixed grid cannot see it, and the *reference* was 1e−2 wrong at `t = 10⁴` — the function was
+right and the oracle was not. The substitution `u = v/√t` moves the bump to fixed width and the gate then holds
+to 2.7e−13 over six decades of `t`. Second, `F₀`'s large-`t` remainder is *exponential* (`~ e^{−t}/2t√t`), not
+the algebraic `1/2t` I first wrote down from the wrong expansion, so at `t = 10⁴` returning `½√(π/t)` is exact
+rather than approximate — the gate now says so rather than allowing 2e−5 of slack. Third, a Cartesian quadrature
+of the nuclear attraction is 1.5 % out: the integrand has a cusp at the nucleus. The gate integrates in
+`C`-centred spherical coordinates, where `1/|r−C| dV = r dr dμ dφ` and the cusp has been divided away; it then
+agrees with the closed form to 4e−15.
+
+**This rung moves no physics number, and does not pretend to.** It adds no battery row: the first row a Gaussian
+basis can carry is the one B3.11c closes, and a row fronted before then would be machinery quoted as a result. What
+it does add is the thing every later rung is gated against — a basis whose integrals are checked against
+quadratures that know nothing about the recursion they are checking.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
