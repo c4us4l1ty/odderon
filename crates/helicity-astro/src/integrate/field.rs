@@ -197,14 +197,14 @@ pub fn potential_zonal(r: Vec3, mu: f64, j2: f64, j3: f64, j4: f64, equatorial_r
 ///
 /// Uses [`accel_zonal`] so the integrator can step under the full J2+J3+J4 field. The J2-only
 /// variant [`integrate_j2`] is a wrapper that passes `j3 = 0, j4 = 0`.
-fn deriv_zonal(s: [f64; 6], mu: f64, j2: f64, j3: f64, j4: f64, re: f64) -> [f64; 6] {
+pub(super) fn deriv_zonal(s: [f64; 6], mu: f64, j2: f64, j3: f64, j4: f64, re: f64) -> [f64; 6] {
     let a = accel_zonal(Vec3::new(s[0], s[1], s[2]), mu, j2, j3, j4, re);
     [s[3], s[4], s[5], a.x, a.y, a.z]
 }
 
 /// The state derivative for J2 only. Kept so [`integrate_j2`] does not need to thread `j3, j4`
 /// through every stage.
-fn deriv(s: [f64; 6], mu: f64, j2: f64, re: f64) -> [f64; 6] {
+pub(super) fn deriv(s: [f64; 6], mu: f64, j2: f64, re: f64) -> [f64; 6] {
     let a = accel_j2(Vec3::new(s[0], s[1], s[2]), mu, j2, re);
     [s[3], s[4], s[5], a.x, a.y, a.z]
 }
