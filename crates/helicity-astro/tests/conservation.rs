@@ -183,6 +183,47 @@ fn closed_form_books_catch_a_reference_mass_a_ppm_heavy() {
     );
 }
 
+/// The same four orbits, with the **angular** book gated as well as the energy book.
+///
+/// Angular momentum is the conserved vector a central field actually has: a fixed primary makes linear momentum a
+/// statement about the system rather than the orbit, while `r × v` is unchanged by any central force. The ledger
+/// could not hold it until 2026-12-15 — the book had a getter and no mover — so this is the first time the claim
+/// has been checkable, and the gates mirror the energy ones: 1e−11 relative, widening for the near-parabolic case
+/// whose f/g reconstruction is where the rounding lives.
+#[test]
+fn closed_form_books_close_the_angular_book_across_a_period() {
+    let cases = [
+        (7_000.0, 0.0, 0.0, "LEO circular, equatorial"),
+        (7_000.0, 0.3, 51.6, "LEO, e = 0.3, ISS inclination"),
+        (26_560.0, 0.74, 63.4, "GPS, Molniya-like"),
+        (7_000.0, 0.9, 28.5, "LEO, e = 0.9 (near-singular boundary)"),
+    ];
+
+    for (a, e, i_deg, label) in cases {
+        let s0 = at_periapsis(a, e, radians(i_deg));
+        let h0 = s0.angular_momentum();
+
+        let mut ledger = Ledger::EMPTY;
+        for (axis, component) in [h0.x, h0.y, h0.z].iter().enumerate() {
+            ledger
+                .move_angular(axis, *component, Books::ANGULAR)
+                .expect("the angular mask grants the angular book");
+        }
+
+        let out = propagate(&s0, period(a, MU), MU);
+        let h1 = out.state.angular_momentum();
+        let audit = ledger.audit_angular([h1.x, h1.y, h1.z]);
+
+        let gate = if e >= 0.9 { 1e-6 } else { 1e-11 };
+        assert!(
+            audit.passes(gate),
+            "{label}: angular books drifted {:.3e}, gate {gate:.1e} (|h| {:.3e} km²/s)",
+            audit.relative,
+            audit.measured
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The J2+J3+J4 integrator
 // ---------------------------------------------------------------------------------------------
@@ -280,5 +321,92 @@ fn zonal_integrator_refuses_the_two_body_energy_as_conserved() {
         worst > 1e-5,
         "the two-body energy never drifted past 1e-5 relative in three days (worst {worst:.3e}); the field is \
          doing no work and the oblateness is a no-op"
+    );
+}
+
+/// Under the zonal field only `h_z` is conserved — J2 is axially symmetric and not spherically so.
+///
+/// This is the difference between a claim and a slogan. Booking the full vector under a field that rotates the
+/// orbit plane would be a false claim that a scalar audit of `|h|` could nearly hide; booking `[0, 0, h_z]` says
+/// exactly what the field does, and the audit then holds the model to it at every accepted step.
+#[test]
+fn zonal_integrator_books_the_axial_component_at_every_step() {
+    let start = at_periapsis(RE + 400.0, 0.001, radians(51.6));
+    let hz = start.angular_momentum().z;
+
+    let mut ledger = Ledger::EMPTY;
+    ledger
+        .move_angular(2, hz, Books::ANGULAR)
+        .expect("the angular mask grants the angular book");
+
+    let mut worst: f64 = 0.0;
+    let mut seen = 0u32;
+    integrate_zonal_observed(
+        &start,
+        3.0 * 86_400.0,
+        MU,
+        EARTH_J2,
+        EARTH_J3,
+        EARTH_J4,
+        RE,
+        REL_TOL,
+        |s| {
+            seen += 1;
+            let audit = ledger.audit_angular([0.0, 0.0, s.angular_momentum().z]);
+            if audit.relative > worst {
+                worst = audit.relative;
+            }
+        },
+    )
+    .expect("progress");
+
+    assert!(seen > 100, "only {seen} steps observed");
+    assert!(
+        worst <= 1e-9,
+        "the axial angular momentum drifted {worst:.3e} over {seen} steps, gate 1e-9 — J2 conserves h_z \
+         exactly, so anything above rounding is a bug in the field or in the book"
+    );
+}
+
+/// And the full vector must **fail** the same gate, because the field is not spherically symmetric.
+///
+/// Without this case the axial claim above would be untested in the direction that matters: a law could book the
+/// whole vector, pass, and quietly assert a symmetry the world does not have.
+#[test]
+fn zonal_integrator_refuses_the_full_angular_vector() {
+    let start = at_periapsis(RE + 400.0, 0.001, radians(51.6));
+    let h0 = start.angular_momentum();
+
+    let mut ledger = Ledger::EMPTY;
+    for (axis, component) in [h0.x, h0.y, h0.z].iter().enumerate() {
+        ledger
+            .move_angular(axis, *component, Books::ANGULAR)
+            .expect("the angular mask grants the angular book");
+    }
+
+    let mut worst: f64 = 0.0;
+    integrate_zonal_observed(
+        &start,
+        3.0 * 86_400.0,
+        MU,
+        EARTH_J2,
+        EARTH_J3,
+        EARTH_J4,
+        RE,
+        REL_TOL,
+        |s| {
+            let h = s.angular_momentum();
+            let audit = ledger.audit_angular([h.x, h.y, h.z]);
+            if audit.relative > worst {
+                worst = audit.relative;
+            }
+        },
+    )
+    .expect("progress");
+
+    assert!(
+        worst > 1e-5,
+        "the full angular vector drifted only {worst:.3e} in three days under J2; the field is claiming a \
+         spherical symmetry it does not have"
     );
 }

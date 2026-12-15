@@ -12,6 +12,7 @@
 //! that entry is a bug, and [`Ledger::audit`] says so.
 
 use helicity_dmath::fabs;
+use helicity_dmath::sqrt;
 
 /// A compensated running sum.
 ///
@@ -256,6 +257,22 @@ impl Ledger {
         Ok(())
     }
 
+    /// Move one component of the angular momentum book.
+    ///
+    /// This book had a getter and **no mover** until 2026-12-15, which made it a declaration rather than a book:
+    /// nothing could write to it, so nothing could audit it, and a law claiming to conserve angular momentum was
+    /// claiming something the ledger could not see. It is also the one conserved vector an orbit actually has —
+    /// a fixed primary makes linear momentum a statement about the system, but `r × v` is conserved in any
+    /// central field — which is why `docs/PHYSICS.md` §3.3 names angular momentum explicitly.
+    pub fn move_angular(&mut self, axis: usize, dl: f64, mask: Books) -> Result<(), Refusal> {
+        Self::grant(mask, Books::ANGULAR)?;
+        if axis >= 3 {
+            return Err(Refusal::NoSuchAxis);
+        }
+        self.angular[axis].add(dl);
+        Ok(())
+    }
+
     /// Produce entropy. A negative production is refused, not clamped.
     pub fn move_entropy(&mut self, ds: f64, mask: Books) -> Result<(), Refusal> {
         Self::grant(mask, Books::ENTROPY)?;
@@ -293,6 +310,42 @@ impl Ledger {
         Audit {
             measured: measured_energy,
             booked,
+            relative,
+        }
+    }
+
+    /// Does the state's angular momentum agree with the three angular books?
+    ///
+    /// [`Audit`] is one relative number, so the three components are compared as **magnitudes**: `booked` and
+    /// `measured` hold `|h|` for each and `relative` is `2|Δh| / (|h_books| + |h_state|)`, the same form
+    /// [`Ledger::audit`] uses for energy.
+    ///
+    /// Which components a law books is part of its claim, not a detail: the J2 field is axially symmetric, so it
+    /// conserves `h_z` and not `h_x` or `h_y`, and booking `[0, 0, h_z]` is the honest way to say exactly that.
+    /// A law that books the full vector is claiming a spherically symmetric field, and this fails it when the
+    /// field is not one.
+    pub fn audit_angular(&self, measured: [f64; 3]) -> Audit {
+        let booked = self.angular();
+        let mut d2 = 0.0;
+        let mut b2 = 0.0;
+        let mut m2 = 0.0;
+        for (b, m) in booked.iter().zip(measured.iter()) {
+            let d = b - m;
+            d2 += d * d;
+            b2 += b * b;
+            m2 += m * m;
+        }
+        let booked_norm = sqrt(b2);
+        let measured_norm = sqrt(m2);
+        let scale = booked_norm + measured_norm;
+        let relative = if scale > 0.0 {
+            2.0 * sqrt(d2) / scale
+        } else {
+            0.0
+        };
+        Audit {
+            measured: measured_norm,
+            booked: booked_norm,
             relative,
         }
     }
@@ -388,6 +441,29 @@ mod tests {
         assert!(l.move_momentum(2, 1.0, Books::MOMENTUM).is_ok());
         let p = l.momentum();
         assert_eq!(p, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn the_angular_book_moves_and_audits() {
+        let mut l = Ledger::EMPTY;
+        l.move_angular(2, 4.0, Books::ANGULAR)
+            .expect("the angular book is granted");
+        assert_eq!(l.angular(), [0.0, 0.0, 4.0]);
+
+        assert!(l.audit_angular([0.0, 0.0, 4.0]).passes(1e-15));
+
+        // Same magnitude, wrong axis: the books hold h_z and the state reports h_x. Comparing |h| alone could
+        // not see this, which is exactly why the components are differenced before the norms are taken.
+        assert!(!l.audit_angular([4.0, 0.0, 0.0]).passes(1e-3));
+
+        assert_eq!(
+            l.move_angular(3, 1.0, Books::ANGULAR),
+            Err(Refusal::NoSuchAxis)
+        );
+        assert_eq!(
+            l.move_angular(0, 1.0, Books::ENERGY),
+            Err(Refusal::NotInMask(Books::ANGULAR))
+        );
     }
 
     #[test]

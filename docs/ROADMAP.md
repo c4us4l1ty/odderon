@@ -38,7 +38,7 @@ written a week apart and never cross-referenced, so here is the mapping:
 
 | Milestone | What it is | Block(s) that deliver it | State |
 | --- | --- | --- | --- |
-| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 8 gravity rows) | **almost** — Gravity Probe B open |
+| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **met for energy and angular momentum** — linear momentum has a mover and no law to test it |
 | **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
 | **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** |
 | **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |
@@ -57,7 +57,7 @@ of their own.
 | Block | State | The number that decides it | Hit? |
 | --- | --- | --- | --- |
 | **B0** metrology | **shipped** | c, h, e, k_B, N_A bit-exact; α⁻¹, R∞, m_p/m_e, G within σ | **yes**; open: PDG ingestion, full `Prov` |
-| **B1** ledger + gravity | **in progress** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G | **8 of 9**; Gravity Probe B open |
+| **B1** ledger + gravity | **done** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G, GPB geodetic 6601.8 ± 18.3 mas/yr | **9 of 9**; GPB's frame-dragging sibling is a refusal, printed as one |
 | **B2** quantum substrate | **3 rungs landed** | Lyman-α 121.567 nm, Hα 656.28, 21 cm 1420.405 751 768 MHz, CMB 2.725 48 K, CHSH 2√2, two-slit 0.633 mm | **all but sodium's D doublet** (needs B3's multi-electron solve); named residuals: Lindblad decoherence, fine structure + Lamb |
 | **B3** the electronic ladder | **8 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
 | **B4** nuclear data | **spec only** | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** |
@@ -158,7 +158,7 @@ question mark, and the route is B3.11a–e.
 | 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**; **next is the B3.11 fork** | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung is the scope decision, not another exponent |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 54 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
-| 4 | B1's Gravity Probe B row | the last row of a shipped block |
+| 4 | ~~B1's Gravity Probe B row~~ **landed** — geodetic precession at +1.0σ, with the frame-dragging half refused | — |
 | 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **next is B3.11d, MP2 on many centres, which is where water's correlation energy arrives** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
 | 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
