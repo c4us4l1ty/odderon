@@ -1198,7 +1198,11 @@ mod tests {
         // translation of all four centres
         let shift = [0.25, -0.4, 0.15];
         let moved = |p: &Primitive| Primitive {
-            centre: [p.centre[0] + shift[0], p.centre[1] + shift[1], p.centre[2] + shift[2]],
+            centre: [
+                p.centre[0] + shift[0],
+                p.centre[1] + shift[1],
+                p.centre[2] + shift[2],
+            ],
             alpha: p.alpha,
             i: p.i,
             j: p.j,
