@@ -271,6 +271,79 @@ pub fn integrate_zonal(
     equatorial_radius: f64,
     rel_tol: f64,
 ) -> Option<Integrated> {
+    integrate_zonal_impl(
+        state,
+        dt,
+        mu,
+        j2,
+        j3,
+        j4,
+        equatorial_radius,
+        rel_tol,
+        &mut |_: &State| {},
+    )
+}
+
+/// Integrate as [`integrate_zonal`] does, calling `observe` at every **accepted** step.
+///
+/// The stepper had no way to report what it held between the start and the end, so a conservation check could
+/// only compare two endpoints — `tests/conservation.rs` put it plainly: the books were checked at 24 points
+/// across three days rather than at every step, which is not what `docs/PHYSICS.md` §3.3 asks for. This closes
+/// that: `observe` is called with the state at each accepted step, before the next one is taken, so a ledger
+/// can audit every one of them and "checked every step" becomes literally true.
+///
+/// The observer is a closure rather than a ledger because this crate has no business knowing what a book is.
+/// `helicity-astro` moves a state; `helicity-state` decides what it owes. Keeping them apart is the same
+/// reason the books live outside the integrator in the first place.
+///
+/// Rejected steps are **not** observed: a rejected step's state is discarded, so presenting it would invite an
+/// audit of a world that never happened.
+///
+/// The arithmetic is identical to [`integrate_zonal`] — an observer can read a number, never change one.
+#[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+pub fn integrate_zonal_observed<F>(
+    state: &State,
+    dt: f64,
+    mu: f64,
+    j2: f64,
+    j3: f64,
+    j4: f64,
+    equatorial_radius: f64,
+    rel_tol: f64,
+    mut observe: F,
+) -> Option<Integrated>
+where
+    F: FnMut(&State),
+{
+    integrate_zonal_impl(
+        state,
+        dt,
+        mu,
+        j2,
+        j3,
+        j4,
+        equatorial_radius,
+        rel_tol,
+        &mut observe,
+    )
+}
+
+/// The one body behind both public zonal integrators.
+#[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+fn integrate_zonal_impl<F>(
+    state: &State,
+    dt: f64,
+    mu: f64,
+    j2: f64,
+    j3: f64,
+    j4: f64,
+    equatorial_radius: f64,
+    rel_tol: f64,
+    observe: &mut F,
+) -> Option<Integrated>
+where
+    F: FnMut(&State),
+{
     if !dt.is_finite() || dt < 0.0 || !is_positive_finite(rel_tol) {
         return None;
     }
@@ -368,6 +441,11 @@ pub fn integrate_zonal(
         accepted += 1;
         min_step = if h < min_step { h } else { min_step };
         max_step = if h > max_step { h } else { max_step };
+
+        observe(&State::new(
+            Vec3::new(s[0], s[1], s[2]),
+            Vec3::new(s[3], s[4], s[5]),
+        ));
 
         let factor = if err > 0.0 {
             0.9 * pow(rel_tol * scale / err, 0.2)

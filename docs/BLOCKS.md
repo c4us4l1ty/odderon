@@ -164,7 +164,7 @@ became unavoidable:
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
 | **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 53-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
-| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both astronomical propagators book an orbit through the books from outside the stepper; eight gravity rows in the printed report; **the stepper has no sink into the books**; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs` |
+| **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; eight gravity rows in the printed report; Gravity Probe B outstanding | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | not started | — |
@@ -230,14 +230,20 @@ count over `all_rows` includes them.
 
 **The astronomical propagators now book through the same five books** (`crates/helicity-astro/tests/
 conservation.rs`, merged 2026-12-15): one full period of the closed-form solution across four orbits, gated at
-`edge-cases.rs`' published absolute bound; three days of J2+J3+J4 in 24 pieces, gated at `zonal.rs`' 1e−9; and
-a failing case behind each — a GM one ppm heavy, and the two-body energy booked as though oblateness did no
-work. So the world's conservation claim no longer rests on the toy step alone.
+`edge-cases.rs`' published absolute bound; three days of J2+J3+J4, gated at `zonal.rs`' 1e−9; and a failing case
+behind each — a GM one ppm heavy, and the two-body energy booked as though oblateness did no work. So the
+world's conservation claim no longer rests on the toy step alone.
 
-Outstanding, in order: **a sink from the stepper into the books** — `integrate_*` returns a final state and has
-no callback, so the books are checked at 24 points across three days rather than at every accepted step, and
-closing that is a change to the stepper's public surface rather than another test. Then Gravity Probe B, which
-needs the gyroscope equation of motion and the Earth's quadrupole (`gravity.rs` says so in its own header).
+**At every step, not every endpoint.** `integrate_zonal` returns a final state and nothing else, so the first
+version of the gate could only compare endpoints — 24 points across three days, which is not what
+`PHYSICS.md` §3.3 asks for. `integrate::integrate_zonal_observed` now takes a closure and calls it at each
+accepted step (rejected steps are never shown: their state was discarded), and the gate audits inside it. The
+observer is a closure rather than a ledger on purpose — `helicity-astro` moves a state, `helicity-state`
+decides what it owes, and the integrator has no business knowing what a book is. The closed-form propagator has
+no steps: one period is one closed evaluation, so its gate is a single audit and says so.
+
+Outstanding: Gravity Probe B, which needs the gyroscope equation of motion and the Earth's quadrupole
+(`gravity.rs` says so in its own header).
 
 Builds: state, five books, integrator with error control, determinism, local-frame conservation, the expansion
 term.

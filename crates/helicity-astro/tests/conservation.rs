@@ -31,14 +31,17 @@
 //! Each gate is asserted in both directions: a run that must pass, and a run that must fail. A gate with
 //! no failing case is decoration (the lesson `docs/BLOCKS.md` B2.2 records for the KL test).
 //!
-//! # What this does not yet do, and why it says so
+//! # Every step, or every endpoint?
 //!
-//! The propagators have no callback into the ledger: `integrate_zonal` returns a final state and nothing
-//! else. So the books are checked **at 24 points across three days**, not at every internal step. Closing
-//! that last gap means giving the stepper a sink — a real change to workstream A's public surface, not a
-//! test — and until it exists this file must not be described as "the books are checked every step".
+//! The integrator now reports: `integrate_zonal_observed` calls a closure at each **accepted** step, so the
+//! books are audited at every step the integrator takes — 24 points became a few thousand, and the phrase
+//! "checked every step" is now literally true for the zonal field.
+//!
+//! The closed-form propagator has no steps to check: it evaluates one closed expression, so one period is one
+//! audit. That is a property of the method, not a gap in the gate, and the two cases are tested separately
+//! rather than described as if they were the same thing.
 
-use helicity_astro::integrate::{integrate_zonal, potential_zonal};
+use helicity_astro::integrate::{integrate_zonal_observed, potential_zonal};
 use helicity_astro::j2::{EARTH_J2, EARTH_J3, EARTH_J4};
 use helicity_astro::*;
 use helicity_dmath::{fabs, sqrt};
@@ -184,14 +187,13 @@ fn closed_form_books_catch_a_reference_mass_a_ppm_heavy() {
 // The J2+J3+J4 integrator
 // ---------------------------------------------------------------------------------------------
 
-/// Three days at LEO under the full zonal field, in 24 three-hour pieces, and the books still close at
-/// the `zonal.rs` bound of 1e−9.
+/// Three days at LEO under the full zonal field, audited at **every accepted step**.
 ///
-/// The chunking is the point of the exercise at this stage: it is the closest this file can get to
-/// "checked every step" without changing the stepper's signature, and it proves the ledger survives being
-/// handed 24 independent integrations rather than one.
+/// The bound is `zonal.rs`' 1e−9 over the same three days, unchanged. What is new is the granularity: the
+/// audit runs inside the stepper's observer, so a step that leaks is caught at the step that leaked it rather
+/// than at the end of the run, where a later step could have cancelled it.
 #[test]
-fn zonal_integrator_books_close_across_three_days() {
+fn zonal_integrator_books_close_at_every_accepted_step() {
     let start = at_periapsis(RE + 400.0, 0.001, radians(51.6));
     let h0 = zonal_energy(&start);
 
@@ -200,28 +202,44 @@ fn zonal_integrator_books_close_across_three_days() {
         .move_energy(h0, CONSERVATIVE)
         .expect("the conservative mask grants the energy book");
 
-    let mut s = start;
-    let chunk = 3.0 * 3_600.0;
-    for _ in 0..24 {
-        let out = integrate_zonal(&s, chunk, MU, EARTH_J2, EARTH_J3, EARTH_J4, RE, REL_TOL)
-            .expect("progress");
-        s = out.state;
-    }
+    let mut seen = 0u32;
+    let mut worst: f64 = 0.0;
+    let out = integrate_zonal_observed(
+        &start,
+        3.0 * 86_400.0,
+        MU,
+        EARTH_J2,
+        EARTH_J3,
+        EARTH_J4,
+        RE,
+        REL_TOL,
+        |s| {
+            seen += 1;
+            let audit = ledger.audit(zonal_energy(s));
+            if audit.relative > worst {
+                worst = audit.relative;
+            }
+        },
+    )
+    .expect("progress");
 
-    let audit = ledger.audit(zonal_energy(&s));
+    // The observer saw exactly one state per accepted step: the audited count is the integrator's own count,
+    // so this test cannot pass by observing fewer steps than were taken.
+    assert_eq!(seen, out.accepted, "observed {seen} states for {} steps", out.accepted);
+    assert!(seen > 100, "only {seen} steps in three days; the audit is not sampling much");
+
     assert!(
-        audit.passes(1e-9),
-        "three days under J2+J3+J4 drifted {:.3e} relative, gate 1e-9 — the field is not conservative, \
-         or the ledger is not the reason it looks that way",
-        audit.relative
+        worst <= 1e-9,
+        "worst step drifted {worst:.3e}, gate 1e-9 — the field is not conservative at the step that leaked \
+         (checked over {seen} accepted steps)"
     );
 }
 
-/// The same propagation, booking the **two-body** energy, must fail the same gate.
+/// The same run observing the **two-body** energy must fail the same gate somewhere in it.
 ///
-/// `zonal.rs` asserts the two-body energy is not conserved under J2+J3+J4 (drift > 1e−5). Through the
-/// ledger the same fact reads differently and more usefully: the books say the world has *lost* energy it
-/// cannot account for, which is exactly what a law that moves the wrong book should look like.
+/// `zonal.rs` asserts the two-body energy is not conserved under J2+J3+J4 (drift > 1e−5). Observed at every
+/// step the statement is stronger and harder to fake: the drift is not a final-state coincidence but a motion
+/// the books can see happening, and no cancellation at the endpoint can hide it.
 #[test]
 fn zonal_integrator_refuses_the_two_body_energy_as_conserved() {
     let start = at_periapsis(RE + 400.0, 0.001, radians(51.6));
@@ -232,23 +250,28 @@ fn zonal_integrator_refuses_the_two_body_energy_as_conserved() {
         .move_energy(e0, CONSERVATIVE)
         .expect("the conservative mask grants the energy book");
 
-    let mut s = start;
-    let chunk = 3.0 * 3_600.0;
-    for _ in 0..24 {
-        let out = integrate_zonal(&s, chunk, MU, EARTH_J2, EARTH_J3, EARTH_J4, RE, REL_TOL)
-            .expect("progress");
-        s = out.state;
-    }
+    let mut worst: f64 = 0.0;
+    integrate_zonal_observed(
+        &start,
+        3.0 * 86_400.0,
+        MU,
+        EARTH_J2,
+        EARTH_J3,
+        EARTH_J4,
+        RE,
+        REL_TOL,
+        |s| {
+            let audit = ledger.audit(s.specific_energy(MU));
+            if audit.relative > worst {
+                worst = audit.relative;
+            }
+        },
+    )
+    .expect("progress");
 
-    let audit = ledger.audit(s.specific_energy(MU));
     assert!(
-        !audit.passes(1e-9),
-        "the two-body energy passed a 1e-9 conservation gate under J2+J3+J4; the field is not doing work \
-         and the oblateness is a no-op"
-    );
-    assert!(
-        audit.relative > 1e-5,
-        "expected the two-body energy to drift over 1e-5 relative in three days, saw {:.3e}",
-        audit.relative
+        worst > 1e-5,
+        "the two-body energy never drifted past 1e-5 relative in three days (worst {worst:.3e}); the field is \
+         doing no work and the oblateness is a no-op"
     );
 }
