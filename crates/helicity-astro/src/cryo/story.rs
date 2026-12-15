@@ -10,26 +10,12 @@
 //! follows: the same mark and plan produce the same ghost twin, the same attribution, and the same
 //! Akashi entry on every platform, every run.
 
-use crate::hash;
 use super::{
-    chilldown_residual_heat,
-    flash_fraction,
-    subcooling_margin_j_per_kg,
-    ChillPlan,
-    CryoNetwork,
-    Wreck,
-    ATMOSPHERE_KPA,
-    BLEED_FRACTION,
-    CAVITATION_THRESHOLD,
-    CHILL_TAU_S,
-    LINE_CHILL_FLOOR_K,
-    LINE_INITIAL_TEMP_K,
-    LOX_CP,
-    LOX_GAS_CONSTANT,
-    LOX_LATENT_HEAT,
-    LOX_NBP_K,
-    REFERENCE_FILL_RATE,
+    chilldown_residual_heat, flash_fraction, subcooling_margin_j_per_kg, ChillPlan, CryoNetwork,
+    Wreck, ATMOSPHERE_KPA, BLEED_FRACTION, CAVITATION_THRESHOLD, CHILL_TAU_S, LINE_CHILL_FLOOR_K,
+    LINE_INITIAL_TEMP_K, LOX_CP, LOX_GAS_CONSTANT, LOX_LATENT_HEAT, LOX_NBP_K, REFERENCE_FILL_RATE,
 };
+use crate::hash;
 use helicity_dmath::{fabs, is_finite, ln};
 
 /// Which gauge a grease-pencil mark is placed on.

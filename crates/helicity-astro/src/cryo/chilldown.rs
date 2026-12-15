@@ -7,15 +7,8 @@
 //! whether that is enough — that is the network's job.
 
 use super::{
-    ATMOSPHERE_KPA,
-    BLEED_FRACTION,
-    CHILL_TAU_S,
-    LINE_CHILL_FLOOR_K,
-    LINE_INITIAL_TEMP_K,
-    LOX_CP,
-    LOX_GAS_CONSTANT,
-    LOX_LATENT_HEAT,
-    LOX_NBP_K,
+    ATMOSPHERE_KPA, BLEED_FRACTION, CHILL_TAU_S, LINE_CHILL_FLOOR_K, LINE_INITIAL_TEMP_K, LOX_CP,
+    LOX_GAS_CONSTANT, LOX_LATENT_HEAT, LOX_NBP_K,
 };
 use crate::is_positive_finite;
 use helicity_dmath::{exp, is_finite, ln};

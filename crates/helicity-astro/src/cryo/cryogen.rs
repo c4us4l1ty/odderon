@@ -4,7 +4,8 @@
 //! discipline [`thermal`] applies to `STEFAN_BOLTZMANN`. The modelling choices that follow (the chill time
 //! constant, the bleed fraction, the cavitation threshold) are `Assumed` and say what they rest on.
 
-use crate::{is_positive_finite, Prov, Quantity};
+use crate::is_positive_finite;
+use crate::provenance::{Prov, Quantity};
 use helicity_dmath::{exp, is_finite};
 
 /// Normal boiling point of LOX, K. The anchor for [`vapour_pressure_kpa`]: at this temperature the vapour
