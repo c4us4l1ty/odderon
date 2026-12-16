@@ -17,7 +17,7 @@
 
 use helicity_dmath::fabs;
 use helicity_laws::basis::{basis, Basis};
-use helicity_laws::contraction::{dipole, placement, solve, Function};
+use helicity_laws::contraction::{dipole, minimise, placement, solve, Function};
 use helicity_laws::gaussian::Primitive;
 
 /// An element's parse, reduced to the integers and two sums.
@@ -121,15 +121,31 @@ fn the_exchange_files_parse_when_somebody_has_them() {
 /// O at the origin, both hydrogens in the `xy` plane. The orientation is this file's business: the solve is
 /// invariant under it, which is one of the gates the uncontracted engine already carries.
 fn water() -> [([f64; 3], f64); 3] {
+    water_at(95.72, 104.45)
+}
+
+/// Water at any O–H length in pm and any H–O–H angle in degrees, which is what a geometry search needs.
+fn water_at(pm: f64, degrees: f64) -> [([f64; 3], f64); 3] {
     /// CODATA 2018.
     const PM_PER_BOHR: f64 = 52.917_721_054_4;
-    let r = 95.72 / PM_PER_BOHR;
-    let half = 104.45_f64.to_radians() / 2.0;
+    let r = pm / PM_PER_BOHR;
+    let half = 0.5 * degrees.to_radians();
     [
         ([0.0, 0.0, 0.0], 8.0),
         ([r * half.sin(), -r * half.cos(), 0.0], 1.0),
         ([-r * half.sin(), -r * half.cos(), 0.0], 1.0),
     ]
+}
+
+/// Water's geometry at `(pm, degrees)` and the energy of its closed-shell reference, which is the surface the
+/// search minimises.
+fn water_energy(oxygen: &Basis, hydrogen: &Basis, pm: f64, degrees: f64) -> f64 {
+    let nuclei = water_at(pm, degrees);
+    let mut functions = Vec::new();
+    append(&mut functions, nuclei[0].0, oxygen);
+    append(&mut functions, nuclei[1].0, hydrogen);
+    append(&mut functions, nuclei[2].0, hydrogen);
+    solve(&functions, &nuclei, 10, 200).energy
 }
 
 /// Place one element at a centre, appending its functions.
@@ -256,6 +272,38 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             mp2.e2,
             mp2.total(),
             mp2.amplitudes
+        );
+
+        // And the geometry: the two parameters water has, minimised on that same energy surface. The measured
+        // values are B3's own targets — 95.72 pm and 104.45° — and the residues printed here are the *basis's*
+        // error, not the solver's, which is why they are printed rather than pinned: a row that graded them would
+        // be grading the basis against a measurement without saying so.
+        let found = minimise(
+            |p| water_energy(&oxygen, &hydrogen, p[0], p[1]),
+            [95.72, 104.45],
+            // In the units the surface is parameterised in: pm and degrees, bracketed generously around the
+            // measured geometry, and refused if the minimum turns out to sit on either edge.
+            [[70.0, 130.0], [80.0, 150.0]],
+            0.15,
+        )
+        .expect("the minimum is inside the bracket");
+        let (pm, degrees) = (found.0[0], found.0[1]);
+        // The minimum has to beat its neighbours in both coordinates, which is the only thing that can be said
+        // about it without a published geometry for this basis.
+        let here = found.1;
+        for (step_pm, step_degrees) in [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)] {
+            let neighbour = water_energy(&oxygen, &hydrogen, pm + step_pm, degrees + step_degrees);
+            assert!(
+                here < neighbour,
+                "{name}: {:.6} at {pm:.2} pm is not below {:.6} at ({:.2}, {:.2})",
+                here,
+                neighbour,
+                pm + step_pm,
+                degrees + step_degrees
+            );
+        }
+        println!(
+            "        geometry: {pm:.2} pm, {degrees:.2}°, {here:.9} Ha — against the measured 95.72 pm and 104.45°"
         );
     }
 }
