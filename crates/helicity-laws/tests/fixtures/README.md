@@ -18,7 +18,9 @@ parser tested only against a hand-written skeleton has never met an evaluation.
 `DATA-LICENSING.md` §3.2 requires a manifest row for every file the **game** ships. This file is not shipped: it is
 a test vector, compiled into the test binary only, and the game has no `data/` directory at all. Keeping it beside
 the tests is what makes that distinction mechanical rather than a claim — but a test vector still carries
-provenance, which is why this table exists and why the hash is the one the section had in the source file.
+provenance, which is why this table exists, why the hash is the one the section had in the source file, and why
+**the hash is in `fe56-mt102.endf.sha256` beside the file**: `tools/check-fixtures.mjs` recomputes it on every
+push, so a single edited byte fails CI instead of quietly changing what the parser is tested against.
 
 ## What it contains, and the two things it taught the parser
 

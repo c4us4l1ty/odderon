@@ -127,8 +127,10 @@ of sync with the data that requires it.
 `crates/helicity-laws/tests/fixtures/fe56-mt102.endf`, the ⁵⁶Fe capture section — live beside the test, outside
 `data/`, so the orphan check cannot see them and they cannot arrive in a build by accident. They still carry
 provenance, in a README beside them: source URL, the lines in the source file, the retrieval date, and the
-SHA256 the section had there, which the transcription matches byte for byte. A verification artifact that cannot
-be checked against its source is a hand-written skeleton with a citation stapled to it.
+SHA256 the section had there, which the transcription matches byte for byte. **That match is a gate**:
+`tools/check-fixtures.mjs` recomputes every fixture's digest against a `sha256sum`-format sidecar on each push,
+and refuses a fixture with no sidecar, a sidecar with no file, and a byte that has changed. A verification
+artifact that cannot be checked against its source is a hand-written skeleton with a citation stapled to it.
 
 ### 3.3 The catalogue is a *survey backend*, not a table
 
