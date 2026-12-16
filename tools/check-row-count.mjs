@@ -131,6 +131,8 @@ const classCounts = {
   open: classRecords.filter((r) => r.class === 'OPEN').length,
   gated: classRecords.filter((r) => r.class === 'GATED').length,
   present: classRecords.filter((r) => r.state === 'present').length,
+  absent: classRecords.filter((r) => r.state === 'absent').length,
+  total: classRecords.length,
   kernelFiles: countRust(join(ROOT, 'crates')),
 };
 
@@ -155,6 +157,32 @@ const CLASS_CLAIMS = [
       ['GATED', c.gated],
       ['present', c.present],
       ['kernel files', c.kernelFiles],
+    ],
+  },
+  // The other way the same fact is written: how much of the list is still absent. Three documents say it, each
+  // in its own sentence, which is exactly how one of them stayed wrong for a fortnight.
+  {
+    file: 'docs/README.md',
+    re: /lists\s+(\d+)\s+of\s+(\d+)\s+classes\s+as\s+`absent`/,
+    values: (c) => [
+      ['absent', c.absent],
+      ['classes', c.total],
+    ],
+  },
+  {
+    file: 'docs/BUILD-PLAN.md',
+    re: /(\d+)\s+of\s+(\d+)\s+classes\s+in\s+`CLASSES\.md`\s+are\s+`absent`/,
+    values: (c) => [
+      ['absent', c.absent],
+      ['classes', c.total],
+    ],
+  },
+  {
+    file: 'docs/REMAINING.md',
+    re: /\*\*(\d+)\s+of\s+(\d+)\s+classes\s+are\s+`absent`\*\*/,
+    values: (c) => [
+      ['absent', c.absent],
+      ['classes', c.total],
     ],
   },
   {
