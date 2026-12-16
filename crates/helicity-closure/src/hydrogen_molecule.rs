@@ -112,7 +112,8 @@ pub const ROWS: [Row; 3] = [
         gate: Gate::Relative(2e-2),
         dataset: "kolos-wolniewicz-1968",
         revision: "1968",
-        note: "exact curve at the same R; 89.9 per cent of the binding, and the residue is now the sigma basis, not a missing channel",
+        note: "exact curve at the same R; 89.9 per cent of the binding, and the residue is now the sigma \
+               basis, not a missing channel",
     },
     Row {
         id: "h2-binding-energy",
@@ -123,7 +124,8 @@ pub const ROWS: [Row; 3] = [
         gate: Gate::Relative(1.3e-1),
         dataset: "kolos-wolniewicz-1968",
         revision: "1968",
-        note: "D_e and not D_0: no zero-point energy claimed; the pi channel was 24.8 of the 71 kJ/mol and the rest is basis",
+        note: "D_e and not D_0: no zero-point energy claimed; the pi channel was 24.8 of the 71 kJ/mol and \
+               the rest is basis",
     },
     Row {
         id: "h2-r-e",
@@ -134,7 +136,8 @@ pub const ROWS: [Row; 3] = [
         gate: Gate::Relative(3e-2),
         dataset: "kolos-wolniewicz-1968",
         revision: "1968",
-        note: "vertex of the parabola through three two-function energies; 1.6 per cent short is what one polarisation function does",
+        note: "vertex of the parabola through three two-function energies; 1.6 per cent short is what one \
+               polarisation function does",
     },
 ];
 

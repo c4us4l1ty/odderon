@@ -72,7 +72,8 @@ pub extern "C" fn street_pole_span_m() -> f64 {
 }
 
 /// Where the nearest pole stands, metres from the window's centre line. The page draws poles at this offset
-/// and every [`crate::street::street_pole_span_m`] after it, so the composition the kernel documents is the one in the frame.
+/// and every [`crate::street::street_pole_span_m`] after it, so the composition the kernel documents is the
+/// one in the frame.
 #[unsafe(no_mangle)]
 pub extern "C" fn street_pole_offset_m() -> f64 {
     helicity_astro::street::POLE_OFFSET_M

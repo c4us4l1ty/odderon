@@ -265,7 +265,8 @@ pub const ROWS: [Row; 18] = [
         gate: Gate::Relative(2e-4),
         dataset: "froese-fischer-1977",
         revision: "1977",
-        note: "same limit, five Slater functions and a Roothaan loop: method-independent; above the limit, as variational",
+        note: "same limit, five Slater functions and a Roothaan loop: method-independent; above the limit, \
+               as variational",
     },
     Row {
         id: "beryllium-hf-energy",
@@ -342,7 +343,8 @@ pub const ROWS: [Row; 18] = [
         gate: Gate::Relative(1e-2),
         dataset: "drake-1999",
         revision: "1999",
-        note: "the same two-electron sum at Z = 3 in three functions: 30 per cent of the correlation against helium's 32",
+        note: "the same two-electron sum at Z = 3 in three functions: 30 per cent of the correlation against \
+               helium's 32",
     },
     Row {
         id: "hydrogen-anion-mp2",
@@ -386,7 +388,8 @@ pub const ROWS: [Row; 18] = [
         gate: Gate::Relative(1e-4),
         dataset: "froese-fischer-1977",
         revision: "1977",
-        note: "Z = 3 in the same Gaussian basis: measured 4.4e-7 relative, so the Gaussian integrals scale as they should",
+        note: "Z = 3 in the same Gaussian basis: measured 4.4e-7 relative, so the Gaussian integrals scale \
+               as they should",
     },
     Row {
         id: "beryllium-gaussian-energy",
@@ -408,7 +411,8 @@ pub const ROWS: [Row; 18] = [
         gate: Gate::Relative(1e-7),
         dataset: "pyscf-water-5s3p-1s",
         revision: "2.15.1",
-        note: "PySCF Cartesian all-electron RHF/MP2 at fixed geometry and the same 16-function basis; 1e-7 relative allows numerical differences, not chemical accuracy or complete-basis agreement",
+        note: "PySCF Cartesian all-electron RHF/MP2 at fixed geometry and the same 16-function basis; 1e-7 \
+               relative allows numerical differences, not chemical accuracy or complete-basis agreement",
     },
 ];
 
