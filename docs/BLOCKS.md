@@ -1164,9 +1164,27 @@ not depend on a platform's `pow`) and implements all five interpolation laws the
 file's region table as structure rather than flattening it, because flattening would silently pick one law for
 points the evaluator gave another. Three refusals: a number in any other form — **including `1.0E+5`, which is a
 fine number and not the format**, so accepting it would mean the file had been rewritten on the way; energies
-that do not strictly increase; and a log axis over a non-positive point, because `ln 0` is undefined and a
-threshold reaction's first point is exactly where a log-log region begins. What it does not do is read a file:
-that is the next step, and it needs real bytes rather than a hand-written skeleton.
+that **decrease**; and a log axis over a non-positive point, because `ln 0` is undefined and a threshold
+reaction's first point is exactly where a log-log region begins. **Equal neighbours are permitted**, and that is
+not laxity: the real ⁵⁶Fe capture section carries 850 keV twice — 3.156 mbarn below the step and 5.510 711 mbarn
+above it — so a table demanding strictly increasing energies refused the evaluation as published. A step is read
+from above, which is the side a rate integral wants.
+
+**And the section walker, written against those bytes rather than a skeleton.** `identity` reads the MAT/MF/MT
+record number from the nine columns at the end of every line, by fixed width, because the data columns' own sign
+columns sit next to it and a whitespace split of a real card finds the wrong fields. `section` returns the
+`MF=3` bytes between the head card and the `SEND`, refusing a section that runs into the next one instead of
+reading a neighbour's data as its own. `cross_section` then walks the cards: `HEAD`, the `TAB1` head carrying
+`NR` and `NP`, the breakpoint pairs **packed three to a card**, then `NP` `(E, σ)` pairs three to a card — and it
+refuses a short section or a caller's buffer that is too small, never truncating, because a truncated table is a
+wrong one that parses. The `SEND` card's six zeros cannot become a point: it is not inside the section at all.
+Both packings were learned from the file; a summary would have put the data on the card after the head and given
+the breakpoint card one pair.
+
+The test fixture is the evaluation's own 57 cards
+(`crates/helicity-laws/tests/fixtures/fe56-mt102.endf`), and **its SHA256 is the section's hash in the source
+file** — so the tests run on the real bytes, not a transcription that merely looks right: 159 points, zero at
+100 keV, the step at 850 keV, the last point at 1.5×10⁸ eV.
 
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
