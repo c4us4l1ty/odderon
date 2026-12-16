@@ -14,8 +14,12 @@
 // Rust. It reads `id: "..."` inside each `ROWS` array, which the compiler already guarantees is populated
 // and which the closure tests already execute; the thing being checked here is the *documents*, and the
 // cheapest faithful count of them is the source they describe.
+//
+// The class gate's own arithmetic is the same disease and is checked the same way: ROADMAP.md quoted
+// "11 OPEN, 3 GATED, 2 present over 118 kernel files" while the list held 7 GATED records and the tree held
+// 194 files, and no reader could tell. A count is a claim; a claim in a document is checked or it rots.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -106,29 +110,132 @@ if (row) {
   }
 }
 
+/// The class gate's arithmetic, quoted in ROADMAP.md — the other number a reader has no way to check.
+///
+/// Each claim states a different number of values (the table row has the kernel-file count, the prose
+/// quotation does not), so each claim carries the values it is about rather than the checker guessing an
+/// arity from a regex.
+function countRust(dir) {
+  let n = 0;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) n += countRust(p);
+    else if (name.endsWith('.rs')) n += 1;
+  }
+  return n;
+}
+
+const classList = JSON.parse(readFileSync(join(ROOT, 'src/classes.json'), 'utf8'));
+const classRecords = classList.records ?? [];
+const classCounts = {
+  open: classRecords.filter((r) => r.class === 'OPEN').length,
+  gated: classRecords.filter((r) => r.class === 'GATED').length,
+  present: classRecords.filter((r) => r.state === 'present').length,
+  kernelFiles: countRust(join(ROOT, 'crates')),
+};
+
+const CLASS_CLAIMS = [
+  {
+    file: 'docs/ROADMAP.md',
+    re: /\*\*(\d+) OPEN, (\d+) GATED, (\d+) present\*\* over \*\*(\d+) kernel files\*\*/,
+    values: (c) => [
+      ['OPEN', c.open],
+      ['GATED', c.gated],
+      ['present', c.present],
+      ['kernel files', c.kernelFiles],
+    ],
+  },
+  {
+    file: 'docs/ROADMAP.md',
+    re: /"(\d+) OPEN \/ (\d+) GATED \/ (\d+) present"/,
+    values: (c) => [
+      ['OPEN', c.open],
+      ['GATED', c.gated],
+      ['present', c.present],
+    ],
+  },
+];
+
+/// Compare claims of more than one number. Pure, for the same reason `compare` is.
+function compareSets(claims, counts) {
+  const out = [];
+  for (const { file, text, re, values } of claims) {
+    const m = text.match(re);
+    if (!m) {
+      out.push(`${file}: the claim "${re.source}" is gone — if the sentence was rewritten, update this list`);
+      continue;
+    }
+    const said = m.slice(1).map(Number);
+    const want = values(counts);
+    if (said.length !== want.length) {
+      out.push(`${file}: the claim states ${said.length} numbers, this check reads ${want.length}`);
+      continue;
+    }
+    for (let i = 0; i < want.length; i += 1) {
+      if (said[i] !== want[i][1]) {
+        out.push(`${file}: says ${said[i]} ${want[i][0]}; the list has ${want[i][1]}`);
+      }
+    }
+  }
+  return out;
+}
+
 if (process.argv.includes('--selftest')) {
   const wrong = compare([{ file: 'selftest', text: 'it says 53', re: /says (\d+)/ }], total);
   const right = compare([{ file: 'selftest', text: `it says ${total}`, re: /says (\d+)/ }], total);
   const silent = compare([{ file: 'selftest', text: 'nothing here', re: /says (\d+)/ }], total);
+  const cls = { open: 11, gated: 7, present: 2, kernelFiles: 194 };
+  const clsValues = (c) => [
+    ['OPEN', c.open],
+    ['GATED', c.gated],
+    ['present', c.present],
+  ];
+  const clsStale = compareSets(
+    [{ file: 'selftest', text: 'x 11/3/2', re: /(\d+)\/(\d+)\/(\d+)/, values: clsValues }],
+    cls,
+  );
+  const clsFresh = compareSets(
+    [{ file: 'selftest', text: 'x 11/7/2', re: /(\d+)\/(\d+)\/(\d+)/, values: clsValues }],
+    cls,
+  );
+  const clsShort = compareSets(
+    [{ file: 'selftest', text: 'x 11/7', re: /(\d+)\/(\d+)/, values: clsValues }],
+    cls,
+  );
   if (wrong.length !== 1 || right.length !== 0 || silent.length !== 1) {
     console.error('self-test: the checker does not distinguish a wrong claim, a right one, and a missing one');
     process.exit(1);
   }
+  if (clsStale.length !== 1 || clsFresh.length !== 0 || clsShort.length !== 1) {
+    console.error('self-test: the class-count comparison does not distinguish a stale claim, a fresh one, and one with the wrong number of values');
+    process.exit(1);
+  }
   console.log(`self-test: ${total} rows, a wrong claim fails, a right one passes, a missing one is reported`);
+  console.log('self-test: a stale class-count claim fails, a fresh one passes, a malformed one is reported');
   process.exit(0);
 }
 
 const breakdown = TABLES.map(([n]) => `${n} ${counts[n]}`).join(', ');
+for (const f of compareSets(
+  CLASS_CLAIMS.map(({ file, re, values }) => ({ file, re, values, text: readFileSync(join(ROOT, file), 'utf8') })),
+  classCounts,
+)) {
+  findings.push(f);
+}
+
 if (findings.length === 0) {
   console.log(`row count: ${total} rows (${breakdown})`);
   for (const { file } of CLAIMS) console.log(`  ok  ${file}`);
   console.log(`  ok  docs/ROADMAP.md breakdown`);
+  console.log(
+    `  ok  docs/ROADMAP.md class gate (${classCounts.open} OPEN, ${classCounts.gated} GATED, ${classCounts.present} present, ${classCounts.kernelFiles} kernel files)`,
+  );
   process.exit(0);
 }
 
 console.error(`row count: the code has ${total} rows (${breakdown})`);
 for (const f of findings) console.error(`  ${f}`);
 console.error('');
-console.error('A battery row is a published measurement; its count is not a style choice. Update every');
-console.error('sentence listed above in the same commit that adds or removes a row.');
+console.error('A battery row is a published measurement and a class record is a licence verdict; neither');
+console.error('count is a style choice. Update every sentence listed above in the same commit that changes one.');
 process.exit(1);
