@@ -134,7 +134,8 @@ one claim that can cost real money if it is wrong.
    gated data has no reason to be in the kernel because the seam exists.
 3. **It cannot make the build release-safe on its own.** A release build must also refuse to *load* a
    non-redistributable dataset at runtime (`DATA-LICENSING.md` §3.2 rule 2). The **kernel half** now exists —
-   `helicity-laws::nuclear::admits` refuses a non-redistributable `NuclideSource` at `Release`, and one test
+   `helicity-laws::nuclear::admits` refuses a non-redistributable source at `Release` — `NuclideSource` for
+   masses, `DecaySource` for half-lives and branches, one rule for both — and one test
    suite exercises both branches because the profile is an argument — but the half that owns the player's file
    still does not, and this document says so rather than implying otherwise.
 
