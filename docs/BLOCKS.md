@@ -1196,9 +1196,15 @@ Seven gates, none of which quotes a published number, because there is not yet o
 gives **7** functions (oxygen 5, hydrogen 1 each) and 6-31G gives **13** (9 and 2), every function normalised, and
 the ten-electron closed-shell loop converges on both — 71 and 78 iterations to a stationary, idempotent reference,
 at **−74.962 949 874 Ha** and **−75.983 970 583 Ha**. Those two energies are printed by the test and pinned by
-nothing: they are this tree's own output, and **no file in this repository yet says whether they are right**. That
-is what the next rung is for — MP2 in a real basis against PySCF's number, which is also where water's correlation
-energy arrives.
+nothing: they are this tree's own output, and **no file in this repository yet says whether they are right**.
+
+**And MP2 runs on the contracted basis.** `mp2::contracted_correlation` takes the same functions and the same
+Roothaan loop, and the correlation sum below it is the one that was already there — it does not know whether a
+primitive or a contraction produced the tensor. The gate is the first one again: an uncontracted basis through it
+is `gaussian_correlation` to the last bit, `E₂`, `E_HF` and the total. On water with the real bases it prints
+**−0.035 502 828 Ha** (STO-3G, 100 amplitudes) and **−0.128 800 140 Ha** (6-31G, 1 600), totals −74.998 452 702
+and −76.112 770 723 Ha — and those are this tree's own output as well, **pinned by nothing**: the row that grades
+them is PySCF's, and it is the last thing B3.11e needs.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

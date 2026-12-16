@@ -202,11 +202,29 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             "{name}: {} iterations",
             solution.iterations
         );
+        // And the correlation on top of it, which is the number this rung exists for. It is printed and pinned by
+        // nothing: the row that grades it is PySCF's, and until that number is in the tree this line is the tree's
+        // own output and no more.
+        let mp2 = helicity_laws::mp2::contracted_correlation(&functions, &nuclei, 10, 200);
+        assert!(
+            mp2.e2.is_finite() && mp2.e2 < 0.0,
+            "{name}: E₂ = {}",
+            mp2.e2
+        );
+        assert_eq!(
+            (mp2.occupied, mp2.virtuals),
+            (5, functions.len() - 5),
+            "{name}"
+        );
+        assert_eq!(mp2.e_hf.to_bits(), solution.energy.to_bits(), "{name}");
         println!(
-            "{name}: {} functions, E = {:.9} Ha in {} iterations",
+            "{name}: {} functions, E(RHF) = {:.9} Ha in {} iterations, E₂ = {:.9} Ha, total {:.9} Ha, {} amplitudes",
             functions.len(),
-            solution.energy,
-            solution.iterations
+            mp2.e_hf,
+            solution.iterations,
+            mp2.e2,
+            mp2.total(),
+            mp2.amplitudes
         );
     }
 }
