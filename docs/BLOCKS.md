@@ -166,7 +166,7 @@ became unavoidable:
 | **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 55-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck), B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) and B2.3 (the singlet, CHSH on it, the visibility threshold) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs`, `state.rs`, `bell.rs`, `two_slit.rs`; three rows in `helicity-closure::entanglement` |
-| **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e (licensed bases) next**, and H₂O's published correlation energy waits on it; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
+| **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader landed** (the exchange's JSON, parsed and gated offline against the real files) with the contraction, the SCF in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries **Mass, decay and network data are not started** — they are GATED, and arrive through the seam | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
 | **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
@@ -1124,6 +1124,41 @@ criterion asks for, and it is the first time the Gaussian path carries a *molecu
 **What it changes for the ladder.** Nothing about the basis cap: B3.11e is still the rung that brings licensed
 basis sets and a real comparison with the complete-basis limit, and the O–H residue is still the number that will
 show whether this loop is worth extending.
+
+**B3.11e, first half: the reader, and the files that stay out of the tree.** `helicity_laws::basis` reads the
+exchange's schema `0.1` and answers with a `Basis` — shells, each with its exponents and one coefficient column per
+angular momentum — and it does so **without a JSON dependency**, because the kernel is `no_std` and a parser is
+something this crate can own (the same argument `nuclear::endf` made for section records). The format is small and
+strange in three ways the reader has to get right: numbers arrive as *strings*, `sp` shells share one exponent set
+between two columns, and a "contraction" may be a single primitive with a unit coefficient, which is what 6-31G's
+hydrogen valence function really is — a no-op that a reader which dropped it would call a smaller basis and not an
+error.
+
+What it refuses, it refuses by name — thirteen `BasisError` variants, each with a message: a `function_type` that
+is not `gto`; an angular momentum this crate cannot integrate (`d` and up; `MAX_COLUMNS` is 2, so `sp` is the
+widest); an exponent that is not positive and finite, because a Gaussian of zero width is not a function; a column
+whose length disagrees with the exponent list, or a `coefficients` block that disagrees with `angular_momentum`; a
+document with more than 8 primitives, 2 columns or 8 shells per element, reported as **the count it needed** rather
+than truncated; a schema major version that is not `0`; an element that is not in the file; a string escape, which
+this reader does not implement and will not half-unescape; and plain syntax, at the byte offset where it stopped
+believing. Unknown *members* are skipped structurally instead of refused — the exchange adds fields, and a reader
+that failed on a new one would break on the day the file improved.
+
+The gate has two halves. Four unit tests read a schema-`0.1` document **invented for the test** — the format is
+what is being gated, and no basis set is in this repository. The fifth test is `tests/basis_offline.rs`, ignored
+unless `HELICITY_BASIS_DIR` is set: against the two files the exchange served on 2026-12-16 (STO-3G, 3329 bytes,
+and 6-31G, 4685 bytes, both with their SHA-256 recorded in the test), it reads back STO-3G oxygen as **5**
+functions in 2 shells, 6-31G oxygen as **9** in 3, and 6-31G hydrogen as **2** — and reproduces an independent
+count of the four element/name pairs' exponent and coefficient sums to 1e−9 relative. A misplaced decimal point is
+a factor of ten; that bound is not a rounding difference.
+
+**Why the files are not in the tree.** BSE's terms were read on 2026-12-16 as `redistributable: false`: the API
+serves the tables, no page grants redistribution, and the "freely distributed for non-commercial, scientific and
+educational purposes" wording is a permission to *use*, not to redistribute. So the tables stay behind the seam
+that §6.2 already put AME2020, NUBASE2020 and REACLIB behind — the caller supplies the file, the reader parses it,
+and the class records that gate the seam are the other half of this rung. **Still to come:** the contraction into
+the integral layer, the SCF and MP2 in a real basis (which is where water's published correlation energy arrives),
+and those class records.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

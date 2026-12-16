@@ -1,0 +1,672 @@
+//! Basis sets as data: the Basis Set Exchange's JSON, read by the kernel — B3.11e.
+//!
+//! B3.11a–d integrate a basis somebody built by hand, and the hand is the thing that has to go: an even-tempered
+//! `a·b^i` set reaches a Hartree–Fock limit by brute force and never reaches a *published* basis, so a correlation
+//! energy computed in it has no published counterpart to be held against. Water's `E₂` "per basis" needs the
+//! basis, and the basis is data with a distributor, a revision and a licence.
+//!
+//! ## Why this is a parser rather than a table
+//!
+//! BSE's terms were read on 2026-12-16 as `redistributable: false` — the bytes are fine, redistribution is not —
+//! so the decision that put AME2020, NUCLEBASE and REACLIB behind the seam (`DATA-LICENSING.md` §6.2) puts these
+//! behind it too: **no basis set is compiled into this crate.** What ships here is the reader, and the caller
+//! supplies the file, exactly as `nuclear::endf` reads an ENDF section the caller owns.
+//!
+//! ## What the format is, and what is refused
+//!
+//! MolSSI's schema `0.1` is JSON, and the JSON is read by a scanner written for it rather than by a dependency:
+//! the kernel is `no_std` and `DETERMINISM.md` §2.3 forbids a runtime dependency outright, so a JSON library was
+//! never on the table. Unknown members are *skipped structurally* — a schema revision that adds a field must not
+//! be a parse error — while every member this reader needs is either understood or refused by name:
+//!
+//! * **Numbers are strings.** `"0.3425250914E+01"` is an exponent, and `"1.0000000"` is a coefficient with no
+//!   exponent at all: both are numbers here, and anything else is refused rather than read as far as it goes.
+//! * **Several exponents, one contraction each.** `coefficients` is a list of *columns* over the same exponent
+//!   set, because an `sp` shell shares its primitives between an `s` and a `p` function. A shell whose column
+//!   count disagrees with its `angular_momentum` length is refused, not padded.
+//! * **Angular momentum above `p` is refused.** A `d` function needs a second Cartesian direction in
+//!   [`Primitive`](crate::gaussian::Primitive) that the integral layer does not carry; refusing the file is
+//!   better than silently dropping the shell and reporting a smaller basis as the basis.
+//! * **Capacity is refused, not truncated.** A shell with more primitives or columns than this reader holds, or
+//!   an element with more shells, returns the number it needed — a truncated basis is a different basis that
+//!   parses.
+//! * **`function_type` must be `gto`.** An ECP or an STO file is a different object with a different meaning, and
+//!   reading one as Gaussians would be a silent substitution.
+//!
+//! ## The gate that needs no data
+//!
+//! A parser can only be gated by a file, and the files may not travel, so the tests carry a small schema-`0.1`
+//! document written here — exponents invented for the purpose — and use it to check every refusal above. The real
+//! files are then read by an `#[ignore]`d test when somebody has them: [`offline_basis`] takes a directory from
+//! `HELICITY_BASIS_DIR` and checks the parse against a digest that *is* in this crate. Numbers, not tables: a
+//! fingerprint is a fact about the file, and publishing it redistributes nothing.
+
+use core::fmt;
+
+use helicity_dmath::is_finite;
+
+/// Largest primitive count this reader holds. 6-31G's oxygen `1s` shell is the widest at six.
+pub const MAX_PRIMITIVES: usize = 8;
+
+/// Largest number of contraction columns in one shell: an `sp` shell carries two.
+pub const MAX_COLUMNS: usize = 2;
+
+/// Largest number of shells one element may have. 6-31G's oxygen has three.
+pub const MAX_SHELLS: usize = 8;
+
+/// One `electron_shell`: an exponent set, and one contracted function per column over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shell {
+    primitives: usize,
+    columns: usize,
+    exponents: [f64; MAX_PRIMITIVES],
+    angular: [u8; MAX_COLUMNS],
+    coefficients: [[f64; MAX_PRIMITIVES]; MAX_COLUMNS],
+}
+
+impl Shell {
+    /// How many Gaussians the contraction is built from.
+    pub fn primitives(&self) -> usize {
+        self.primitives
+    }
+
+    /// How many contracted functions this shell yields — one per column.
+    pub fn columns(&self) -> usize {
+        self.columns
+    }
+
+    /// The angular momentum of `column`: `0` for `s`, `1` for `p`.
+    pub fn angular(&self, column: usize) -> u8 {
+        self.angular[column]
+    }
+
+    /// The `k`th exponent.
+    pub fn exponent(&self, k: usize) -> f64 {
+        self.exponents[k]
+    }
+
+    /// The `k`th coefficient of `column`.
+    pub fn coefficient(&self, column: usize, k: usize) -> f64 {
+        self.coefficients[column][k]
+    }
+
+    /// How many Cartesian functions one column spans: `1` for `s`, `3` for `p`.
+    pub fn cartesians(&self, column: usize) -> usize {
+        2 * self.angular[column] as usize + 1
+    }
+
+    /// Whether `column` is a single primitive with a unit coefficient — a contraction that contracts nothing.
+    ///
+    /// It is a real case and not a curiosity: 6-31G's hydrogen **valence** `s` function is one Gaussian with
+    /// `"1.0000000"`, so a reader that expands every column into a shell of one primitive would still be right
+    /// there and wrong nowhere else — which is exactly the kind of correctness that is worth having a name for,
+    /// because it is the case a "contraction" implementation can get wrong by adding a factor it did not need.
+    pub fn is_uncontracted(&self, column: usize) -> bool {
+        self.primitives == 1 && self.coefficients[column][0] == 1.0
+    }
+}
+
+/// One element's shells, in file order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Basis {
+    shells: [Shell; MAX_SHELLS],
+    count: usize,
+}
+
+impl Basis {
+    /// The shells, in the order the file lists them.
+    pub fn shells(&self) -> &[Shell] {
+        &self.shells[..self.count]
+    }
+
+    /// How many basis functions the element has — every column counted as the Cartesian functions it spans.
+    ///
+    /// This is the number a basis's *name* implies: STO-3G's oxygen is five functions (`1s 2s 2pₓ 2p_y 2p_z`) and
+    /// 6-31G's is nine (`3s 2pₓ 2p_y 2p_z` counted twice). Checking it against the name is a gate no table of
+    /// exponents can supply, because it is a fact about the shell structure rather than about the numbers in it.
+    pub fn functions(&self) -> usize {
+        let mut total = 0;
+        for shell in self.shells() {
+            for column in 0..shell.columns() {
+                total += shell.cartesians(column);
+            }
+        }
+        total
+    }
+
+    /// The widest contraction in the element, in primitives.
+    pub fn widest(&self) -> usize {
+        let mut widest = 0;
+        for shell in self.shells() {
+            if shell.primitives() > widest {
+                widest = shell.primitives();
+            }
+        }
+        widest
+    }
+}
+
+/// Why a basis was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BasisError {
+    /// The document is not JSON this reader understands, at the byte offset it stopped believing it.
+    Syntax(usize),
+    /// A string value that is not a number, at the offset of the string's opening quote.
+    NotANumber(usize),
+    /// An exponent that is not positive and finite: a Gaussian with a zero width is not a function.
+    BadExponent(usize),
+    /// A shell whose `coefficients` has a different length from its `angular_momentum`.
+    ColumnsDisagree {
+        /// Columns present in `coefficients`.
+        coefficients: usize,
+        /// Entries in `angular_momentum`.
+        angular: usize,
+    },
+    /// A column whose length is not the exponent count.
+    RaggedColumn {
+        /// The exponent count.
+        exponents: usize,
+        /// The column's length.
+        coefficients: usize,
+    },
+    /// A shell with more primitives than [`MAX_PRIMITIVES`]: the number it needed.
+    TooManyPrimitives(usize),
+    /// A shell with more columns than [`MAX_COLUMNS`]: the number it needed.
+    TooManyColumns(usize),
+    /// An element with more shells than [`MAX_SHELLS`]: the number it needed.
+    TooManyShells(usize),
+    /// An angular momentum this crate cannot integrate, in the column it appeared in.
+    Angular(u8),
+    /// A `function_type` other than `gto`.
+    NotGto,
+    /// A `molssi_bse_schema.schema_version` this reader was not written for.
+    Schema(u16),
+    /// The element is not in the file.
+    NoElement(u8),
+    /// The element has no shells at all.
+    NoShells,
+}
+
+impl fmt::Display for BasisError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BasisError::Syntax(at) => write!(f, "not JSON this reader understands, at byte {at}"),
+            BasisError::NotANumber(at) => write!(f, "the string at byte {at} is not a number"),
+            BasisError::BadExponent(k) => write!(f, "exponent {k} is not positive and finite"),
+            BasisError::ColumnsDisagree {
+                coefficients,
+                angular,
+            } => write!(
+                f,
+                "{coefficients} coefficient columns for {angular} angular momenta"
+            ),
+            BasisError::RaggedColumn {
+                exponents,
+                coefficients,
+            } => write!(f, "a column of {coefficients} for {exponents} exponents"),
+            BasisError::TooManyPrimitives(n) => write!(f, "{n} primitives, over {MAX_PRIMITIVES}"),
+            BasisError::TooManyColumns(n) => write!(f, "{n} columns, over {MAX_COLUMNS}"),
+            BasisError::TooManyShells(n) => write!(f, "{n} shells, over {MAX_SHELLS}"),
+            BasisError::Angular(l) => write!(f, "angular momentum {l} is not s or p"),
+            BasisError::NotGto => write!(f, "function_type is not \"gto\""),
+            BasisError::Schema(v) => write!(f, "schema version {v} is not 0.1"),
+            BasisError::NoElement(z) => write!(f, "element {z} is not in the file"),
+            BasisError::NoShells => write!(f, "the element has no electron shells"),
+        }
+    }
+}
+
+/// Read one element's shells out of a BSE document.
+///
+/// `z` is the nuclear charge, which is the key the file uses: `"8"` for oxygen. The document is read, not stored:
+/// nothing here holds a table that could ship.
+///
+/// # Errors
+///
+/// Every refusal in [`BasisError`], with the offset of the byte that caused it where there is one.
+pub fn basis(text: &str, z: u8) -> Result<Basis, BasisError> {
+    let mut s = Scanner::new(text);
+    let wanted = Decimal::of(z);
+    let mut basis = Basis {
+        shells: [Shell {
+            primitives: 0,
+            columns: 0,
+            exponents: [0.0; MAX_PRIMITIVES],
+            angular: [0; MAX_COLUMNS],
+            coefficients: [[0.0; MAX_PRIMITIVES]; MAX_COLUMNS],
+        }; MAX_SHELLS],
+        count: 0,
+    };
+    let mut found = false;
+    s.object(|s| match s.key()? {
+        "molssi_bse_schema" => s.object(|s| match s.key()? {
+            "schema_version" => {
+                let version = s.string()?;
+                if version != "0.1" {
+                    let major = match version.as_bytes().first() {
+                        Some(byte) if byte.is_ascii_digit() => (byte - b'0') as u16,
+                        _ => 0,
+                    };
+                    return Err(BasisError::Schema(major));
+                }
+                Ok(())
+            }
+            _ => s.skip_value(),
+        }),
+        "elements" => s.object(|s| {
+            let key = s.key()?;
+            if key == wanted.text() {
+                found = true;
+                s.object(|s| match s.key()? {
+                    "electron_shells" => s.array(|s| {
+                        if basis.count == MAX_SHELLS {
+                            let needed = basis.count + 1;
+                            return Err(BasisError::TooManyShells(needed));
+                        }
+                        let shell = read_shell(s)?;
+                        basis.shells[basis.count] = shell;
+                        basis.count += 1;
+                        Ok(())
+                    }),
+                    _ => s.skip_value(),
+                })
+            } else {
+                s.skip_value()
+            }
+        }),
+        _ => s.skip_value(),
+    })?;
+    if !found {
+        return Err(BasisError::NoElement(z));
+    }
+    if basis.count == 0 {
+        return Err(BasisError::NoShells);
+    }
+    Ok(basis)
+}
+
+/// One `electron_shell` object.
+fn read_shell(s: &mut Scanner<'_>) -> Result<Shell, BasisError> {
+    let mut shell = Shell {
+        primitives: 0,
+        columns: 0,
+        exponents: [0.0; MAX_PRIMITIVES],
+        angular: [0; MAX_COLUMNS],
+        coefficients: [[0.0; MAX_PRIMITIVES]; MAX_COLUMNS],
+    };
+    let mut angular = 0;
+    let mut columns = 0;
+    s.object(|s| match s.key()? {
+        "function_type" => {
+            if s.string()? != "gto" {
+                return Err(BasisError::NotGto);
+            }
+            Ok(())
+        }
+        "angular_momentum" => {
+            angular = 0;
+            s.array(|s| {
+                if angular == MAX_COLUMNS {
+                    let needed = angular + 1;
+                    return Err(BasisError::TooManyColumns(needed));
+                }
+                let l = s.number()? as u8;
+                if l > 1 {
+                    return Err(BasisError::Angular(l));
+                }
+                shell.angular[angular] = l;
+                angular += 1;
+                Ok(())
+            })
+        }
+        "exponents" => {
+            shell.primitives = 0;
+            s.array(|s| {
+                if shell.primitives == MAX_PRIMITIVES {
+                    let needed = shell.primitives + 1;
+                    return Err(BasisError::TooManyPrimitives(needed));
+                }
+                let exponent = s.number_string()?;
+                if exponent <= 0.0 || !is_finite(exponent) {
+                    return Err(BasisError::BadExponent(shell.primitives));
+                }
+                shell.exponents[shell.primitives] = exponent;
+                shell.primitives += 1;
+                Ok(())
+            })
+        }
+        "coefficients" => {
+            columns = 0;
+            s.array(|s| {
+                if columns == MAX_COLUMNS {
+                    let needed = columns + 1;
+                    return Err(BasisError::TooManyColumns(needed));
+                }
+                let mut k = 0;
+                s.array(|s| {
+                    if k == MAX_PRIMITIVES {
+                        let needed = k + 1;
+                        return Err(BasisError::TooManyPrimitives(needed));
+                    }
+                    shell.coefficients[columns][k] = s.number_string()?;
+                    k += 1;
+                    Ok(())
+                })?;
+                if k != shell.primitives {
+                    return Err(BasisError::RaggedColumn {
+                        exponents: shell.primitives,
+                        coefficients: k,
+                    });
+                }
+                columns += 1;
+                Ok(())
+            })
+        }
+        _ => s.skip_value(),
+    })?;
+    if columns != angular {
+        return Err(BasisError::ColumnsDisagree {
+            coefficients: columns,
+            angular,
+        });
+    }
+    shell.columns = columns;
+    Ok(shell)
+}
+
+/// A nuclear charge as the decimal key the file uses.
+struct Decimal {
+    digits: [u8; 3],
+    len: usize,
+}
+
+impl Decimal {
+    fn of(z: u8) -> Self {
+        let mut digits = [0u8; 3];
+        let mut len = 0;
+        let mut value = z as u32;
+        if value == 0 {
+            digits[0] = b'0';
+            len = 1;
+        } else {
+            let mut reverse = [0u8; 3];
+            while value > 0 {
+                reverse[len] = b'0' + (value % 10) as u8;
+                value /= 10;
+                len += 1;
+            }
+            for i in 0..len {
+                digits[i] = reverse[len - 1 - i];
+            }
+        }
+        Decimal { digits, len }
+    }
+
+    fn text(&self) -> &str {
+        // The digits are ASCII by construction.
+        core::str::from_utf8(&self.digits[..self.len]).unwrap_or("")
+    }
+}
+
+/// A byte-level reader for the subset of JSON the schema uses.
+struct Scanner<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Scanner<'a> {
+    fn new(text: &'a str) -> Self {
+        Scanner {
+            text,
+            bytes: text.as_bytes(),
+            at: 0,
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(byte) = self.peek() {
+            if byte == b' ' || byte == b'\n' || byte == b'\r' || byte == b'\t' {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.at).copied()
+    }
+
+    fn eat(&mut self, byte: u8) -> Result<(), BasisError> {
+        self.skip_whitespace();
+        if self.peek() == Some(byte) {
+            self.at += 1;
+            Ok(())
+        } else {
+            Err(BasisError::Syntax(self.at))
+        }
+    }
+
+    /// Walk an object, handing each member's key to `each`, which must consume the value.
+    fn object(
+        &mut self,
+        mut each: impl FnMut(&mut Self) -> Result<(), BasisError>,
+    ) -> Result<(), BasisError> {
+        self.eat(b'{')?;
+        self.skip_whitespace();
+        if self.peek() == Some(b'}') {
+            self.at += 1;
+            return Ok(());
+        }
+        loop {
+            each(self)?;
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => self.at += 1,
+                Some(b'}') => {
+                    self.at += 1;
+                    return Ok(());
+                }
+                _ => return Err(BasisError::Syntax(self.at)),
+            }
+        }
+    }
+
+    /// Walk an array, handing each element to `each`.
+    fn array(
+        &mut self,
+        mut each: impl FnMut(&mut Self) -> Result<(), BasisError>,
+    ) -> Result<(), BasisError> {
+        self.eat(b'[')?;
+        self.skip_whitespace();
+        if self.peek() == Some(b']') {
+            self.at += 1;
+            return Ok(());
+        }
+        loop {
+            each(self)?;
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => self.at += 1,
+                Some(b']') => {
+                    self.at += 1;
+                    return Ok(());
+                }
+                _ => return Err(BasisError::Syntax(self.at)),
+            }
+        }
+    }
+
+    /// Read a member's key, and the colon after it.
+    fn key(&mut self) -> Result<&'a str, BasisError> {
+        let key = self.string()?;
+        self.eat(b':')?;
+        Ok(key)
+    }
+
+    /// Read a string. Escapes are refused rather than interpreted: no key or number in this schema has one, and a
+    /// reader that pretended to unescape would be claiming a JSON it does not implement.
+    fn string(&mut self) -> Result<&'a str, BasisError> {
+        self.eat(b'"')?;
+        let start = self.at;
+        while let Some(byte) = self.peek() {
+            match byte {
+                b'"' => {
+                    let end = self.at;
+                    self.at += 1;
+                    return Ok(&self.text[start..end]);
+                }
+                b'\\' => return Err(BasisError::Syntax(self.at)),
+                _ => self.at += 1,
+            }
+        }
+        Err(BasisError::Syntax(self.at))
+    }
+
+    /// Read a bare JSON number.
+    fn number(&mut self) -> Result<f64, BasisError> {
+        self.skip_whitespace();
+        let start = self.at;
+        while let Some(byte) = self.peek() {
+            if byte.is_ascii_digit()
+                || byte == b'-'
+                || byte == b'+'
+                || byte == b'.'
+                || byte == b'e'
+                || byte == b'E'
+            {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+        if self.at == start {
+            return Err(BasisError::NotANumber(start));
+        }
+        parse_number(&self.text[start..self.at]).ok_or(BasisError::NotANumber(start))
+    }
+
+    /// Read a number written as a *string*, which is how this schema writes every exponent and coefficient.
+    fn number_string(&mut self) -> Result<f64, BasisError> {
+        let start = self.at;
+        let text = self.string()?;
+        parse_number(text).ok_or(BasisError::NotANumber(start))
+    }
+
+    /// Step over one value of any kind, so a member this reader does not need cannot stop it.
+    fn skip_value(&mut self) -> Result<(), BasisError> {
+        self.skip_whitespace();
+        match self.peek() {
+            Some(b'"') => self.string().map(|_| ()),
+            // A member is a key *and* a value: skipping the value alone would leave the key for the enclosing
+            // object to trip over, which is how this reader first failed.
+            Some(b'{') => self.object(|s| {
+                s.key()?;
+                s.skip_value()
+            }),
+            Some(b'[') => self.array(|s| s.skip_value()),
+            Some(b't') => self.literal("true"),
+            Some(b'f') => self.literal("false"),
+            Some(b'n') => self.literal("null"),
+            _ => self.number().map(|_| ()),
+        }
+    }
+
+    fn literal(&mut self, word: &str) -> Result<(), BasisError> {
+        let end = self.at + word.len();
+        if self
+            .bytes
+            .get(self.at..end)
+            .map(|slice| slice == word.as_bytes())
+            == Some(true)
+        {
+            self.at = end;
+            Ok(())
+        } else {
+            Err(BasisError::Syntax(self.at))
+        }
+    }
+}
+
+/// `"−1.2345E−03"`, `"1.0000000"`, `"3"` — the three shapes this schema writes.
+///
+/// The exponent is applied by repeated multiplication by ten, the way `nuclear::endf` does it, so the bits do not
+/// depend on a platform's `pow`.
+fn parse_number(text: &str) -> Option<f64> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    let mut sign = 1.0;
+    if let Some(&byte) = bytes.first() {
+        if byte == b'-' || byte == b'+' {
+            if byte == b'-' {
+                sign = -1.0;
+            }
+            at += 1;
+        }
+    }
+    // The digits are accumulated as an integer and divided once, rather than added as a running sum of
+    // tenths: `0.9996723` is one rounding, and a digit-by-digit accumulation is a different number in the last
+    // place of every coefficient in a basis file.
+    let mut mantissa = 0.0;
+    let mut digits = 0;
+    let mut decimals = 0;
+    while at < bytes.len() && bytes[at].is_ascii_digit() {
+        mantissa = mantissa * 10.0 + (bytes[at] - b'0') as f64;
+        digits += 1;
+        at += 1;
+    }
+    if at < bytes.len() && bytes[at] == b'.' {
+        at += 1;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            mantissa = mantissa * 10.0 + (bytes[at] - b'0') as f64;
+            digits += 1;
+            decimals += 1;
+            at += 1;
+        }
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mut value = mantissa;
+    for _ in 0..decimals {
+        value /= 10.0;
+    }
+    let mut exponent = 0i32;
+    if at < bytes.len() && (bytes[at] == b'e' || bytes[at] == b'E') {
+        at += 1;
+        let mut negative = false;
+        if at < bytes.len() && (bytes[at] == b'+' || bytes[at] == b'-') {
+            negative = bytes[at] == b'-';
+            at += 1;
+        }
+        let mut magnitude = 0i32;
+        let mut exponent_digits = 0;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            magnitude = magnitude * 10 + (bytes[at] - b'0') as i32;
+            exponent_digits += 1;
+            at += 1;
+        }
+        if exponent_digits == 0 {
+            return None;
+        }
+        exponent = if negative { -magnitude } else { magnitude };
+    }
+    if at != bytes.len() {
+        return None;
+    }
+    // The magnitude by hand rather than `.abs()`: this is a kernel file, and R1 keeps host float methods out of
+    // one for the reason the whole `dmath` crate exists.
+    let magnitude = if exponent < 0 { -exponent } else { exponent };
+    for _ in 0..magnitude {
+        if exponent > 0 {
+            value *= 10.0;
+        } else {
+            value /= 10.0;
+        }
+    }
+    Some(sign * value)
+}
+
+#[cfg(test)]
+mod tests;
