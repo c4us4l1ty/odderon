@@ -328,3 +328,38 @@ fn a_placement_that_does_not_fit_reports_the_size_it_needed() {
     // The count is the element's own function count, so a caller can size the destination from the refusal.
     assert_eq!(element(5).functions(), 4);
 }
+
+#[test]
+fn mp2_on_a_contracted_basis_is_mp2_on_the_uncontracted_one() {
+    // The second consumer of the contracted integrals, and the same gate as the first: an uncontracted basis must
+    // produce the same correlation energy through this path as through `gaussian_correlation`, to the last bit.
+    // Anything else — a different tensor, a different electron count, a different virtual count — moves `E₂` by
+    // far more than a bit, because the sum is over every occupied–virtual pair.
+    // Two electrons in the occupied space, so that four of them leave something to correlate: three functions for
+    // element 1 and six for element 4, which is one virtual and four.
+    let nuclei = [(O, 2.0)];
+    for z in [1u8, 4] {
+        let mut functions = room();
+        let count = place(z, &mut functions);
+        let (primitives, primitives_count) = uncontracted(O, &element(z));
+
+        let contracted = crate::mp2::contracted_correlation(&functions[..count], &nuclei, 4, 60);
+        let plain =
+            crate::mp2::gaussian_correlation(&primitives[..primitives_count], &nuclei, 4, 60);
+
+        assert!(
+            is_finite(contracted.e2) && contracted.e2 < 0.0,
+            "Z={z}: E₂ = {}",
+            contracted.e2
+        );
+        assert_eq!(
+            contracted.e2.to_bits(),
+            plain.e2.to_bits(),
+            "Z={z}: {} against {}",
+            contracted.e2,
+            plain.e2
+        );
+        assert_eq!(contracted.e_hf.to_bits(), plain.e_hf.to_bits());
+        assert_eq!(contracted.total().to_bits(), plain.total().to_bits());
+    }
+}

@@ -202,6 +202,41 @@ pub fn gaussian_correlation(
     )
 }
 
+/// Closed-shell MP2 on a **contracted** basis: the same step, fed by [`crate::contraction`].
+///
+/// This is the function a basis set from [`crate::basis`] reaches MP2 through — the functions come from
+/// [`crate::contraction::placement`], the reference from the same Roothaan loop the uncontracted path uses, and
+/// the correlation sum below does not know which of the two produced the tensor it is handed. An uncontracted
+/// basis run through here is the calculation [`gaussian_correlation`] does, to the last bit; that is the gate, and
+/// it is the reason this is a second entry point rather than a second implementation.
+///
+/// Panics for invalid RHF inputs, an unconverged reference, or no virtual orbitals.
+pub fn contracted_correlation(
+    functions: &[crate::contraction::Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Mp2 {
+    let reference = gaussian_rhf::roothaan(
+        &crate::contraction::assemble(functions, nuclei),
+        electrons,
+        iterations,
+    );
+    assert!(
+        reference.converged,
+        "contracted RHF reference did not converge"
+    );
+    let s = &reference.solution;
+    second_order(
+        s.energy,
+        s.occupied,
+        &s.eigenvalues,
+        &reference.coefficients,
+        &reference.eri,
+        functions.len(),
+    )
+}
+
 /// The MP2 step proper: transform, then sum.
 fn second_order(e_hf: f64, occupied: usize, eps: &[f64], c: &Matrix, eri: &Eri, n: usize) -> Mp2 {
     let virtuals = n - occupied;
