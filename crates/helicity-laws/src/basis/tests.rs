@@ -88,6 +88,77 @@ const OWN: &str = r#"{
     "name": "OWN"
 }"#;
 
+/// A document carrying what [`OWN`] does not: a `d` shell of its own, and an `spd` shell whose three columns
+/// share one exponent set. The numbers are this file's invention for the same reason [`OWN`]'s are.
+const WITH_D: &str = r#"{
+    "molssi_bse_schema": {
+        "schema_type": "complete",
+        "schema_version": "0.1"
+    },
+    "elements": {
+        "8": {
+            "electron_shells": [
+                {
+                    "function_type": "gto",
+                    "angular_momentum": [
+                        2
+                    ],
+                    "exponents": [
+                        "0.1500000E+01",
+                        "0.3000000E+00"
+                    ],
+                    "coefficients": [
+                        [
+                            "0.4000000E+00",
+                            "0.7000000E+00"
+                        ]
+                    ]
+                },
+                {
+                    "function_type": "gto",
+                    "angular_momentum": [
+                        0,
+                        1,
+                        2
+                    ],
+                    "exponents": [
+                        "0.9000000E+00"
+                    ],
+                    "coefficients": [
+                        [
+                            "0.1000000E+01"
+                        ],
+                        [
+                            "0.1000000E+01"
+                        ],
+                        [
+                            "0.1000000E+01"
+                        ]
+                    ]
+                }
+            ]
+        }
+    }
+}"#;
+
+#[test]
+fn a_d_shell_spans_six_cartesian_functions_and_an_spd_shell_spans_ten() {
+    let oxygen = basis(WITH_D, 8).expect("oxygen is in the document");
+    let d = &oxygen.shells()[0];
+    assert_eq!(d.angular(0), 2);
+    // Six, not five: the Cartesian quadratics, contamination included. See `gaussian::components`.
+    assert_eq!(d.cartesians(0), 6);
+    assert_eq!(d.columns(), 1);
+
+    let spd = &oxygen.shells()[1];
+    assert_eq!(spd.columns(), 3, "an spd shell is three columns");
+    assert_eq!(spd.cartesians(0), 1);
+    assert_eq!(spd.cartesians(1), 3);
+    assert_eq!(spd.cartesians(2), 6);
+    // One column of six, then a column each of one, three and six: the count a basis *name* promises.
+    assert_eq!(oxygen.functions(), 6 + 1 + 3 + 6);
+}
+
 #[test]
 fn a_shell_arrives_with_its_exponents_and_one_column_per_angular_momentum() {
     let hydrogen = basis(OWN, 1).expect("hydrogen is in the document");
@@ -174,6 +245,19 @@ const SHORT_EXPONENTS: &str = concat!(
     "                    ]"
 );
 
+/// The `sp` shell's angular momentum with two more entries: four columns, one over [`MAX_COLUMNS`].
+///
+/// The leading quote is missing on purpose: the case table's `from` strings start at `angular_momentum` too, so the
+/// member's opening quote stays in the document where it belongs.
+const FOUR_COLUMNS_ANGULAR: &str = concat!(
+    "angular_momentum\": [\n",
+    "                        0,\n",
+    "                        1,\n",
+    "                        2,\n",
+    "                        2\n",
+    "                    ]",
+);
+
 /// Nine exponents where [`OWN`] has one, which is one more than [`MAX_PRIMITIVES`].
 const NINE_EXPONENTS: &str = concat!(
     "\"0.2500000E+01\",\"0.2500000E+01\",\"0.2500000E+01\",",
@@ -186,7 +270,7 @@ fn every_refusal_names_what_it_refused() {
     // (from, to, which element the broken shell is in, what is refused). The element matters: a document with a
     // broken hydrogen and a sound oxygen still has a sound oxygen, and a test that parsed the wrong one would call
     // the reader correct for reading the half it left alone.
-    let cases: [(&str, &str, u8, BasisError); 8] = [
+    let cases: [(&str, &str, u8, BasisError); 9] = [
         (
             "\"function_type\": \"gto\"",
             "\"function_type\": \"ecp\"",
@@ -195,9 +279,18 @@ fn every_refusal_names_what_it_refused() {
         ),
         (
             "angular_momentum\": [\n                        0,\n                        1\n                    ]",
-            "angular_momentum\": [\n                        0,\n                        2\n                    ]",
+            "angular_momentum\": [\n                        0,\n                        3\n                    ]",
             8,
-            BasisError::Angular(2),
+            // `f` and above: an angular momentum with nothing behind it in this crate, refused rather than
+            // narrowed to the `s` and `p` it can integrate.
+            BasisError::Angular(3),
+        ),
+        (
+            "angular_momentum\": [\n                        0,\n                        1\n                    ]",
+            FOUR_COLUMNS_ANGULAR,
+            8,
+            // Four columns is one more than a shell may hold, `spd` being the widest there is.
+            BasisError::TooManyColumns(4),
         ),
         (
             SP_EXPONENTS,

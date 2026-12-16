@@ -20,8 +20,25 @@ struct Term {
     power: [u32; 3],
 }
 
-/// A term list, sized for the worst case: `2^(l_a+l_b+l_c+l_d)` terms with every angular momentum at `f`.
-const MAX_TERMS: usize = 64;
+/// A term list, sized for the worst case the reader can hand it: `256` terms, and the number is measured.
+///
+/// Three claims were wrong here before a `d` arrived, and each of them is worth naming.
+///
+/// The constant was `64`, on a comment that said `2^(l_a+l_b+l_c+l_d)` "with every angular momentum at `f`" — an
+/// expression that at `f` is 2¹², not 64, so the comment and its own arithmetic never agreed. The guard is
+/// `2·len ≤ MAX_TERMS`, and the first `d`–`d` electron-repulsion integral tripped it while computing an entirely
+/// ordinary number: with a `d` on all four centres the differentiation runs to eight orders in one axis.
+///
+/// The second guess was that `t` differentiations in one axis leave `t + 1` terms, so eight orders spread 3/3/2
+/// would be `4·4·3 = 48`. **Measured, the truth is 70 — at eight orders in a *single* axis.** The powers spread
+/// across parities as the derivative recurs, so the doubling dominates the spread, and the widest list is the one
+/// in one axis rather than the one spread evenly. That measurement is pinned in
+/// `the_series_is_big_enough_for_every_d_it_can_be_asked`, which fails if this constant stops covering it.
+///
+/// So the requirement is `2 · 70 = 140`, and `256` is the next power of two above it — 6 KiB of stack per live
+/// list, twice that inside `differentiate`. An `f` on all four centres would ask for more than this and hit the
+/// guard, which panics rather than truncating: a truncated derivative series is a wrong integral that returns.
+pub(super) const MAX_TERMS: usize = 256;
 
 /// A differentiated Boys function, held as a list of [`Term`]s.
 pub(super) struct Series {
@@ -84,6 +101,14 @@ impl Series {
             }
         }
         Self { items, len }
+    }
+
+    /// How many terms the list holds. Test-only, and deliberately so: it exists for the test that *measures* the
+    /// widest series the reader can ask for, because a capacity argued about in a comment is a capacity nobody has
+    /// counted. Nothing in the kernel has an opinion about the size of its own workspace.
+    #[cfg(test)]
+    pub(super) fn terms(&self) -> usize {
+        self.len
     }
 
     /// The value of the list at `W` and `T`.

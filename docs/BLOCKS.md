@@ -1135,11 +1135,10 @@ hydrogen valence function really is — a no-op that a reader which dropped it w
 error.
 
 What it refuses, it refuses by name — thirteen `BasisError` variants, each with a message: a `function_type` that
-is not `gto`; an angular momentum this crate cannot integrate (`d` and up; `MAX_COLUMNS` is 2, so `sp` is the
-widest); an exponent that is not positive and finite, because a Gaussian of zero width is not a function; a column
-whose length disagrees with the exponent list, or a `coefficients` block that disagrees with `angular_momentum`; a
-document with more than 8 primitives, 2 columns or 8 shells per element, reported as **the count it needed** rather
-than truncated; a schema major version that is not `0`; an element that is not in the file; a string escape, which
+is not `gto`; an angular momentum above `d` (an `f`, refused rather than narrowed); an exponent that is not
+positive and finite, because a Gaussian of zero width is not a function; a column whose length disagrees with the
+exponent list, or a `coefficients` block that disagrees with `angular_momentum`; a document with more than 8
+primitives, 3 columns or 8 shells per element, reported as **the count it needed** rather than truncated; a schema major version that is not `0`; an element that is not in the file; a string escape, which
 this reader does not implement and will not half-unescape; and plain syntax, at the byte offset where it stopped
 believing. Unknown *members* are skipped structurally instead of refused — the exchange adds fields, and a reader
 that failed on a new one would break on the day the file improved.
@@ -1216,6 +1215,45 @@ is `gaussian_correlation` to the last bit, `E₂`, `E_HF` and the total. On wate
 **−0.035 502 828 Ha** (STO-3G, 100 amplitudes) and **−0.128 800 140 Ha** (6-31G, 1 600), totals −74.998 452 702
 and −76.112 770 723 Ha — and those are this tree's own output as well, **pinned by nothing**: the row that grades
 them is PySCF's, and it is the last thing B3.11e needs.
+**B3.11a's ceiling moved from `p` to `d`, and the ceiling was real in two places.** `basis::MAX_COLUMNS` was 2, so
+`sp` was the widest shell the reader would take; `contraction` emitted three components for anything angular, which
+is `p` and only `p`. What changed is small and what it exposed is not.
+
+*Six, not five.* `gaussian::components(2)` is `6`, and `gaussian::Primitive::component(centre, alpha, 2, c)` is the
+single place the order `xx, yy, zz, xy, xz, yz` lives — `placement` asks it rather than re-deriving the axes, so a
+`d` shell cannot be built in an order the integrals were not gated in. `6` is the Cartesian quadratics, which is
+what `function_type: gto` with `angular_momentum: [2]` means for a Pople set (6-31G(d) is six `d` functions) and
+what this crate can integrate. The five *pure* `d` functions of a correlation-consistent set need the spherical
+transform, which does not exist here, so a file meaning those is refused at the boundary rather than read as six
+functions it never described.
+
+*The gate that had been passing on arithmetic that was never exercised.* Nothing in the integral layer needed to
+change — `MAX_L` was already 6 and the Hermite tables already reached `t = 2` — and exactly one thing was broken:
+[`Series`]'s capacity. It was `64`, guarded by `2·len ≤ MAX_TERMS`, and the comment above it justified the number
+as `2^(l_a+l_b+l_c+l_d)` "with every angular momentum at `f`" — an expression that at `f` is 2¹², so the comment
+and its own arithmetic never agreed with each other, and no gate could see it because nothing had ever asked for
+more than 32 terms. The first `d`–`d` electron-repulsion integral asked, and the guard fired on an entirely ordinary
+number. The capacity is now `256`, and the number is *measured* rather than argued: the widest list a `d` on all
+four centres can produce is **70 terms — at eight orders in a single axis**, not the 48 the even `4·4·3` spread
+predicted, because the parity spread of the derivative beats the even distribution. `2·70 = 140` is the
+requirement, `256` is the next power of two above it, and `the_series_is_big_enough_for_every_d_it_can_be_asked`
+pins the 70 so the constant fails loudly if it ever stops covering what it claims.
+
+Six gates, none of which needs a published number:
+
+| gate | what it proves |
+|---|---|
+| the cube | each of the six components has `∫d_c² = 1` to 1e−12 on a grid that knows nothing of the norm constant, and every off-diagonal element agrees with `overlap` — **and `⟨xx‖yy⟩ > 0.1`**, which is the line that says the set is Cartesian and not pure |
+| the gradient | `T = ½∫∇g·∇h` over the same cube, for each component against an `s`, a `p` and a mixed `d`: the identity a wrong `(2α)^{(i+j+k)/2}` cannot satisfy |
+| the cusp | `(d‖1/r‖…)` against a spherical quadrature about the nucleus, six components against three partners — the gate that matters most, because the Hermite index now reaches `t = 2` on each axis and B3.11a's double-counting bug becomes reachable at three `t` values at once |
+| the parity | `⟨p‖d⟩` is zero to 1e−15 in `S`, `T` **and** `V` on a shared centre, while `⟨s‖d⟩` is *not* zero — both halves, because the plausible wrong test is the `p` one reused and it would pass while proving nothing about `d` |
+| the ordering | the three axial components agree with each other in `T` and `V` to 1e−14, the three mixed ones agree with each other, and an axial element differs from a mixed one by more than 0.1 — a symmetry check that fails if `(2l+1)`-style components are emitted, or the order is transposed |
+| the polarisation | adding a `d` function to a one-centre basis **lowers** the SCF energy strictly: the variational principle, with no published number anywhere, and the one gate a misplaced or mis-normalised `d` cannot pass |
+
+What has not moved: water's numbers. Both exchange files are `sp` sets and the reader's `d` path has no file to be
+checked against — the gates above are the whole of the evidence, and they are all quadrature, symmetry and the
+variational principle rather than a table. A `d` shell arrives the day a 6-31G(d) file does, through `BasisSource`,
+as a battery row against a published polarisation exponent.
 
 **And the dipole — the first observable B3 asks for that is not an energy.** `gaussian::dipole` is the first
 moment, and it needs no new quadrature: multiplying by a coordinate is a *shift* of one power,

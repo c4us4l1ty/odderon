@@ -7,6 +7,7 @@
 //! imports no `std` rather than asking the rule to trust a filename.
 
 use super::product::product;
+use super::series::{Series, MAX_TERMS};
 use super::*;
 use crate::spheroid::gauss_legendre;
 use helicity_dmath::{cos, exp, fabs, fmax, fmin, ipow, pow, sin, sin_cos, sqrt, PI};
@@ -539,6 +540,186 @@ fn the_angular_nuclear_attraction_matches_its_oracles() {
     }
 }
 
+/// The capacity of a differentiated [`Series`](super::series::Series), measured rather than argued.
+///
+/// A `d` on each of four centres asks for eight differentiations in one axis, and `MAX_TERMS` has to hold twice the
+/// widest list that produces. Before `d` existed the constant was `64` on the strength of a comment whose own
+/// arithmetic was wrong, and the first `d`–`d` two-electron integral tripped the guard. So the number is now
+/// *counted*: every distribution of up to eight orders across three axes, at the exponent a real integral uses.
+#[test]
+fn the_series_is_big_enough_for_every_d_it_can_be_asked() {
+    let k = 0.7;
+    let mut worst = 0;
+    let mut at = [0u32; 3];
+    for px in 0..=8u32 {
+        for py in 0..=(8 - px) {
+            for pz in 0..=(8 - px - py) {
+                let mut series = Series::seed(1.0);
+                for _ in 0..px {
+                    series = series.differentiate(0, k);
+                }
+                for _ in 0..py {
+                    series = series.differentiate(1, k);
+                }
+                for _ in 0..pz {
+                    series = series.differentiate(2, k);
+                }
+                if series.terms() > worst {
+                    worst = series.terms();
+                    at = [px, py, pz];
+                }
+            }
+        }
+    }
+    // Measured, and *not* what the first derivation predicted: 70 terms, and at eight orders in one axis rather
+    // than spread across three — the parity spread of the derivative beats the even distribution, 70 against the
+    // guessed 48. Two live lists are needed at once (`differentiate` returns a new one while the old is borrowed),
+    // so the guard is `2·worst ≤ MAX_TERMS`: 140 against a capacity of 256.
+    assert_eq!(worst, 70, "the widest series at orders {at:?}");
+    assert!(
+        2 * worst <= MAX_TERMS,
+        "{} terms live at once, over a capacity of {MAX_TERMS}",
+        2 * worst
+    );
+}
+
+/// The six Cartesian `d` primitives on `centre`, through the one function that fixes their order.
+fn d_set(centre: [f64; 3], alpha: f64) -> [Primitive; 6] {
+    let mut out = [Primitive::s(centre, alpha); 6];
+    for (component, slot) in out.iter_mut().enumerate() {
+        *slot = Primitive::component(centre, alpha, 2, component);
+    }
+    out
+}
+
+/// The six Cartesian `d` functions, each against the grid that knows nothing about how they were built: the norm
+/// constant, the monomial, and `components()`' count in one gate.
+///
+/// The diagonal is `1` by construction of [`Primitive::norm`], so on its own it would be a tautology; the
+/// off-diagonal elements are not. `⟨xx|yy⟩` is **not** zero — the Cartesian quadratics are not an orthogonal set,
+/// and the contamination `xx + yy + zz` is the reason a `d` shell in this crate is six functions rather than five.
+#[test]
+fn every_cartesian_d_component_is_normalised_against_the_cube() {
+    let (x, w) = cube();
+    let centre = [0.0, 0.0, 0.0];
+    let set = d_set(centre, 0.9);
+    assert_eq!(components(2), set.len(), "six Cartesian quadratics");
+    let mut gram = [[0.0; 6]; 6];
+    for (i, first) in set.iter().enumerate() {
+        for (j, second) in set.iter().enumerate().skip(i) {
+            let mut total = 0.0;
+            for (a, wa) in x.iter().zip(w.iter()) {
+                for (b, wb) in x.iter().zip(w.iter()) {
+                    for (c, wc) in x.iter().zip(w.iter()) {
+                        let r = [*a, *b, *c];
+                        let value =
+                            value_and_gradient(first, r).0 * value_and_gradient(second, r).0;
+                        total += wa * wb * wc * value;
+                    }
+                }
+            }
+            gram[i][j] = total;
+            gram[j][i] = total;
+        }
+    }
+    for (i, row) in gram.iter().enumerate() {
+        assert!(
+            fabs(row[i] - 1.0) < 1e-12,
+            "component {i} has self-overlap {}",
+            row[i]
+        );
+        for (j, &value) in row.iter().enumerate().skip(i + 1) {
+            assert!(
+                fabs(value - overlap(&set[i], &set[j])) < 1e-12,
+                "⟨{}|{}⟩ = {value} on the grid, {} in the integral",
+                i,
+                j,
+                overlap(&set[i], &set[j])
+            );
+        }
+    }
+    // The one number that says the set is Cartesian and not pure: `⟨xx|yy⟩` shares the grid's opinion that it is
+    // not zero. A pure five-function `d` would give zero here, and that is a different basis set.
+    assert!(
+        fabs(gram[0][1]) > 0.1,
+        "⟨xx|yy⟩ = {} — a contamination-free set is not what this reader reads",
+        gram[0][1]
+    );
+}
+
+/// The kinetic energy of a `d` function, `T = ½∫∇g·∇h dV` over the cube.
+///
+/// The identity holds for any pair of real functions vanishing at infinity and shares nothing with the Hermite
+/// route — the gradient comes from the definition, the product rule written out by hand. It is the gate that would
+/// catch a `d` normalisation that is right on the diagonal and wrong under a derivative, which is exactly the way
+/// `(2α)^{(i+j+k)/2}` goes wrong.
+#[test]
+fn the_kinetic_energy_of_a_d_function_is_half_the_gradient_inner_product() {
+    let (x, w) = cube();
+    let set = d_set([0.0, 0.0, 0.0], 0.9);
+    let partners = [
+        Primitive::s([0.0, 0.0, 0.6], 0.5),
+        Primitive::p([0.2, 0.1, -0.3], 0.7, 1),
+        Primitive::component([0.3, -0.2, 0.4], 1.1, 2, 3),
+    ];
+    for (component, d) in set.iter().enumerate() {
+        for partner in &partners {
+            let mut total = 0.0;
+            for (a, wa) in x.iter().zip(w.iter()) {
+                for (b, wb) in x.iter().zip(w.iter()) {
+                    for (c, wc) in x.iter().zip(w.iter()) {
+                        let r = [*a, *b, *c];
+                        let (_, left) = value_and_gradient(d, r);
+                        let (_, right) = value_and_gradient(partner, r);
+                        let mut dot = 0.0;
+                        for axis in 0..3 {
+                            dot += left[axis] * right[axis];
+                        }
+                        total += wa * wb * wc * 0.5 * dot;
+                    }
+                }
+            }
+            let exact = kinetic(d, partner);
+            // A zero is a legal answer here — parity can make an element vanish exactly — so the tolerance is
+            // absolute against the integral's own scale rather than relative to an element that is zero.
+            assert!(
+                fabs(total - exact) < 1e-11 * fmax(1.0, fabs(total)),
+                "T({component}) = {exact}, the gradient says {total}"
+            );
+        }
+    }
+}
+
+/// The nuclear attraction of each `d` component, against a spherical quadrature about the nucleus — the same gate
+/// the `p` functions have, extended to the quadratic polynomials.
+///
+/// It is the gate that matters most for `d`: the Hermite index now runs to `t = 2` on each axis, so a coefficient
+/// folded into the power *and* kept as a power — B3.11a's own bug, which no `s` gate could see — becomes reachable
+/// at three different `t` values at once.
+#[test]
+fn the_angular_nuclear_attraction_of_a_d_matches_its_quadrature() {
+    let c = [0.2, 0.1, -0.3];
+    let set = d_set([0.1, -0.2, 0.3], 0.9);
+    let partners = [
+        Primitive::s([0.2, -0.1, 0.6], 0.5),
+        Primitive::p([0.2, -0.1, 0.6], 0.5, 1),
+        Primitive::component([0.0, 0.4, -0.2], 0.8, 2, 4),
+    ];
+    for (component, d) in set.iter().enumerate() {
+        for partner in &partners {
+            let density = |point: [f64; 3]| {
+                value_and_gradient(d, point).0 * value_and_gradient(partner, point).0
+            };
+            let quad = -spherical_integral(c, density);
+            let exact = nuclear(d, partner, 1.0, c);
+            assert!(
+                fabs(quad - exact) < 1e-11 * fmax(1.0, fabs(quad)),
+                "(d{component}|1/r|…) = {exact}, quadrature {quad}"
+            );
+        }
+    }
+}
+
 /// The two-electron integral at `s`: the closed form `2π^{5/2}/(γρ√(γ+ρ)) K K N⁴ F₀(T)`, which pins the
 /// constant, the reduced exponent and the normalisation in one number. `0.6125558832824876` is what four
 /// primitives on four centres give.
@@ -596,6 +777,11 @@ fn the_two_electron_integral_matches_the_potential_quadrature() {
             j: 0,
             k: 0,
         },
+        // The rest of the `d` set, and not only the axial components: `xy` is the one that mixes two axes, which
+        // is where a per-axis Hermite table has to be right about which axis it is differentiating.
+        Primitive::component([0.0, 0.0, 0.0], 0.9, 2, 1),
+        Primitive::component([0.0, 0.0, 0.0], 0.9, 2, 3),
+        Primitive::component([0.0, 0.0, 0.0], 0.9, 2, 5),
     ];
     for bra in bras {
         let value = eri(&bra, &s_b, &s_c, &s_d);

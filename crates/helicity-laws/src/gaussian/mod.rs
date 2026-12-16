@@ -138,6 +138,40 @@ impl Primitive {
         }
     }
 
+    /// The `component`th Cartesian function of angular momentum `angular`, on `centre` with exponent `alpha`.
+    ///
+    /// The order is fixed here and nowhere else: `s` is one function, `p` is `x, y, z`, and `d` is
+    /// `xx, yy, zz, xy, xz, yz` — the six Cartesian quadratics, which is the set an `spd` shell's file describes
+    /// when it says `function_type: gto` and does not say *pure*. Nothing outside this function needs to know the
+    /// order, and no file prescribes it: a molecular result is invariant under any fixed permutation of the basis
+    /// functions, so the order is a convention and this is the one place it lives.
+    ///
+    /// # Panics
+    ///
+    /// If `component` is not below [`components`] of `angular`, or if `angular` is above `2`.
+    pub fn component(centre: [f64; 3], alpha: f64, angular: u8, component: usize) -> Self {
+        let (i, j, k) = match (angular, component) {
+            (0, _) => (0, 0, 0),
+            (1, 0) => (1, 0, 0),
+            (1, 1) => (0, 1, 0),
+            (1, 2) => (0, 0, 1),
+            (2, 0) => (2, 0, 0),
+            (2, 1) => (0, 2, 0),
+            (2, 2) => (0, 0, 2),
+            (2, 3) => (1, 1, 0),
+            (2, 4) => (1, 0, 1),
+            (2, 5) => (0, 1, 1),
+            _ => panic!("no Cartesian component {component} of angular momentum {angular}"),
+        };
+        Self {
+            centre,
+            alpha,
+            i,
+            j,
+            k,
+        }
+    }
+
     /// The total angular momentum `i + j + k`.
     pub fn angular(&self) -> u32 {
         self.i + self.j + self.k
@@ -155,6 +189,20 @@ impl Primitive {
     /// ```
     pub fn norm(&self) -> f64 {
         normalisation(self.i, self.j, self.k, self.alpha)
+    }
+}
+
+/// How many Cartesian functions an angular momentum spans: `1` for `s`, `3` for `p`, `6` for `d`.
+///
+/// `6`, not `5`: these are the Cartesian quadratics, and the honest name for the fifth-and-sixth is the
+/// *contamination* — the combination `xx + yy + zz` is angular momentum zero wearing a `d` label. A file that
+/// means the five pure `d` functions of a correlation-consistent set is a different object and is refused at the
+/// boundary rather than read as six.
+pub const fn components(angular: u8) -> usize {
+    match angular {
+        0 => 1,
+        1 => 3,
+        _ => 6,
     }
 }
 
