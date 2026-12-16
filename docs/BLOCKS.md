@@ -1149,6 +1149,15 @@ rate will pass through this, so the balancing is structural rather than a test t
 typed correctly. What it does not have is masses, so no `Q` — that is the AME table, which is a dataset with a
 licence and a revision, and therefore the next thing this block needs rather than the next thing it writes.
 
+**The network followed: `helicity-laws::nuclear`.** A mass is a value with its table attached; a Q-value
+computed across two tables is refused rather than averaged; and `Chain` is a one-zone network whose every link
+must be a `Reaction`, so a link that moves the nucleon or charge book cannot be constructed and the inventory
+cannot be created by a typo. The solve is backward Euler in flux form — one flow, subtracted and added — so the
+inventory is conserved to rounding (**4.7×10⁻¹⁴** measured after a thousand steps) and positivity is
+unconditional at any stiffness; the test asserts the **−999** an explicit step would have produced. It is first
+order, and the order is *measured* (1.99 on halving the step) rather than asserted, because an integrator whose
+accuracy is unknown is one whose results cannot be quoted.
+
 The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are classed in
 `src/classes.json` and were **read on 2026-12-16** (`DATA-LICENSING.md` §6.1). **ENDF/B-VIII.0 is OPEN** on a US
 government-work basis, so the s-process half of this block can be built on it now. The other three are GATED on the
