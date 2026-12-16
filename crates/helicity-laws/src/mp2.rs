@@ -59,6 +59,30 @@
 //! theory is allowed to err in but is not obliged to. That is the test that separates "small because the basis is
 //! small" from "wrong", and it is why the percentages above are reported with their basis attached.
 //!
+//! ## The same method at two centres, and the answer it is held to — B3.11d
+//!
+//! Everything above is one nucleus. [`gaussian_correlation`] is the same transform over the many-centre integrals,
+//! and the gate is the one the helium row uses: diagonalise the problem exactly and make second order stand above
+//! it. Two electrons in four functions across two centres is sixteen determinants `|p α, q β⟩` — small enough for
+//! the SCF's own Jacobi — and the diagonalisation is Slater–Condon's rules in three cases, with no exchange term
+//! between α and β and no two-electron term when a determinant shares a spin-orbital.
+//!
+//! | R (bohr) | `E_HF` | `E₂` | in-basis exact | share | MP2 above the exact answer by |
+//! |---|---|---|---|---|---|
+//! | 1.4 | −0.892 892 274 | −0.006 978 756 | −0.923 427 081 | 22.9 % | 2.36×10⁻² |
+//! | 4.0 | −0.805 541 609 | −0.026 478 220 | −0.899 815 185 | 28.1 % | 6.78×10⁻² |
+//!
+//! The share *rises* as the bond stretches while the answer gets further away, and that is the single-reference
+//! trouble stated as a number: at 4 bohr the exact answer within this basis has found the correlation a product of
+//! orbitals cannot express — two determinants, one per centre — and second order is integrating dynamical
+//! correlation beside it. What the gate forbids is the wrong direction becoming a wrong sign, and MP2 stays above
+//! the exact answer at both distances.
+//!
+//! One thing is checked first, because everything else would inherit its error: the closed-shell determinant's own
+//! expectation, `2h₀₀ + (00|00)`, must come back as the electronic energy the SCF returned — with `h` rebuilt from
+//! `ε` and the two-electron part rather than transformed from `gaussian_rhf`'s core Hamiltonian, so the check does
+//! not share code with the thing it checks.
+//!
 //! ## What is not done
 //!
 //! Third order and beyond are not here, and neither is coupled cluster: MP2 is the rung that names the residue,
