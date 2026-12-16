@@ -60,7 +60,7 @@ of their own.
 | **B1** ledger + gravity | **done** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G, GPB geodetic 6601.8 ± 18.3 mas/yr | **9 of 9**; GPB's frame-dragging sibling is a refusal, printed as one |
 | **B2** quantum substrate | **3 rungs landed** | Lyman-α 121.567 nm, Hα 656.28, 21 cm 1420.405 751 768 MHz, CMB 2.725 48 K, CHSH 2√2, two-slit 0.633 mm | **all but sodium's D doublet** (needs B3's multi-electron solve); named residuals: Lindblad decoherence, fine structure + Lamb |
 | **B3** the electronic ladder | **12 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
-| **B4** nuclear data | **partly landed** — ENDF ingestion, ⟨σv⟩ with the refinement error beside it, and a `RateTable` that carries its dataset and revision | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** of those three: each needs AME, NUBASE or REACLIB, which are GATED and arrive through the seam. What landed is gated by closed forms, not by a published rate |
+| **B4** nuclear data | **partly landed** — ENDF ingestion, ⟨σv⟩ with the refinement error beside it, a `RateTable` that carries its dataset and revision, and `λ = n·⟨σv⟩`: the rate constant a chain steps | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** of those three: each needs AME, NUBASE or REACLIB, which are GATED and arrive through the seam. What landed is gated by closed forms, not by a published rate |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
 | **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **zero** |
 | **B7** gravity + star | **spec only** | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **zero** |
@@ -161,7 +161,7 @@ gate — a correlation energy against a published value, per basis — rather th
 | 3 | ~~one `Summary` over every row~~ **landed** — 55 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | ~~B1's Gravity Probe B row~~ **landed** — geodetic precession at +1.0σ, with the frame-dragging half refused | — |
 | 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **next is B3.11d, MP2 on many centres, which is where water's correlation energy arrives** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
-| 6 | B4 nuclear ingestion — ~~ENDF~~ **landed**: the file, its sections, ⟨σv⟩ and the rate table that names them; **AME, NUBASE and REACLIB next, through the seam** | M1's prerequisite, and a data-pipeline workout for the class gate |
+| 6 | B4 nuclear ingestion — ~~ENDF~~ **landed**: the file, its sections, ⟨σv⟩, the rate table that names them, and the constant that fills a link; **AME, NUBASE and REACLIB next, through the seam** | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
 | 9 | M5: the room returns — as a reading | needs 7 (light) and B3 (materials) |

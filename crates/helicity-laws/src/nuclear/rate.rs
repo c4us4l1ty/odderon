@@ -31,6 +31,12 @@
 //! inside the panel, where it never converges. The refinement doubles the sampling, and the **measured**
 //! relative change between refinements is returned beside the value rather than left to a reader to hope for.
 //!
+//! **⟨σv⟩ is a volume rate, and a link is a per-second one.** A network link carries λ in s⁻¹, so the last
+//! multiplication this module owes is by the number density of the species the reaction runs against: the
+//! [`RateConstant`] below is `λ = n·⟨σv⟩`, and its documentation states the assumption that buys — the bath is a
+//! reservoir, not a species in the inventory, so the constant is exact only while the reaction does not deplete
+//! it.
+//!
 //! **Two closed forms anchor the arithmetic, and both are tests.** A constant cross-section must average to
 //! `σ·√(8kT/πμ)`, and a `1/v` cross-section must average to a **constant, independent of temperature** — the
 //! reason `(n,γ)` rates look flat over decades of kT. Neither needs a table from outside the repository, which is
@@ -39,10 +45,11 @@
 use core::f64::consts::PI;
 
 use helicity_dmath::{exp, fabs, is_finite, sqrt};
+use helicity_state::Reaction;
 use helicity_units::{ATOMIC_MASS_UNIT, ELEMENTARY_CHARGE};
 
 use super::endf::{EndfError, Interp, Point, Region, Table};
-use super::{Licenced, Provenance};
+use super::{Licenced, Link, Provenance};
 
 /// One barn in square metres.
 const BARN_M2: f64 = 1.0e-28;
@@ -87,6 +94,10 @@ pub enum RateError {
     BadTable(EndfError),
     /// A source that does not hold the section that was asked for.
     NoSuchSection,
+    /// A number density that is not positive and finite. Refused rather than carried as a zero rate, which is
+    /// the same refusal [`ChainError::BadRate`](super::ChainError::BadRate) makes one multiplication later —
+    /// here it can name the density, which is the input that was wrong.
+    BadDensity,
 }
 
 /// ⟨σv⟩ at one temperature, with the error it carries.
@@ -306,6 +317,93 @@ impl<'a> RateTable<'a> {
     pub fn nodes(&self) -> &'a [Point] {
         self.nodes
     }
+
+    /// `λ = n·⟨σv⟩` at `kt_ev`, in s⁻¹, carrying this table's provenance.
+    ///
+    /// The same multiplication [`rate_constant`] makes, with one difference that is the reason it exists
+    /// separately: an ⟨σv⟩ read *between* two nodes has no measured error, so `relative_error` is `None`. A
+    /// table that quoted its nodes' quadrature error here would be quoting an error for an interval it never
+    /// integrated.
+    ///
+    /// # Errors
+    ///
+    /// [`RateError::OutsideRange`] as [`RateTable::at`] — the table is asked first — and then
+    /// [`RateError::BadDensity`] from the division's other half.
+    pub fn rate_constant(&self, kt_ev: f64, density_m3: f64) -> Result<RateConstant, RateError> {
+        let sigma_v = self.at(kt_ev)?;
+        bathed(sigma_v, density_m3, self.provenance)
+    }
+}
+
+/// A rate constant in s⁻¹: `λ = n·⟨σv⟩`, which is what a [`Link`] carries and a `Chain` steps.
+///
+/// This is where B4's two halves meet. A decay already has a per-second constant — [`link_rate`](super::link_rate)
+/// divides a half-life — but a reaction on a bath does not, because ⟨σv⟩ is a **volume** rate in m³ s⁻¹ and a link
+/// is a per-second one. The conversion is one multiplication by the density of the species the reaction runs
+/// against, and this type is that multiplication with the table's name attached.
+///
+/// **The bath is not in the inventory.** For `n + ⁵⁶Fe → ⁵⁷Fe + γ` the neutron is a reservoir: its density is an
+/// input, so the constant is exact only while the reaction does not deplete it. That is a modelling assumption,
+/// and it is written here rather than buried in a factor that would have to change with time — a [`Link`] carries
+/// a constant, so anything that is not constant does not belong in one. A chain that consumes a real fraction of
+/// its bath wants a network with the bath in it, which is a different solve and a different block.
+///
+/// **The error is the average's, or absent.** A positive density scales a value and its relative error together,
+/// so the error passes through unchanged; it is `None` when the ⟨σv⟩ came from a [`RateTable`], where the
+/// interpolation's error has not been measured here. A rate constant that guessed one would be the first number
+/// in this module with nothing behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RateConstant {
+    /// The rate constant, per second.
+    pub per_second: f64,
+    /// The relative error of the ⟨σv⟩ behind it, when one was measured.
+    pub relative_error: Option<f64>,
+    /// The dataset and revision the ⟨σv⟩ came from.
+    pub provenance: Provenance,
+}
+
+impl<'a> RateConstant {
+    /// The link a network runs: this constant, between the two species its own reaction names.
+    ///
+    /// The reaction is an argument rather than a field because it borrows the caller's nuclides, and the indices
+    /// are the caller's too — [`Chain::new`](super::Chain) is what checks them against the inventory and against
+    /// the reaction, so the two ways a link can be wrong are refused by the code that can see both ends.
+    pub fn link(&self, reaction: Reaction<'a>, from: usize, to: usize) -> Link<'a> {
+        Link::new(reaction, from, to, self.per_second)
+    }
+}
+
+/// `λ = n·⟨σv⟩`: a rate constant in s⁻¹ from an average in m³ s⁻¹ and a density in m⁻³.
+///
+/// # Errors
+///
+/// [`RateError::BadDensity`] for a density that is not positive and finite. A zero would be a link that never
+/// runs — which [`Chain::new`](super::Chain) refuses anyway — and a negative or infinite one is not a reading at
+/// all; refusing here names the density, where the chain could only name the rate it produced.
+pub fn rate_constant(
+    average: Average,
+    density_m3: f64,
+    provenance: Provenance,
+) -> Result<RateConstant, RateError> {
+    let mut constant = bathed(average.sigma_v, density_m3, provenance)?;
+    constant.relative_error = Some(average.error);
+    Ok(constant)
+}
+
+/// The multiplication both constructors share, with no error claim — the caller adds one if it has one.
+fn bathed(
+    sigma_v: f64,
+    density_m3: f64,
+    provenance: Provenance,
+) -> Result<RateConstant, RateError> {
+    if !is_finite(density_m3) || density_m3 <= 0.0 {
+        return Err(RateError::BadDensity);
+    }
+    Ok(RateConstant {
+        per_second: sigma_v * density_m3,
+        relative_error: None,
+        provenance,
+    })
 }
 
 /// A cross-section source: the files a rate can come from, behind the same gate as a mass.
@@ -404,7 +502,8 @@ mod tests {
 
     use super::*;
     use crate::nuclear::endf::{cross_section, section};
-    use crate::nuclear::{admits, BuildProfile};
+    use crate::nuclear::{admits, BuildProfile, Chain};
+    use helicity_state::Nuclide;
 
     /// The mean speed, recomputed in the tests from the constants, so a prefactor with the wrong root in it
     /// cannot agree with itself.
@@ -786,5 +885,118 @@ mod tests {
         // A zero rate is a fact; only a logarithm of it is undefined, so a linear law keeps it.
         let linear = RateTable::new(&zero, Interp::LinLin, ENDF).expect("a linear law");
         assert_eq!(linear.at(1.0e4).expect("a node"), 0.0);
+    }
+
+    #[test]
+    fn a_bath_density_scales_the_rate_and_leaves_the_error_alone() {
+        let average = Average {
+            sigma_v: 3.733_044e-25,
+            error: 4.1e-13,
+        };
+        let one = rate_constant(average, 1.0e30, ENDF).expect("a density");
+        let two = rate_constant(average, 2.0e30, ENDF).expect("a density");
+        // Two is a power of two, so the doubled density is bit-exact rather than nearly so: the multiplication is
+        // the whole of the operation, and a scaling that only agreed to rounding would be a different one.
+        assert_eq!(two.per_second, 2.0 * one.per_second);
+        // A positive density scales the value and its relative error together, so the error is the average's,
+        // unchanged — stated as identity, because a copied error that drifted would be an invented one.
+        assert_eq!(one.relative_error, Some(4.1e-13));
+        assert_eq!(one.provenance, ENDF);
+        assert_eq!(two.relative_error, one.relative_error);
+    }
+
+    #[test]
+    fn the_rate_constant_a_table_gives_runs_a_chain() {
+        let (points, regions, count) = fe56();
+        let table = Table::new(&points[..count], &regions[..1]).expect("a valid table");
+        let mu = reduced_mass(1.0, 56.0).expect("mass numbers");
+        let temperatures = [1.0e4, 3.0e4, 1.0e5];
+        let mut nodes = [Point::new(0.0, 0.0); 3];
+        rate_nodes(&table, mu, &temperatures, &mut nodes).expect("three nodes");
+        let rates = RateTable::new(&nodes, Interp::LogLog, ENDF).expect("a valid table");
+
+        // A neutron bath, and the constant it makes of the node at 30 keV. The value is the node times the
+        // density; the error is `None`, because a table answers between its nodes and nobody measured that
+        // interval.
+        let neutron_density = 1.0e30;
+        let constant = rates
+            .rate_constant(3.0e4, neutron_density)
+            .expect("a node, and a density");
+        let sigma_v = rates.at(3.0e4).expect("a node");
+        assert_eq!(constant.per_second, sigma_v * neutron_density);
+        assert_eq!(constant.relative_error, None);
+        assert_eq!(constant.provenance, ENDF);
+
+        // ⁵⁶Fe(n,γ)⁵⁷Fe with the neutron a reservoir rather than a species: the link moves a mass fraction from
+        // the iron to its capture product, and the chain's books close because the flow that leaves is the flow
+        // that arrives. dt·λ is 0.37 here, so the implicit step is visibly not the explicit one.
+        let iron = Nuclide::new(56, 26);
+        let captured = Nuclide::new(57, 26);
+        let neutron = Nuclide::new(1, 0);
+        let reactants = [neutron, iron];
+        let products = [captured];
+        let reaction =
+            Reaction::new(&reactants, &products).expect("the nucleon and charge books close");
+        let dt = 1.0e-6;
+        assert!(
+            dt * constant.per_second > 0.3,
+            "{}",
+            dt * constant.per_second
+        );
+        let link = constant.link(reaction, 0, 1);
+        let mut chain =
+            Chain::new([iron, captured], [0.9, 0.1], [link], dt).expect("a valid chain");
+        chain.step();
+        // Backward Euler's closed form for one link: the source is divided by exactly 1 + dt·λ.
+        let want = 0.9 / (1.0 + dt * constant.per_second);
+        assert!(
+            fabs(chain.fractions()[0] / want - 1.0) < 1e-15,
+            "{} against {want}",
+            chain.fractions()[0]
+        );
+        assert!(fabs(chain.total() - 1.0) < 1e-15, "{}", chain.total());
+        // The explicit step the same link would have taken, for the record: it is not what the chain did.
+        let explicit = 0.9 * (1.0 - dt * constant.per_second);
+        assert!(
+            fabs(chain.fractions()[0] / explicit - 1.0) > 1e-2,
+            "the chain took the explicit step: {}",
+            chain.fractions()[0]
+        );
+    }
+
+    #[test]
+    fn a_density_that_is_not_a_density_is_refused() {
+        let average = Average {
+            sigma_v: 1.0e-25,
+            error: 1.0e-12,
+        };
+        for density in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert_eq!(
+                rate_constant(average, density, ENDF).err(),
+                Some(RateError::BadDensity),
+                "n {density}"
+            );
+        }
+        let nodes = [Point::new(1.0e4, 1.0e-25), Point::new(3.0e4, 2.0e-25)];
+        let rates = RateTable::new(&nodes, Interp::LogLog, ENDF).expect("a valid table");
+        assert_eq!(
+            rates.rate_constant(2.0e4, 0.0).err(),
+            Some(RateError::BadDensity)
+        );
+        // The table is asked first, so an uncovered temperature is refused as one rather than as a bad bath.
+        assert_eq!(
+            rates.rate_constant(5.0e4, 1.0e30).err(),
+            Some(RateError::OutsideRange)
+        );
+        // Between two nodes, and the constant is that interpolated ⟨σv⟩ times the density — whatever log-log
+        // says it is, which is the table's answer and not this test's.
+        let between = rates.at(2.0e4).expect("between the nodes");
+        assert_eq!(
+            rates
+                .rate_constant(2.0e4, 1.0e30)
+                .expect("a density")
+                .per_second,
+            between * 1.0e30
+        );
     }
 }
