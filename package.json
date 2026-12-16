@@ -17,7 +17,8 @@
     "check:workflows": "node tools/check-workflows.mjs",
     "capture:page": "node tools/capture-page.mjs",
     "start": "node tools/serve.mjs",
-    "check:classes": "node tools/check-classes.mjs && node tools/check-classes-selftest.mjs"
+    "check:classes": "node tools/check-classes.mjs && node tools/check-classes-selftest.mjs",
+    "check:rows": "node tools/check-row-count.mjs && node tools/check-row-count.mjs --selftest"
   },
   "devDependencies": {
     "@sparticuz/chromium": "131.0.0",

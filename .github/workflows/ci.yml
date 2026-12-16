@@ -272,6 +272,17 @@ jobs:
         # Proves the gate can fail. A checker that cannot fail prints `ok` too.
         if: always()
         run: node tools/check-classes-selftest.mjs
+      # The battery's row count is a fact five documents repeat, and it has been stale in every one of them
+      # at some point: 47 in ROADMAP against 53 in the tree, then 53 in six places while the tables grew.
+      # This reads the count out of the `ROWS` arrays and fails when a document disagrees. It is in this job
+      # rather than a new one because it is the same kind of gate as the class list: metadata that a human
+      # wrote down once, checked against what the code actually contains.
+      - name: row count
+        if: always()
+        run: node tools/check-row-count.mjs
+      - name: row count self-test
+        if: always()
+        run: node tools/check-row-count.mjs --selftest
 
   # -------------------------------------------------------------------------------------------
   # ADVISORY STYLE GATES. Armed after the first green bootstrap (docs/BUILD-PLAN.md §3), for the
