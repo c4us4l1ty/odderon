@@ -126,24 +126,38 @@ pub(crate) struct Reference {
     pub converged: bool,
 }
 
-#[allow(clippy::needless_range_loop)]
+/// An uncontracted basis's integrals, assembled and then solved.
 pub(crate) fn reference(
     basis: &[Primitive],
     nuclei: &[([f64; 3], f64)],
     electrons: usize,
     iterations: usize,
 ) -> Reference {
-    let n = basis.len();
-    assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
-    assert!(electrons % 2 == 0, "closed shells only, got {}", electrons);
-    let occupied = electrons / 2;
-    assert!(
-        (1..=n).contains(&occupied),
-        "occupation {} in a basis of {}",
-        electrons,
-        n
-    );
+    roothaan(&assemble(basis, nuclei), electrons, iterations)
+}
 
+/// Every integral the closed-shell loop needs, in whatever basis was asked for.
+///
+/// The loop below does not know what a primitive is: it is handed `S`, `T`, `V`, `H`, the ERI tensor and the
+/// nuclear repulsion, and it solves. That is what lets a contracted basis ([`crate::contraction`]) reuse it
+/// unchanged — the two basis kinds differ in how the integrals are assembled, not in what is done with them.
+pub(crate) struct Integrals {
+    pub s: Matrix,
+    pub t: Matrix,
+    pub v: Matrix,
+    pub h: Matrix,
+    pub eri: Eri,
+    pub nuclear: f64,
+    pub n: usize,
+}
+
+/// Assemble the integrals of an *uncontracted* basis: one primitive, one function.
+///
+/// A contracted basis assembles the same six quantities by summing over primitives inside each function; see
+/// [`crate::contraction::assemble`].
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integrals {
+    let n = basis.len();
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut v = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -192,12 +206,50 @@ pub(crate) fn reference(
         }
     }
 
-    let x = orthonormaliser(&s, n);
+    Integrals {
+        s,
+        t,
+        v,
+        h,
+        eri: tensor,
+        nuclear: nuclear_repulsion,
+        n,
+    }
+}
+
+/// The closed-shell Roothaan loop over already-assembled integrals.
+///
+/// # Panics
+///
+/// If `n` is zero or above [`MAX_FUNCTIONS`], or if `electrons` is odd or does not fit `n` closed shells.
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usize) -> Reference {
+    let n = integrals.n;
+    assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
+    assert!(electrons % 2 == 0, "closed shells only, got {}", electrons);
+    let occupied = electrons / 2;
+    assert!(
+        (1..=n).contains(&occupied),
+        "occupation {} in a basis of {}",
+        electrons,
+        n
+    );
+
+    // By reference: `Integrals` carries a 120×120 ERI tensor and copying it would move a hundred kilobytes
+    // per call.
+    let s = &integrals.s;
+    let t = &integrals.t;
+    let v = &integrals.v;
+    let h = &integrals.h;
+    let tensor = &integrals.eri;
+    let nuclear_repulsion = integrals.nuclear;
+
+    let x = orthonormaliser(s, n);
     let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut converged = false;
     let mut used = 0;
     for iteration in 0..iterations {
-        let current = fock(&tensor, &h, &density, n);
+        let current = fock(tensor, h, &density, n);
         let (_, c) = solve_generalised(&current, &x, n);
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
         for i in 0..n {
@@ -233,7 +285,7 @@ pub(crate) fn reference(
         }
     }
 
-    let final_fock = fock(&tensor, &h, &density, n);
+    let final_fock = fock(tensor, h, &density, n);
     let mut one = 0.0;
     let mut two = 0.0;
     let mut kin = 0.0;
@@ -246,7 +298,7 @@ pub(crate) fn reference(
             attr += density[i][j] * v[i][j];
         }
     }
-    let energy = total(&h, &final_fock, &density, n) + nuclear_repulsion;
+    let energy = total(h, &final_fock, &density, n) + nuclear_repulsion;
 
     let mut idempotency = 0.0;
     for i in 0..n {
@@ -269,7 +321,7 @@ pub(crate) fn reference(
         energy,
         iterations: used,
         idempotency,
-        stationarity: stationarity(&final_fock, &density, &s, n),
+        stationarity: stationarity(&final_fock, &density, s, n),
         kinetic: kin,
         attraction: attr,
         repulsion: 0.5 * (two - one),
@@ -280,7 +332,9 @@ pub(crate) fn reference(
     Reference {
         solution,
         coefficients,
-        eri: tensor,
+        // The one place the tensor is copied out: the caller (MP2) needs it after the loop, and there is nowhere
+        // else for it to live.
+        eri: *tensor,
         converged,
     }
 }
