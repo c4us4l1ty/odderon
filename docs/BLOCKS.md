@@ -1158,6 +1158,14 @@ unconditional at any stiffness; the test asserts the **−999** an explicit step
 order, and the order is *measured* (1.99 on halving the step) rather than asserted, because an integrator whose
 accuracy is unknown is one whose results cannot be quoted.
 
+**And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
+definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
+a rate is refused by name instead of returning zero — a zero rate would make a stable species merely slow, and a
+model that wanted a slow decay would never find out. `link_rate` splits the rate by branch ratio and **refuses
+ratios that do not sum to one** rather than normalising them, because normalising would silently rewrite somebody's
+evaluation: the bound is 1e−6, loose enough for published percentages and tight enough that a dropped mode is not
+a rounding. A caller's buffer too small for the branch list is refused, never truncated.
+
 **And the seam they arrive through.** `NuclideSource` is the trait a player's dataset implements — `dataset`,
 `revision`, `redistributable`, `mass_u` — with `admits(profile, source)` refusing a non-redistributable source
 in a `Release` build and `q_value_from` attaching the *source's* provenance, so a Q-value through the seam

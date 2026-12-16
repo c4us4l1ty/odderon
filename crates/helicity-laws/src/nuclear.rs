@@ -22,7 +22,7 @@
 //! measures that instead of hoping, because a scheme whose accuracy is unknown is a scheme whose results are
 //! unquotable.
 
-use helicity_dmath::is_finite;
+use helicity_dmath::{is_finite, LN_2};
 use helicity_state::{Nuclide, Reaction};
 use helicity_units::{ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE};
 
@@ -338,6 +338,15 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
     }
 }
 
+/// Something whose terms are a verdict the kernel can read.
+///
+/// The one question both seams need, kept separate so that [`admits`] is a single rule rather than a rule per
+/// data shape — and generic rather than `&dyn`, because trait upcasting is newer than this workspace's MSRV.
+pub trait Licenced {
+    /// Whether the dataset may be redistributed in a commercial build — the `OPEN` / `GATED` verdict, as data.
+    fn redistributable(&self) -> bool;
+}
+
 /// Where a mass comes from: the seam that lets a dataset be a backend rather than a table.
 ///
 /// This is `helicity-astro`'s `survey` module's argument applied to nuclear data, and it exists because
@@ -351,13 +360,11 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
 /// [`NuclideSource::revision`], so a source cannot mislabel its values — and, because
 /// [`Provenance`] comes from one source per call, a Q-value computed through this seam **cannot be a mixture**.
 /// That is the structural version of the refusal [`q_value`] makes by inspection.
-pub trait NuclideSource {
+pub trait NuclideSource: Licenced {
     /// The dataset's name, as the class gate names it (`src/classes.json`).
     fn dataset(&self) -> &'static str;
     /// The revision, as the distributor states it.
     fn revision(&self) -> &'static str;
-    /// Whether the dataset may be redistributed in a commercial build — the `OPEN` / `GATED` verdict, as data.
-    fn redistributable(&self) -> bool;
     /// The mass in atomic mass units, or `None` if this source does not carry it.
     fn mass_u(&self, nuclide: Nuclide) -> Option<f64>;
 }
@@ -377,7 +384,7 @@ pub enum BuildProfile {
 ///
 /// An argument rather than a `cfg!`, so both branches are exercised by one test suite instead of one branch
 /// being dead at build time — the reasoning `helicity-astro`'s `admits` writes down at length.
-pub fn admits(profile: BuildProfile, source: &dyn NuclideSource) -> bool {
+pub fn admits<T: Licenced + ?Sized>(profile: BuildProfile, source: &T) -> bool {
     match profile {
         BuildProfile::Development => true,
         BuildProfile::Release => source.redistributable(),
@@ -429,6 +436,140 @@ pub fn q_value_from(
         mev: sum * MEV_PER_U,
         prov: Provenance::new(source.dataset(), source.revision()),
     })
+}
+
+/// A half-life, as a state rather than a number.
+///
+/// `Stable` is not a missing value and not `Option::None` inside `Some`: a nuclide that does not decay has **no
+/// rate**, and a caller asking for one has asked a question with no answer. That is why [`decay_constant`] refuses it by
+/// name instead of returning zero — a zero rate would quietly turn a stable species into one that simply never
+/// moves, and a model that wanted a slow decay would never find out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HalfLife {
+    /// The nuclide does not decay.
+    Stable,
+    /// A half-life, in seconds.
+    Seconds(f64),
+}
+
+/// One decay mode: the daughter, and the fraction of decays that take it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Branch {
+    /// What the decay produces, as the network tracks it. Leptons are not branches; the reaction carries them.
+    pub daughter: Nuclide,
+    /// The branching ratio, as the evaluation states it (a fraction, not a percentage).
+    pub ratio: f64,
+}
+
+/// Why a decay rate was not computed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DecayError {
+    /// The source does not carry this nuclide.
+    Missing(Nuclide),
+    /// The nuclide is stable, so it has no decay constant.
+    Stable(Nuclide),
+    /// A half-life that is zero, negative or not finite: the first is an infinite rate and the others are not
+    /// rates at all.
+    BadHalfLife(Nuclide),
+    /// The source records no branches for a nuclide that has a half-life, which cannot be right: something takes
+    /// it somewhere.
+    NoBranches(Nuclide),
+    /// The caller's buffer holds fewer branches than the source has.
+    TooManyBranches(usize),
+    /// The ratios do not sum to one, so the source is missing a mode. Reported with the sum, because the sum is
+    /// what says which mode was dropped.
+    RatiosDoNotSum(f64),
+    /// The daughter asked about is not one of the source's branches.
+    NoSuchBranch {
+        /// The decaying nuclide.
+        parent: Nuclide,
+        /// The daughter that is not a branch.
+        daughter: Nuclide,
+    },
+}
+
+/// A source of half-lives and decay branches: the second seam, and the reason `NUBASE2020` is in
+/// `src/classes.json` as a `GATED` record rather than in a `const` array.
+///
+/// The buffer is the caller's, as in the star-catalogue seam: the kernel is `no_std` so it cannot return a list
+/// it built, and a fixed size inside the kernel would be a silent truncation of somebody's evaluation.
+pub trait DecaySource: Licenced {
+    /// The dataset's name, as the class gate names it.
+    fn dataset(&self) -> &'static str;
+    /// The revision, as the distributor states it.
+    fn revision(&self) -> &'static str;
+    /// The half-life, or `None` if this source does not carry the nuclide.
+    fn half_life(&self, nuclide: Nuclide) -> Option<HalfLife>;
+    /// Write the decay branches into `out` and return how many were written.
+    ///
+    /// # Errors
+    ///
+    /// [`DecayError::TooManyBranches`] if `out` is too small — truncating would silently drop a mode, which is
+    /// exactly the mistake [`RatiosDoNotSum`](DecayError::RatiosDoNotSum) exists to catch downstream.
+    fn branches(&self, nuclide: Nuclide, out: &mut [Branch]) -> Result<usize, DecayError>;
+}
+
+/// The total decay constant of a nuclide: `ln2 / t½`.
+///
+/// A definition, not a fit, and computed from `helicity-dmath`'s `LN_2` so the value does not depend on which
+/// `ln` a platform happens to provide.
+///
+/// # Errors
+///
+/// [`DecayError::Missing`] if the source does not carry the nuclide, [`DecayError::Stable`] if it does not decay,
+/// [`DecayError::BadHalfLife`] if the half-life is not a positive finite number.
+pub fn decay_constant(source: &dyn DecaySource, nuclide: Nuclide) -> Result<f64, DecayError> {
+    match source.half_life(nuclide) {
+        None => Err(DecayError::Missing(nuclide)),
+        Some(HalfLife::Stable) => Err(DecayError::Stable(nuclide)),
+        Some(HalfLife::Seconds(seconds)) => {
+            if !is_finite(seconds) || seconds <= 0.0 {
+                return Err(DecayError::BadHalfLife(nuclide));
+            }
+            Ok(LN_2 / seconds)
+        }
+    }
+}
+
+/// The rate at which `parent` decays **into `daughter`**: `λ · branch ratio`.
+///
+/// This is where the two halves of the block meet — a [`Link`]'s `lambda` comes from here, and the link's
+/// [`Reaction`] carries the leptons the branch table does not. The refusal that matters is the ratio sum: if a
+/// source's branches add to 0.85, a mode is missing, and **normalising to one would rewrite somebody's
+/// evaluation without saying so.** The bound is `1e-6`, loose enough for published percentages and tight enough
+/// that a dropped mode is not a rounding.
+///
+/// # Errors
+///
+/// As [`decay_constant`], plus [`DecayError::NoBranches`], [`DecayError::TooManyBranches`],
+/// [`DecayError::RatiosDoNotSum`] and [`DecayError::NoSuchBranch`].
+pub fn link_rate(
+    source: &dyn DecaySource,
+    parent: Nuclide,
+    daughter: Nuclide,
+    branches: &mut [Branch],
+) -> Result<f64, DecayError> {
+    let total = decay_constant(source, parent)?;
+    let count = source.branches(parent, branches)?;
+    if count == 0 {
+        return Err(DecayError::NoBranches(parent));
+    }
+    let mut sum = 0.0f64;
+    let mut found: Option<f64> = None;
+    for branch in branches.iter().take(count) {
+        sum += branch.ratio;
+        if branch.daughter == daughter {
+            found = Some(branch.ratio);
+        }
+    }
+    let miss = sum - 1.0;
+    if !is_finite(miss) || !(-1e-6..=1e-6).contains(&miss) {
+        return Err(DecayError::RatiosDoNotSum(sum));
+    }
+    match found {
+        Some(ratio) => Ok(total * ratio),
+        None => Err(DecayError::NoSuchBranch { parent, daughter }),
+    }
 }
 
 #[cfg(test)]
@@ -652,6 +793,12 @@ mod tests {
         masses: &'static [Mass],
     }
 
+    impl Licenced for Table {
+        fn redistributable(&self) -> bool {
+            self.redistributable
+        }
+    }
+
     impl NuclideSource for Table {
         fn dataset(&self) -> &'static str {
             self.dataset
@@ -659,10 +806,6 @@ mod tests {
 
         fn revision(&self) -> &'static str {
             self.revision
-        }
-
-        fn redistributable(&self) -> bool {
-            self.redistributable
         }
 
         fn mass_u(&self, nuclide: Nuclide) -> Option<f64> {
@@ -754,5 +897,174 @@ mod tests {
         assert_eq!(mass.u, 14.003);
         assert_eq!(mass.prov, Provenance::new("synthetic-ame", "test"));
         assert_eq!(mass_from(&source, N15), None);
+    }
+
+    const K40: Nuclide = Nuclide::new(40, 19);
+    const AR40: Nuclide = Nuclide::new(40, 18);
+    const CA40: Nuclide = Nuclide::new(40, 20);
+    /// A nuclide that stands for a half-life of zero, which is an infinite rate and is refused as a data error.
+    const ZERO_HALF: Nuclide = Nuclide::new(9, 4);
+
+    const C14_MODES: [Branch; 1] = [Branch {
+        daughter: N14,
+        ratio: 1.0,
+    }];
+
+    /// Two modes that **do not sum to one**: a mode has been dropped, and the seam must say so rather than
+    /// normalise what is left.
+    const K40_MODES: [Branch; 2] = [
+        Branch {
+            daughter: AR40,
+            ratio: 0.25,
+        },
+        Branch {
+            daughter: CA40,
+            ratio: 0.6,
+        },
+    ];
+
+    /// A tiny decay table with no dataset behind it: `14C` decays to `14N` (5700 Julian years), `40K` splits two
+    /// ways with one branch missing, `14N` is stable, and one nuclide has a half-life of zero to be refused.
+    struct Decays;
+
+    impl Licenced for Decays {
+        fn redistributable(&self) -> bool {
+            false
+        }
+    }
+
+    impl DecaySource for Decays {
+        fn dataset(&self) -> &'static str {
+            "synthetic-nubase"
+        }
+
+        fn revision(&self) -> &'static str {
+            "test"
+        }
+
+        fn half_life(&self, nuclide: Nuclide) -> Option<HalfLife> {
+            match nuclide {
+                C14 => Some(HalfLife::Seconds(5700.0 * JULIAN_YEAR_S)),
+                K40 => Some(HalfLife::Seconds(3.938e16)),
+                N14 => Some(HalfLife::Stable),
+                ZERO_HALF => Some(HalfLife::Seconds(0.0)),
+                _ => None,
+            }
+        }
+
+        fn branches(&self, nuclide: Nuclide, out: &mut [Branch]) -> Result<usize, DecayError> {
+            let modes: &[Branch] = match nuclide {
+                C14 => &C14_MODES,
+                K40 => &K40_MODES,
+                _ => &[],
+            };
+            if modes.len() > out.len() {
+                return Err(DecayError::TooManyBranches(modes.len()));
+            }
+            out[..modes.len()].copy_from_slice(modes);
+            Ok(modes.len())
+        }
+    }
+
+    /// The Julian year, by definition: 365.25 days of 86 400 s. A definition, not a measurement, which is why it
+    /// can appear in a constant here without a provenance.
+    const JULIAN_YEAR_S: f64 = 3.155_76e7;
+
+    #[test]
+    fn the_decay_constant_of_carbon14() {
+        let rate = decay_constant(&Decays, C14).expect("14C has a half-life");
+        // ln2 / (5700 * 3.15576e7 s), computed in session.
+        let want = 3.853_422_583_443_882e-12;
+        assert!(fabs(rate / want - 1.0) < 1e-12, "{}", rate);
+    }
+
+    #[test]
+    fn a_stable_nuclide_has_no_decay_constant() {
+        assert_eq!(decay_constant(&Decays, N14), Err(DecayError::Stable(N14)));
+    }
+
+    #[test]
+    fn a_half_life_that_is_not_a_rate_is_refused() {
+        let refused = decay_constant(&Decays, ZERO_HALF);
+        assert_eq!(refused, Err(DecayError::BadHalfLife(ZERO_HALF)));
+        assert_eq!(decay_constant(&Decays, N15), Err(DecayError::Missing(N15)));
+    }
+
+    #[test]
+    fn a_single_mode_carries_the_whole_rate() {
+        let mut buffer = [Branch {
+            daughter: N14,
+            ratio: 0.0,
+        }; 4];
+        let total = decay_constant(&Decays, C14).expect("14C has a half-life");
+        let to_n14 = link_rate(&Decays, C14, N14, &mut buffer).expect("one branch, ratio one");
+        // Ratio one means the branch rate *is* the total rate, to the bit -- not merely close to it.
+        assert_eq!(to_n14, total);
+    }
+
+    #[test]
+    fn ratios_that_do_not_sum_to_one_are_refused_rather_than_normalised() {
+        let mut buffer = [Branch {
+            daughter: AR40,
+            ratio: 0.0,
+        }; 4];
+        let refused = link_rate(&Decays, K40, AR40, &mut buffer);
+        assert_eq!(refused, Err(DecayError::RatiosDoNotSum(0.25 + 0.6)));
+    }
+
+    #[test]
+    fn a_buffer_too_small_is_refused_rather_than_truncated() {
+        let mut buffer = [Branch {
+            daughter: AR40,
+            ratio: 0.0,
+        }; 1];
+        assert_eq!(
+            link_rate(&Decays, K40, AR40, &mut buffer),
+            Err(DecayError::TooManyBranches(2))
+        );
+    }
+
+    #[test]
+    fn a_daughter_that_is_not_a_branch_is_refused() {
+        let mut buffer = [Branch {
+            daughter: N14,
+            ratio: 0.0,
+        }; 4];
+        assert_eq!(
+            link_rate(&Decays, C14, N15, &mut buffer),
+            Err(DecayError::NoSuchBranch {
+                parent: C14,
+                daughter: N15,
+            })
+        );
+    }
+
+    #[test]
+    fn the_chain_takes_its_rate_from_the_decay_source() {
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let beta = reaction(&reactants, &products);
+        let mut buffer = [Branch {
+            daughter: N14,
+            ratio: 0.0,
+        }; 4];
+        let rate = link_rate(&Decays, C14, N14, &mut buffer).expect("one branch, ratio one");
+
+        // A step of 1e12 s against a rate of 3.85e-12 s^-1: dt*lambda is about 3.9, so a thousand steps is
+        // geological and almost nothing should remain.
+        let links = [Link::new(beta, 0, 1, rate)];
+        let mut chain = Chain::new([C14, N14], [1.0, 0.0], links, 1e12).expect("well formed");
+        chain.advance(1000);
+        let fractions = chain.fractions();
+        assert!(fractions[1] > 0.999, "{}", fractions[1]);
+        assert!(fabs(chain.total() - 1.0) < 1e-12);
+    }
+
+    #[test]
+    fn one_licence_rule_covers_both_seams() {
+        // The decay source says it may not ship, and the same `admits` that reads a mass source says so.
+        let shipped = table(true);
+        assert!(admits(BuildProfile::Release, &shipped));
+        assert!(!admits(BuildProfile::Release, &Decays));
+        assert!(admits(BuildProfile::Development, &Decays));
     }
 }
