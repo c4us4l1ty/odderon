@@ -151,7 +151,7 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 6 GATED, 2 present over 202 kernel
+The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 7 GATED, 2 present over 202 kernel
 files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. That is the
 battery-row gate applied to the licence gate, and it exists because the first time those numbers were checked
 by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kernel files while the tree held
@@ -164,6 +164,7 @@ by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kern
 | `ame2020-masses` | GATED | absent | AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror (amdc.in2p3.fr was unreachable); corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
 | `atmosphere-1976` | OPEN | absent | US Government | yes |
 | `body-constants` | OPEN | present | IAU Working Group on Cartographic Coordinates; JPL/EGM | yes |
+| `bse-basis-sets` | GATED | absent | MolSSI / Basis Set Exchange (Pritchard, Altarawy, Didier, Gibson, Windus) / Basis Set Exchange JSON API (basissetexchange.org) | needs-authorisation |
 | `deep-space-ephemeris` | OPEN | absent | JPL / NAIF | yes-with-indemnity |
 | `endf-b-viii` | OPEN | absent | CSEWG (US Cross Section Evaluation Working Group) / NNDC, Brookhaven National Laboratory | yes |
 | `exoplanets` | OPEN | absent | NASA/IPAC / NASA Exoplanet Archive | needs-authorisation |
