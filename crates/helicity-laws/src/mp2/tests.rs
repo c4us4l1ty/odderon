@@ -552,3 +552,60 @@ fn many_centre_mp2_stays_above_the_in_basis_exact_answer() {
         "{near_gap} {far_gap}"
     );
 }
+
+/// An even-tempered `s` basis on one centre, the basis every gate in this section uses.
+fn even_tempered(count: usize, centre: [f64; 3], a: f64) -> [Primitive; 8] {
+    let mut basis = [Primitive::s(centre, a); 8];
+    for i in 0..count {
+        basis[i] = Primitive::s(centre, a * pow(2.3, i as f64));
+    }
+    basis
+}
+
+/// Size consistency, measured rather than assumed: two helium atoms taken apart must carry twice the correlation
+/// of one, and the distance at which that becomes true is the basis's answer rather than the method's.
+///
+/// | R (bohr) | `E₂` pair / `E₂` atom | `E_HF` pair / `E_HF` atom |
+/// |---|---|---|
+/// | 3 | 1.952 364 | 1.992 717 |
+/// | 5 | 1.998 587 | 2.000 029 |
+/// | 8 | 2.000 365 | 2.000 025 |
+/// | 12 | 2.000 001 | 2.000 000 |
+///
+/// At 12 bohr the method is size-consistent to 1.5×10⁻⁶ and the Hartree–Fock energy to 8×10⁻⁹, so neither
+/// number is a method error: what is left is the overlap of one atom's diffuse functions with the other's. The row
+/// that says something is 3 bohr, where the atoms genuinely interact — the pair's correlation is 4.8 % short of
+/// twice the atom's while its Hartree–Fock energy is 0.7 % short, and the two residues differ by a factor of six.
+/// Correlation is the more overlap-sensitive quantity, which is the reason a supermolecular binding energy needs a
+/// counterpoise correction and a Hartree–Fock one needs it far less.
+///
+/// Nothing here needs a published number or a basis set: the law is the test, and the basis only sets the
+/// distance at which it becomes visible.
+#[test]
+fn two_helium_atoms_are_twice_one_helium_atom_when_they_are_far_enough_apart() {
+    let atom = even_tempered(4, [0.0, 0.0, 0.0], 0.10);
+    let single = gaussian_correlation(&atom[..4], &[([0.0, 0.0, 0.0], 2.0)], 2, 500);
+
+    let mut worst = f64::INFINITY;
+    for r in [3.0, 5.0, 8.0, 12.0] {
+        let nuclei = [([0.0, 0.0, 0.0], 2.0), ([0.0, 0.0, r], 2.0)];
+        let mut pair = even_tempered(8, [0.0, 0.0, 0.0], 0.10);
+        for (k, centre) in [0.0, r].iter().enumerate() {
+            let shifted = even_tempered(4, [0.0, 0.0, *centre], 0.10);
+            for i in 0..4 {
+                pair[4 * k + i] = shifted[i];
+            }
+        }
+        let together = gaussian_correlation(&pair[..8], &nuclei, 4, 800);
+        let residue = fabs(together.e2 / single.e2 - 2.0);
+        let hartree = fabs(together.e_hf / single.e_hf - 2.0);
+
+        // The interaction dies with distance, so the residue has to fall with it — monotonically, in this basis,
+        // which is the honest form of the statement: it is a measurement, not a theorem.
+        assert!(residue < worst, "R = {r}: residue {residue} above {worst}");
+        worst = residue;
+        // And correlation is the more overlap-sensitive of the two numbers at every distance measured.
+        assert!(residue > hartree, "R = {r}: {residue} against {hartree}");
+    }
+    assert!(worst < 1e-5, "the pair never became two atoms: {worst}");
+}

@@ -83,6 +83,26 @@
 //! `ε` and the two-electron part rather than transformed from `gaussian_rhf`'s core Hamiltonian, so the check does
 //! not share code with the thing it checks.
 //!
+//! ## Two atoms far apart are twice one atom: size consistency, measured
+//!
+//! MP2 is size-consistent — correlation is a sum of independent contributions when the systems are independent —
+//! and a two-centre implementation is exactly where that would break silently. Two helium atoms in this crate's
+//! even-tempered basis, taken apart:
+//!
+//! | R (bohr) | `E₂` pair / `E₂` atom | `E_HF` pair / `E_HF` atom |
+//! |---|---|---|
+//! | 3 | 1.952 364 | 1.992 717 |
+//! | 5 | 1.998 587 | 2.000 029 |
+//! | 8 | 2.000 365 | 2.000 025 |
+//! | 12 | 2.000 001 | 2.000 000 |
+//!
+//! At 12 bohr the method is size-consistent to 1.5×10⁻⁶ and the Hartree–Fock energy to 8×10⁻⁹: what is left is
+//! the overlap of one atom's diffuse functions with the other's, not an error in the method. The row that carries
+//! information is 3 bohr, where the atoms interact — the pair's correlation is 4.8 % short of twice the atom's
+//! while its Hartree–Fock energy is 0.7 % short, a factor of six. Correlation is the more overlap-sensitive
+//! quantity, which is why a supermolecular binding energy needs counterpoise and a Hartree–Fock one needs it far
+//! less.
+//!
 //! ## What is not done
 //!
 //! Third order and beyond are not here, and neither is coupled cluster: MP2 is the rung that names the residue,
