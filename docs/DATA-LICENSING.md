@@ -239,3 +239,66 @@ firehose and never will be:
    ticket.
 5. **What is still unmeasured is named in the release note.** Every revision's wire footer lists what is
    *not* measured (`"Det Kappa: still unmeasured"`). A revision that claims completeness has failed review.
+
+---
+
+## 6. Nuclear data: four datasets, and none of them read yet
+
+`BLOCKS.md` B4 opens M1 with mass and rate ingestion, and until this section existed the entire nuclear-data
+plan in the repository was **one line of B4's summary**. That is precisely the state §2 calls *unverified*, so
+this is a list of readings owed, not a conclusion.
+
+| Dataset | Publisher | Distributor | Revision that matters | What B4 takes from it | Class today |
+| --- | --- | --- | --- | --- | --- |
+| **AME2020** atomic masses | AMDC (Wang, Huang, Kondev, Audi, Naimi; *Chin. Phys. C* 45, 2021) | AMDC / IAEA NDS | 2020, which replaced AME2016 | masses → Q-values, separation energies | **GATED — unread** |
+| **NUBASE2020** | AMDC (Kondev, Wang, Huang, Naimi, Audi; *Chin. Phys. C* 45, 2021) | AMDC / IAEA NDS | 2020, which replaced 2016 | half-lives, decay modes, branching | **GATED — unread** |
+| **ENDF/B-VIII.0** | CSEWG (US) | NNDC, Brookhaven | VIII.0 | neutron cross-sections, i.e. the capture rates an s-process actually runs on | **GATED — unread** |
+| **REACLIB** | JINA-CEE | JINA | the compilation's own version | reaction rates | **GATED — unread** |
+
+Six rules, and the first one is the whole gate.
+
+**1. Unread is GATED.** The class vocabulary has no "probably fine" (`CLASSES.md` §1), and `vizier-mirrors` is
+already the precedent: GATED, `UNVERIFIED-ASSUME-NC`, *"a record that cannot be classified does not ship."* Four
+records do the same thing for M1's data, all `absent` with `must_exist: false` — so the gate permits B4 to be
+unbuilt and forbids it to be built from bytes nobody has read.
+
+**2. Flipping a record is an act with a date and a name.** GATED → OPEN requires the terms page **quoted
+verbatim** into the record, the commercial answer recorded as `yes` / `no` / `needs-authorisation`, and the
+classifier named — R1 already refuses a classifier that is not a person. The date is the retrieval date, because
+terms change and a classification without one is a memory.
+
+**3. The question nuclear data asks is not the question a star catalogue asks.** For a catalogue, the licence
+governs *distributing a file*. AME's values are what we would bake into a `const`, and copyright does not
+subsist in a fact — but two things sit on top of that fact, and both are real: the **terms of use of the
+distributing site** (a contract, which can restrict use of numbers a copyright never could), and, in the EU, the
+**sui generis database right** in extracting a substantial part of a table (Directive 96/9/EC). So "a mass is
+just a number" is not an answer; it is the reason the recorder has to be a lawyer's sentence rather than ours.
+
+**4. Two artifacts, one provenance chain.** The table is theirs; a Q-value computed from it is **ours**, and it
+is `Derived` from a `Measured` table — never itself `Measured`. The closure battery already has the shape for
+this: `matter.rs` rows carry `dataset` and `revision` per row (`pyscf-water-5s3p-1s`, `2.15.1`) because a number
+means nothing without the table it came from. A nuclear row must carry AME's revision the same way, and a Q-value
+that moves between AME2016 and AME2020 must move **visibly** — a revision pack (§5), never a silent improvement.
+
+**5. The fallback, if the terms are unacceptable, is labelled as one.** A computed mass model (liquid drop plus
+shell corrections) can stand in for the table, at an error two to three orders of magnitude worse — hundreds of
+keV to MeV against AME's keV for well-measured nuclides. That is a legitimate fallback *because every field
+carries `Prov`*: swapping a measured table for a model degrades provenance in the game's own readout instead of
+quietly changing a number's meaning. What it cannot be is unlabelled.
+
+**6. Not the whole table.** The nuclide set the network touches is derived **from the network**, not chosen by
+convenience, and the manifest records the subset actually extracted. An ingestion that ships 3,000 rows to use
+300 is a licence question nobody needed to ask — and, per §3, the extraction is itself the point the database
+right attaches to.
+
+**Where to read, in this order** (AMDC first: masses gate everything downstream):
+
+1. AMDC mass evaluation and NUBASE, `https://amdc.in2p3.fr/` — with the IAEA Nuclear Data Services mirror at
+   `https://www-nds.iaea.org/` as the second door the bytes may come through. §1's lesson applies verbatim:
+   **licence follows the distributor, not the evaluator.**
+2. ENDF/B, `https://www.nndc.bnl.gov/endf/`.
+3. REACLIB, `https://reaclib.jinaweb.org/` — and note that it is a *compilation*: each rate carries its own
+   journal provenance, so the layered question is the compilation's terms on top of the individual papers'.
+
+None of these URLs is a verified statement of terms; they are where the reading happens. The records in
+`src/classes.json` are the debt, and `docs/CLASSES.md` prints them until it is paid.

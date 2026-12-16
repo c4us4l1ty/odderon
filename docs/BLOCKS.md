@@ -1148,6 +1148,11 @@ balances in nucleons and is one unit short in charge until the emitted electron 
 rate will pass through this, so the balancing is structural rather than a test that exists to prove a table was
 typed correctly. What it does not have is masses, so no `Q` — that is the AME table, which is a dataset with a
 licence and a revision, and therefore the next thing this block needs rather than the next thing it writes.
+
+The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are now classed in
+`src/classes.json`, every one of them **GATED because none has been read**, and `DATA-LICENSING.md` §6 is the
+list of readings owed. The gate therefore permits this block to be unbuilt and forbids it to be built from
+bytes nobody has read.
 Decides it on: ²³⁸U 4.468×10⁹ a; ²³²Th 1.405×10¹⁰ a; ⁴⁰K 1.248×10⁹ a; ¹⁴C 5700 a; ²²²Rn 3.823 d; D–T Q =
 17.59 MeV; ~200 MeV per ²³⁵U fission; the **neutron-lifetime tension** (bottle ≈ 878.4 s against beam ≈ 888 s)
 reproduced as two numbers that disagree for the documented reasons.
