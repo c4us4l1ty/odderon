@@ -90,9 +90,13 @@ jobs:
         #
         # Warnings are not denied here on purpose: this job's question is "is the physics right?", and
         # a warning must not mask that answer. The lint jobs enforce style.
+        #
+        # `--locked`, because the lock file described three of the seven crates for as long as nobody asked
+        # Cargo to prove otherwise (`cargo build --locked` refused the tree outright). A committed lock that
+        # is never checked is a file, not a fact.
         run: |
           set -o pipefail
-          cargo test ${{ matrix.packages }} --all-targets 2>&1 \
+          cargo test --locked ${{ matrix.packages }} --all-targets 2>&1 \
             | tee /tmp/test.log || true
           # Everything below must reach the *annotation*, not just the job log, because the job log
           # is not always readable. Two files, one purpose each: SUMMARY is printed for humans, and
@@ -216,7 +220,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: cargo build (release, wasm32)
-        run: bash ci/annotate.sh "cargo build wasm32" cargo build --release --target wasm32-unknown-unknown --workspace
+        run: bash ci/annotate.sh "cargo build wasm32" cargo build --locked --release --target wasm32-unknown-unknown --workspace
       # The artifact is the point: it comes back into the dev sandbox via `gh run download`, where
       # the cross-platform determinism check can be run against a *real* wasm binary. Building Rust
       # is what the sandbox cannot do; *running* wasm it can.

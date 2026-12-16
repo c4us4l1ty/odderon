@@ -7,6 +7,16 @@ name = "helicity-astro"
 version = "0.1.0"
 dependencies = [
  "helicity-dmath",
+ "helicity-state",
+]
+
+[[package]]
+name = "helicity-closure"
+version = "0.1.0"
+dependencies = [
+ "helicity-dmath",
+ "helicity-laws",
+ "helicity-units",
 ]
 
 [[package]]
@@ -20,3 +30,23 @@ dependencies = [
  "helicity-astro",
  "helicity-dmath",
 ]
+
+[[package]]
+name = "helicity-laws"
+version = "0.1.0"
+dependencies = [
+ "helicity-dmath",
+ "helicity-state",
+ "helicity-units",
+]
+
+[[package]]
+name = "helicity-state"
+version = "0.1.0"
+dependencies = [
+ "helicity-dmath",
+]
+
+[[package]]
+name = "helicity-units"
+version = "0.1.0"
