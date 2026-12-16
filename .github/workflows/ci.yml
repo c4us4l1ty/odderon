@@ -283,6 +283,16 @@ jobs:
       - name: row count self-test
         if: always()
         run: node tools/check-row-count.mjs --selftest
+      # A real evaluation compiled into a test is only evidence if the bytes are the ones the source file had.
+      # The fixture's sidecar records the SHA256 of the section *in the source file*, and this recomputes it,
+      # so docs/DATA-LICENSING.md §3.2's "verified against its source" is a gate rather than a sentence.
+      - name: fixture provenance
+        if: always()
+        run: node tools/check-fixtures.mjs
+      - name: fixture provenance self-test
+        # Proves the check can fail, on a directory built for it: a changed byte, a missing sidecar, a stale one.
+        if: always()
+        run: node tools/check-fixtures.mjs --selftest
 
   # -------------------------------------------------------------------------------------------
   # ADVISORY STYLE GATES. Armed after the first green bootstrap (docs/BUILD-PLAN.md §3), for the
