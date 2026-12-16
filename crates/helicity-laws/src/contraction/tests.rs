@@ -84,6 +84,27 @@ fn place(z: u8, out: &mut [Function]) -> usize {
     placement(O, &element(z), out).expect("the destination is big enough")
 }
 
+/// The same function, moved by `d`: every primitive's centre shifts, and the coefficients and the normalisation
+/// are untouched, because a Gaussian is translation invariant and its self-overlap is too.
+fn shift(function: &Function, d: [f64; 3]) -> Function {
+    let mut primitives = [Primitive::s(O, 1.0); MAX_CONTRACTED];
+    let mut coefficients = [0.0; MAX_CONTRACTED];
+    for k in 0..function.count() {
+        let p = function.primitive(k);
+        primitives[k] = Primitive {
+            centre: [p.centre[0] + d[0], p.centre[1] + d[1], p.centre[2] + d[2]],
+            ..*p
+        };
+        coefficients[k] = function.coefficient(k);
+    }
+    // Through the constructor, so the unit-self-overlap invariant survives the move: a Gaussian's self-overlap
+    // does not depend on where it sits, and the renormalisation is a division by 1 to within the last bit.
+    Function::new(
+        &primitives[..function.count()],
+        &coefficients[..function.count()],
+    )
+}
+
 /// A scratch destination, big enough for any case here.
 fn room() -> [Function; MAX_FUNCTIONS] {
     [Function::new(&[Primitive::s(O, 1.0)], &[1.0]); MAX_FUNCTIONS]
@@ -362,4 +383,126 @@ fn mp2_on_a_contracted_basis_is_mp2_on_the_uncontracted_one() {
         assert_eq!(contracted.e_hf.to_bits(), plain.e_hf.to_bits());
         assert_eq!(contracted.total().to_bits(), plain.total().to_bits());
     }
+}
+
+#[test]
+fn an_atom_has_no_dipole() {
+    // Parity again, in the observable rather than the energy: an atom's density is spherically symmetric, so every
+    // component of `⟨r⟩` is zero. With `s` functions only this is exact by symmetry of the integrals; with `p`
+    // functions in the basis it is a statement about the *occupied* orbitals, which is the part a sign error in the
+    // moment matrix would break.
+    for z in [1u8, 4] {
+        let mut functions = room();
+        let count = place(z, &mut functions);
+        let nuclei = [(O, z as f64 / 2.0)];
+        // One occupied orbital's worth of electrons, which is all a one-centre case can be asked for here: the
+        // claim is about symmetry, not about an atom's real occupation.
+        let d = super::dipole(&functions[..count], &nuclei, 2, 60);
+        assert_eq!(d.nuclear, [0.0; 3], "the nucleus is at the origin");
+        for axis in 0..3 {
+            assert!(
+                fabs(d.moment[axis]) < 1e-13,
+                "Z={z}: component {axis} = {}",
+                d.moment[axis]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_symmetric_molecule_has_no_dipole() {
+    // Two identical atoms, each with the same three-primitive `s` basis, at ±1.4 bohr on the x axis — the shape
+    // hydrogen has. The molecule's density is symmetric under x → −x, so the x moment is zero and so are the
+    // others. A contraction that mixed the two centres' coefficients, or a moment matrix that dropped a
+    // coefficient, shows up here as a moment of order the bond length rather than of order rounding.
+    let mut half = room();
+    let count = place(1, &mut half);
+    let mut functions = [Function::new(&[Primitive::s(O, 1.0)], &[1.0]); MAX_FUNCTIONS];
+    let mut total = 0;
+    for sign in [-1.0, 1.0] {
+        for function in &half[..count] {
+            functions[total] = shift(function, [sign * 1.4, 0.0, 0.0]);
+            total += 1;
+        }
+    }
+    let nuclei = [([-1.4, 0.0, 0.0], 1.0), ([1.4, 0.0, 0.0], 1.0)];
+    let d = super::dipole(&functions[..total], &nuclei, 2, 60);
+    for axis in 0..3 {
+        assert!(
+            fabs(d.moment[axis]) < 1e-12,
+            "component {axis} = {} (electronic {:?}, nuclear {:?})",
+            d.moment[axis],
+            d.electronic,
+            d.nuclear
+        );
+    }
+}
+
+#[test]
+fn the_dipole_of_a_neutral_molecule_does_not_depend_on_the_origin() {
+    // A half-ionised pair — charges 1.5 and 0.5, two electrons — is neutral and lopsided, so the moment is not
+    // zero and each half of it moves with the origin while only the sum may not. This is the gate that catches a
+    // term built from an absolute position where a difference was meant.
+    let separation = 1.7;
+    let nuclei = [([0.0, 0.0, 0.0], 1.5), ([separation, 0.0, 0.0], 0.5)];
+    let mut first = room();
+    let count = place(1, &mut first);
+    let mut functions = [Function::new(&[Primitive::s(O, 1.0)], &[1.0]); MAX_FUNCTIONS];
+    functions[..count].copy_from_slice(&first[..count]);
+    let mut at = count;
+    for function in &first[..count] {
+        functions[at] = shift(function, [separation, 0.0, 0.0]);
+        at += 1;
+    }
+    let here = super::dipole(&functions[..at], &nuclei, 2, 60);
+    assert!(
+        fabs(here.moment[0]) > 0.1,
+        "the test needs a moment it can see: {:?}",
+        here.moment
+    );
+
+    // The same molecule, moved by an arbitrary vector. The functions move with it, and so do the nuclei.
+    let offset = [1.3, -2.1, 0.4];
+    let mut moved = [Function::new(&[Primitive::s(O, 1.0)], &[1.0]); MAX_FUNCTIONS];
+    for k in 0..at {
+        moved[k] = shift(&functions[k], offset);
+    }
+    for k in 0..at {
+        moved[k] = shift(&functions[k], offset);
+    }
+    let mut moved_nuclei = [([0.0; 3], 0.0); 2];
+    for (index, (centre, charge)) in nuclei.iter().enumerate() {
+        moved_nuclei[index] = (
+            [
+                centre[0] + offset[0],
+                centre[1] + offset[1],
+                centre[2] + offset[2],
+            ],
+            *charge,
+        );
+    }
+    let there = super::dipole(&moved[..at], &moved_nuclei, 2, 60);
+
+    // Each half moved, so the halves are not the same numbers ...
+    assert!(
+        fabs(there.nuclear[0] - here.nuclear[0]) > 0.1,
+        "the nuclear half did not move: {:?} against {:?}",
+        there.nuclear,
+        here.nuclear
+    );
+    // ... and the molecule's moment did not.
+    for axis in 0..3 {
+        assert!(
+            fabs(there.moment[axis] - here.moment[axis]) < 1e-9,
+            "component {axis}: {} here, {} there",
+            here.moment[axis],
+            there.moment[axis]
+        );
+    }
+    assert!(
+        fabs(there.magnitude() - here.magnitude()) < 1e-9,
+        "magnitude {} against {}",
+        here.magnitude(),
+        there.magnitude()
+    );
 }

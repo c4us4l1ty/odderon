@@ -1,8 +1,9 @@
-//! Overlap and kinetic energy, general in `i j k` at any two centres.
+//! The one-electron integrals: overlap, kinetic energy and the dipole moment, general in `i j k` at any two
+//! centres.
 //!
-//! Neither needs a potential, which is why they were the first two integrals the basis could gate.
+//! None of them needs a potential, which is why they were the first integrals the basis could gate.
 
-use helicity_dmath::{pow, PI};
+use helicity_dmath::{pow, sqrt, PI};
 
 use super::product::{hermite, product};
 use super::{Primitive, MAX_T};
@@ -75,4 +76,44 @@ pub fn kinetic(a: &Primitive, b: &Primitive) -> f64 {
         total += 0.5 * term;
     }
     a.norm() * b.norm() * k * pow(PI / gamma, 1.5) * total
+}
+
+/// `⟨a|r|b⟩`, the dipole integral: the three components of the first moment of the `ab` density.
+///
+/// It needs no new machinery, because multiplying by a coordinate is a *shift* of one exponent:
+///
+/// ```text
+/// x (x − A_x)^i = (x − A_x)^{i+1} + A_x (x − A_x)^i,
+/// ```
+///
+/// so `⟨a|x|b⟩ = (N_a/N_{a⁺}) ⟨a⁺|b⟩ + A_x ⟨a|b⟩`, where `a⁺` is `a` with its `x` power raised by one and every
+/// other quantum number untouched. The normalisation ratio is a number rather than an integral,
+///
+/// ```text
+/// N_i / N_{i+1} = √(2i + 1) / (2√α),
+/// ```
+///
+/// which follows from the normalisation constant of a Cartesian Gaussian and nothing else. The overlap on the
+/// right is [`overlap`], so this integral inherits B3.11a's gates instead of asking for new ones — and
+/// `tests.rs` checks it against a Cartesian quadrature of `r g_a g_b` anyway, because an identity this cheap is
+/// exactly the kind that is wrong in the direction one did not think about.
+///
+/// The `A_x` term is why the integral is not translation invariant by itself: it is the moment about the *origin*,
+/// so moving the origin moves it. The dipole *moment of a neutral molecule* is invariant, and that is the gate
+/// [`crate::contraction`] carries.
+pub fn dipole(a: &Primitive, b: &Primitive) -> [f64; 3] {
+    let mut moment = [0.0; 3];
+    let s = overlap(a, b);
+    for (axis, component) in moment.iter_mut().enumerate() {
+        let mut raised = *a;
+        match axis {
+            0 => raised.i += 1,
+            1 => raised.j += 1,
+            _ => raised.k += 1,
+        }
+        let power = a.powers()[axis] as f64;
+        let ratio = sqrt(2.0 * power + 1.0) / (2.0 * sqrt(a.alpha));
+        *component = ratio * overlap(&raised, b) + a.centre[axis] * s;
+    }
+    moment
 }

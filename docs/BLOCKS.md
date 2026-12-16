@@ -1206,6 +1206,37 @@ is `gaussian_correlation` to the last bit, `E₂`, `E_HF` and the total. On wate
 and −76.112 770 723 Ha — and those are this tree's own output as well, **pinned by nothing**: the row that grades
 them is PySCF's, and it is the last thing B3.11e needs.
 
+**And the dipole — the first observable B3 asks for that is not an energy.** `gaussian::dipole` is the first
+moment, and it needs no new quadrature: multiplying by a coordinate is a *shift* of one power,
+`x(x−A_x)^i = (x−A_x)^{i+1} + A_x(x−A_x)^i`, so
+
+```text
+⟨a|x|b⟩ = [√(2i+1) / (2√α)] ⟨a⁺|b⟩ + A_x ⟨a|b⟩,
+```
+
+an overlap and two numbers. That cheapness is exactly why it gets its own gate rather than inheriting B3.11a's:
+`the_dipole_integral_agrees_with_a_cartesian_quadrature` integrates `r g_a g_b` on the same 64-per-axis grid as
+the other one-electron integrals, over five bra/ket pairs chosen to separate the identity's terms — `s·s` (only
+the `A_x` term), `s·p` and `p·s` off-centre with different exponents, `p·p` on different axes, and `p·p` on the
+same axis at two centres, where the normalisation ratio is neither 1 nor the same centre.
+
+`contraction::dipole` then sums it over the contractions and adds the nuclear half, and three gates do not need a
+published number:
+
+| gate | what it proves |
+|---|---|
+| an atom has no dipole | parity, in the observable rather than the energy: every component zero to 1e−13, with `p` functions in the basis |
+| a symmetric molecule has no dipole | two identical three-primitive atoms at ±1.4 bohr: every component zero to 1e−12 |
+| the origin does not matter | a neutral, lopsided pair — charges 1.5 and 0.5 — moved by (1.3, −2.1, 0.4): the nuclear half moves, the total does not, to 1e−9 |
+
+On water it prints **−0.679 e·a₀** (STO-3G, 1.726 D) and **−1.035 e·a₀** (6-31G, 2.631 D) along the C₂ axis, the
+perpendicular components zero to 1e−12 by the hydrogens' own symmetry and the sign pointing from the oxygen end
+to the hydrogen end, which is the convention the physics uses. B3's declared target is 1.8546 D, so STO-3G is 7 %
+low and 6-31G is 42 % high. Printed, not pinned — the row that grades them wants the same PySCF numbers the
+correlation row does, and until those arrive these are this tree's output and nothing more. The momentum is in
+`e·a₀` on purpose: a kernel with no units table has no business quoting a debye, so the conversion lives in the
+test that prints one, beside the constant that makes it.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

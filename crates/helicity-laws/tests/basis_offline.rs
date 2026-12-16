@@ -17,7 +17,7 @@
 
 use helicity_dmath::fabs;
 use helicity_laws::basis::{basis, Basis};
-use helicity_laws::contraction::{placement, solve, Function};
+use helicity_laws::contraction::{dipole, placement, solve, Function};
 use helicity_laws::gaussian::Primitive;
 
 /// An element's parse, reduced to the integers and two sums.
@@ -217,6 +217,37 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             "{name}"
         );
         assert_eq!(mp2.e_hf.to_bits(), solution.energy.to_bits(), "{name}");
+
+        // The dipole, and one thing about it that is checkable without any external number: the two hydrogens sit
+        // symmetrically about the `y` axis, so the `x` and `z` components are zero by symmetry of the density, and
+        // the moment lies along the C₂ axis. Magnitudes are printed, not pinned — the row that grades them needs
+        // the published number converted out of debye, and that conversion is not in this crate.
+        let dipole = dipole(&functions, &nuclei, 10, 200);
+        for axis in [0, 2] {
+            assert!(
+                fabs(dipole.moment[axis]) < 1e-12,
+                "{name}: the moment has a component on axis {axis}: {:?}",
+                dipole.moment
+            );
+        }
+        // 1 e·a₀ = 2.541 746 5 D: the debye is defined as 1e−18 statC·cm, and e·a₀/(1e−21 C·m) divides out to that
+        // ratio with CODATA 2018's e and a₀. The kernel has no units table and does not need one; a test that
+        // prints a debye may carry the constant beside the number.
+        const DEBYE_PER_AU: f64 = 2.541_746_5;
+        println!(
+            "        dipole: {:?} e·a0, magnitude {:.6} e·a0 = {:.4} D",
+            dipole.moment,
+            dipole.magnitude(),
+            dipole.magnitude() * DEBYE_PER_AU
+        );
+        // The moment points from the negative end to the positive one: oxygen is the negative end and sits at the
+        // origin with both hydrogens at negative `y`, so the `y` component is negative. A sign convention flipped
+        // anywhere in the chain inverts this.
+        assert!(
+            dipole.moment[1] < 0.0,
+            "{name}: the moment points the wrong way: {:?}",
+            dipole.moment
+        );
         println!(
             "{name}: {} functions, E(RHF) = {:.9} Ha in {} iterations, E₂ = {:.9} Ha, total {:.9} Ha, {} amplitudes",
             functions.len(),
