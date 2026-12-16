@@ -25,7 +25,7 @@ use core::fmt::Write as _;
 use helicity_dmath::{fabs, is_finite};
 
 use super::*;
-use crate::basis::{basis, Basis};
+use crate::basis::{basis_cartesian, Basis};
 use crate::gaussian::Primitive;
 use crate::gaussian_rhf;
 use crate::rhf::MAX_FUNCTIONS;
@@ -83,7 +83,10 @@ const OWN: &str = concat!(
 const O: [f64; 3] = [0.0, 0.0, 0.0];
 
 fn element(z: u8) -> Basis {
-    basis(OWN, z).expect("the test document parses")
+    // The Cartesian claim is made for every case here, including the `s`-and-`p` ones it says nothing about: a
+    // document with no `d` column reads identically through either entry point, and that identity is itself a gate
+    // in `basis/tests.rs`.
+    basis_cartesian(OWN, z).expect("the test document parses")
 }
 
 fn place(z: u8, out: &mut [Function]) -> usize {

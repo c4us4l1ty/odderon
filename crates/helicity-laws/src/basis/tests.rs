@@ -143,7 +143,7 @@ const WITH_D: &str = r#"{
 
 #[test]
 fn a_d_shell_spans_six_cartesian_functions_and_an_spd_shell_spans_ten() {
-    let oxygen = basis(WITH_D, 8).expect("oxygen is in the document");
+    let oxygen = basis_cartesian(WITH_D, 8).expect("oxygen is in the document");
     let d = &oxygen.shells()[0];
     assert_eq!(d.angular(0), 2);
     // Six, not five: the Cartesian quadratics, contamination included. See `gaussian::components`.
@@ -157,6 +157,55 @@ fn a_d_shell_spans_six_cartesian_functions_and_an_spd_shell_spans_ten() {
     assert_eq!(spd.cartesians(2), 6);
     // One column of six, then a column each of one, three and six: the count a basis *name* promises.
     assert_eq!(oxygen.functions(), 6 + 1 + 3 + 6);
+}
+
+#[test]
+fn a_d_column_is_refused_until_the_caller_says_which_d_it_is() {
+    // The one fact the format is silent about. Schema `0.1`'s `electron_shell` has five members and none of them
+    // distinguishes six Cartesian functions from five pure ones, so the same bytes are two different basis sets and
+    // both parse. `basis` therefore refuses the column rather than choosing, and `basis_cartesian` is the claim.
+    assert_eq!(basis(WITH_D, 8).err(), Some(BasisError::Harmonic(0)));
+    // The second shell is the `spd` one, whose `d` column is the third — the index the error carries is the column,
+    // not the shell, because that is the thing whose meaning is unstated.
+    let spd_only = WITH_D.replacen(
+        "\"angular_momentum\": [\n                        2\n                    ]",
+        "\"angular_momentum\": [\n                        0\n                    ]",
+        1,
+    );
+    assert_ne!(spd_only, WITH_D, "the case did not change the document");
+    assert_eq!(basis(&spd_only, 8).err(), Some(BasisError::Harmonic(2)));
+    // And the claim buys all sixteen functions, including the six the refused read would have produced.
+    let claimed = basis_cartesian(WITH_D, 8).expect("the convention is stated");
+    assert_eq!(claimed.functions(), 16);
+    assert_eq!(claimed.shells()[0].cartesians(0), 6);
+}
+
+#[test]
+fn an_s_and_p_document_is_read_by_either_reader_and_identically() {
+    // The refusal is *only* about `d`: a document with no `d` column must not care which reader it went through,
+    // or the fix for a silent substitution would have changed every basis that was never ambiguous.
+    for z in [1u8, 8] {
+        let plain = basis(OWN, z).expect("s and p only");
+        let claimed = basis_cartesian(OWN, z).expect("the same document, stated");
+        assert_eq!(plain, claimed, "Z={z}");
+        assert_eq!(plain.functions(), claimed.functions());
+    }
+}
+
+#[test]
+fn an_f_is_refused_by_both_readers() {
+    // Stating a `d` convention must not become a way to smuggle in an `f`: the two refusals are ordered, and the
+    // angular momentum is checked before the convention is consulted.
+    let with_f = WITH_D.replacen(
+        "\"angular_momentum\": [\n                        2\n                    ]",
+        "\"angular_momentum\": [\n                        3\n                    ]",
+        1,
+    );
+    assert_eq!(basis(&with_f, 8).err(), Some(BasisError::Angular(3)));
+    assert_eq!(
+        basis_cartesian(&with_f, 8).err(),
+        Some(BasisError::Angular(3))
+    );
 }
 
 #[test]
@@ -245,16 +294,19 @@ const SHORT_EXPONENTS: &str = concat!(
     "                    ]"
 );
 
-/// The `sp` shell's angular momentum with two more entries: four columns, one over [`MAX_COLUMNS`].
+/// Four columns where [`OWN`] has two: one more than [`MAX_COLUMNS`].
+///
+/// All four are `s`, so the refusal being gated is the width alone — a `d` here would race the convention check and
+/// the case would pass for the wrong reason.
 ///
 /// The leading quote is missing on purpose: the case table's `from` strings start at `angular_momentum` too, so the
 /// member's opening quote stays in the document where it belongs.
 const FOUR_COLUMNS_ANGULAR: &str = concat!(
     "angular_momentum\": [\n",
     "                        0,\n",
-    "                        1,\n",
-    "                        2,\n",
-    "                        2\n",
+    "                        0,\n",
+    "                        0,\n",
+    "                        0\n",
     "                    ]",
 );
 
