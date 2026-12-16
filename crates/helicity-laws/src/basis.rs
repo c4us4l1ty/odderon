@@ -37,11 +37,26 @@
 //!
 //! A parser can only be gated by a file, and the files may not travel, so the tests carry a small schema-`0.1`
 //! document written here — exponents invented for the purpose — and use it to check every refusal above. The real
-//! files are then read by an `#[ignore]`d test when somebody has them: [`offline_basis`] takes a directory from
+//! files are then read by an `#[ignore]`d test when somebody has them: it takes a directory from
 //! `HELICITY_BASIS_DIR` and checks the parse against a digest that *is* in this crate. Numbers, not tables: a
 //! fingerprint is a fact about the file, and publishing it redistributes nothing.
+//!
+//! ## The seam, and why the read takes a source rather than a string
+//!
+//! A reader that takes `&str` says nothing about where the text came from, so a bond length computed from it is a
+//! number with no table attached — and the class gate's whole argument is that a value and its table travel
+//! together or not at all. [`BasisSource`] is that seam: `dataset`, `revision` and the bytes, the same shape
+//! [`crate::nuclear::NuclideSource`] has for masses, and [`read`] attaches the source's provenance to the element
+//! it returns. Whether the source may be used is [`crate::nuclear::admits`]'s question, asked by the caller with a
+//! [`crate::nuclear::BuildProfile`], for the reason that function documents: an argument keeps both branches in
+//! one test suite instead of one branch dead at build time.
+//!
+//! There is no install function and no registry, and this crate is `no_std`: a backend has nowhere to live
+//! except the caller's hands, which is the only shape that keeps `redistributable: false` true.
 
 use core::fmt;
+
+use crate::nuclear::{Licenced, Provenance};
 
 use helicity_dmath::is_finite;
 
@@ -104,6 +119,46 @@ impl Shell {
     pub fn is_uncontracted(&self, column: usize) -> bool {
         self.primitives == 1 && self.coefficients[column][0] == 1.0
     }
+}
+
+/// Where a basis set comes from: the seam that keeps the exchange's tables out of the binary.
+///
+/// `dataset` must be the name `src/classes.json` gives the record and `revision` what the distributor states —
+/// neither can be checked against the JSON at run time, because the kernel has no file system. The class gate
+/// keeps the record honest; this trait carries it.
+pub trait BasisSource: Licenced {
+    /// The dataset's name, as the class gate names it.
+    fn dataset(&self) -> &'static str;
+    /// The revision, as the distributor states it.
+    fn revision(&self) -> &'static str;
+    /// The file's text, exactly as the caller obtained it.
+    fn text(&self) -> &str;
+}
+
+/// One element's basis functions, and the table they came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Element {
+    /// The shells, as [`basis`] returns them.
+    pub basis: Basis,
+    /// The dataset and revision, so a geometry computed from this element inherits the table rather than the
+    /// number alone.
+    pub prov: Provenance,
+}
+
+/// Read `z` from `source`, with the source's own provenance attached.
+///
+/// The caller cannot pass a provenance in, which is the point: a basis and its table arrive together or not at
+/// all. Whether the source may be used at all is a separate question, asked with [`crate::nuclear::admits`].
+///
+/// # Errors
+///
+/// Whatever [`basis`] refuses, unchanged — a source that does not parse is not made to look like one that does.
+pub fn read(source: &dyn BasisSource, z: u8) -> Result<Element, BasisError> {
+    let basis = basis(source.text(), z)?;
+    Ok(Element {
+        basis,
+        prov: Provenance::new(source.dataset(), source.revision()),
+    })
 }
 
 /// One element's shells, in file order.

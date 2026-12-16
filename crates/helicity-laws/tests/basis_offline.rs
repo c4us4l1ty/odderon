@@ -16,9 +16,10 @@
 //! and two sums a reader that misplaced a decimal point cannot reproduce.
 
 use helicity_dmath::fabs;
-use helicity_laws::basis::{basis, Basis};
+use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{dipole, minimise, placement, solve, Function};
 use helicity_laws::gaussian::Primitive;
+use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -55,12 +56,12 @@ fn digest(element: &Basis) -> Digest {
 #[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
 fn the_exchange_files_parse_when_somebody_has_them() {
     let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
-    let read = |name: &str| {
+    let load = |name: &str| {
         let path = format!("{dir}/{name}");
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
     };
-    let sto = read("sto-3g.json");
-    let split = read("6-31g.json");
+    let sto = load("sto-3g.json");
+    let split = load("6-31g.json");
 
     let cases: [(&str, &str, u8, Digest); 4] = [
         (
@@ -116,6 +117,39 @@ fn the_exchange_files_parse_when_somebody_has_them() {
     }
 }
 
+/// The exchange's tables through the seam: a source is the caller's own file, and its `dataset` and `revision`
+/// travel with the element.
+///
+/// The name here is a placeholder rather than coyness: `tools/check-classes.mjs` R2 greps the kernel for a GATED
+/// record's id and fails the build if it appears in code, because the rule it enforces is that gated data does not
+/// compile in. A real backend passes the class gate's own id as a `&'static str` it defines itself; a file in this
+/// repository may say the id in a comment and nowhere else.
+struct Files<'a> {
+    dataset: &'static str,
+    revision: &'static str,
+    text: &'a str,
+}
+
+impl Licenced for Files<'_> {
+    fn redistributable(&self) -> bool {
+        // No. The reading of 2026-12-16 is `redistributable: false`, so a `Release` build refuses these bytes —
+        // which is why the test that uses them is `#[ignore]`d and the files are not in the tree.
+        false
+    }
+}
+
+impl BasisSource for Files<'_> {
+    fn dataset(&self) -> &'static str {
+        self.dataset
+    }
+    fn revision(&self) -> &'static str {
+        self.revision
+    }
+    fn text(&self) -> &str {
+        self.text
+    }
+}
+
 /// Water's geometry as B3.11d pinned it: O–H 95.72 pm, H–O–H 104.45°.
 ///
 /// O at the origin, both hydrogens in the `xy` plane. The orientation is this file's business: the solve is
@@ -160,12 +194,12 @@ fn append(out: &mut Vec<Function>, centre: [f64; 3], element: &Basis) {
 #[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
 fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
     let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
-    let read = |name: &str| {
+    let load = |name: &str| {
         let path = format!("{dir}/{name}");
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
     };
-    let sto = read("sto-3g.json");
-    let split = read("6-31g.json");
+    let sto = load("sto-3g.json");
+    let split = load("6-31g.json");
     let nuclei = water();
 
     // The function counts are what the basis *names* mean: STO-3G's oxygen is `1s 2s 2pₓ 2p_y 2p_z` — five — and
@@ -177,8 +211,19 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         ("sto-3g", &sto, (5usize, 1usize)),
         ("6-31g", &split, (9, 2)),
     ] {
-        let oxygen = basis(text, 8).expect("oxygen");
-        let hydrogen = basis(text, 1).expect("hydrogen");
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        // A `Release` build may not use these bytes; the test says so before it uses them anyway, which is the
+        // difference between a gate and a comment.
+        assert!(!admits(BuildProfile::Release, &source), "{name}");
+        assert!(admits(BuildProfile::Development, &source), "{name}");
+        let oxygen = read(&source, 8).expect("oxygen");
+        let hydrogen = read(&source, 1).expect("hydrogen");
+        assert_eq!(oxygen.prov.revision, "2018-06-19", "{name}");
+        let (oxygen, hydrogen) = (oxygen.basis, hydrogen.basis);
         assert_eq!((oxygen.functions(), hydrogen.functions()), want, "{name}");
 
         let mut functions = Vec::new();

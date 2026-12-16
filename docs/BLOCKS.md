@@ -1161,8 +1161,19 @@ and the class record now says so. **`bse-basis-sets` in `src/classes.json`** is 
 SHA-256 in its notes, the five 404s named, and the one sentence found — re3data's "may be freely distributed and
 used for non-commercial, scientific and educational purposes" — quoted in place of a terms page that does not
 exist. Its routes are §6.2's: player-supplied files behind the seam, with the hand-built even-tempered bases as
-the shipped default. **Still to come:** MP2 in a real basis, which is where water's published correlation energy
-arrives.
+the shipped default.
+
+**And the seam is a type, not a sentence.** `basis::BasisSource` is the trait a backend implements — `dataset`,
+`revision` and the bytes — which is `nuclear::NuclideSource`'s shape, and for its reason: a reader that took a bare
+`&str` said nothing about where the text came from, so a bond length computed from it was a number with no table
+attached. `basis::read` returns an `Element` — the shells *and* the `Provenance` — and the caller cannot pass a
+provenance in, so a basis and its table arrive together or not at all. Whether a source may be used is
+`nuclear::admits`'s question, asked with a `BuildProfile` and answered by an argument rather than a `cfg!`, which
+keeps `Release` and `Development` on the same test path. There is no install function and no registry, and the
+crate is `no_std`: a backend has nowhere to live but the caller's hands — and the offline test now runs the real
+files through exactly that seam, asserting that a `Release` build refuses them before using them anyway.
+`tools/check-classes.mjs` R2 has a consequence worth naming: the record's id may not appear in kernel *code*, so
+the test names a placeholder dataset and says the id in a comment, which the checker strips.
 
 **B3.11e, second half begun: a contracted basis is a basis.** `helicity_laws::contraction` turns an element from
 [`basis`] into the functions a solve takes — `φ_p = Σ_a c_{pa} N_a g_a`, one centre, one angular momentum — and

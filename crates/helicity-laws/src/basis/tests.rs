@@ -275,3 +275,95 @@ fn every_refusal_names_what_it_refused() {
         Some(BasisError::Syntax(_))
     ));
 }
+
+/// A source built for the test. The name and revision are this file's invention, and the bytes are the document
+/// above: a test may not write a GATED record's id into a string literal, because `tools/check-classes.mjs` R2
+/// greps the kernel for it and is right to — the rule is that gated *data* does not compile in, and the cheapest
+/// way to keep that rule checkable is to keep the name out too.
+struct Stand {
+    redistributable: bool,
+}
+
+impl crate::nuclear::Licenced for Stand {
+    fn redistributable(&self) -> bool {
+        self.redistributable
+    }
+}
+
+impl BasisSource for Stand {
+    fn dataset(&self) -> &'static str {
+        "invented-for-the-test"
+    }
+    fn revision(&self) -> &'static str {
+        "revision-zero"
+    }
+    fn text(&self) -> &str {
+        OWN
+    }
+}
+
+#[test]
+fn a_source_carries_its_table_into_the_functions() {
+    // The seam's whole job: the element and the table arrive together, so a geometry computed from this basis
+    // carries the dataset that produced it instead of a bare number.
+    let honest = Stand {
+        redistributable: true,
+    };
+    let element = read(&honest, 8).expect("the test document parses");
+    assert_eq!(element.basis, basis(OWN, 8).expect("the same read"));
+    assert_eq!(element.prov.dataset, "invented-for-the-test");
+    assert_eq!(element.prov.revision, "revision-zero");
+    // The element it carries is the one the contraction layer takes.
+    let mut room = [crate::contraction::Function::new(
+        &[crate::gaussian::Primitive::s([0.0; 3], 1.0)],
+        &[1.0],
+    ); 16];
+    let count = crate::contraction::placement([0.0; 3], &element.basis, &mut room)
+        .expect("sixteen functions is room for an element");
+    assert_eq!(count, element.basis.functions());
+}
+
+#[test]
+fn a_release_build_refuses_a_table_that_may_not_be_redistributed() {
+    // The seam decides *whether* a source may be used, never *what* it says: the read is identical, which is why
+    // the two are separate and why both branches of `admits` are exercised here rather than compiled away.
+    let gated = Stand {
+        redistributable: false,
+    };
+    assert_eq!(
+        read(&gated, 8).expect("still parses").basis,
+        basis(OWN, 8).expect("the same read")
+    );
+    assert!(!crate::nuclear::admits(
+        crate::nuclear::BuildProfile::Release,
+        &gated
+    ));
+    assert!(crate::nuclear::admits(
+        crate::nuclear::BuildProfile::Development,
+        &gated
+    ));
+}
+
+#[test]
+fn a_source_that_does_not_parse_is_refused_by_the_reader() {
+    // A source is not a promise that the bytes are good. The reader's own refusal comes through unchanged,
+    // because a seam that turned a broken file into an empty basis would be worse than no seam.
+    struct Broken;
+    impl crate::nuclear::Licenced for Broken {
+        fn redistributable(&self) -> bool {
+            true
+        }
+    }
+    impl BasisSource for Broken {
+        fn dataset(&self) -> &'static str {
+            "invented-for-the-test"
+        }
+        fn revision(&self) -> &'static str {
+            "revision-zero"
+        }
+        fn text(&self) -> &str {
+            "{\"elements\": {}}"
+        }
+    }
+    assert_eq!(read(&Broken, 8).err(), Some(BasisError::NoElement(8)));
+}
