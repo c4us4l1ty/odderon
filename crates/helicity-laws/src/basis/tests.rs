@@ -1,0 +1,277 @@
+//! The gates the BSE reader is held to: a document of this crate's own, for the format.
+//!
+//! Nothing here carries a basis set. The document below is schema `0.1` in shape and this file's invention in
+//! every number, because the format is what is being gated; the tables belong to MolSSI's distributor and stay
+//! behind the seam, on a reading of `redistributable: false` taken on 2026-12-16.
+//!
+//! The same reader against the real bytes is `tests/basis_offline.rs`, which reads a directory and so lives where
+//! the file system and `std` do — `ci/kernel-policy.sh` R6 keeps this file free of both.
+
+use super::*;
+
+/// A schema-`0.1` document in the exchange's shape, with numbers written for this test.
+///
+/// It carries the three cases the real files carry and a parser can get wrong: a plain contracted `s` shell, an
+/// `sp` shell whose two columns share one exponent set, and a single-primitive column with a unit coefficient —
+/// the no-op contraction 6-31G's hydrogen valence function really is.
+const OWN: &str = r#"{
+    "molssi_bse_schema": {
+        "schema_type": "complete",
+        "schema_version": "0.1"
+    },
+    "revision_description": "written for this test",
+    "revision_date": "2026-12-16",
+    "elements": {
+        "1": {
+            "electron_shells": [
+                {
+                    "function_type": "gto",
+                    "region": "valence",
+                    "angular_momentum": [
+                        0
+                    ],
+                    "exponents": [
+                        "0.2500000E+01",
+                        "0.5000000E+00"
+                    ],
+                    "coefficients": [
+                        [
+                            "0.1543290E+00",
+                            "0.5353281E+00"
+                        ]
+                    ]
+                }
+            ],
+            "references": []
+        },
+        "8": {
+            "electron_shells": [
+                {
+                    "function_type": "gto",
+                    "angular_momentum": [
+                        0
+                    ],
+                    "exponents": [
+                        "0.3000000E+01"
+                    ],
+                    "coefficients": [
+                        [
+                            "0.1000000E+01"
+                        ]
+                    ]
+                },
+                {
+                    "function_type": "gto",
+                    "angular_momentum": [
+                        0,
+                        1
+                    ],
+                    "exponents": [
+                        "0.2000000E+01",
+                        "0.4000000E+00"
+                    ],
+                    "coefficients": [
+                        [
+                            "-0.1000000E+00",
+                            "0.7000000E+00"
+                        ],
+                        [
+                            "0.1559163E+00",
+                            "0.6076837E+00"
+                        ]
+                    ]
+                }
+            ],
+            "references": []
+        }
+    },
+    "name": "OWN"
+}"#;
+
+#[test]
+fn a_shell_arrives_with_its_exponents_and_one_column_per_angular_momentum() {
+    let hydrogen = basis(OWN, 1).expect("hydrogen is in the document");
+    assert_eq!(hydrogen.shells().len(), 1);
+    let shell = &hydrogen.shells()[0];
+    assert_eq!(shell.primitives(), 2);
+    assert_eq!(shell.columns(), 1);
+    assert_eq!(shell.angular(0), 0);
+    assert_eq!(shell.exponent(0), 2.5);
+    assert_eq!(shell.exponent(1), 0.5);
+    assert_eq!(shell.coefficient(0, 0), 0.1543290);
+    // One s function, and it is a contraction rather than a primitive.
+    assert_eq!(hydrogen.functions(), 1);
+    assert!(!shell.is_uncontracted(0));
+
+    // Oxygen: a single-primitive `s` shell and an `sp` shell that shares one exponent set between two columns.
+    let oxygen = basis(OWN, 8).expect("oxygen is in the document");
+    assert_eq!(oxygen.shells().len(), 2);
+    let first = &oxygen.shells()[0];
+    assert_eq!(first.primitives(), 1);
+    assert!(
+        first.is_uncontracted(0),
+        "a single primitive with a unit coefficient"
+    );
+    let sp = &oxygen.shells()[1];
+    assert_eq!(sp.columns(), 2);
+    assert_eq!(sp.angular(0), 0);
+    assert_eq!(sp.angular(1), 1);
+    assert_eq!(sp.cartesians(0), 1);
+    assert_eq!(sp.cartesians(1), 3);
+    // One s, one s and three p: five functions, which is what the *name* of a minimal basis promises and what no
+    // table of exponents can be checked against on its own.
+    assert_eq!(oxygen.functions(), 5);
+    assert_eq!(oxygen.widest(), 2);
+}
+
+#[test]
+fn the_three_number_shapes_the_exchange_writes_are_all_numbers() {
+    // An exponent with a sign and a power of ten, the way every exponent is written.
+    assert_eq!(parse_number("0.2500000E+01"), Some(2.5));
+    assert_eq!(parse_number("-0.9996723E-01"), Some(-0.09996723));
+    // A coefficient with no exponent at all — 6-31G's hydrogen valence function is written this way.
+    assert_eq!(parse_number("1.0000000"), Some(1.0));
+    assert_eq!(parse_number("0"), Some(0.0));
+    assert_eq!(parse_number("+3"), Some(3.0));
+    assert_eq!(parse_number("12"), Some(12.0));
+    // And everything else is not a number, rather than a number read as far as it goes.
+    for text in [
+        "", "-", ".", "1.0.0", "0x10", "1e", "1e+", "1 ", " 1", "one", "1,0", "1E",
+    ] {
+        assert_eq!(parse_number(text), None, "{text:?} was read as a number");
+    }
+}
+
+#[test]
+fn an_unknown_member_does_not_stop_the_reader() {
+    // A schema revision that adds a field must not be a parse error, or every dataset ages into a refusal. The
+    // member is stepped over structurally rather than skipped by a search for the next brace.
+    let extended = OWN
+        .replace(
+            "\"name\": \"OWN\"",
+            "\"name\": \"OWN\", \"tags\": [\"test\"], \"auxiliaries\": {\"jkfit\": {\"nested\": [1, 2, {}]}}",
+        )
+        .replace(
+            "\"function_type\": \"gto\",",
+            "\"function_type\": \"gto\", \"extra\": [true, false, null],",
+        );
+    let oxygen = basis(&extended, 8).expect("the added members are not this reader's business");
+    assert_eq!(oxygen.functions(), 5);
+}
+
+/// The two-exponent `sp` shell of [`OWN`], indented as the document writes it.
+const SP_EXPONENTS: &str = concat!(
+    "\"exponents\": [\n",
+    "                        \"0.2000000E+01\",\n",
+    "                        \"0.4000000E+00\"\n",
+    "                    ]"
+);
+
+/// The same shell with one exponent, so the columns no longer have a length to match.
+const SHORT_EXPONENTS: &str = concat!(
+    "\"exponents\": [\n",
+    "                        \"0.2000000E+01\"\n",
+    "                    ]"
+);
+
+/// Nine exponents where [`OWN`] has one, which is one more than [`MAX_PRIMITIVES`].
+const NINE_EXPONENTS: &str = concat!(
+    "\"0.2500000E+01\",\"0.2500000E+01\",\"0.2500000E+01\",",
+    "\"0.2500000E+01\",\"0.2500000E+01\",\"0.2500000E+01\",",
+    "\"0.2500000E+01\",\"0.2500000E+01\",\"0.2500000E+01\",",
+);
+
+#[test]
+fn every_refusal_names_what_it_refused() {
+    // (from, to, which element the broken shell is in, what is refused). The element matters: a document with a
+    // broken hydrogen and a sound oxygen still has a sound oxygen, and a test that parsed the wrong one would call
+    // the reader correct for reading the half it left alone.
+    let cases: [(&str, &str, u8, BasisError); 8] = [
+        (
+            "\"function_type\": \"gto\"",
+            "\"function_type\": \"ecp\"",
+            1,
+            BasisError::NotGto,
+        ),
+        (
+            "angular_momentum\": [\n                        0,\n                        1\n                    ]",
+            "angular_momentum\": [\n                        0,\n                        2\n                    ]",
+            8,
+            BasisError::Angular(2),
+        ),
+        (
+            SP_EXPONENTS,
+            SHORT_EXPONENTS,
+            8,
+            BasisError::RaggedColumn {
+                exponents: 1,
+                coefficients: 2,
+            },
+        ),
+        (
+            "\"0.1559163E+00\",\n                            \"0.6076837E+00\"",
+            "\"0.1559163E+00\"",
+            8,
+            BasisError::RaggedColumn {
+                exponents: 2,
+                coefficients: 1,
+            },
+        ),
+        (
+            "\"schema_version\": \"0.1\"",
+            "\"schema_version\": \"1.0\"",
+            8,
+            BasisError::Schema(1),
+        ),
+        (
+            "\"0.2500000E+01\",",
+            NINE_EXPONENTS,
+            1,
+            BasisError::TooManyPrimitives(9),
+        ),
+        (
+            "\"exponents\": [\n                        \"0.3000000E+01\"\n                    ]",
+            "\"exponents\": [\n                        \"-0.3000000E+01\"\n                    ]",
+            8,
+            // A negative exponent is not a Gaussian width; the shell is refused where it stands.
+            BasisError::BadExponent(0),
+        ),
+        (
+            "\"exponents\": [\n                        \"0.3000000E+01\"\n                    ]",
+            "\"exponents\": [\n                        \"0.3000x00E+01\"\n                    ]",
+            8,
+            BasisError::NotANumber(0),
+        ),
+    ];
+    for (from, to, z, want) in cases {
+        let broken = OWN.replacen(from, to, 1);
+        assert_ne!(broken, OWN, "the case did not change the document: {from}");
+        let got = basis(&broken, z).err();
+        // The offsets in `NotANumber` are positions in the document, not part of what is being checked here.
+        let matched = match (&got, &want) {
+            (Some(BasisError::NotANumber(_)), BasisError::NotANumber(_)) => true,
+            (got, want) => got == &Some(*want),
+        };
+        assert!(matched, "{from} gave {got:?}, wanted {want:?}");
+    }
+    // An element that is not in the file, and a document that is not JSON at all.
+    assert_eq!(basis(OWN, 6).err(), Some(BasisError::NoElement(6)));
+    assert_eq!(
+        basis("{\"elements\": {}}", 8).err(),
+        Some(BasisError::NoElement(8))
+    );
+    assert_eq!(
+        basis("{\"elements\": {\"8\": {\"electron_shells\": []}}}", 8).err(),
+        Some(BasisError::NoShells)
+    );
+    assert!(matches!(
+        basis("{\"elements\" 8}", 8).err(),
+        Some(BasisError::Syntax(_))
+    ));
+    // An escaped string is refused rather than half-read: this reader does not implement unescaping, and pretending
+    // to would be the one place it claimed a JSON it does not parse.
+    assert!(matches!(
+        basis("{\"name\": \"a\\\"b\"}", 8).err(),
+        Some(BasisError::Syntax(_))
+    ));
+}

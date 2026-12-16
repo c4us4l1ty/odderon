@@ -1,0 +1,115 @@
+//! The real Basis Set Exchange files, read by somebody who has them.
+//!
+//!     HELICITY_BASIS_DIR=/path/to/basis cargo test -p helicity-laws --test basis_offline -- --ignored
+//!
+//! This is an integration test rather than a unit test for one reason: it reads a directory, and the kernel is
+//! `no_std` — `ci/kernel-policy.sh` R6 refuses `std` in a kernel file, and it is right to. The gate belongs where
+//! the file system is.
+//!
+//! The directory must hold `sto-3g.json` and `6-31g.json` exactly as the exchange served them on 2026-12-16:
+//! 3329 bytes / SHA-256 `79ae7d95e182cef5790183863c944e5aa8fb98739e779fea80e53e77def1f319`, and 4685 bytes /
+//! `3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87`. **They are not in this repository.** Their
+//! terms were read as `redistributable: false` on 2026-12-16, so they arrive through the seam and this file is the
+//! seam's offline half — the same shape PySCF has, an oracle that never becomes a dependency.
+//!
+//! What is pinned here is a fingerprint of the *parse*, not the parse's input: the counts a basis's name implies,
+//! and two sums a reader that misplaced a decimal point cannot reproduce.
+
+use helicity_dmath::fabs;
+use helicity_laws::basis::{basis, Basis};
+
+/// An element's parse, reduced to the integers and two sums.
+type Digest = (usize, usize, usize, usize, f64, f64);
+
+/// The shell count, primitive count, column count, function count, Σ exponents and Σ |coefficients|.
+fn digest(element: &Basis) -> Digest {
+    let mut primitives = 0;
+    let mut columns = 0;
+    let mut exponents = 0.0;
+    let mut coefficients = 0.0;
+    for shell in element.shells() {
+        primitives += shell.primitives();
+        columns += shell.columns();
+        for k in 0..shell.primitives() {
+            exponents += shell.exponent(k);
+        }
+        for column in 0..shell.columns() {
+            for k in 0..shell.primitives() {
+                coefficients += fabs(shell.coefficient(column, k));
+            }
+        }
+    }
+    (
+        element.shells().len(),
+        primitives,
+        columns,
+        element.functions(),
+        exponents,
+        coefficients,
+    )
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn the_exchange_files_parse_when_somebody_has_them() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let read = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto = read("sto-3g.json");
+    let split = read("6-31g.json");
+
+    let cases: [(&str, &str, u8, Digest); 4] = [
+        (
+            "sto-3g",
+            &sto,
+            1,
+            (1, 3, 1, 1, 4.218_020_047_8, 1.134_291_651_8),
+        ),
+        (
+            "sto-3g",
+            &sto,
+            8,
+            (2, 6, 3, 5, 167.544_932_167, 3.489_444_562_7),
+        ),
+        (
+            "6-31g",
+            &split,
+            1,
+            (2, 4, 2, 2, 22.357_930_776_1, 2.081_978_883_9),
+        ),
+        (
+            "6-31g",
+            &split,
+            8,
+            (3, 10, 5, 9, 6_594.038_587_149, 5.673_010_923_6),
+        ),
+    ];
+    for (name, text, z, want) in cases {
+        let element = basis(text, z).unwrap_or_else(|e| panic!("{name} Z={z}: {e}"));
+        let got = digest(&element);
+        // The counts are the basis's name: STO-3G's oxygen is five functions, 6-31G's is nine, 6-31G's hydrogen
+        // is two because its valence shell is a single primitive.
+        assert_eq!(
+            (got.0, got.1, got.2, got.3),
+            (want.0, want.1, want.2, want.3),
+            "{name} Z={z}: counts"
+        );
+        // 1e−9 relative is loose enough for the twelve digits written down here and tight enough for what this
+        // catches: a decimal point in the wrong place is a factor of ten, and a sum over the wrong column is not a
+        // rounding difference.
+        assert!(
+            fabs(got.4 / want.4 - 1.0) < 1e-9,
+            "{name} Z={z}: exponents {} against {}",
+            got.4,
+            want.4
+        );
+        assert!(
+            fabs(got.5 / want.5 - 1.0) < 1e-9,
+            "{name} Z={z}: coefficients {} against {}",
+            got.5,
+            want.5
+        );
+    }
+}

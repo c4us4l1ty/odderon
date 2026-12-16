@@ -19,6 +19,7 @@
 
 #![no_std]
 
+pub mod basis;
 pub mod bell;
 pub mod ensemble;
 pub mod gaussian;
@@ -36,6 +37,7 @@ pub mod spheroid;
 pub mod state;
 pub mod two_slit;
 
+pub use basis::{basis, Basis, BasisError, Shell};
 pub use bell::{chsh, optimal_chsh, sampled_chsh, visibility_threshold};
 pub use h2::{solve as solve_h2, H2};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
