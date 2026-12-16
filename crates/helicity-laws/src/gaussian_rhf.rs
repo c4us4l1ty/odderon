@@ -43,7 +43,7 @@ use helicity_dmath::{fabs, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, Matrix, MAX_FUNCTIONS, PAIRS,
+    fock, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
 };
 
 /// Linear mixing of successive densities. Stiff enough for the gated atoms from a zero density, and one number
@@ -82,7 +82,6 @@ pub struct Solution {
 /// `[F, P] = 0` is the orthonormal-basis statement and is *not* the condition here: with `S ≠ 1` the requirement
 /// is `F P S = S P F`. Writing the simpler one gives a number of order 0.3 for a converged calculation, which is
 /// how this file discovered the difference.
-#[allow(clippy::needless_range_loop)] // labels, not iterator positions
 fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
     let mut worst = 0.0;
     for i in 0..n {
@@ -110,13 +109,29 @@ fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
 ///
 /// If the basis is empty or larger than [`MAX_FUNCTIONS`], if `electrons` is odd or exceeds twice the number of
 /// functions, or if the overlap matrix is not positive definite.
-#[allow(clippy::needless_range_loop)] // labels, not iterator positions
 pub fn solve(
     basis: &[Primitive],
     nuclei: &[([f64; 3], f64)],
     electrons: usize,
     iterations: usize,
 ) -> Solution {
+    reference(basis, nuclei, electrons, iterations).solution
+}
+
+pub(crate) struct Reference {
+    pub solution: Solution,
+    pub coefficients: Matrix,
+    pub eri: Eri,
+    pub converged: bool,
+}
+
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn reference(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
     let n = basis.len();
     assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
     assert!(electrons % 2 == 0, "closed shells only, got {}", electrons);
@@ -178,12 +193,11 @@ pub fn solve(
 
     let x = orthonormaliser(&s, n);
     let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    let mut eigenvalues = [0.0; MAX_FUNCTIONS];
+    let mut converged = false;
     let mut used = 0;
     for iteration in 0..iterations {
         let current = fock(&tensor, &h, &density, n);
-        let (values, c) = solve_generalised(&current, &x, n);
-        eigenvalues = values;
+        let (_, c) = solve_generalised(&current, &x, n);
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
         for i in 0..n {
             for j in 0..n {
@@ -213,6 +227,7 @@ pub fn solve(
         density = next;
         used = iteration as u32 + 1;
         if change < CONVERGED {
+            converged = true;
             break;
         }
     }
@@ -248,7 +263,8 @@ pub fn solve(
         }
     }
 
-    Solution {
+    let (eigenvalues, coefficients) = solve_generalised(&final_fock, &x, n);
+    let solution = Solution {
         energy,
         iterations: used,
         idempotency,
@@ -259,6 +275,12 @@ pub fn solve(
         nuclear: nuclear_repulsion,
         eigenvalues,
         occupied,
+    };
+    Reference {
+        solution,
+        coefficients,
+        eri: tensor,
+        converged,
     }
 }
 

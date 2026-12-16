@@ -71,7 +71,8 @@
 // The transform is index arithmetic: which slot of the pair table meets which. Iterators would hide the slot.
 #![allow(clippy::needless_range_loop)]
 
-use crate::rhf::{self, pair_index, Eri, Function, Matrix, Solution, MAX_FUNCTIONS, PAIRS};
+use crate::rhf::{self, pair_index, Eri, Function, Matrix, MAX_FUNCTIONS, PAIRS};
+use crate::{gaussian::Primitive, gaussian_rhf};
 
 /// Largest `occ × vir` block. For a closed shell `occ ≤ MAX/2`, so the product peaks at `8 × 8` in the middle —
 /// the same bound the Fock loop gets for free, written down here because here it sizes an array.
@@ -122,12 +123,43 @@ pub fn correlation(z: f64, nelec: usize, basis: &[Function]) -> Mp2 {
     let n = basis.len();
     let solution = &reference.solution;
     let c = &reference.coefficients;
-    second_order(solution, c, &reference.eri, n)
+    second_order(
+        solution.energy,
+        solution.occupied,
+        &solution.orbitals,
+        c,
+        &reference.eri,
+        n,
+    )
+}
+
+/// Closed-shell, all-electron MP2 in a many-centre Cartesian Gaussian basis.
+///
+/// Panics for invalid RHF inputs, an unconverged reference, or no virtual orbitals.
+pub fn gaussian_correlation(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Mp2 {
+    let reference = gaussian_rhf::reference(basis, nuclei, electrons, iterations);
+    assert!(
+        reference.converged,
+        "Gaussian RHF reference did not converge"
+    );
+    let s = &reference.solution;
+    second_order(
+        s.energy,
+        s.occupied,
+        &s.eigenvalues,
+        &reference.coefficients,
+        &reference.eri,
+        basis.len(),
+    )
 }
 
 /// The MP2 step proper: transform, then sum.
-fn second_order(solution: &Solution, c: &Matrix, eri: &Eri, n: usize) -> Mp2 {
-    let occupied = solution.occupied;
+fn second_order(e_hf: f64, occupied: usize, eps: &[f64], c: &Matrix, eri: &Eri, n: usize) -> Mp2 {
     let virtuals = n - occupied;
     assert!(virtuals > 0, "no empty orbitals");
     assert!(
@@ -139,7 +171,6 @@ fn second_order(solution: &Solution, c: &Matrix, eri: &Eri, n: usize) -> Mp2 {
     );
 
     let t = block(eri, c, n, occupied);
-    let eps = &solution.orbitals;
 
     let mut e2 = 0.0;
     let mut amplitudes = 0;
@@ -174,7 +205,7 @@ fn second_order(solution: &Solution, c: &Matrix, eri: &Eri, n: usize) -> Mp2 {
     }
 
     Mp2 {
-        e_hf: solution.energy,
+        e_hf,
         e2,
         occupied,
         virtuals,

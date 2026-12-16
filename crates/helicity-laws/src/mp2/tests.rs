@@ -116,7 +116,14 @@ fn second_order_stays_above_the_in_basis_exact_answer() {
     let reference = rhf::reference(2.0, 2, basis);
     let solution = &reference.solution;
     let c = &reference.coefficients;
-    let mp2 = second_order(solution, c, &reference.eri, THREE);
+    let mp2 = second_order(
+        solution.energy,
+        solution.occupied,
+        &solution.orbitals,
+        c,
+        &reference.eri,
+        THREE,
+    );
 
     let mo = molecular_integrals(c, &reference.eri);
     let h = one_electron(basis, c);
@@ -329,4 +336,31 @@ fn apply(state: u32, ops: &[(bool, usize)]) -> Option<(f64, u32)> {
         }
     }
     Some((sign, current))
+}
+
+#[test]
+fn gaussian_virtual_p_shell_changes_correlation_not_hf() {
+    let origin = [0.0; 3];
+    let mut basis = [Primitive::s(origin, 0.05); 7];
+    for i in 1..4 {
+        basis[i] = Primitive::s(origin, basis[i - 1].alpha * 2.3);
+    }
+    for axis in 0..3 {
+        basis[4 + axis] = Primitive::p(origin, 0.9, axis as u8);
+    }
+    let nuclei = [(origin, 4.0)];
+    let s = gaussian_correlation(&basis[..4], &nuclei, 4, 300);
+    let p = gaussian_correlation(&basis, &nuclei, 4, 300);
+    assert!(fabs(s.e_hf - p.e_hf) < 1e-9);
+    // PySCF 2.15.1, all-electron Cartesian RHF/MP2 in exactly these bases.
+    assert!(fabs(s.e2 - (-0.001_588_822_159_9)) < 1e-9);
+    assert!(fabs(p.e2 - (-0.016_933_927_446_2)) < 1e-9);
+}
+
+#[test]
+#[should_panic(expected = "Gaussian RHF reference did not converge")]
+fn gaussian_mp2_requires_a_converged_reference() {
+    let origin = [0.0; 3];
+    let basis = [Primitive::s(origin, 0.5), Primitive::s(origin, 2.0)];
+    gaussian_correlation(&basis, &[(origin, 2.0)], 2, 1);
 }
