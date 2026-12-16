@@ -353,6 +353,11 @@ B4 is unblocked in the way the architecture intends, not by a licence.
    *"that is his licence, not ours"* (§3.3). The shipped default is a computed mass model, which §6 rule 5 exists
    to keep honest: every value it feeds is `Derived` with a stated error, and the game's own readout shows the
    difference.
+   **The seam now exists**, which is what makes this a decision rather than a sentence: `NuclideSource` in
+   `helicity-laws::nuclear` is a trait the caller implements, `admits` refuses a non-redistributable source in a
+   `Release` build, and `q_value_from` attaches the *source's* provenance, so a Q-value computed through the
+   seam cannot be a mixture of tables at all. There is no install function and no registry, and the crate is
+   `no_std`, so a backend has nowhere to live except the caller's hands.
    When that model exists it gets a record of its own — OPEN, `PUBLIC-DOMAIN-PHYSICS`, `present`, with its
    assumptions named, the way `thermal-network` already does — because "we computed it ourselves" is a
    classification too, and an unclassified model inside the kernel is the exact case `CLASSES.md` exists for.
