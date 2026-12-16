@@ -1,0 +1,356 @@
+//! Contracted Gaussians: a basis function is a sum of primitives — B3.11e, where a real basis set becomes a
+//! calculation.
+//!
+//! [`crate::gaussian`] integrates one primitive against another, and every gate up to B3.11d ran on a basis where
+//! that was the end of the story: one primitive, one function. No published basis set is shaped that way. A basis
+//! set is a list of **shells**, each a set of primitives sharing a centre and an angular momentum, with one
+//! coefficient column per angular momentum that says how much of each primitive each function takes:
+//!
+//! ```text
+//! φ_p(r) = Σ_a c_{pa} N_a (x−X)^i (y−Y)^j (z−Z)^k exp(−α_a |r−R|²).
+//! ```
+//!
+//! So the integral layer has to sum over pairs of primitives inside a pair of functions, and that is the whole of
+//! what this file does:
+//!
+//! ```text
+//! S_{pq} = Σ_a Σ_b c_{pa} c_{qb} ⟨g_a|g_b⟩,
+//! (pq|rs) = Σ_a Σ_b Σ_c Σ_d c_{pa} c_{qb} c_{rc} c_{sd} (g_a g_b|g_c g_d),
+//! ```
+//!
+//! with the same sum for `T` and `V`. Nothing in the SCF loop changes: it is handed `S`, `T`, `V`, `H`, the ERI
+//! tensor and the nuclear repulsion whatever the basis was — that separation is why
+//! [`crate::gaussian_rhf::roothaan`] exists.
+//!
+//! ## Three shapes, one code path
+//!
+//! The three things a real basis set does that a naive reader gets wrong all fall out of [`placement`]:
+//!
+//! * **Segmentation.** 6-31G's oxygen is `6s` then `3s` then `1s` over the same axis — three functions sharing the
+//!   same ten primitives, each taking a different column of them.
+//! * **General contraction**, the `sp` shell: two functions of *different* angular momentum sharing one exponent
+//!   set. The `s` column is one function; the `p` column is three, because a `p` function is three Cartesian
+//!   components, and all three share the exponent set and the coefficient column.
+//! * **The no-op contraction**: a column with one primitive and a unit coefficient, which is what 6-31G's hydrogen
+//!   valence function is. It is not a primitive that needs special handling — it is a one-term sum.
+//!
+//! ## Normalisation, and why the coefficients are divided by a square root
+//!
+//! A basis set's coefficients multiply *normalised* primitives, and the resulting function is then normalised
+//! itself. So the function's raw self-overlap `Q = Σ_ab d_a d_b ⟨g_a|g_b⟩` is computed once, and every coefficient
+//! is divided by `√Q`. Two consequences worth stating because the gates use both:
+//!
+//! * Every contracted function has **unit self-overlap**, so the diagonal of `S` is exactly 1 and a density matrix
+//!   means the same thing here as it does in the uncontracted code.
+//! * A one-primitive column with a unit coefficient is already unit self-overlap, so the constructor leaves its
+//!   coefficient exactly alone: **an uncontracted basis run through this file is the same calculation to the last
+//!   bit.** That is the gate that makes the rest of them meaningful, and it is checked with `to_bits` rather than a
+//!   tolerance.
+//!
+//! ## What this file does not do
+//!
+//! It does not read a basis set: [`crate::basis`] does. It does not know about nuclei, or electrons, or how many
+//! functions are too many: [`solve`] asserts the cap the dense machinery already has (`MAX_FUNCTIONS`), and
+//! [`placement`] reports how many functions a placement needs rather than truncating — the same rule the reader
+//! follows for a shell it cannot hold.
+
+use helicity_dmath::sqrt;
+
+use crate::basis::Basis;
+use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
+use crate::gaussian_rhf::{roothaan, Integrals, Solution};
+use crate::rhf::MAX_FUNCTIONS;
+
+/// The most primitives one function may be built from.
+///
+/// It is the reader's own cap ([`crate::basis::MAX_PRIMITIVES`]) rather than a second number, so that anything
+/// [`crate::basis`] accepts is a function this file can hold.
+pub const MAX_CONTRACTED: usize = crate::basis::MAX_PRIMITIVES;
+
+/// The widest shell this file will turn into functions, in Cartesian components: one `s` or three `p`.
+const MAX_COMPONENTS: usize = 3;
+
+/// One contracted basis function, normalised to unit self-overlap.
+#[derive(Clone, Copy, Debug)]
+pub struct Function {
+    primitives: [Primitive; MAX_CONTRACTED],
+    coefficients: [f64; MAX_CONTRACTED],
+    count: usize,
+}
+
+impl Function {
+    /// The contraction of `primitives` with `coefficients`, normalised so that its self-overlap is 1.
+    ///
+    /// The primitives are taken to be normalised already, which is [`Primitive::norm`]'s convention and the basis
+    /// set's.
+    ///
+    /// # Panics
+    ///
+    /// If the two lists differ in length, are empty, or are longer than [`MAX_CONTRACTED`]; if a coefficient is not
+    /// finite; or if the coefficients are all zero, in which case the function is nothing and has no normalisation.
+    /// An exponent that is not positive is not caught here — [`crate::gaussian`] would return a non-finite
+    /// integral for it, and [`crate::basis`] has already refused it at the boundary where a file comes in.
+    pub fn new(primitives: &[Primitive], coefficients: &[f64]) -> Self {
+        let count = primitives.len();
+        assert_eq!(count, coefficients.len(), "primitives and coefficients");
+        assert!(
+            (1..=MAX_CONTRACTED).contains(&count),
+            "a function of {} primitives",
+            count
+        );
+        for &c in coefficients {
+            assert!(c.is_finite(), "a coefficient of {}", c);
+        }
+
+        let mut raw = 0.0;
+        for a in 0..count {
+            for b in 0..count {
+                raw += coefficients[a] * coefficients[b] * overlap(&primitives[a], &primitives[b]);
+            }
+        }
+        assert!(
+            raw > 0.0,
+            "a function whose self-overlap is {} has no normalisation",
+            raw
+        );
+
+        // A normalised primitive *is* unit self-overlap, by the definition of `Primitive::norm`; `raw` above is
+        // that 1 with the float dust of its own `pow` calls on it. Rescaling by the dust would make the
+        // one-primitive case differ from the primitive path in the last bits for no physical reason, so the
+        // no-op contraction is left exactly alone — and the bit-for-bit gate is exact because of it.
+        let scale = if count == 1 && coefficients[0] == 1.0 {
+            1.0
+        } else {
+            1.0 / sqrt(raw)
+        };
+        let mut this = Self {
+            primitives: [Primitive::s([0.0; 3], 0.0); MAX_CONTRACTED],
+            coefficients: [0.0; MAX_CONTRACTED],
+            count,
+        };
+        for a in 0..count {
+            this.primitives[a] = primitives[a];
+            this.coefficients[a] = coefficients[a] * scale;
+        }
+        this
+    }
+
+    /// How many primitives the function is a sum of.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// The primitive at `k`.
+    pub fn primitive(&self, k: usize) -> &Primitive {
+        &self.primitives[k]
+    }
+
+    /// The normalised coefficient of the primitive at `k`.
+    pub fn coefficient(&self, k: usize) -> f64 {
+        self.coefficients[k]
+    }
+
+    /// The centre the function sits on.
+    pub fn centre(&self) -> [f64; 3] {
+        self.primitives[0].centre
+    }
+
+    /// The total angular momentum: `0` for `s`, `1` for `p`.
+    pub fn angular(&self) -> u32 {
+        self.primitives[0].angular()
+    }
+
+    /// `⟨φ|φ⟩`, which the constructor makes 1 and this recomputes.
+    pub fn self_overlap(&self) -> f64 {
+        let mut acc = 0.0;
+        for a in 0..self.count {
+            for b in 0..self.count {
+                acc += self.coefficients[a]
+                    * self.coefficients[b]
+                    * overlap(&self.primitives[a], &self.primitives[b]);
+            }
+        }
+        acc
+    }
+}
+
+/// Why a placement did not fit in the space it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildError {
+    /// The destination holds fewer functions than the element needs: the number it needed.
+    TooManyFunctions(usize),
+}
+
+impl core::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::TooManyFunctions(needed) => {
+                write!(f, "the element needs {} functions", needed)
+            }
+        }
+    }
+}
+
+/// Place `element` at `centre`, writing its functions into `out`; returns how many were written.
+///
+/// The order is the file's: shells in order, and within a shell the columns in order, with a `p` column expanded
+/// into its three Cartesian components. An `s` column is one function; that is the only special case, and it is
+/// special only because the other one is three.
+///
+/// A destination too small for the element is refused with the size it needed, never truncated: a basis with a
+/// silently missing function is a smaller basis, and the error would show up as a wrong energy rather than as a
+/// refusal.
+pub fn placement(
+    centre: [f64; 3],
+    element: &Basis,
+    out: &mut [Function],
+) -> Result<usize, BuildError> {
+    let needed = element.functions();
+    if out.len() < needed {
+        return Err(BuildError::TooManyFunctions(needed));
+    }
+
+    let mut written = 0;
+    for shell in element.shells() {
+        let primitives = shell.primitives();
+        let mut exponents = [0.0; MAX_CONTRACTED];
+        for (k, slot) in exponents.iter_mut().enumerate().take(primitives) {
+            *slot = shell.exponent(k);
+        }
+
+        for column in 0..shell.columns() {
+            let mut coefficients = [0.0; MAX_CONTRACTED];
+            for (k, slot) in coefficients.iter_mut().enumerate().take(primitives) {
+                *slot = shell.coefficient(column, k);
+            }
+            let components = shell.cartesians(column);
+            assert!(components <= MAX_COMPONENTS, "{} components", components);
+            for axis in 0..components {
+                let mut terms = [Primitive::s(centre, 0.0); MAX_CONTRACTED];
+                for k in 0..primitives {
+                    terms[k] = if axis == 0 && components == 1 {
+                        Primitive::s(centre, exponents[k])
+                    } else {
+                        Primitive::p(centre, exponents[k], axis as u8)
+                    };
+                }
+                out[written] = Function::new(&terms[..primitives], &coefficients[..primitives]);
+                written += 1;
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// Every integral the closed-shell loop needs, in the contracted basis.
+///
+/// The sums are the whole content: `⟨φ_p|Ô|φ_q⟩ = Σ_ab c_pa c_qb ⟨g_a|Ô|g_b⟩`, and the two-electron integral
+/// carries four such sums. If every function is one primitive with a unit coefficient, each sum has one term and
+/// is the primitive integral exactly — which is what makes the bit-for-bit gate possible.
+#[allow(clippy::needless_range_loop)] // the indices are matrix and tensor positions, not iterator positions
+pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> Integrals {
+    let n = functions.len();
+
+    let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut v = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut h = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..=i {
+            let (mut ov, mut tk, mut at) = (0.0, 0.0, 0.0);
+            for a in 0..functions[i].count {
+                for b in 0..functions[j].count {
+                    let weight = functions[i].coefficients[a] * functions[j].coefficients[b];
+                    let (pa, pb) = (&functions[i].primitives[a], &functions[j].primitives[b]);
+                    ov += weight * overlap(pa, pb);
+                    tk += weight * kinetic(pa, pb);
+                    for &(centre, charge) in nuclei {
+                        at += weight * nuclear(pa, pb, charge, centre);
+                    }
+                }
+            }
+            s[i][j] = ov;
+            s[j][i] = ov;
+            t[i][j] = tk;
+            t[j][i] = tk;
+            v[i][j] = at;
+            v[j][i] = at;
+            h[i][j] = tk + at;
+            h[j][i] = tk + at;
+        }
+    }
+
+    let mut nuclear_repulsion = 0.0;
+    for a in 0..nuclei.len() {
+        for b in 0..a {
+            let mut distance2 = 0.0;
+            for axis in 0..3 {
+                let delta = nuclei[a].0[axis] - nuclei[b].0[axis];
+                distance2 += delta * delta;
+            }
+            nuclear_repulsion += nuclei[a].1 * nuclei[b].1 / helicity_dmath::sqrt(distance2);
+        }
+    }
+
+    let mut tensor = [[0.0; crate::rhf::PAIRS]; crate::rhf::PAIRS];
+    for i in 0..n {
+        for j in 0..=i {
+            for k in 0..n {
+                for l in 0..=k {
+                    let mut value = 0.0;
+                    for a in 0..functions[i].count {
+                        for b in 0..functions[j].count {
+                            for c in 0..functions[k].count {
+                                for d in 0..functions[l].count {
+                                    let weight = functions[i].coefficients[a]
+                                        * functions[j].coefficients[b]
+                                        * functions[k].coefficients[c]
+                                        * functions[l].coefficients[d];
+                                    value += weight
+                                        * eri(
+                                            &functions[i].primitives[a],
+                                            &functions[j].primitives[b],
+                                            &functions[k].primitives[c],
+                                            &functions[l].primitives[d],
+                                        );
+                                }
+                            }
+                        }
+                    }
+                    let (row, column) =
+                        (crate::rhf::pair_index(i, j), crate::rhf::pair_index(k, l));
+                    tensor[row][column] = value;
+                    tensor[column][row] = value;
+                }
+            }
+        }
+    }
+
+    Integrals {
+        s,
+        t,
+        v,
+        h,
+        eri: tensor,
+        nuclear: nuclear_repulsion,
+        n,
+    }
+}
+
+/// Run the closed-shell Roothaan loop in a contracted basis.
+///
+/// # Panics
+///
+/// If the basis is empty or larger than [`MAX_FUNCTIONS`], if `electrons` is odd or exceeds twice the number of
+/// functions, or if the overlap matrix is not positive definite.
+pub fn solve(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Solution {
+    roothaan(&assemble(functions, nuclei), electrons, iterations).solution
+}
+
+#[cfg(test)]
+mod tests;

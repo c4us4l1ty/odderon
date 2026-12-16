@@ -17,6 +17,8 @@
 
 use helicity_dmath::fabs;
 use helicity_laws::basis::{basis, Basis};
+use helicity_laws::contraction::{placement, solve, Function};
+use helicity_laws::gaussian::Primitive;
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -110,6 +112,101 @@ fn the_exchange_files_parse_when_somebody_has_them() {
             "{name} Z={z}: coefficients {} against {}",
             got.5,
             want.5
+        );
+    }
+}
+
+/// Water's geometry as B3.11d pinned it: O–H 95.72 pm, H–O–H 104.45°.
+///
+/// O at the origin, both hydrogens in the `xy` plane. The orientation is this file's business: the solve is
+/// invariant under it, which is one of the gates the uncontracted engine already carries.
+fn water() -> [([f64; 3], f64); 3] {
+    /// CODATA 2018.
+    const PM_PER_BOHR: f64 = 52.917_721_054_4;
+    let r = 95.72 / PM_PER_BOHR;
+    let half = 104.45_f64.to_radians() / 2.0;
+    [
+        ([0.0, 0.0, 0.0], 8.0),
+        ([r * half.sin(), -r * half.cos(), 0.0], 1.0),
+        ([-r * half.sin(), -r * half.cos(), 0.0], 1.0),
+    ]
+}
+
+/// Place one element at a centre, appending its functions.
+fn append(out: &mut Vec<Function>, centre: [f64; 3], element: &Basis) {
+    let mut room = [Function::new(&[Primitive::s(centre, 1.0)], &[1.0]); 16];
+    let count =
+        placement(centre, element, &mut room).expect("sixteen functions is room for an element");
+    out.extend_from_slice(&room[..count]);
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let read = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto = read("sto-3g.json");
+    let split = read("6-31g.json");
+    let nuclei = water();
+
+    // The function counts are what the basis *names* mean: STO-3G's oxygen is `1s 2s 2pₓ 2p_y 2p_z` — five — and
+    // 6-31G's is nine; hydrogen is one function and two. Water is therefore seven and thirteen.
+    //
+    // No energy is pinned below, and that is deliberate: the number this basis is held against is PySCF's, in the
+    // battery, and inventing a second one here would be a test that agrees with itself.
+    for (name, text, want) in [
+        ("sto-3g", &sto, (5usize, 1usize)),
+        ("6-31g", &split, (9, 2)),
+    ] {
+        let oxygen = basis(text, 8).expect("oxygen");
+        let hydrogen = basis(text, 1).expect("hydrogen");
+        assert_eq!((oxygen.functions(), hydrogen.functions()), want, "{name}");
+
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &oxygen);
+        append(&mut functions, nuclei[1].0, &hydrogen);
+        append(&mut functions, nuclei[2].0, &hydrogen);
+        assert_eq!(functions.len(), want.0 + 2 * want.1, "{name}: water");
+        for function in &functions {
+            assert!(
+                fabs(function.self_overlap() - 1.0) < 1e-14,
+                "{name}: a function of self-overlap {}",
+                function.self_overlap()
+            );
+        }
+
+        // Ten electrons, five occupied orbitals, and a loop that has to converge: the reference is stationary and
+        // its density idempotent, which is what says the contracted integrals are a basis and not a near miss.
+        let solution = solve(&functions, &nuclei, 10, 200);
+        assert!(
+            solution.energy.is_finite() && solution.energy < 0.0,
+            "{name}: {}",
+            solution.energy
+        );
+        assert!(
+            solution.idempotency < 1e-8,
+            "{name}: idempotency {}",
+            solution.idempotency
+        );
+        assert!(
+            solution.stationarity < 1e-6,
+            "{name}: stationarity {}",
+            solution.stationarity
+        );
+        assert_eq!(solution.occupied, 5, "{name}");
+        assert!(
+            solution.iterations > 1,
+            "{name}: {} iterations",
+            solution.iterations
+        );
+        println!(
+            "{name}: {} functions, E = {:.9} Ha in {} iterations",
+            functions.len(),
+            solution.energy,
+            solution.iterations
         );
     }
 }

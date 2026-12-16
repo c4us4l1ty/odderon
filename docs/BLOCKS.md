@@ -166,7 +166,7 @@ became unavoidable:
 | **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 55-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck), B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) and B2.3 (the singlet, CHSH on it, the visibility threshold) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs`, `state.rs`, `bell.rs`, `two_slit.rs`; three rows in `helicity-closure::entanglement` |
-| **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader landed** (the exchange's JSON, parsed and gated offline against the real files) with the contraction, the SCF in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
+| **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader and contraction layer landed** (the exchange's JSON, and a contracted basis the solver takes, both gated offline against the real files) with MP2 in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries **Mass, decay and network data are not started** — they are GATED, and arrive through the seam | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
 | **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
@@ -1156,9 +1156,44 @@ a factor of ten; that bound is not a rounding difference.
 serves the tables, no page grants redistribution, and the "freely distributed for non-commercial, scientific and
 educational purposes" wording is a permission to *use*, not to redistribute. So the tables stay behind the seam
 that §6.2 already put AME2020, NUBASE2020 and REACLIB behind — the caller supplies the file, the reader parses it,
-and the class records that gate the seam are the other half of this rung. **Still to come:** the contraction into
-the integral layer, the SCF and MP2 in a real basis (which is where water's published correlation energy arrives),
-and those class records.
+and the class records that gate the seam are the other half of this rung. **Still to come:** MP2 in a real basis
+(which is where water's published correlation energy arrives) and those class records.
+
+**B3.11e, second half begun: a contracted basis is a basis.** `helicity_laws::contraction` turns an element from
+[`basis`] into the functions a solve takes — `φ_p = Σ_a c_{pa} N_a g_a`, one centre, one angular momentum — and
+then assembles `S`, `T`, `V`, `H` and the ERI tensor as sums over the primitives inside each pair of functions.
+The SCF loop did not change to make room for it: `gaussian_rhf` is now `assemble` (one primitive, one function)
+and `roothaan` (matrices in, solution out), so the loop is handed the same six quantities either way, and the
+contraction layer is a second assembler rather than a second solver.
+
+The three shapes a real basis set has all come out of one function, `placement`: **segmentation** (6-31G's oxygen
+is `6s`, `3s`, `1s` over one axis — three functions over ten shared primitives), the **`sp` shell** (two angular
+momenta sharing one exponent set: one `s` function, and three `p` components that share it too), and the **no-op
+contraction** (6-31G's hydrogen valence function, one primitive with a unit coefficient). Coefficients are divided
+by `√Q` from the function's raw self-overlap, so every function has **unit self-overlap** — and a one-primitive
+column with a unit coefficient is left *exactly* alone, because a normalised primitive is unit self-overlap by the
+definition of its normalisation constant, and rescaling by the float dust of `overlap`'s own `pow` calls would
+make the trivial case differ from the primitive path for no physical reason.
+
+Seven gates, none of which quotes a published number, because there is not yet one to quote:
+
+| gate | what it proves |
+|---|---|
+| bit-for-bit | an uncontracted basis through the contraction layer **is** the calculation the primitive path does — `to_bits`, three functions and six, `s` only and with `p` |
+| variational ladder | three primitives in three functions, then two, then one: the energies climb strictly, because each spans a subspace of the one before it |
+| the `sp` shell | its `s` column is bit-for-bit the same function as that column written as its own shell |
+| three components | `pₓ`, `p_y`, `p_z` are equal in self-overlap, kinetic energy and attraction to 1e−14, and mutually orthogonal |
+| unit diagonals | `S[i][i] = 1` to 1e−14 for every function of every case |
+| scaling | doubling a column's coefficients changes no bit of the function it defines |
+| the refusal | a placement that does not fit reports the size it needed, in the variant and in the message |
+
+**And the real basis sets reach the solver.** The offline test now places water in both exchange files: STO-3G
+gives **7** functions (oxygen 5, hydrogen 1 each) and 6-31G gives **13** (9 and 2), every function normalised, and
+the ten-electron closed-shell loop converges on both — 71 and 78 iterations to a stationary, idempotent reference,
+at **−74.962 949 874 Ha** and **−75.983 970 583 Ha**. Those two energies are printed by the test and pinned by
+nothing: they are this tree's own output, and **no file in this repository yet says whether they are right**. That
+is what the next rung is for — MP2 in a real basis against PySCF's number, which is also where water's correlation
+energy arrives.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

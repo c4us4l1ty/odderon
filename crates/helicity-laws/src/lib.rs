@@ -21,6 +21,7 @@
 
 pub mod basis;
 pub mod bell;
+pub mod contraction;
 pub mod ensemble;
 pub mod gaussian;
 pub mod gaussian_rhf;
