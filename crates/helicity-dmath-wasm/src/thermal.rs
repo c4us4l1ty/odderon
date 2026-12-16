@@ -167,8 +167,8 @@ const ROOM_MAX_K: f64 = 2000.0;
 /// that reads the curtain position.
 ///
 /// Worse, it was not merely a jump at the moment of the toggle: while the curtain was OPEN the page read
-/// `crate::thermal::room_settled_k(0)` directly, so the room sat at its open resting temperature forever, mid-heat-up or
-/// not. Every reopening discarded the cooling the user had just watched.
+/// `crate::thermal::room_settled_k(0)` directly, so the room sat at its open resting temperature forever,
+/// mid-heat-up or not. Every reopening discarded the cooling the user had just watched.
 ///
 /// So the trajectory now takes its starting point as an ARGUMENT. `from_k <= 0` keeps the old behaviour
 /// (start from the previous state's resting temperature) because that is the honest answer to "this room
@@ -176,12 +176,12 @@ const ROOM_MAX_K: f64 = 2000.0;
 /// `to_closed` is the state the room is moving INTO. The default starting point (when `from_k` is not
 /// given) is the settled temperature of the state it is coming FROM, which is the other one.
 ///
-/// The name is `to_closed` and not `was_closed` because the first version of this used `was_closed` and
-/// built `reference_zone(!was_closed)` from it -- so `crate::thermal::room_temperature_from_k(1, ...)`, documented as "the
-/// curtain is closing", actually simulated the OPEN room. Measured on the page before the fix: closing the
-/// curtain made the temperature read 346.82 K (the settled OPEN room) and reopening it read 317.48 K (the
-/// settled CLOSED one). Every direction was exactly backwards, and both values were plausible, which is
-/// why the panel printed them without complaint.
+/// The name is `to_closed` and not `was_closed` because the first version of this used `was_closed` and built
+/// `reference_zone(!was_closed)` from it -- so `crate::thermal::room_temperature_from_k(1, ...)`, documented
+/// as "the curtain is closing", actually simulated the OPEN room. Measured on the page before the fix:
+/// closing the curtain made the temperature read 346.82 K (the settled OPEN room) and reopening it read
+/// 317.48 K (the settled CLOSED one). Every direction was exactly backwards, and both values were plausible,
+/// which is why the panel printed them without complaint.
 fn room_temperature_after(to_closed: bool, from_k: f64, elapsed_s: f64) -> f64 {
     let outdoors = reference_outdoors();
     let internal = reference_internal();
@@ -198,9 +198,9 @@ fn room_temperature_after(to_closed: bool, from_k: f64, elapsed_s: f64) -> f64 {
 
     // `Infinity` is a real reading and it means "fully settled", so it must clamp UP to the cap like any
     // other large finite time -- the old branch sent every non-finite value to 0.0, which inverted the
-    // meaning: `crate::thermal::room_temperature_from_k(1, 300.0, f64::INFINITY)` returned the START temperature (300.0)
-    // instead of the settled one (317.48 K), and it looked like a plausible number on the panel. Only
-    // NaN has no reading; NaN.clamp is NaN, so it is the one case that needs the explicit floor.
+    // meaning: `crate::thermal::room_temperature_from_k(1, 300.0, f64::INFINITY)` returned the START
+    // temperature (300.0) instead of the settled one (317.48 K), and it looked like a plausible number on the
+    // panel. Only NaN has no reading; NaN.clamp is NaN, so it is the one case that needs the explicit floor.
     let t = if elapsed_s.is_nan() {
         0.0
     } else {

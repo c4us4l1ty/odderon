@@ -13,7 +13,8 @@
 //! `(real, change)` triple and returns one field of the result -- so a verifier who re-derives the
 //! counterfactual from the same triple gets the same reading or delta on every platform, every run.
 //!
-//! The counterfactual trajectory itself is sampled through [`crate::ghost::ghost_state_x`]/[`crate::ghost::ghost_state_y`]/
+//! The counterfactual trajectory itself is sampled through
+//! [`crate::ghost::ghost_state_x`]/[`crate::ghost::ghost_state_y`]/
 //! [`crate::ghost::ghost_state_z`]: each builds the counterfactual parameters and calls
 //! [`helicity_astro::rocket::rocket_state_at`], so the yellow path the page draws is the kernel's own
 //! trajectory under the changed input, not a curve the page invented. The readings

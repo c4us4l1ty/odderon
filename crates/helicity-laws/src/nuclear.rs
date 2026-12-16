@@ -444,7 +444,8 @@ pub fn q_value_from(
 /// A half-life, as a state rather than a number.
 ///
 /// `Stable` is not a missing value and not `Option::None` inside `Some`: a nuclide that does not decay has **no
-/// rate**, and a caller asking for one has asked a question with no answer. That is why [`decay_constant`] refuses it by
+/// rate**, and a caller asking for one has asked a question with no answer. That is why [`decay_constant`]
+/// refuses it by
 /// name instead of returning zero — a zero rate would quietly turn a stable species into one that simply never
 /// moves, and a model that wanted a slow decay would never find out.
 #[derive(Clone, Copy, Debug, PartialEq)]

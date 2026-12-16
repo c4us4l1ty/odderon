@@ -293,6 +293,15 @@ jobs:
         # Proves the check can fail, on a directory built for it: a changed byte, a missing sidecar, a stale one.
         if: always()
         run: node tools/check-fixtures.mjs --selftest
+      # rustfmt reflows code to 100 columns and cannot touch a comment or a string literal, which is exactly
+      # where the long lines come from: the worst was a 197-character `note:` and most were doc comments. Two
+      # files' worth of exception is recorded in the tool, with the date it ends.
+      - name: line width
+        if: always()
+        run: node tools/check-width.mjs
+      - name: line width self-test
+        if: always()
+        run: node tools/check-width.mjs --selftest
 
   # -------------------------------------------------------------------------------------------
   # ADVISORY STYLE GATES. Armed after the first green bootstrap (docs/BUILD-PLAN.md §3), for the
