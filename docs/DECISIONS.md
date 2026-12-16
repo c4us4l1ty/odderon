@@ -413,7 +413,7 @@ contraction of the electronic law.
 
 **What survives, and is now more load-bearing than before.** D12's refusals (no absolute precision, no
 reaction enumeration, no silent estimates, no frame-dragging) are untouched; `Prov`, the class gate, the
-determinism golden hash, the closure battery (54 rows) and the merge loop are untouched, because none of
+determinism golden hash, the closure battery (55 rows) and the merge loop are untouched, because none of
 them ever depended on the room. `GAME-DESIGN-BIBLE.md` §17's block ladder remains the *game* order.
 
 **Costs, plainly.** Nothing player-visible exists until M2 produces a periodic table and M5 returns a
