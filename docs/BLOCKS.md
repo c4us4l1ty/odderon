@@ -1140,6 +1140,14 @@ outside its declared band.
 
 Builds: mass and rate ingestion (AME/NUBASE, ENDF, REACLIB), Q-values, decay chains, stiff network integrator.
 Fixes: F1, F8.
+
+**Landed first, because it needs no data: `helicity-state::reaction`.** A nuclide is `(A, Z)`; a reaction is a
+multiset of each, and `Reaction::new` refuses one that moves either integer book, reporting which and by how much.
+`Z` is signed and the electron is a nuclide `(0, −1)` for the reason a decay table gets typed wrong: `¹⁴C → ¹⁴N`
+balances in nucleons and is one unit short in charge until the emitted electron is in the sum. Every ingested
+rate will pass through this, so the balancing is structural rather than a test that exists to prove a table was
+typed correctly. What it does not have is masses, so no `Q` — that is the AME table, which is a dataset with a
+licence and a revision, and therefore the next thing this block needs rather than the next thing it writes.
 Decides it on: ²³⁸U 4.468×10⁹ a; ²³²Th 1.405×10¹⁰ a; ⁴⁰K 1.248×10⁹ a; ¹⁴C 5700 a; ²²²Rn 3.823 d; D–T Q =
 17.59 MeV; ~200 MeV per ²³⁵U fission; the **neutron-lifetime tension** (bottle ≈ 878.4 s against beam ≈ 888 s)
 reproduced as two numbers that disagree for the documented reasons.

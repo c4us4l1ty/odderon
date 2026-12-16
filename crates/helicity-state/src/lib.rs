@@ -28,8 +28,10 @@ pub mod clock;
 pub mod dynamics;
 pub mod expand;
 pub mod ledger;
+pub mod reaction;
 
 pub use clock::{CosmicTime, Epoch};
 pub use dynamics::{Body, Law, NewtonianGravity, StepReport, System};
 pub use expand::{one_plus_z, stretch};
 pub use ledger::{Audit, Books, Ledger, Refusal, Sum};
+pub use reaction::{Imbalance, Nuclide, Reaction};
