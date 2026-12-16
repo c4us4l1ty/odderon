@@ -33,7 +33,7 @@ coverage is.
 
 ## 2. Two coordinate systems, and their mapping
 
-`BLOCKS.md` splits the build into eleven blocks. `PHYSICS.md` splits it into seven milestones. They were
+`BLOCKS.md` splits the build into ten blocks. `PHYSICS.md` splits it into seven milestones. They were
 written a week apart and never cross-referenced, so here is the mapping:
 
 | Milestone | What it is | Block(s) that deliver it | State |
@@ -59,20 +59,21 @@ of their own.
 | **B0** metrology | **shipped** | c, h, e, k_B, N_A bit-exact; α⁻¹, R∞, m_p/m_e, G within σ | **yes**; open: PDG ingestion, full `Prov` |
 | **B1** ledger + gravity | **done** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G, GPB geodetic 6601.8 ± 18.3 mas/yr | **9 of 9**; GPB's frame-dragging sibling is a refusal, printed as one |
 | **B2** quantum substrate | **3 rungs landed** | Lyman-α 121.567 nm, Hα 656.28, 21 cm 1420.405 751 768 MHz, CMB 2.725 48 K, CHSH 2√2, two-slit 0.633 mm | **all but sodium's D doublet** (needs B3's multi-electron solve); named residuals: Lindblad decoherence, fine structure + Lamb |
-| **B3** the electronic ladder | **8 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
-| **B4** nuclear data | **partly landed** | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** |
+| **B3** the electronic ladder | **12 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
+| **B4** nuclear data | **partly landed** — ENDF ingestion, ⟨σv⟩ with the refinement error beside it, and a `RateTable` that carries its dataset and revision | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** of those three: each needs AME, NUBASE or REACLIB, which are GATED and arrive through the seam. What landed is gated by closed forms, not by a published rate |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
-| **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; |μ| < 9×10⁻⁵ | **zero** |
+| **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **zero** |
 | **B7** gravity + star | **spec only** | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **zero** |
 | **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
 | **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
 
-So: **1 block shipped, 3 in progress, 6 untouched.** The class gate's "12 OPEN / 6 GATED / 2 present" is the
-same statement in data terms — two of eighteen data classes are present, and neither ships a byte.
+So: **one shipped (B0), one done (B1), three with code landed (B2–B4), five untouched (B5–B9)** — ten rows, which
+is the number of blocks. The class gate's "12 OPEN / 6 GATED / 2 present" is the same statement in data terms — two
+of eighteen data classes are present, and neither ships a byte.
 
 ---
 
-## 4. B3 in detail — eight rungs, and what they bought
+## 4. B3 in detail — twelve rungs, and what they bought
 
 B3 is where the work is, and it is the only genuinely large component in the plan (`PHYSICS.md` §10 calls the
 solver stack "large *once*"). Its rungs, each landed with a gate:
@@ -130,8 +131,8 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
 Against B3's own `Decides it on` list — H₂, water's angle/dipole/bond length, ice's density, benzene's C–C,
 NaCl's lattice energy, H/He/Ne/Cs ionisation, Cl's electron affinity, gold's interband edge, mercury's melting
 point, water's refractive index — **one is landed (H₂, to 89.9 % of D_e) and one partially (H and He ionisation
-energies are battery rows)**. Nine of ten groups are untouched; eight of those nine now have a route rather than a
-question mark, and the route is B3.11a–e.
+energies are battery rows)**. Eight of ten groups are untouched. The next of them is water, and it is B3.11d's own
+gate — a correlation energy against a published value, per basis — rather than a question mark.
 
 ---
 
@@ -155,12 +156,12 @@ question mark, and the route is B3.11a–e.
 
 | # | Rung | Why here |
 | --- | --- | --- |
-| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**; **next is the B3.11 fork** | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung is the scope decision, not another exponent |
+| 1 | ~~B3.9 general `m`~~, ~~B3.10a π functions~~, ~~B3.10b the m-summed ERI~~, ~~B3.10c the π virtual~~ **landed**, and ~~the B3.11 fork~~ **decided** with its first three sub-rungs landed (row 5) | B3.10c closed the channel the kernel existed for and showed the residue is basis, so the next rung was the scope decision, not another exponent — and the decision has its own row now |
 | 2 | ~~H₂ into the battery~~ **landed** — 3 rows, all labelled weak (`hydrogen_molecule.rs`) | E₂ as its own row would have been a fourth statement of one gap |
 | 3 | ~~one `Summary` over every row~~ **landed** — 55 rows, one footer | two row types, so `block_rows()` and two loops, not one `chain` |
 | 4 | ~~B1's Gravity Probe B row~~ **landed** — geodetic precession at +1.0σ, with the frame-dragging half refused | — |
 | 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **next is B3.11d, MP2 on many centres, which is where water's correlation energy arrives** | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
-| 6 | B4 nuclear ingestion (AME/NUBASE/ENDF/REACLIB) | M1's prerequisite, and a data-pipeline workout for the class gate |
+| 6 | B4 nuclear ingestion — ~~ENDF~~ **landed**: the file, its sections, ⟨σv⟩ and the rate table that names them; **AME, NUBASE and REACLIB next, through the seam** | M1's prerequisite, and a data-pipeline workout for the class gate |
 | 7 | M1: the star | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
 | 9 | M5: the room returns — as a reading | needs 7 (light) and B3 (materials) |
@@ -173,8 +174,9 @@ question mark, and the route is B3.11a–e.
 Recorded because a roadmap that inherits stale claims is worse than none.
 
 1. **`REMAINING.md` §1 (2026-12-09)** reports "64 `tools/check-*.mjs`" and "7 armed CI jobs (… `shell claims` …)".
-   The tree has **6** checkers and **6** CI jobs; `shell-claims` was removed with the page it asserted things
-   about. The rest of that document survives the room's deletion; its counts do not.
+   The tree has **nine** `tools/check-*.mjs` scripts and **ten** checks in **eight** CI jobs, a count
+   `tools/README.md` §1 keeps current. `shell-claims` was removed with the page it asserted things about. The rest
+   of that document survives the room's deletion; its counts do not.
 2. ~~**There is no `Summary` over the whole battery.**~~ **Closed on this branch.** `summarise()` now walks the
    metrology rows *and* `block_rows()`, and the footer prints one count. 55 rows, 55 scored.
 3. ~~**B3.5–B3.8's results have no battery row.**~~ **Closed on this branch:** three rows in
