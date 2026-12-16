@@ -137,7 +137,19 @@ const classCounts = {
 const CLASS_CLAIMS = [
   {
     file: 'docs/ROADMAP.md',
-    re: /\*\*(\d+) OPEN, (\d+) GATED, (\d+) present\*\* over \*\*(\d+) kernel files\*\*/,
+    // `\\s+` between the words, because prose is hard-wrapped and a claim that breaks across a line is
+    // still the same claim -- a checker that fails on a line wrap teaches people to unwrap the sentence.
+    re: /\*\*(\d+)\s+OPEN,\s+(\d+)\s+GATED,\s+(\d+)\s+present\*\*\s+over\s+\*\*(\d+)\s+kernel\s+files\*\*/,
+    values: (c) => [
+      ['OPEN', c.open],
+      ['GATED', c.gated],
+      ['present', c.present],
+      ['kernel files', c.kernelFiles],
+    ],
+  },
+  {
+    file: 'docs/CLASSES.md',
+    re: /"(\d+)\s+OPEN,\s+(\d+)\s+GATED,\s+(\d+)\s+present\s+over\s+(\d+)\s+kernel\s+files"/,
     values: (c) => [
       ['OPEN', c.open],
       ['GATED', c.gated],
@@ -147,7 +159,7 @@ const CLASS_CLAIMS = [
   },
   {
     file: 'docs/ROADMAP.md',
-    re: /"(\d+) OPEN \/ (\d+) GATED \/ (\d+) present"/,
+    re: /"(\d+)\s+OPEN\s+\/\s+(\d+)\s+GATED\s+\/\s+(\d+)\s+present"/,
     values: (c) => [
       ['OPEN', c.open],
       ['GATED', c.gated],
@@ -227,8 +239,9 @@ if (findings.length === 0) {
   console.log(`row count: ${total} rows (${breakdown})`);
   for (const { file } of CLAIMS) console.log(`  ok  ${file}`);
   console.log(`  ok  docs/ROADMAP.md breakdown`);
+  const classFiles = [...new Set(CLASS_CLAIMS.map((c) => c.file))].join(', ');
   console.log(
-    `  ok  docs/ROADMAP.md class gate (${classCounts.open} OPEN, ${classCounts.gated} GATED, ${classCounts.present} present, ${classCounts.kernelFiles} kernel files)`,
+    `  ok  class gate in ${classFiles} (${classCounts.open} OPEN, ${classCounts.gated} GATED, ${classCounts.present} present, ${classCounts.kernelFiles} kernel files)`,
   );
   process.exit(0);
 }

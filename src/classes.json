@@ -251,13 +251,14 @@
       "kernel_const_expressible": false,
       "implements": [],
       "publisher": "AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021)",
-      "distributor": "AMDC; IAEA Nuclear Data Services mirror",
-      "licence_id": "UNVERIFIED",
-      "licence_url": "https://amdc.in2p3.fr/",
+      "distributor": "IAEA Nuclear Data Services mirror (amdc.in2p3.fr was unreachable); corroborated against the IMP-CAS Lanzhou mirror",
+      "licence_id": "CITATION-ONLY",
+      "licence_url": "https://www-nds.iaea.org/amdc/",
       "commercial_ok": "needs-authorisation",
-      "attribution": "unknown until read",
+      "attribution": "W.J. Huang, M. Wang, F.G. Kondev, G. Audi, S. Naimi, Chin. Phys. C 45, 030002 (2021) and M. Wang, W.J. Huang, F.G. Kondev, G. Audi, S. Naimi, Chin. Phys. C 45, 030003 (2021) -- the AME site asks that work using the files cite the papers and not the electronic files",
       "classifier": "helicity maintainer (session 2026-12-13)",
-      "notes": "M1's first dataset, and the one nobody had recorded: docs/DATA-LICENSING.md section 6 is the reading owed. GATED because unread, which is the same rule vizier-mirrors is under -- there is no 'probably fine' class. The question is not a catalogue question: copyright does not subsist in a fact, but the distributor's terms of use are a contract and the EU database right attaches to extracting a substantial part of a table. Second door: the IAEA mirror, because licence follows the distributor and not the evaluator (section 1)."
+      "notes": "Read 2026-12-16, and the reading found no terms page to classify. amdc.in2p3.fr timed out on every attempt (root and the AME2020 file listing, three fetchers plus curl at 15s and 30s), so the bytes were read at the IAEA mirror named here and corroborated byte-for-byte against the IMP-CAS Lanzhou mirror; neither mirror page contains a legal, terms, copyright or disclaimer block, and both were searched for those words. The strongest sentence found is a use instruction: \"Any work that will use these files should make reference to these papers and not to the electronic files.\" That is a citation request, not a grant. GATED rather than OPEN because the maker is established in France, so the sui generis database right (96/9/EC) attaches to the table by the maker's jurisdiction whether or not a page mentions it -- DATA-LICENSING.md section 6 rule 3, no longer hypothetical. Routes, in section 6.2: player-supplied behind the seam (the section 3.3 Gaia pattern), a computed mass model as the shipped default, and a written permission request, which would convert this record into a fact.",
+      "retrieved": "2026-12-16"
     },
     {
       "id": "nubase2020-decay",
@@ -268,30 +269,32 @@
       "kernel_const_expressible": false,
       "implements": [],
       "publisher": "AMDC (Kondev, Wang, Huang, Naimi, Audi; Chin. Phys. C 45, 2021)",
-      "distributor": "AMDC; IAEA Nuclear Data Services mirror",
-      "licence_id": "UNVERIFIED",
-      "licence_url": "https://amdc.in2p3.fr/",
+      "distributor": "IAEA Nuclear Data Services mirror; corroborated against the IMP-CAS Lanzhou mirror",
+      "licence_id": "CITATION-ONLY",
+      "licence_url": "https://www-nds.iaea.org/amdc/",
       "commercial_ok": "needs-authorisation",
-      "attribution": "unknown until read",
+      "attribution": "F.G. Kondev, M. Wang, W.J. Huang, S. Naimi, G. Audi, Chin. Phys. C 45, 030001 (2021) -- the file's own citation line, and the landing page's instruction to cite the paper rather than the file",
       "classifier": "helicity maintainer (session 2026-12-13)",
-      "notes": "Decides which nuclides exist long enough to matter and how they go. Same distributor as AME2020, so one reading settles both -- but they are two records, because a licence read for one file is not a licence read for the next one, and this is exactly the muddle section 1 describes."
+      "notes": "Read 2026-12-16: same landing page, same absence, same mirror as ame2020-masses, and the navigation has no terms page either. Verbatim: \"Any work that will use the file should make reference to this paper and not to the electronic files.\" GATED for the same reason as the masses -- the maker is in France and the database right does not need a page to exist in order to attach. Kept as its own record rather than folded into AME because a licence read for one file is not a licence read for the next one, which is exactly the muddle section 1 describes.",
+      "retrieved": "2026-12-16"
     },
     {
       "id": "endf-b-viii",
       "title": "ENDF/B-VIII.0: evaluated neutron cross-sections",
-      "class": "GATED",
+      "class": "OPEN",
       "state": "absent",
       "must_exist": false,
       "kernel_const_expressible": false,
       "implements": [],
       "publisher": "CSEWG (US Cross Section Evaluation Working Group)",
-      "distributor": "NNDC, Brookhaven",
-      "licence_id": "UNVERIFIED",
+      "distributor": "NNDC, Brookhaven National Laboratory",
+      "licence_id": "US-GOVERNMENT-WORK",
       "licence_url": "https://www.nndc.bnl.gov/endf/",
-      "commercial_ok": "needs-authorisation",
-      "attribution": "unknown until read",
+      "commercial_ok": "yes",
+      "attribution": "D. Brown et al., \"ENDF/B-VIII.0: The 8th Major Release of the Nuclear Reaction Data Library\", Nuclear Data Sheets 148, 1 (2018); per-evaluation references are carried in each file's head",
       "classifier": "helicity maintainer (session 2026-12-13)",
-      "notes": "The capture rates an s-process runs on. A US-government-adjacent evaluation, which makes 'public domain' the tempting guess and therefore the one to read rather than assume: ENDF files carry their own disclaimers per file, and section 1's lesson is that a plausible provenance is not a read one."
+      "notes": "Read 2026-12-16 and classified OPEN -- a judgement recorded as one. The landing page carries no terms text; its footer links \"Disclaimer\", which redirects to BNL's site-wide Privacy and Security Notice, whose only use-relevant paragraph is the standard US warranty disclaimer (\"Neither the United States Government nor any agency thereof ... makes any warranty, express or implied\"). A warranty disclaimer restricts nothing: it is the posture of a US government work under 17 U.S.C. 105, and there is no use grant to read because none is needed. The per-file head of a-002_He_004.endf carries no disclaimer block at all (it opens with TPID records) and the sublibrary README carries no terms. Residual named rather than assumed: VIII.0 includes CIELO-project evaluations whose provenance is in the papers, so a per-evaluation restriction would be recorded per file if one were ever found.",
+      "retrieved": "2026-12-16"
     },
     {
       "id": "reaclib-rates",
@@ -302,13 +305,14 @@
       "kernel_const_expressible": false,
       "implements": [],
       "publisher": "JINA-CEE",
-      "distributor": "JINA",
-      "licence_id": "UNVERIFIED",
+      "distributor": "JINA-CEE / NSCL, Michigan State University",
+      "licence_id": "CITATION-ONLY",
       "licence_url": "https://reaclib.jinaweb.org/",
       "commercial_ok": "needs-authorisation",
-      "attribution": "unknown until read",
+      "attribution": "Cyburt et al., ApJS 189 (2010) 240, doi:10.1088/0067-0049/189/1/240; DOE support under Award DE-SC0026204",
       "classifier": "helicity maintainer (session 2026-12-13)",
-      "notes": "A compilation, so the question is layered: the compilation's terms on top of the individual rates, each of which has its own journal provenance. A rate fitted from licensed data inherits the question; a rate fitted from published theory may not. This record is where that distinction has to be recorded per rate, or the whole file is GATED."
+      "notes": "Read 2026-12-16: no Terms, Legal or Licence page exists in the site's navigation (Homepage, About, Status, Search, Libraries, Help, Links), and the About page claims no rights over the compilation. What it states is a citation request with its BibTeX and DOE support under Award DE-SC0026204. GATED, and the reason is the compilation rather than the rates: individual rates are facts with journal provenance, but the selection is JINA's, the maker is a university rather than a national laboratory, and a DOE grant to a university does not produce a government work the way 17 U.S.C. 105 does for BNL. A direct fetch returned only an Incapsula bot-challenge page, so the text was read through the search index and corroborated against the 2021-06-20 archived snapshot. Route: per rate, behind the same seam -- a rate whose own paper is permissive can ship with its citation, and the compilation does not travel with it.",
+      "retrieved": "2026-12-16"
     }
   ]
 }

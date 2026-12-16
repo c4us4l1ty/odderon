@@ -242,25 +242,28 @@ firehose and never will be:
 
 ---
 
-## 6. Nuclear data: four datasets, and none of them read yet
+## 6. Nuclear data: four datasets, read on 2026-12-16
 
 `BLOCKS.md` B4 opens M1 with mass and rate ingestion, and until this section existed the entire nuclear-data
-plan in the repository was **one line of B4's summary**. That is precisely the state §2 calls *unverified*, so
-this is a list of readings owed, not a conclusion.
+plan in the repository was **one line of B4's summary**. §6 states what the gate needs and why nuclear data asks
+a different question from a star catalogue; §6.1 is what the reading found. The reading is done and it is
+recorded in `src/classes.json` per record, with the URLs, the date, and the words — so this is no longer a list
+of debts but a set of findings, one of which is *there is no terms page to read*.
 
 | Dataset | Publisher | Distributor | Revision that matters | What B4 takes from it | Class today |
 | --- | --- | --- | --- | --- | --- |
-| **AME2020** atomic masses | AMDC (Wang, Huang, Kondev, Audi, Naimi; *Chin. Phys. C* 45, 2021) | AMDC / IAEA NDS | 2020, which replaced AME2016 | masses → Q-values, separation energies | **GATED — unread** |
-| **NUBASE2020** | AMDC (Kondev, Wang, Huang, Naimi, Audi; *Chin. Phys. C* 45, 2021) | AMDC / IAEA NDS | 2020, which replaced 2016 | half-lives, decay modes, branching | **GATED — unread** |
-| **ENDF/B-VIII.0** | CSEWG (US) | NNDC, Brookhaven | VIII.0 | neutron cross-sections, i.e. the capture rates an s-process actually runs on | **GATED — unread** |
-| **REACLIB** | JINA-CEE | JINA | the compilation's own version | reaction rates | **GATED — unread** |
+| **AME2020** atomic masses | AMDC (Huang, Wang, Kondev, Audi, Naimi; *Chin. Phys. C* 45, 030002 & 030003, 2021) | IAEA NDS mirror (AMDC unreachable) | 2020, which replaced AME2016 | masses → Q-values, separation energies | **GATED** — read, citation only |
+| **NUBASE2020** | AMDC (Kondev, Wang, Huang, Naimi, Audi; *Chin. Phys. C* 45, 030001, 2021) | IAEA NDS mirror | 2020, which replaced 2016 | half-lives, decay modes, branching | **GATED** — read, citation only |
+| **ENDF/B-VIII.0** | CSEWG (US) | NNDC, Brookhaven | VIII.0 | neutron cross-sections, i.e. the capture rates an s-process actually runs on | **OPEN** — US government work |
+| **REACLIB** | JINA-CEE | JINA / NSCL, MSU | the compilation's own version | reaction rates | **GATED** — read, compilation |
 
 Six rules, and the first one is the whole gate.
 
 **1. Unread is GATED.** The class vocabulary has no "probably fine" (`CLASSES.md` §1), and `vizier-mirrors` is
-already the precedent: GATED, `UNVERIFIED-ASSUME-NC`, *"a record that cannot be classified does not ship."* Four
-records do the same thing for M1's data, all `absent` with `must_exist: false` — so the gate permits B4 to be
-unbuilt and forbids it to be built from bytes nobody has read.
+already the precedent: GATED, `UNVERIFIED-ASSUME-NC`, *"a record that cannot be classified does not ship."* The
+four records for M1's data started that way — `absent`, `must_exist: false`, GATED because nobody had read them —
+and all four were then read (§6.1). Three stayed GATED and one did not, which is the difference between a gate and
+a rubber stamp.
 
 **2. Flipping a record is an act with a date and a name.** GATED → OPEN requires the terms page **quoted
 verbatim** into the record, the commercial answer recorded as `yes` / `no` / `needs-authorisation`, and the
@@ -291,14 +294,74 @@ convenience, and the manifest records the subset actually extracted. An ingestio
 300 is a licence question nobody needed to ask — and, per §3, the extraction is itself the point the database
 right attaches to.
 
-**Where to read, in this order** (AMDC first: masses gate everything downstream):
+**Where to read, in this order** (AMDC first: masses gate everything downstream): AMDC mass evaluation and
+NUBASE, `https://amdc.in2p3.fr/`, with the IAEA Nuclear Data Services mirror at `https://www-nds.iaea.org/` as the
+second door the bytes may come through; ENDF/B, `https://www.nndc.bnl.gov/endf/`; REACLIB,
+`https://reaclib.jinaweb.org/`.
 
-1. AMDC mass evaluation and NUBASE, `https://amdc.in2p3.fr/` — with the IAEA Nuclear Data Services mirror at
-   `https://www-nds.iaea.org/` as the second door the bytes may come through. §1's lesson applies verbatim:
-   **licence follows the distributor, not the evaluator.**
-2. ENDF/B, `https://www.nndc.bnl.gov/endf/`.
-3. REACLIB, `https://reaclib.jinaweb.org/` — and note that it is a *compilation*: each rate carries its own
-   journal provenance, so the layered question is the compilation's terms on top of the individual papers'.
+### 6.1 What the reading found, 2026-12-16
 
-None of these URLs is a verified statement of terms; they are where the reading happens. The records in
-`src/classes.json` are the debt, and `docs/CLASSES.md` prints them until it is paid.
+Four pages read, three of them finding **no terms text at all**. That is a result, not a gap in the reading, and
+it is the one kind of result this document has no precedent for: every other record in `src/classes.json` is
+classifiable because somebody published words.
+
+**AMDC was unreachable.** `amdc.in2p3.fr` timed out on every attempt — root and the AME2020 file listing, three
+fetchers plus `curl` at 15 s and 30 s. The bytes were read at the **IAEA mirror** and corroborated byte-for-byte
+against the **IMP-CAS Lanzhou** mirror. So the door is IAEA NDS, and §1's rule applies *twice*: "licence follows
+the distributor" means the distributor we would actually take bytes from is the UN agency's mirror, not the French
+evaluation's homepage — and neither mirror publishes a legal, terms, copyright or disclaimer block. The strongest
+sentence on either page is a *use instruction*:
+
+> "Any work that will use these files should make reference to these papers and not to the electronic files."
+
+That is a citation request, not a grant. It does say what the evaluators expect works to do — cite the papers —
+which is worth having, and it is not permission to redistribute. The class stays **GATED** for a reason that has
+nothing to do with the missing page: AMDC is established in **France**, so the sui generis database right
+(96/9/EC) attaches to the table by the maker's jurisdiction whether or not a page mentions it. §6 rule 3 stops
+being hypothetical here: it is the deciding reason.
+
+**ENDF/B-VIII.0 is classed OPEN, and that is a judgement recorded as one.** NNDC's landing page carries no terms
+text; its footer links "Disclaimer", and that link redirects to BNL's site-wide *Privacy and Security Notice*,
+whose only use-relevant paragraph is the standard US warranty disclaimer — *"Neither the United States Government
+nor any agency thereof … makes any warranty, express or implied…"*. A warranty disclaimer **restricts nothing**:
+it is the posture of a US government work (17 U.S.C. §105), and there is no use grant to read because none is
+needed. The per-file head of `a-002_He_004.endf` carries no disclaimer block — it opens with TPID records — and
+the sublibrary `README` carries no terms. The residual question is named rather than assumed: VIII.0 includes
+CIELO-project evaluations whose provenance is in the papers, and a per-evaluation restriction would be recorded
+per file if one were ever found.
+
+**REACLIB is GATED, and the reason is the compilation rather than the rates.** Its navigation has no Terms, Legal
+or Licence page (Homepage, About, Status, Search, Libraries, Help, Links), the About page claims no rights over
+the compilation, and what it does state is a citation request with its BibTeX and DOE support under Award
+DE-SC0026204. The direct fetch returned only an Incapsula bot-challenge page, so the text was read through the
+search index and corroborated against the 2021-06-20 archived snapshot. Individual rates are facts with journal
+provenance; the *selection* is JINA's, the maker is a university rather than a national laboratory, and a DOE
+grant to a university does not produce a government work in the way §105 produces one for BNL.
+
+**Absence is not permission, and it is not refusal either.** A page with no terms publishes no restriction and
+grants no right; what decides the class is the jurisdiction the maker is established in, which is exactly why two
+of these three GATED records are GATED *and* why ENDF, which has a disclaimer instead of a terms page, is OPEN.
+
+### 6.2 What this changes, and the route that needs nobody's reply
+
+B4 is unblocked in the way the architecture intends, not by a licence.
+
+1. **ENDF/B-VIII.0 ships.** Cross-sections are the one part of B4 with a clean provenance, and the s-process
+   can be built on them now.
+2. **AME2020 and NUBASE2020 go behind the seam** — the Tier-1 pattern §3.3 already defines for Gaia: the engine
+   ships **no table**, and a player who wants AME-accurate masses points the loader at a file he obtained himself,
+   *"that is his licence, not ours"* (§3.3). The shipped default is a computed mass model, which §6 rule 5 exists
+   to keep honest: every value it feeds is `Derived` with a stated error, and the game's own readout shows the
+   difference.
+   When that model exists it gets a record of its own — OPEN, `PUBLIC-DOMAIN-PHYSICS`, `present`, with its
+   assumptions named, the way `thermal-network` already does — because "we computed it ourselves" is a
+   classification too, and an unclassified model inside the kernel is the exact case `CLASSES.md` exists for.
+3. **REQUEST — a written permission is worth more than a reading.** Both publishers invite contact
+   (`reaclib@nscl.msu.edu`, and AMDC's contact page), and one reply converts three GATED records into facts. If a
+   reply arrives, this section is amended with its date and nothing else has to change.
+4. **REACLIB starts behind the same seam** and per rate: a rate whose paper is permissive can ship with its
+   citation; the compilation that bundled it does not travel with it.
+
+What is **not** an option, and was tempting: shipping whichever subset looks small. §6 rule 6 already forbids the
+convenience subset, and the database right attaches to *extraction*, so "we only took 300 of 3 000 rows" is a
+defence about substance, not a permission.

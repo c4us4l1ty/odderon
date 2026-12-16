@@ -147,7 +147,7 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "11 OPEN, 7 GATED, 2 present over 194 kernel
+The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 6 GATED, 2 present over 194 kernel
 files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. That is the
 battery-row gate applied to the licence gate, and it exists because the first time those numbers were checked
 by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kernel files while the tree held
@@ -157,20 +157,20 @@ by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kern
 
 | id | class | state | source | commercial |
 | --- | --- | --- | --- | --- |
-| `ame2020-masses` | GATED | absent | AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021) / AMDC; IAEA Nuclear Data Services mirror | needs-authorisation |
+| `ame2020-masses` | GATED | absent | AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror (amdc.in2p3.fr was unreachable); corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
 | `atmosphere-1976` | OPEN | absent | US Government | yes |
 | `body-constants` | OPEN | present | IAU Working Group on Cartographic Coordinates; JPL/EGM | yes |
 | `deep-space-ephemeris` | OPEN | absent | JPL / NAIF | yes-with-indemnity |
-| `endf-b-viii` | GATED | absent | CSEWG (US Cross Section Evaluation Working Group) / NNDC, Brookhaven | needs-authorisation |
+| `endf-b-viii` | OPEN | absent | CSEWG (US Cross Section Evaluation Working Group) / NNDC, Brookhaven National Laboratory | yes |
 | `exoplanets` | OPEN | absent | NASA/IPAC / NASA Exoplanet Archive | needs-authorisation |
 | `gaia-dr3` | GATED | absent | ESA / DPAC / ESA / CDS | needs-authorisation |
 | `hipparcos-tycho-esa` | GATED | absent | ESA / ESA / CDS / VizieR | needs-authorisation |
 | `ir-stars-2mass` | OPEN | absent | UMass/IPAC / IPAC; NASA Open Data | yes |
-| `nubase2020-decay` | GATED | absent | AMDC (Kondev, Wang, Huang, Naimi, Audi; Chin. Phys. C 45, 2021) / AMDC; IAEA Nuclear Data Services mirror | needs-authorisation |
+| `nubase2020-decay` | GATED | absent | AMDC (Kondev, Wang, Huang, Naimi, Audi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror; corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
 | `optical-stars-panstarrs` | OPEN | absent | Pan-STARRS consortium / STScI / MAST | yes |
 | `optical-stars-tycho2-adc` | OPEN | absent | ESA / NASA ADC | yes |
 | `planetary-surfaces` | OPEN | absent | NASA / USGS Astrogeology | yes |
-| `reaclib-rates` | GATED | absent | JINA-CEE / JINA | needs-authorisation |
+| `reaclib-rates` | GATED | absent | JINA-CEE / JINA-CEE / NSCL, Michigan State University | needs-authorisation |
 | `small-bodies` | OPEN | absent | JPL / JPL SSD | yes |
 | `thermal-network` | OPEN | present | derived: first-principles energy balance + Copeland COP correlation / none: no data is shipped | yes |
 | `thermo-cea` | OPEN | absent | NASA | yes |
