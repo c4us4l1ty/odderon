@@ -1302,7 +1302,8 @@ geometry, and it says so: a gradient-based optimiser is what would scale, and a 
 coordinates would want one. The bracketed search is deliberately *not* a finite-difference gradient, because an
 SCF energy is not differentiable to the accuracy a difference quotient would need.
 
-Five gates, four of them pure mathematics so that the fifth can be believed:
+Five gates, four of them pure mathematics so that the fifth can be believed — and a sixth that turns the fifth
+from a grid statement into a curvature one:
 
 | gate | what it proves |
 |---|---|
@@ -1311,6 +1312,7 @@ Five gates, four of them pure mathematics so that the fifth can be believed:
 | a curved valley | `(x² − 1)² + ½(y − x)²` found to 1e−6 at `x = y = ±1`, either branch |
 | a monotone surface | **refused**, because a minimum on the bracket's edge is the caller's assumption failing rather than an answer |
 | a real surface | the returned point beats all four of its neighbours, which is what "minimum" means when the surface is a numerical SCF |
+| the curvature, and the sign of it | the second difference at the returned point is positive along both coordinates — the surface turns *upward*, which a neighbour comparison cannot show — **and** negative somewhere it must be: the linear geometry is a saddle, and 180° sits 5.507e−3 Ha (STO-3G) and 2.071e−3 Ha (6-31G) above 170°. A curvature that returned a positive number for any geometry would pass the first half and fail this one |
 
 On the exchange bases, water's own surface — O–H length and H–O–H angle, everything else derived — gives:
 
@@ -1320,7 +1322,9 @@ On the exchange bases, water's own surface — O–H length and H–O–H angle,
 | 6-31G | 94.94 pm, 111.56° | 95.72 pm, 104.45° | −0.78 pm, +7.11° | −75.985 359 066 Ha |
 
 STO-3G's bond comes out long and its angle narrow; 6-31G's bond short and its angle wide — the two classic
-shapes of these two bases, and the reason a minimal basis is not a water model. Printed, not pinned: grading them
+shapes of these two bases, and the reason a minimal basis is not a water model. The curvature at those points is
+**4.460e−4 Ha/pm² and 9.045e−5 Ha/deg²** for STO-3G and **4.191e−4 and 5.354e−5** for 6-31G, all positive: both
+are minima of the surface this tree computes, which is a different claim from "the search stopped here". Printed, not pinned: grading them
 means ingesting the published `HF` energies for these two bases as battery rows, which — with PySCF's correlation
 number — is what this rung still needs. A number recited from memory into a document is exactly what
 `CLASSES.md` and the battery gate exist to prevent.

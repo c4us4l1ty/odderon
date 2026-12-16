@@ -347,8 +347,43 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
                 degrees + step_degrees
             );
         }
+        // A neighbour above is a minimum *on a grid*; a curvature is what makes it a stationary point, and a
+        // second difference is the honest instrument while no analytic gradient exists. `h = 2 pm` and `h = 2°`
+        // are inside the quadratic regime and far outside the noise: the SCF loop's last-bit settling is `~1e-13`
+        // Ha and the curvature term is `~1e-4`, nine orders up.
+        let curvature = |dp: f64, dd: f64| {
+            let h = 2.0;
+            let plus = water_energy(&oxygen, &hydrogen, pm + h * dp, degrees + h * dd);
+            let minus = water_energy(&oxygen, &hydrogen, pm - h * dp, degrees - h * dd);
+            (plus + minus - 2.0 * here) / (h * h)
+        };
+        let stretch = curvature(1.0, 0.0);
+        let bend = curvature(0.0, 1.0);
+        assert!(
+            stretch > 0.0,
+            "{name}: the stretch curvature is {stretch:e} Ha/pm², not a minimum"
+        );
+        assert!(
+            bend > 0.0,
+            "{name}: the bend curvature is {bend:e} Ha/deg², not a minimum"
+        );
+        // The sign has to mean something, so it is asked to come out the other way somewhere: the linear geometry
+        // is a saddle, not an answer — water is bent by roughly 50° and the bend potential turns over at 180°. A
+        // curvature formula that returned a positive number for any geometry would pass the two gates above and
+        // fail this one.
+        let linear = water_energy(&oxygen, &hydrogen, pm, 180.0);
+        let near_linear = water_energy(&oxygen, &hydrogen, pm, 170.0);
+        assert!(
+            near_linear < linear,
+            "{name}: the linear geometry is not a saddle: {linear:.9} Ha at 180° against {near_linear:.9} at 170°"
+        );
         println!(
             "        geometry: {pm:.2} pm, {degrees:.2}°, {here:.9} Ha — against the measured 95.72 pm and 104.45°"
+        );
+        println!(
+            "        curvature: {stretch:.3e} Ha/pm² (stretch), {bend:.3e} Ha/deg² (bend), both positive; \
+             180° is {:.3e} Ha above 170°",
+            linear - near_linear
         );
     }
 }
