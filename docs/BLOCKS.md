@@ -1156,8 +1156,13 @@ a factor of ten; that bound is not a rounding difference.
 serves the tables, no page grants redistribution, and the "freely distributed for non-commercial, scientific and
 educational purposes" wording is a permission to *use*, not to redistribute. So the tables stay behind the seam
 that §6.2 already put AME2020, NUBASE2020 and REACLIB behind — the caller supplies the file, the reader parses it,
-and the class records that gate the seam are the other half of this rung. **Still to come:** MP2 in a real basis
-(which is where water's published correlation energy arrives) and those class records.
+and the class record now says so. **`bse-basis-sets` in `src/classes.json`** is that record: GATED,
+`UNVERIFIED-ASSUME-NC`, `needs-authorisation`, `absent`, `implements: []`, with the two verified files' sizes and
+SHA-256 in its notes, the five 404s named, and the one sentence found — re3data's "may be freely distributed and
+used for non-commercial, scientific and educational purposes" — quoted in place of a terms page that does not
+exist. Its routes are §6.2's: player-supplied files behind the seam, with the hand-built even-tempered bases as
+the shipped default. **Still to come:** MP2 in a real basis, which is where water's published correlation energy
+arrives.
 
 **B3.11e, second half begun: a contracted basis is a basis.** `helicity_laws::contraction` turns an element from
 [`basis`] into the functions a solve takes — `φ_p = Σ_a c_{pa} N_a g_a`, one centre, one angular momentum — and

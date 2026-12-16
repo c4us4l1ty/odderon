@@ -38,7 +38,7 @@ runs, one of them on SwiftShader, timings meaningless there.
 
 ### A. The universe itself is empty — *zero celestial bodies, zero stars, zero planets, no ephemeris*
 
-- `CLASSES.md`: **16 of 18 classes are `absent`** (`thermo-cea`, `atmosphere-1976`, both GATED Gaia/
+- `CLASSES.md`: **17 of 19 classes are `absent`** (`thermo-cea`, `atmosphere-1976`, both GATED Gaia/
   Hipparcos sets, `DE440`, small bodies, exoplanets, 2MASS, Pan-STARRS, Tycho-2-mirror, planetary
   surfaces). Two `present`: body-constants (4 bodies, provenance-bearing), thermal-network (no data).
 - No `data/` directory. The binary ships zero star fields. `SCALE.md` §3's runtime HTTP-range tile
