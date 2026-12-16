@@ -151,8 +151,11 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 7 GATED, 2 present over 202 kernel
-files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. That is the
+The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 7 GATED, 2 present over 156 kernel
+files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. Kernel files
+means `crates/*/src/**`: the count used to include integration tests, so adding one test file moved the number and
+forced an edit to two documents, which is a checker teaching people to touch prose that has nothing to do with the
+test. The scan still covers every file under `crates/`; only the pinned count is the kernel's. That is the
 battery-row gate applied to the licence gate, and it exists because the first time those numbers were checked
 by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kernel files while the tree held
 194.
