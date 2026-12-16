@@ -1237,6 +1237,35 @@ correlation row does, and until those arrive these are this tree's output and no
 `e·a₀` on purpose: a kernel with no units table has no business quoting a debye, so the conversion lives in the
 test that prints one, beside the constant that makes it.
 
+**And the geometry, which is the third of water's targets.** `contraction::minimise` is a bracketed
+golden-section search per coordinate, swept until neither coordinate moves — the smallest thing that finds a
+geometry, and it says so: a gradient-based optimiser is what would scale, and a molecule with fifty internal
+coordinates would want one. The bracketed search is deliberately *not* a finite-difference gradient, because an
+SCF energy is not differentiable to the accuracy a difference quotient would need.
+
+Five gates, four of them pure mathematics so that the fifth can be believed:
+
+| gate | what it proves |
+|---|---|
+| an axis-aligned quadratic | the minimiser lands on `(0.3, −0.7)` to 1e−9 |
+| a coupled quadratic | the same point when moving either coordinate alone overshoots — this is what found a cap of twelve sweeps stopping at 7e−6, because coordinate descent converges *linearly*, and the cap is `200` because of it |
+| a curved valley | `(x² − 1)² + ½(y − x)²` found to 1e−6 at `x = y = ±1`, either branch |
+| a monotone surface | **refused**, because a minimum on the bracket's edge is the caller's assumption failing rather than an answer |
+| a real surface | the returned point beats all four of its neighbours, which is what "minimum" means when the surface is a numerical SCF |
+
+On the exchange bases, water's own surface — O–H length and H–O–H angle, everything else derived — gives:
+
+| basis | found | measured (B3's target) | residue | `E` at the minimum |
+|---|---|---|---|---|
+| STO-3G | 98.93 pm, 100.02° | 95.72 pm, 104.45° | +3.21 pm, −4.43° | −74.965 901 194 Ha |
+| 6-31G | 94.94 pm, 111.56° | 95.72 pm, 104.45° | −0.78 pm, +7.11° | −75.985 359 066 Ha |
+
+STO-3G's bond comes out long and its angle narrow; 6-31G's bond short and its angle wide — the two classic
+shapes of these two bases, and the reason a minimal basis is not a water model. Printed, not pinned: grading them
+means ingesting the published `HF` energies for these two bases as battery rows, which — with PySCF's correlation
+number — is what this rung still needs. A number recited from memory into a document is exactly what
+`CLASSES.md` and the battery gate exist to prevent.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

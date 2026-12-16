@@ -506,3 +506,56 @@ fn the_dipole_of_a_neutral_molecule_does_not_depend_on_the_origin() {
         there.magnitude()
     );
 }
+
+#[test]
+fn a_minimum_known_exactly_is_found_to_the_tolerance() {
+    // Two surfaces with minima this file can write down: an axis-aligned quadratic and a coupled one, where
+    // coordinate descent has to work for its answer because moving either coordinate alone does not take you
+    // straight to the bottom. A search that returned its starting point, or the bracket's midpoint, fails here
+    // and passes nothing.
+    let quadratic = |p: [f64; 2]| (p[0] - 0.3) * (p[0] - 0.3) + 2.0 * (p[1] + 0.7) * (p[1] + 0.7);
+    let (at, value) = minimise(quadratic, [2.0, 2.0], [[-3.0, 3.0], [-3.0, 3.0]], 1e-12).unwrap();
+    assert!(fabs(at[0] - 0.3) < 1e-9, "x = {}", at[0]);
+    assert!(fabs(at[1] + 0.7) < 1e-9, "y = {}", at[1]);
+    assert!((0.0..1e-18).contains(&value), "value {}", value);
+
+    let coupled = |p: [f64; 2]| {
+        let (x, y) = (p[0] - 0.1, p[1] - 0.2);
+        x * x + y * y + 1.2 * x * y
+    };
+    let (at, _) = minimise(coupled, [-1.0, 1.0], [[-3.0, 3.0], [-3.0, 3.0]], 1e-12).unwrap();
+    assert!(fabs(at[0] - 0.1) < 1e-9, "x = {}", at[0]);
+    assert!(fabs(at[1] - 0.2) < 1e-9, "y = {}", at[1]);
+}
+
+#[test]
+fn a_minimum_on_the_edge_of_the_bracket_is_refused() {
+    // A monotone surface has no interior minimum, and a search that returns the bracket's edge would report a
+    // geometry that is really the caller's assumption. The refusal is the answer.
+    let monotone = |p: [f64; 2]| p[0] + 2.0 * p[1];
+    assert_eq!(
+        minimise(monotone, [0.0, 0.0], [[-3.0, 3.0], [-3.0, 3.0]], 1e-10),
+        None
+    );
+}
+
+#[test]
+fn a_curved_valley_is_found_too() {
+    // A surface that is not quadratic in either coordinate and has two minima: `(x² − 1)² + ½(y − x)²` is
+    // smallest at `x = y = ±1`. Which of the two a descent reaches depends on where it starts, so the test asserts
+    // the *pair* rather than a branch — and either branch is a correct answer to the question asked.
+    let valley = |p: [f64; 2]| {
+        let x = p[0];
+        let (a, b) = (x * x - 1.0, p[1] - x);
+        a * a + 0.5 * b * b
+    };
+    let (at, value) = minimise(valley, [0.2, -0.5], [[-2.0, 2.0], [-2.0, 2.0]], 1e-10).unwrap();
+    assert!(fabs(fabs(at[0]) - 1.0) < 1e-6, "x = {}", at[0]);
+    assert!(
+        fabs(at[1] - at[0]) < 1e-6,
+        "y = {} against x = {}",
+        at[1],
+        at[0]
+    );
+    assert!(value < 1e-12, "value {}", value);
+}

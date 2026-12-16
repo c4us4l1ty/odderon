@@ -54,7 +54,7 @@
 //! [`placement`] reports how many functions a placement needs rather than truncating — the same rule the reader
 //! follows for a shell it cannot hold.
 
-use helicity_dmath::sqrt;
+use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
@@ -458,6 +458,124 @@ pub fn dipole(
             electronic[2] + nuclear[2],
         ],
     }
+}
+
+/// The golden ratio's fractional part, which is what makes a section search's intervals shrink by a constant
+/// factor per evaluation: `1/φ = (√5 − 1)/2`.
+const INVERSE_PHI: f64 = 0.618_033_988_749_894_9;
+
+/// The minimum of `f` on `[lo, hi]`, by golden-section search, to within `tolerance` in the argument.
+///
+/// A bracketed search rather than a derivative: the energy of an SCF is not differentiable to the accuracy a
+/// finite difference would need, and a bracket plus a shrinking interval needs nothing but the ordering of two
+/// numbers. `None` if the minimum sits within `tolerance` of an edge, which means the bracket does not contain
+/// one — a refusal rather than a quietly wrong answer, because a geometry pushed to the edge of its bracket is
+/// the caller's assumption failing, not the solver's.
+fn golden(mut f: impl FnMut(f64) -> f64, lo: f64, hi: f64, tolerance: f64) -> Option<(f64, f64)> {
+    assert!(hi > lo, "bracket [{}, {}]", lo, hi);
+    let (floor, ceiling) = (lo, hi);
+    let (mut lo, mut hi) = (lo, hi);
+    let mut left = hi - INVERSE_PHI * (hi - lo);
+    let mut right = lo + INVERSE_PHI * (hi - lo);
+    let (mut f_left, mut f_right) = (f(left), f(right));
+    // 200 sections take a bracket of any physical width past 1e−20; the loop leaves on the interval, not the count.
+    for _ in 0..200 {
+        if f_left < f_right {
+            hi = right;
+            right = left;
+            f_right = f_left;
+            left = hi - INVERSE_PHI * (hi - lo);
+            f_left = f(left);
+        } else {
+            lo = left;
+            left = right;
+            f_left = f_right;
+            right = lo + INVERSE_PHI * (hi - lo);
+            f_right = f(right);
+        }
+        if hi - lo < tolerance {
+            break;
+        }
+    }
+    let (x, fx) = if f_left < f_right {
+        (left, f_left)
+    } else {
+        (right, f_right)
+    };
+    // An edge minimum is measured against the bracket it was *given*, not the one it shrank to: a search that
+    // ends against `lo` because the surface falls all the way there has not found an interior minimum, it has
+    // found the boundary of the caller's assumption.
+    let edge = fmax(tolerance, 1e-6 * (ceiling - floor));
+    if x - floor < edge || ceiling - x < edge {
+        return None;
+    }
+    Some((x, fx))
+}
+
+/// The minimum of a two-parameter energy by **coordinate descent**: minimise one parameter with the other held,
+/// then the other, until neither moves by more than `tolerance`.
+///
+/// This is the smallest thing that finds a molecular geometry and it is the whole of what this rung needs: two
+/// parameters, a smooth surface, and no requirement to be clever. It is also the thing a gradient-based optimiser
+/// would replace later, and saying so here is better than pretending a bracketed search scales — it does not, and
+/// a molecule with fifty internal coordinates would want gradients.
+///
+/// `range` states where each minimum is expected: `range[i] = [lo, hi]`. A minimum found on an edge is refused —
+/// the search returns `None`, in either coordinate, rather than an answer that is really the bracket's boundary.
+///
+/// The evaluator is `FnMut` and takes the point, so a caller can build whatever geometry it needs; nothing here
+/// knows what the parameters mean.
+pub fn minimise(
+    mut energy: impl FnMut([f64; 2]) -> f64,
+    start: [f64; 2],
+    range: [[f64; 2]; 2],
+    tolerance: f64,
+) -> Option<([f64; 2], f64)> {
+    let mut at = start;
+    let mut value = energy(at);
+    // The loop leaves on the movement, not on a count. The count is high because coordinate descent converges
+    // *linearly*: a coupled quadratic whose coupling is 1.2 moves its error by a factor of (1.2/2)² ≈ 0.36 per
+    // sweep, so reaching 1e−12 from 1 takes about twenty-one sweeps and a cap of twelve stops at 7e−6 — which is
+    // what this cap did before a coupled test was written. Two hundred leaves room for a much slower surface and
+    // still stops.
+    for _ in 0..200 {
+        let mut moved = 0.0f64;
+        for axis in 0..2 {
+            let held = at[1 - axis];
+            // A coordinate the energy does not depend on at all — a symmetric molecule's angle, a translation —
+            // has every point as a minimum, and a section search would walk it into the bracket's edge and be
+            // refused. It is left where the caller put it, which is the only answer that is not an artefact of
+            // the search.
+            let (lo, hi) = (range[axis][0], range[axis][1]);
+            let mut probe = |t: f64| {
+                let mut point = at;
+                point[axis] = t;
+                point[1 - axis] = held;
+                energy(point)
+            };
+            let (start_value, middle_value, end_value) =
+                (probe(lo), probe(0.5 * (lo + hi)), probe(hi));
+            let flat = |a: f64, b: f64| fabs(a - b) <= 1e-14 * fmax(1.0, fabs(a));
+            if flat(start_value, middle_value) && flat(middle_value, end_value) {
+                continue;
+            }
+            let one_dimensional = |t: f64| {
+                let mut point = at;
+                point[axis] = t;
+                point[1 - axis] = held;
+                energy(point)
+            };
+            let (best, best_value) =
+                golden(one_dimensional, range[axis][0], range[axis][1], tolerance)?;
+            moved = fmax(moved, fabs(best - at[axis]));
+            at[axis] = best;
+            value = best_value;
+        }
+        if moved < tolerance {
+            break;
+        }
+    }
+    Some((at, value))
 }
 
 #[cfg(test)]
