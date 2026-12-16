@@ -21,7 +21,7 @@ is in §1 so anyone can rerun it.
 | Tests | **934 `#[test]` sites** (astro 751, laws 91, closure 33, state 27, units 17, dmath 11, wasm 4) | `grep -rc '#\[test\]'` |
 | CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
-| Class gate | **11 OPEN, 7 GATED, 2 present** over **194 kernel files** | `node tools/check-classes.mjs` |
+| Class gate | **12 OPEN, 6 GATED, 2 present** over **194 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
 
@@ -67,7 +67,7 @@ of their own.
 | **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
 | **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
 
-So: **1 block shipped, 3 in progress, 6 untouched.** The class gate's "11 OPEN / 7 GATED / 2 present" is the
+So: **1 block shipped, 3 in progress, 6 untouched.** The class gate's "12 OPEN / 6 GATED / 2 present" is the
 same statement in data terms — two of eighteen data classes are present, and neither ships a byte.
 
 ---

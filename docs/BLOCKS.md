@@ -1149,10 +1149,13 @@ rate will pass through this, so the balancing is structural rather than a test t
 typed correctly. What it does not have is masses, so no `Q` — that is the AME table, which is a dataset with a
 licence and a revision, and therefore the next thing this block needs rather than the next thing it writes.
 
-The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are now classed in
-`src/classes.json`, every one of them **GATED because none has been read**, and `DATA-LICENSING.md` §6 is the
-list of readings owed. The gate therefore permits this block to be unbuilt and forbids it to be built from
-bytes nobody has read.
+The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are classed in
+`src/classes.json` and were **read on 2026-12-16** (`DATA-LICENSING.md` §6.1). **ENDF/B-VIII.0 is OPEN** on a US
+government-work basis, so the s-process half of this block can be built on it now. The other three are GATED on the
+reading, not on the absence of one: AME and NUBASE publish no terms and their maker is in France, where the
+database right does not need a page to exist; REACLIB is a compilation whose maker is a university. Those three
+therefore arrive **through the seam** — a player-supplied dataset, the pattern §3.3 already defines — with a
+computed mass model as the shipped default and every value it feeds marked `Derived`.
 Decides it on: ²³⁸U 4.468×10⁹ a; ²³²Th 1.405×10¹⁰ a; ⁴⁰K 1.248×10⁹ a; ¹⁴C 5700 a; ²²²Rn 3.823 d; D–T Q =
 17.59 MeV; ~200 MeV per ²³⁵U fission; the **neutron-lifetime tension** (bottle ≈ 878.4 s against beam ≈ 888 s)
 reproduced as two numbers that disagree for the documented reasons.
