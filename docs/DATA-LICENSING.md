@@ -106,17 +106,29 @@ does not look at. Two gates, one question each.
 
 ### 3.2 CI enforcement, because a document is not a gate
 
-Two checks, both mechanical:
+Two checks are specified, and one of them has nothing yet to check. Saying which is which is the point of this
+section:
 
 1. **Orphan check** — every file under `data/` has a manifest row, and every row's `source_url` resolves
-   to a recorded retrieval date. A data file with no provenance fails the build.
+   to a recorded retrieval date. A data file with no provenance fails the build. **Not written yet:** there
+   is no `data/` directory, so there is no file that could be an orphan. It lands with the first shipped
+   file, which is the first moment it could fail.
 2. **Release-profile check** — a `--release` build fails if any *loaded* dataset has
    `redistributable: false`. Development and non-commercial builds may load Tier 1; the release build
    physically cannot. This is the same shape as `GRAPHICS.md` R1 (the zero-bitmap law): a property we
-   can *lose* is a property nobody can quietly violate.
+   can *lose* is a property nobody can quietly violate. **The refusing half exists:**
+   `admits(BuildProfile::Release, source)` in `helicity-laws::nuclear` returns an error for a
+   non-redistributable source and is tested — but nothing loads a dataset yet, so no build has asked.
 
 Attribution is **generated from the manifest** into the credits surface, so credit can never drift out
 of sync with the data that requires it.
+
+**Test vectors are not shipped files.** Real bytes compiled into a test —
+`crates/helicity-laws/tests/fixtures/fe56-mt102.endf`, the ⁵⁶Fe capture section — live beside the test, outside
+`data/`, so the orphan check cannot see them and they cannot arrive in a build by accident. They still carry
+provenance, in a README beside them: source URL, the lines in the source file, the retrieval date, and the
+SHA256 the section had there, which the transcription matches byte for byte. A verification artifact that cannot
+be checked against its source is a hand-written skeleton with a citation stapled to it.
 
 ### 3.3 The catalogue is a *survey backend*, not a table
 

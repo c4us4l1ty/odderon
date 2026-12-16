@@ -4,8 +4,12 @@
 //! `DATA-LICENSING.md` §6.1 classed it `OPEN` on a US-government-work basis while AME, NUBASE and REACLIB went
 //! behind the seam. So this is the first module in the repository whose input is a real evaluation.
 //!
-//! What it is *not* is a file reader. It handles the two things that decide whether the numbers a rate is built
-//! from are right:
+//! It is now a reader of a **section**, not of an archive: `section` finds a record's bytes by the identity in its
+//! last nine columns, and `cross_section` walks them into the caller's buffers, refusing a short section or a
+//! short buffer rather than truncating. What it still does not do is unzip an archive or decide *which* material it
+//! wants — those belong to whoever knows what the game is made of.
+//!
+//! The two things that decide whether the numbers a rate is built from are right:
 //!
 //! * **ENDF's eleven-character float**, `±1.234567±e`, with the `E` implied. Parsed strictly, because a file
 //!   that arrives containing `1.0E+5` has been rewritten on the way, and a parser that accepts both readings
@@ -14,10 +18,11 @@
 //!   σ at an energy it chose; taking the nearest tabulated value instead of interpolating is the difference
 //!   between a rate and an average of nearby rates, and the evaluator already said which law the data follows.
 //!
-//! Three refusals carry the weight: a number in any form but ENDF's own; a table whose energies do not increase,
-//! because the search assumes they do; and **a log axis over a non-positive point**, because `ln 0` is not a
-//! very negative number but an undefined one, and a threshold reaction's first point is exactly where a log-log
-//! region begins.
+//! Three refusals carry the weight: a number in any form but ENDF's own; a table whose energies **decrease**,
+//! because the search assumes they do not (equal neighbours are permitted, and the real ⁵⁶Fe capture section
+//! needs it: 850 keV appears twice, 3.156 mbarn below the step and 5.510 711 mbarn above); and **a log axis over a
+//! non-positive point**, because `ln 0` is not a very negative number but an undefined one, and a threshold
+//! reaction's first point is exactly where a log-log region begins.
 //!
 //! The region table is the file's own structure — ENDF says "points 1..NBT follow law INT, the next points
 //! another law" — and it is kept as structure rather than flattened, because flattening would silently pick one
@@ -32,7 +37,8 @@ pub enum EndfError {
     BadNumber,
     /// An interpolation law outside `1..=5`.
     UnknownLaw(i32),
-    /// Energies that do not strictly increase, so the table cannot be searched.
+    /// Energies that **decrease**, so the table cannot be searched. Equal neighbours are allowed: a repeated
+    /// energy is a step discontinuity, and real evaluations have them (`Fe-56` capture repeats 850 keV).
     NotMonotonic,
     /// A region boundary that does not increase, or that does not land on the last point.
     BadRegionBoundary(usize),
@@ -40,6 +46,12 @@ pub enum EndfError {
     BadLogAxis(usize),
     /// A table with no points, or no regions.
     Empty,
+    /// A field that should hold a count (a number of points, of regions, or an `INT` code) does not.
+    BadCount,
+    /// A section that ends before its own data does.
+    ShortSection,
+    /// A caller's buffer too small for the section: the number is how much it needed.
+    ShortBuffer(usize),
 }
 
 /// Parse one ENDF number: `±1.234567±e`, with the exponent sign in place of an `E`.
@@ -227,7 +239,10 @@ impl<'a> Table<'a> {
             if !is_finite(point.e) || !is_finite(point.sigma) {
                 return Err(EndfError::BadNumber);
             }
-            if i > 0 && point.e <= points[i - 1].e {
+            // Equal neighbours are permitted and meaningful: two cross-sections at the same energy is how
+            // ENDF writes a step (a resonance-region edge, a threshold). Only a *decrease* is an error, because
+            // only that breaks the search.
+            if i > 0 && point.e < points[i - 1].e {
                 return Err(EndfError::NotMonotonic);
             }
         }
@@ -285,6 +300,10 @@ impl<'a> Table<'a> {
     }
 
     /// The cross-section at `e`, or `None` if `e` is outside the table.
+    ///
+    /// At a repeated energy the value returned is the **second** one: a step's value at the step is taken from
+    /// above it, which is the reading a rate integral wants, and the search is written to land on the last
+    /// point equal to `e` for exactly that reason.
     pub fn at(&self, e: f64) -> Option<f64> {
         let i = self.interval(e)?;
         let (a, b) = (self.points[i], self.points[i + 1]);
@@ -324,6 +343,160 @@ impl<'a> Table<'a> {
             }
         }
     }
+}
+
+/// A record's identity: the nine characters at the end of every ENDF line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// Material number — `2631` for the ⁵⁶Fe evaluation.
+    pub mat: i32,
+    /// File number — `3` for cross-sections.
+    pub mf: i32,
+    /// Section number — `102` for `(n,γ)`.
+    pub mt: i32,
+}
+
+/// The identity in a record's last nine columns, or `None` if the line is too short or those columns are not
+/// three integers.
+///
+/// Read by fixed width, not by splitting on whitespace: the data columns are eleven characters wide and their
+/// own sign columns are adjacent to the tail, so a whitespace split of a real card finds the wrong fields.
+pub fn identity(line: &str) -> Option<Identity> {
+    let tail = line.get(66..75)?;
+    let mat: i32 = tail.get(0..4)?.trim().parse().ok()?;
+    let mf: i32 = tail.get(4..6)?.trim().parse().ok()?;
+    let mt: i32 = tail.get(6..9)?.trim().parse().ok()?;
+    Some(Identity { mat, mf, mt })
+}
+
+/// The bytes of the `MF=3, MT=mt` section of material `mat`: from its head line to the line before its `SEND`.
+///
+/// A section ends at `MT=0`, and a section that does not is refused rather than run on into the next one —
+/// `int` the next section's data as though it were ours is the failure mode that produces a table that parses
+/// and means nothing.
+pub fn section(text: &str, mat: i32, mf: i32, mt: i32) -> Option<&str> {
+    let mut start: Option<usize> = None;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let here = offset;
+        offset += line.len();
+        let Some(id) = identity(line) else { continue };
+        if id.mat != mat || id.mf != mf {
+            if start.is_some() {
+                return None;
+            }
+            continue;
+        }
+        if id.mt == mt {
+            if start.is_none() {
+                start = Some(here);
+            }
+        } else if id.mt == 0 {
+            return start.map(|begin| &text[begin..here]);
+        } else if start.is_some() {
+            return None;
+        }
+    }
+    None
+}
+
+/// What a parsed cross-section section says it contains, and how much of the caller's buffer it used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tab1 {
+    /// `ZA`, the mass number times ten plus the charge — `26 056` for ⁵⁶Fe.
+    pub za: f64,
+    /// How many points were written.
+    pub points: usize,
+    /// How many regions were written.
+    pub regions: usize,
+}
+
+/// The six numbers of a card, by fixed width, with blank fields reported as absent.
+fn field_number(line: &str, index: usize) -> Result<Option<f64>, EndfError> {
+    let start = index * 11;
+    let field = match line.get(start..start + 11) {
+        Some(field) => field,
+        None => return Ok(None),
+    };
+    if field.trim().is_empty() {
+        return Ok(None);
+    }
+    number(field).map(Some)
+}
+
+/// A field that must be a non-negative whole number of things.
+fn count(value: Option<f64>) -> Result<usize, EndfError> {
+    let value = value.ok_or(EndfError::BadCount)?;
+    if !is_finite(value) || !(0.0..=1.0e6).contains(&value) {
+        return Err(EndfError::BadCount);
+    }
+    let whole = value as usize;
+    if whole as f64 == value {
+        Ok(whole)
+    } else {
+        Err(EndfError::BadCount)
+    }
+}
+
+/// Parse a cross-section section — `MF=3` — into the caller's buffers.
+///
+/// The layout is the one the real cards show, not the one a summary suggests: a `HEAD` card, a `TAB1` head card
+/// carrying `NR` and `NP`, then `NR` breakpoint pairs packed **three to a card**, then `NP` `(E, σ)` pairs packed
+/// three to a card. Blank lines are skipped; the `SEND` card is outside the slice [`section`] returns, which is
+/// why its six zeros cannot be read as a point.
+///
+/// # Errors
+///
+/// [`EndfError::ShortSection`] if the section ends early, [`EndfError::BadCount`] for a field that should be a
+/// count, [`EndfError::ShortBuffer`] if the caller's storage is too small — never a truncation, because a
+/// truncated table is a wrong one that parses.
+pub fn cross_section(
+    section: &str,
+    points: &mut [Point],
+    regions: &mut [Region],
+) -> Result<Tab1, EndfError> {
+    let mut lines = section.lines().filter(|line| !line.trim().is_empty());
+    let head = lines.next().ok_or(EndfError::ShortSection)?;
+    let za = field_number(head, 0)?.ok_or(EndfError::BadNumber)?;
+    let tab1 = lines.next().ok_or(EndfError::ShortSection)?;
+    let region_count = count(field_number(tab1, 4)?)?;
+    let point_count = count(field_number(tab1, 5)?)?;
+    if point_count > points.len() {
+        return Err(EndfError::ShortBuffer(point_count));
+    }
+    if region_count > regions.len() {
+        return Err(EndfError::ShortBuffer(region_count));
+    }
+    let mut written_regions = 0usize;
+    while written_regions < region_count {
+        let card = lines.next().ok_or(EndfError::ShortSection)?;
+        let mut slot = 0usize;
+        while slot < 3 && written_regions < region_count {
+            let nbt = count(field_number(card, 2 * slot)?)?;
+            let int = count(field_number(card, 2 * slot + 1)?)?;
+            let law = Interp::from_int(int as i32).ok_or(EndfError::UnknownLaw(int as i32))?;
+            regions[written_regions] = Region::new(nbt, law);
+            written_regions += 1;
+            slot += 1;
+        }
+    }
+    let mut written_points = 0usize;
+    while written_points < point_count {
+        let card = lines.next().ok_or(EndfError::ShortSection)?;
+        let mut slot = 0usize;
+        while slot < 3 && written_points < point_count {
+            let e = field_number(card, 2 * slot)?.ok_or(EndfError::BadNumber)?;
+            let sigma = field_number(card, 2 * slot + 1)?.ok_or(EndfError::BadNumber)?;
+            points[written_points] = Point::new(e, sigma);
+            written_points += 1;
+            slot += 1;
+        }
+    }
+    Ok(Tab1 {
+        za,
+        points: written_points,
+        regions: written_regions,
+    })
 }
 
 #[cfg(test)]
@@ -428,7 +601,7 @@ mod tests {
         assert_eq!(Table::new(&[], &regions).err(), Some(EndfError::Empty));
         assert_eq!(Table::new(&CAPTURE, &[]).err(), Some(EndfError::Empty));
 
-        let backwards = [Point::new(1.0, 1.0), Point::new(1.0, 2.0)];
+        let backwards = [Point::new(2.0, 1.0), Point::new(1.0, 2.0)];
         let one = [Region::new(2, Interp::LinLin)];
         assert_eq!(
             Table::new(&backwards, &one).err(),
@@ -448,6 +621,103 @@ mod tests {
         assert_eq!(
             Table::new(&zero_sigma, &log).err(),
             Some(EndfError::BadLogAxis(0))
+        );
+    }
+
+    /// The real `MF=3 / MT=102` section of the ENDF/B-VIII.0 ⁵⁶Fe evaluation: 57 cards, byte-identical to the
+    /// source file's lines 13265–13321 (see `tests/fixtures/README.md` for the hash and the provenance).
+    const FE56: &str = include_str!("../../tests/fixtures/fe56-mt102.endf");
+
+    fn parse_fe56() -> ([Point; 200], [Region; 4], Tab1) {
+        let text = section(FE56, 2631, 3, 102).expect("the capture section is in the file");
+        let mut points = [Point::new(0.0, 0.0); 200];
+        let mut regions = [Region::new(0, Interp::LinLin); 4];
+        let tab = cross_section(text, &mut points, &mut regions).expect("a valid TAB1");
+        (points, regions, tab)
+    }
+
+    #[test]
+    fn the_identity_is_in_the_last_nine_columns() {
+        let first = FE56.lines().next().expect("a first line");
+        let id = identity(first).expect("the head has an identity");
+        assert_eq!((id.mat, id.mf, id.mt), (2631, 3, 102));
+        // A line with nothing in those columns has no identity, rather than a default one.
+        assert_eq!(identity("short"), None);
+    }
+
+    #[test]
+    fn a_section_that_is_not_there_is_absent() {
+        assert!(
+            section(FE56, 2631, 3, 1).is_none(),
+            "MT=1 is not in this excerpt"
+        );
+        assert!(
+            section(FE56, 2631, 2, 151).is_none(),
+            "MF=2 is not in this excerpt"
+        );
+        assert!(section(FE56, 9999, 3, 102).is_none(), "another material");
+    }
+
+    #[test]
+    fn the_real_fe56_capture_section_parses() {
+        let (points, regions, tab) = parse_fe56();
+        assert_eq!(tab.points, 159, "NP from the TAB1 head");
+        assert_eq!(tab.regions, 1, "NR from the TAB1 head");
+        assert_eq!(regions[0], Region::new(159, Interp::LinLin));
+        assert_eq!(tab.za, 26056.0, "A=56, Z=26");
+        assert_eq!(points[0], Point::new(1.0e-5, 0.0));
+        assert_eq!(points[158].e, 1.5e8, "the last card's last energy");
+    }
+
+    #[test]
+    fn the_dip_at_a_hundred_kev_is_real_and_the_table_sees_it() {
+        let (points, regions, tab) = parse_fe56();
+        let table = Table::new(&points[..tab.points], &regions[..tab.regions]).expect("valid");
+        // Fe-56 capture really does pass through zero at 100 keV; this is the evaluation's own number.
+        assert_eq!(table.xs(1.0e5), 0.0);
+        assert_eq!(table.xs(5.01e5), 8.22e-4);
+    }
+
+    #[test]
+    fn a_step_at_a_repeated_energy_is_read_from_above() {
+        let (points, regions, tab) = parse_fe56();
+        let table = Table::new(&points[..tab.points], &regions[..tab.regions]).expect("valid");
+        // 850 keV appears twice: 3.156 mbarn below the step, 5.510 711 mbarn above it. The step is why `Table`
+        // permits equal neighbours at all; just below it the table reads the lower branch, and at the energy the
+        // upper one.
+        assert_eq!(table.xs(8.499_999e5), 3.156e-3);
+        assert_eq!(table.xs(8.5e5), 5.510_711e-3);
+    }
+
+    #[test]
+    fn linear_interpolation_on_real_data() {
+        let (points, regions, tab) = parse_fe56();
+        let table = Table::new(&points[..tab.points], &regions[..tab.regions]).expect("valid");
+        // Between 30 eV (1.36 mbarn) and 60 eV (1.84 mbarn) the law is INT=2, so 45 eV is their mean.
+        let value = table.xs(45.0);
+        assert!(fabs(value / 1.6e-3 - 1.0) < 1e-12, "{value}");
+    }
+
+    #[test]
+    fn the_edges_of_a_real_table() {
+        let (points, regions, tab) = parse_fe56();
+        let table = Table::new(&points[..tab.points], &regions[..tab.regions]).expect("valid");
+        assert_eq!(table.xs(1.0e-6), 0.0, "below 1e-5 eV");
+        assert_eq!(
+            table.xs(2.0e8),
+            4.904_630e-8,
+            "above 1.5e8 eV: the last value"
+        );
+    }
+
+    #[test]
+    fn a_buffer_too_small_is_refused_before_the_data_is_read() {
+        let text = section(FE56, 2631, 3, 102).expect("the capture section is in the file");
+        let mut points = [Point::new(0.0, 0.0); 100];
+        let mut regions = [Region::new(0, Interp::LinLin); 4];
+        assert_eq!(
+            cross_section(text, &mut points, &mut regions).err(),
+            Some(EndfError::ShortBuffer(159))
         );
     }
 }
