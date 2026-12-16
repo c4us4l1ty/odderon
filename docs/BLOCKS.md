@@ -1221,6 +1221,15 @@ stays that number — which is the flatness a network leans on. The honest limit
 peaks between 10 and 30 keV, so a two-node table over that span stays inside its bracket and misses the directly
 computed value by percent, and the test asserts the miss rather than the illusion that two nodes suffice.
 
+**And the provenance is structural, not a convention.** `RateTable` has no constructor without a `Provenance`, and
+`rate_table_from` takes it from a `CrossSectionSource` — `dataset`, `revision`, `redistributable`, and the section
+itself, the same three fields `NuclideSource` carries — so the caller cannot attach the table to the wrong paper,
+for the reason `mass_from` gives: a value and its table arrive together or not at all. The seam is also where the
+licence decision lands: `admits(BuildProfile::Release, &source)` gates the rate path exactly as it gates a mass,
+so `§6.2`'s "ENDF/B-VIII.0 ships" is enforced at the point the data is *used* rather than restated in a document.
+The nodes' refusals are `EndfError`, carried inside `RateError::BadTable`, because a rate table and a
+cross-section table should not be able to disagree about what a log axis may contain.
+
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
 a rate is refused by name instead of returning zero — a zero rate would make a stable species merely slow, and a

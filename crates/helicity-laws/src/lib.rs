@@ -43,7 +43,8 @@ pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use mp2::{correlation as solve_mp2, Mp2};
 pub use nuclear::endf::{cross_section, identity, section, Identity, Tab1};
 pub use nuclear::endf::{number, EndfError, Interp, Point, Region, Table};
-pub use nuclear::rate::{rate_nodes, reduced_mass, thermal_average, Average, RateError, RateTable};
+pub use nuclear::rate::{rate_nodes, rate_table_from, reduced_mass, thermal_average};
+pub use nuclear::rate::{Average, CrossSectionSource, RateError, RateTable};
 pub use nuclear::{
     admits, decay_constant, link_rate, q_value, q_value_from, Branch, BuildProfile, Chain,
     DecayError, DecaySource, HalfLife, Licenced, Link, Mass, MassError, NuclideSource, Provenance,

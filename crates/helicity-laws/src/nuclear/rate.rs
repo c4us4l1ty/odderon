@@ -41,7 +41,8 @@ use core::f64::consts::PI;
 use helicity_dmath::{exp, fabs, is_finite, sqrt};
 use helicity_units::{ATOMIC_MASS_UNIT, ELEMENTARY_CHARGE};
 
-use super::endf::{Point, Table};
+use super::endf::{EndfError, Interp, Point, Region, Table};
+use super::{Licenced, Provenance};
 
 /// One barn in square metres.
 const BARN_M2: f64 = 1.0e-28;
@@ -67,7 +68,7 @@ const MAX_LEVEL: u32 = 8;
 const NODE_TOLERANCE: f64 = 1.0e-9;
 
 /// Why a thermal average was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RateError {
     /// A temperature that is not a positive finite number of electronvolts.
     BadTemperature,
@@ -80,6 +81,12 @@ pub enum RateError {
     OutsideRange,
     /// A node whose quadrature did not converge, so it would be a number with no quoted error behind it.
     NotConverged,
+    /// A table refused by the file's own rules — decreasing temperatures, a log axis over a non-positive node,
+    /// a region that does not land on the last point. Carried as [`EndfError`] rather than re-described, so a
+    /// rate table and a cross-section table cannot disagree about what they refuse.
+    BadTable(EndfError),
+    /// A source that does not hold the section that was asked for.
+    NoSuchSection,
 }
 
 /// ⟨σv⟩ at one temperature, with the error it carries.
@@ -239,35 +246,111 @@ pub fn thermal_average(
 /// ⟨σv⟩ tabulated against temperature: the shape a network reads.
 ///
 /// A [`Table`] is unitless by construction — its axes are "energy" and "cross-section" only because that is what
-/// ENDF's `MF=3` is — so a rate table is the same type with the units stamped on the outside, and with one
-/// deliberate difference in behaviour: **asking outside the tabulated range is refused**. A cross-section table
-/// clamps (`Table::xs` returns the last value above the last point), which is right for σ and wrong for a rate,
-/// where the clamped value would change a star's luminosity and say nothing about it. The interpolation law is
-/// the file's own [`Interp`], not a second implementation of log-log that could someday disagree with the first
-/// about what log-log means.
+/// ENDF's `MF=3` is — so a rate table is the same type with the units stamped on the outside, and with two
+/// deliberate differences in behaviour.
 ///
-/// The table has already been validated by [`Table::new`], including the rule that a log axis may not cross a
-/// non-positive point — so a rate table with a zero node must be built with a law that does not take a logarithm.
+/// **Asking outside the tabulated range is refused.** A cross-section table clamps (`Table::xs` returns the last
+/// value above the last point), which is right for σ and wrong for a rate, where the clamped value would change a
+/// star's luminosity and say nothing about it.
+///
+/// **There is no constructor without a [`Provenance`].** A rate is a number a star is built from, and this
+/// repository does not publish numbers whose table cannot be named — the argument [`Mass`](super::Mass) already
+/// makes for a mass, applied to the path a network actually runs down. The refusals about the nodes are the
+/// file's own, carried as [`EndfError`] inside [`RateError::BadTable`], so a rate table and a cross-section table
+/// cannot disagree about what a log axis may contain.
 pub struct RateTable<'a> {
-    inner: Table<'a>,
+    nodes: &'a [Point],
+    law: Interp,
+    provenance: Provenance,
 }
 
 impl<'a> RateTable<'a> {
-    /// A rate table over an already-built [`Table`] whose x-axis is `kT` in electronvolts and whose y-axis is
-    /// ⟨σv⟩ in m³ s⁻¹.
-    pub fn new(inner: Table<'a>) -> Self {
-        RateTable { inner }
+    /// A rate table over `nodes` — `(kT in electronvolts, ⟨σv⟩ in m³ s⁻¹)` — interpolating by `law`, with the
+    /// cross-section table it came from.
+    ///
+    /// # Errors
+    ///
+    /// [`RateError::BadTable`] with whatever [`Table::new`] refused about the nodes.
+    pub fn new(nodes: &'a [Point], law: Interp, provenance: Provenance) -> Result<Self, RateError> {
+        let region = [Region::new(nodes.len(), law)];
+        Table::new(nodes, &region).map_err(RateError::BadTable)?;
+        Ok(RateTable {
+            nodes,
+            law,
+            provenance,
+        })
     }
 
     /// ⟨σv⟩ at `kt_ev` in m³ s⁻¹.
+    ///
+    /// The table is rebuilt from the nodes on each call rather than stored, because a [`Table`] borrows its
+    /// regions and a `RateTable` cannot borrow its own field; what it costs is one validation pass over the
+    /// nodes, which is a few dozen comparisons beside the search that follows.
     ///
     /// # Errors
     ///
     /// [`RateError::OutsideRange`] for a temperature below the first node, above the last, or not a number —
     /// the table cannot answer a question it does not cover, and saying so is the answer.
     pub fn at(&self, kt_ev: f64) -> Result<f64, RateError> {
-        self.inner.at(kt_ev).ok_or(RateError::OutsideRange)
+        let region = [Region::new(self.nodes.len(), self.law)];
+        let table = Table::new(self.nodes, &region).map_err(RateError::BadTable)?;
+        table.at(kt_ev).ok_or(RateError::OutsideRange)
     }
+
+    /// The dataset and revision the cross-section table came from.
+    pub fn provenance(&self) -> Provenance {
+        self.provenance
+    }
+
+    /// The nodes, as `(kT in electronvolts, ⟨σv⟩ in m³ s⁻¹)`.
+    pub fn nodes(&self) -> &'a [Point] {
+        self.nodes
+    }
+}
+
+/// A cross-section source: the files a rate can come from, behind the same gate as a mass.
+///
+/// The shape is [`NuclideSource`](super::NuclideSource)'s, for the same reason: `DATA-LICENSING.md` §6.2 decided
+/// that ENDF/B-VIII.0 is `OPEN` and that AME2020, NUBASE2020 and REACLIB arrive as the player's own files, so a
+/// `const` table would ship in the binary and the decision would be false. A trait the caller implements keeps
+/// it true — there is no install function, no registry, and the crate is `no_std`, so a backend has nowhere to
+/// live but the caller's hands.
+pub trait CrossSectionSource: Licenced {
+    /// The dataset's name, as the class gate names it (`src/classes.json`).
+    fn dataset(&self) -> &'static str;
+    /// The revision, as the distributor states it.
+    fn revision(&self) -> &'static str;
+    /// The section for `(mat, mt)` — the file's own identity numbers, `2631` and `102` for ⁵⁶Fe capture.
+    fn section(&self, mat: i32, mt: i32) -> Option<Table<'_>>;
+}
+
+/// A rate table from a source, with the source's own provenance attached.
+///
+/// There is no parameter for the provenance, which is the point: the caller cannot attach the table to the wrong
+/// paper, exactly as [`mass_from`](super::mass_from) does not let one. The temperatures are the caller's, because
+/// the grid is a modelling decision and not a property of the data — [`rate_nodes`] says what a coarse grid costs.
+///
+/// # Errors
+///
+/// [`RateError::NoSuchSection`] if the source does not hold `(mat, mt)`, plus everything [`rate_nodes`] and
+/// [`RateTable::new`] refuse.
+pub fn rate_table_from<'a, S: CrossSectionSource + ?Sized>(
+    source: &S,
+    mat: i32,
+    mt: i32,
+    reduced_mass_u: f64,
+    temperatures_ev: &[f64],
+    law: Interp,
+    nodes: &'a mut [Point],
+) -> Result<RateTable<'a>, RateError> {
+    let section = source.section(mat, mt).ok_or(RateError::NoSuchSection)?;
+    let count = rate_nodes(&section, reduced_mass_u, temperatures_ev, nodes)?;
+    let (written, _) = nodes.split_at_mut(count);
+    RateTable::new(
+        written,
+        law,
+        Provenance::new(source.dataset(), source.revision()),
+    )
 }
 
 /// Fill `nodes` with ⟨σv⟩ at `temperatures_ev`, in the order given, and return how many were written.
@@ -320,7 +403,8 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use crate::nuclear::endf::{cross_section, section, Interp, Point, Region};
+    use crate::nuclear::endf::{cross_section, section};
+    use crate::nuclear::{admits, BuildProfile};
 
     /// The mean speed, recomputed in the tests from the constants, so a prefactor with the wrong root in it
     /// cannot agree with itself.
@@ -331,6 +415,10 @@ mod tests {
     /// The real `MF=3 / MT=102` section of the ENDF/B-VIII.0 ⁵⁶Fe evaluation, in electronvolts and barns, as
     /// `endf`'s tests read it (`tests/fixtures/README.md` has the provenance and the hash).
     const FE56: &str = include_str!("../../tests/fixtures/fe56-mt102.endf");
+
+    /// The provenance every rate table in these tests carries: the dataset `src/classes.json` calls
+    /// `endf-b-viii`, at the revision the archive names.
+    const ENDF: Provenance = Provenance::new("endf-b-viii", "VIII.0");
 
     fn fe56() -> ([Point; 200], [Region; 4], usize) {
         let text = section(FE56, 2631, 3, 102).expect("the capture section is in the file");
@@ -495,8 +583,7 @@ mod tests {
             rate_nodes(&table, 1.0, &temperatures, &mut nodes).expect("five nodes"),
             5
         );
-        let rate_regions = [Region::new(5, Interp::LogLog)];
-        let rates = RateTable::new(Table::new(&nodes, &rate_regions).expect("a valid table"));
+        let rates = RateTable::new(&nodes, Interp::LogLog, ENDF).expect("a valid table");
         // Every node carries the same number, so the interpolation between two of them must carry it too. That
         // flatness is the property a network leans on, so it is checked *between* the nodes and not only at them.
         for &kt in &temperatures {
@@ -524,8 +611,7 @@ mod tests {
             rate_nodes(&table, mu, &temperatures, &mut nodes).expect("two nodes"),
             2
         );
-        let rate_regions = [Region::new(2, Interp::LogLog)];
-        let rates = RateTable::new(Table::new(&nodes, &rate_regions).expect("a valid table"));
+        let rates = RateTable::new(&nodes, Interp::LogLog, ENDF).expect("a valid table");
         // At a node the table returns the node: the interpolation is exact at its ends by construction.
         assert_eq!(rates.at(1.0e4).expect("a node"), nodes[0].sigma);
         // Between 10 and 30 keV the capture rate *peaks*, because that is where the resonance ladder meets the
@@ -550,8 +636,7 @@ mod tests {
     #[test]
     fn a_temperature_the_table_does_not_cover_is_refused() {
         let nodes = [Point::new(1.0e4, 1.0e-25), Point::new(3.0e4, 2.0e-25)];
-        let regions = [Region::new(2, Interp::LogLog)];
-        let rates = RateTable::new(Table::new(&nodes, &regions).expect("a valid table"));
+        let rates = RateTable::new(&nodes, Interp::LogLog, ENDF).expect("a valid table");
         assert_eq!(rates.at(1.0e4).expect("a node"), 1.0e-25);
         for kt in [5.0e3, 1.0e5, f64::NAN] {
             assert_eq!(rates.at(kt).err(), Some(RateError::OutsideRange), "{kt}");
@@ -596,5 +681,110 @@ mod tests {
             rate_nodes(&table, mu, &good, &mut five).expect("five nodes"),
             5
         );
+    }
+
+    /// A source holding one section of one file, which is all a test needs: the seam takes the provenance from
+    /// the source, so the source is the only thing that has to know where its bytes came from.
+    struct Fixture {
+        points: [Point; 200],
+        regions: [Region; 4],
+        count: usize,
+        distributable: bool,
+    }
+
+    impl Licenced for Fixture {
+        fn redistributable(&self) -> bool {
+            self.distributable
+        }
+    }
+
+    impl CrossSectionSource for Fixture {
+        fn dataset(&self) -> &'static str {
+            ENDF.dataset
+        }
+
+        fn revision(&self) -> &'static str {
+            ENDF.revision
+        }
+
+        fn section(&self, mat: i32, mt: i32) -> Option<Table<'_>> {
+            if (mat, mt) != (2631, 102) {
+                return None;
+            }
+            Table::new(&self.points[..self.count], &self.regions[..1]).ok()
+        }
+    }
+
+    fn fixture(distributable: bool) -> Fixture {
+        let (points, regions, count) = fe56();
+        Fixture {
+            points,
+            regions,
+            count,
+            distributable,
+        }
+    }
+
+    #[test]
+    fn a_rate_table_carries_the_table_it_came_from() {
+        let source = fixture(true);
+        let kts = [1.0e4, 3.0e4, 1.0e5];
+        let mut nodes = [Point::new(0.0, 0.0); 3];
+        let mu = reduced_mass(1.0, 56.0).expect("mass numbers");
+        let built = rate_table_from(&source, 2631, 102, mu, &kts, Interp::LogLog, &mut nodes);
+        let rates = built.expect("the capture section is in the source");
+        // The provenance came from the source, not from this test: there is no argument to get it wrong.
+        assert_eq!(rates.provenance(), ENDF);
+        assert_eq!(rates.nodes().len(), 3);
+        let between = rates.at(2.0e4).expect("between the nodes");
+        assert!(between > 0.0);
+        // And the licence gate closes over the rate path for the same reason as the rate: a field on the source,
+        // not a sentence in a document. ENDF/B-VIII.0 is OPEN, so a release build may use it.
+        assert!(admits(BuildProfile::Release, &source));
+    }
+
+    #[test]
+    fn a_gated_source_is_refused_by_a_release_build_and_named_anyway() {
+        let source = fixture(false);
+        assert!(!admits(BuildProfile::Release, &source));
+        assert!(admits(BuildProfile::Development, &source));
+        // The gate is the caller's, at the seam; the table itself is only ever a claim about where the bytes came
+        // from, and it still makes that claim — otherwise a refusal would leave nothing to say in the credits.
+        let kts = [1.0e4, 3.0e4];
+        let mut nodes = [Point::new(0.0, 0.0); 2];
+        let built = rate_table_from(&source, 2631, 102, 1.0, &kts, Interp::LogLog, &mut nodes);
+        let rates = built.expect("the section is there whatever the licence says");
+        assert_eq!(rates.provenance(), ENDF);
+    }
+
+    #[test]
+    fn a_section_the_source_does_not_hold_is_refused() {
+        let source = fixture(true);
+        let kts = [1.0e4, 3.0e4];
+        let mut nodes = [Point::new(0.0, 0.0); 2];
+        let built = rate_table_from(&source, 2631, 1, 1.0, &kts, Interp::LogLog, &mut nodes);
+        assert_eq!(built.err(), Some(RateError::NoSuchSection));
+        assert_eq!(
+            nodes[0],
+            Point::new(0.0, 0.0),
+            "nothing is written when the section is absent"
+        );
+    }
+
+    #[test]
+    fn a_rate_table_refuses_what_a_cross_section_table_refuses() {
+        let backwards = [Point::new(3.0e4, 1.0e-25), Point::new(1.0e4, 2.0e-25)];
+        assert_eq!(
+            RateTable::new(&backwards, Interp::LogLog, ENDF).err(),
+            Some(RateError::BadTable(EndfError::NotMonotonic))
+        );
+        let zero = [Point::new(1.0e4, 0.0), Point::new(3.0e4, 1.0e-25)];
+        assert_eq!(
+            RateTable::new(&zero, Interp::LogLog, ENDF).err(),
+            Some(RateError::BadTable(EndfError::BadLogAxis(0)))
+        );
+        // A zero rate is a fact; only a logarithm of it is undefined, so a linear law keeps it.
+        let linear = RateTable::new(&zero, Interp::LinLin, ENDF).expect("a linear law");
+        assert_eq!(linear.at(1.0e4).expect("a node"), 0.0);
     }
 }
