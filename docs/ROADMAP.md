@@ -21,7 +21,7 @@ is in §1 so anyone can rerun it.
 | Tests | **934 `#[test]` sites** (astro 751, laws 91, closure 33, state 27, units 17, dmath 11, wasm 4) | `grep -rc '#\[test\]'` |
 | CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
-| Class gate | **12 OPEN, 6 GATED, 2 present** over **196 kernel files** | `node tools/check-classes.mjs` |
+| Class gate | **12 OPEN, 6 GATED, 2 present** over **197 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
 
@@ -60,7 +60,7 @@ of their own.
 | **B1** ledger + gravity | **done** | Mercury 42.98″/c, Pound–Rebka 2.5×10⁻¹⁵, GPS 38.6 µs/d, Cassini γ, LLR Ġ/G, GPB geodetic 6601.8 ± 18.3 mas/yr | **9 of 9**; GPB's frame-dragging sibling is a refusal, printed as one |
 | **B2** quantum substrate | **3 rungs landed** | Lyman-α 121.567 nm, Hα 656.28, 21 cm 1420.405 751 768 MHz, CMB 2.725 48 K, CHSH 2√2, two-slit 0.633 mm | **all but sodium's D doublet** (needs B3's multi-electron solve); named residuals: Lindblad decoherence, fine structure + Lamb |
 | **B3** the electronic ladder | **8 rungs landed** | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
-| **B4** nuclear data | **spec only** | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** |
+| **B4** nuclear data | **partly landed** | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
 | **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; |μ| < 9×10⁻⁵ | **zero** |
 | **B7** gravity + star | **spec only** | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **zero** |
