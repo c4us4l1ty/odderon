@@ -46,6 +46,7 @@ were removed: it listed six tools that no longer exist and a job that no longer 
 | --- | --- | --- |
 | `check-workflows.mjs` | every workflow file parses (a bad one fails silently) | `test (dmath)` |
 | `check-classes.mjs` + `-selftest` | licence classification, and proof that the gate can fail | `class certification lint` |
+| `check-row-count.mjs` + `-selftest` | the battery's row count, counted from the `ROWS` arrays and compared against the five documents that state it | `class certification lint` |
 | `determinism.mjs` | native↔wasm agreement on the golden hash | step inside `build (wasm32)` |
 | `check-lambert.mjs` | the Lambert solver against its independent anchors | local (`node tools/check-lambert.mjs`) |
 | `check-static-path.mjs` | the path resolver: no traversal out of `web/` or `dist/` | local (`npm run check:paths`) |
