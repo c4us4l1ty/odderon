@@ -82,6 +82,7 @@ pub struct Solution {
 /// `[F, P] = 0` is the orthonormal-basis statement and is *not* the condition here: with `S ≠ 1` the requirement
 /// is `F P S = S P F`. Writing the simpler one gives a number of order 0.3 for a converged calculation, which is
 /// how this file discovered the difference.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
 fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
     let mut worst = 0.0;
     for i in 0..n {

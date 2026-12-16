@@ -39,7 +39,11 @@
 //!   from Slater functions in spheroidal coordinates. A third method on the same limit is the cheapest test this
 //!   table has, and it is the one that puts the many-centre machinery — the basis water will need — into the
 //!   battery at all.
-//! * **`water-mp2-correlation`** — many-centre MP2 against a same-basis PySCF calculation, not a basis limit.
+//! * **`water-mp2-vs-pyscf`** — many-centre MP2 against a same-basis PySCF calculation, not a basis limit. **This
+//!   is the one row in the table that is not a measurement of nature:** it is agreement between two programs at a
+//!   fixed geometry and a fixed sixteen-function basis, which validates the integrals and the transform and says
+//!   nothing about water. The id says so because the printed table cannot print this paragraph, and a reader of
+//!   the table is the person this matters to.
 
 use helicity_dmath::pow;
 use helicity_laws::gaussian::Primitive;
@@ -396,7 +400,7 @@ pub const ROWS: [Row; 18] = [
         note: "two shells on a Gaussian basis: measured 3.6e-6 relative, the tightest the even-tempered set allows",
     },
     Row {
-        id: "water-mp2-correlation",
+        id: "water-mp2-vs-pyscf",
         quantity: "H₂O MP2 correction, Ha",
         measure: water_mp2_correlation,
         published: -0.126_831_750_952_2,

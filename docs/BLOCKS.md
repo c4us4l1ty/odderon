@@ -1094,6 +1094,37 @@ sets, and the O–H residue is what will show whether this loop is worth extendi
 limits. They are the same limits a third time, from a basis water will need, and they are the rows that make the
 Gaussian solver part of the published fraction rather than a private test.
 
+**B3.11d — correlation, and the first row that is not a measurement of nature.** MP2 over the many-centre basis,
+from the same integrals: the occupied–virtual block is transformed once and the amplitudes summed over it.
+`solve` keeps its signature and delegates to a `reference` that also hands back the coefficients, the ERI tensor
+and whether the RHF loop converged — and an MP2 correction on an **unconverged** reference is refused rather than
+computed, because it is a number with no meaning.
+
+| | |
+|---|---|
+| system | H₂O, O 5s3p / H 1s uncontracted, 16 functions, O–H 95.72 pm, H–O–H 104.45° |
+| RHF reference | −75.690 578 011 469 Ha, 5 occupied, 11 virtual, 3 025 amplitudes |
+| MP2 correction | **−0.126 831 750 952 Ha** |
+| against | PySCF 2.15.1, same geometry, same basis, Cartesian all-electron |
+| agreement | **8.8×10⁻¹¹** relative, in a row gated at 1e−7 |
+
+**What that number is, and is not.** It is agreement between two programs at a fixed geometry in a fixed
+sixteen-function basis. It validates the integrals, the transform and the sum; it says **nothing** about water —
+there is no complete-basis limit here, no extrapolation, and no comparison with any measured property. The row's
+id says `water-mp2-vs-pyscf` for exactly that reason: the printed table cannot print the paragraph, and a reader
+of the table is the person the distinction matters to. Every other row in all six tables is a comparison with
+nature; this one is a comparison with another program, and the count of 55 therefore contains 54 measurements and
+one oracle.
+
+**Why it still belongs in the battery.** A code-to-code comparison is the only test that can catch an error the
+code's own tests share — the transform could be consistently wrong in both the integrals and the sum and pass
+every internal check. It is the cheapest possible version of the "three instruments agree" rule B3's exit
+criterion asks for, and it is the first time the Gaussian path carries a *molecular* system at all.
+
+**What it changes for the ladder.** Nothing about the basis cap: B3.11e is still the rung that brings licensed
+basis sets and a real comparison with the complete-basis limit, and the O–H residue is still the number that will
+show whether this loop is worth extending.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
