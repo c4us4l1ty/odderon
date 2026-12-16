@@ -12,6 +12,7 @@
 //! | 4 | three `s` and three `p` single-primitive shells: the uncontracted basis with `p` | 6 |
 //! | 5 | one `sp` shell: two angular momenta sharing one exponent set | 4 |
 //! | 6 | the `s` column of element 5, alone | 1 |
+//! | 7 | one `d` column over two primitives: six Cartesian components | 6 |
 //!
 //! Elements 1 and 4 are the bit-for-bit gate: an uncontracted basis through this file must be the calculation
 //! [`crate::gaussian_rhf::solve`] does, and "must be" means `to_bits`. Elements 1, 2 and 3 are the variational
@@ -70,7 +71,12 @@ const OWN: &str = concat!(
     r#""6":{"electron_shells":["#,
     r#"{"function_type":"gto","angular_momentum":[0],"#,
     r#""exponents":["0.2000000E+01","0.1000000E+01"],"#,
-    r#""coefficients":[["0.3000000E+00","0.7000000E+00"]]}]}}}"#,
+    r#""coefficients":[["0.3000000E+00","0.7000000E+00"]]}]},"#,
+    // A `d` column: two primitives, one contraction, six Cartesian functions.
+    r#""7":{"electron_shells":["#,
+    r#"{"function_type":"gto","angular_momentum":[2],"#,
+    r#""exponents":["0.1200000E+01","0.4000000E+00"],"#,
+    r#""coefficients":[["0.4500000E+00","0.6200000E+00"]]}]}}}"#,
 );
 
 /// The origin, where every case's functions sit.
@@ -291,7 +297,7 @@ fn every_function_carries_unit_self_overlap() {
     // The normalisation is what makes a density matrix mean the same thing as it does in the uncontracted code:
     // the diagonal of `S` is 1 whatever the contraction was. A layer that divided by the wrong power of `Q` would
     // pass every energy test by absorbing the error into the coefficients and fail here.
-    for z in 1u8..7 {
+    for z in 1u8..8 {
         let mut functions = room();
         let count = place(z, &mut functions);
         for function in &functions[..count] {
@@ -328,6 +334,130 @@ fn scaling_a_column_does_not_change_the_function() {
     for k in 0..3 {
         assert_eq!(one.coefficient(k).to_bits(), two.coefficient(k).to_bits());
     }
+}
+
+#[test]
+fn a_d_column_is_six_components_and_symmetry_orders_them() {
+    // One `d` column over two primitives becomes six functions. Three of them are the axial quadratics and three
+    // are the mixed ones, and the *only* thing separating them is which monomial each carries — so the axial three
+    // must agree with each other to the last bits, the mixed three must agree with each other, and an axial element
+    // must differ from a mixed one. A layer that emitted `(2l+1)`-style components, or that got the order wrong,
+    // fails here without any published number being involved.
+    let mut functions = room();
+    let count = place(7, &mut functions);
+    assert_eq!(count, 6, "a `d` column is six Cartesian functions");
+    let integrals = assemble(&functions[..count], &[(O, 8.0)]);
+    for i in 0..count {
+        assert!(
+            fabs(integrals.s[i][i] - 1.0) < 1e-14,
+            "component {i} self-overlap {}",
+            integrals.s[i][i]
+        );
+    }
+    for i in 1..3 {
+        assert!(
+            fabs(integrals.t[i][i] - integrals.t[0][0]) < 1e-14,
+            "axial component {i} kinetic {} against {}",
+            integrals.t[i][i],
+            integrals.t[0][0]
+        );
+        assert!(
+            fabs(integrals.v[i][i] - integrals.v[0][0]) < 1e-14,
+            "axial {i}"
+        );
+    }
+    for i in 4..6 {
+        assert!(
+            fabs(integrals.t[i][i] - integrals.t[3][3]) < 1e-14,
+            "mixed component {i} kinetic {} against {}",
+            integrals.t[i][i],
+            integrals.t[3][3]
+        );
+        assert!(
+            fabs(integrals.v[i][i] - integrals.v[3][3]) < 1e-14,
+            "mixed {i}"
+        );
+    }
+    assert!(
+        fabs(integrals.t[0][0] - integrals.t[3][3]) > 0.1,
+        "an axial `d` and a mixed `d` cannot have the same kinetic energy: {} and {}",
+        integrals.t[0][0],
+        integrals.t[3][3]
+    );
+    // `⟨xx|yy⟩` is not zero: the six Cartesian quadratics are not an orthogonal set, and that contamination is
+    // the price of reading a `d` shell without a spherical transform.
+    assert!(
+        fabs(integrals.s[0][1]) > 0.1,
+        "⟨xx|yy⟩ = {} — a pure five-function set would give zero",
+        integrals.s[0][1]
+    );
+}
+
+#[test]
+fn a_d_function_is_orthogonal_to_the_p_it_shares_a_centre_with() {
+    // Parity, through the contracted integrals: a quadratic is *even* in each of its own axes and a `p` is odd, so
+    // `⟨p|d⟩` vanishes exactly — and `⟨s|d⟩` does **not**, because an `s` is even too. Both halves of that are
+    // asserted, because the plausible wrong test here is the one written for `p` and reused for `d`, and it would
+    // pass while proving nothing about the `d` shell.
+    let mut functions = room();
+    let sp = place(5, &mut functions);
+    let d_count = place(7, &mut functions[sp..]);
+    assert_eq!((sp, d_count), (4, 6));
+    let integrals = assemble(&functions[..sp + d_count], &[(O, 8.0)]);
+    for p in 1..4 {
+        for d in sp..sp + d_count {
+            assert!(
+                fabs(integrals.s[p][d]) < 1e-15,
+                "p[{p}]·d[{d}] = {}",
+                integrals.s[p][d]
+            );
+            assert!(
+                fabs(integrals.t[p][d]) < 1e-15,
+                "p[{p}]·d[{d}] kinetic = {}",
+                integrals.t[p][d]
+            );
+            // The potential is even as well, so it vanishes for the same reason and one step further from the
+            // overlap: three operators, one parity.
+            assert!(
+                fabs(integrals.v[p][d]) < 1e-15,
+                "p[{p}]·d[{d}] attraction = {}",
+                integrals.v[p][d]
+            );
+        }
+    }
+    // And the pair that does *not* vanish: an even-over-even overlap is a number, and this is the line that fails if
+    // someone "fixes" the test above by making every `s`–`d` element zero.
+    assert!(
+        fabs(integrals.s[0][sp]) > 0.1,
+        "⟨s|d⟩ = {} — even times even is not zero",
+        integrals.s[0][sp]
+    );
+}
+
+#[test]
+fn a_polarisation_function_cannot_raise_the_energy() {
+    // The variational principle, with no published number anywhere: adding a `d` function to a basis spans a
+    // strictly larger space, so the energy must fall. It falls by a little on a one-centre ion and that is the
+    // point — a layer that mis-normalised the `d` shell, or that placed it on the wrong centre, can only make the
+    // energy *worse*, because a badly conditioned extra function still has the old basis inside its span.
+    let nuclei = [(O, 8.0)];
+    let mut without = room();
+    let s_count = place(3, &mut without);
+    let with_d = {
+        let mut functions = room();
+        let s_count = place(3, &mut functions);
+        let d_count = place(7, &mut functions[s_count..]);
+        solve(&functions[..s_count + d_count], &nuclei, 2, 120).energy
+    };
+    let bare = solve(&without[..s_count], &nuclei, 2, 120).energy;
+    assert!(
+        with_d < bare,
+        "a `d` function raised the energy: {with_d} against {bare}"
+    );
+    assert!(
+        is_finite(with_d) && with_d < 0.0,
+        "the loop did not converge: {with_d}"
+    );
 }
 
 #[test]

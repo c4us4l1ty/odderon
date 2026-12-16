@@ -24,9 +24,13 @@
 //! * **Several exponents, one contraction each.** `coefficients` is a list of *columns* over the same exponent
 //!   set, because an `sp` shell shares its primitives between an `s` and a `p` function. A shell whose column
 //!   count disagrees with its `angular_momentum` length is refused, not padded.
-//! * **Angular momentum above `p` is refused.** A `d` function needs a second Cartesian direction in
-//!   [`Primitive`](crate::gaussian::Primitive) that the integral layer does not carry; refusing the file is
-//!   better than silently dropping the shell and reporting a smaller basis as the basis.
+//! * **Angular momentum above `d` is refused**, and `d` is read as *six* Cartesian functions rather than five pure
+//!   ones. `6`, not `5`, because that is what `function_type: gto` with `angular_momentum: [2]` means in an `spd`
+//!   shell built on Cartesian Gaussians, and because it is the Pople convention — 6-31G(d) is six `d` functions.
+//!   A correlation-consistent set's five pure `d` functions are a different object: they need the spherical
+//!   transform this crate does not have, so a file that means those is refused at the boundary rather than read as
+//!   six functions it never described. Above `d` (an `f`) there is nothing to be honest about yet, and the file is
+//!   refused instead of being silently narrowed.
 //! * **Capacity is refused, not truncated.** A shell with more primitives or columns than this reader holds, or
 //!   an element with more shells, returns the number it needed — a truncated basis is a different basis that
 //!   parses.
@@ -63,8 +67,11 @@ use helicity_dmath::is_finite;
 /// Largest primitive count this reader holds. 6-31G's oxygen `1s` shell is the widest at six.
 pub const MAX_PRIMITIVES: usize = 8;
 
-/// Largest number of contraction columns in one shell: an `sp` shell carries two.
-pub const MAX_COLUMNS: usize = 2;
+/// Largest number of contraction columns in one shell: an `spd` shell carries three.
+///
+/// Two was enough for `sp` shells — every basis in the Pople family that has no polarisation function. A `d` shell
+/// on its own is one column; `spd` is the shape that needs three, and it is why the constant moved.
+pub const MAX_COLUMNS: usize = 3;
 
 /// Largest number of shells one element may have. 6-31G's oxygen has three.
 pub const MAX_SHELLS: usize = 8;
@@ -90,7 +97,7 @@ impl Shell {
         self.columns
     }
 
-    /// The angular momentum of `column`: `0` for `s`, `1` for `p`.
+    /// The angular momentum of `column`: `0` for `s`, `1` for `p`, `2` for `d`.
     pub fn angular(&self, column: usize) -> u8 {
         self.angular[column]
     }
@@ -105,9 +112,12 @@ impl Shell {
         self.coefficients[column][k]
     }
 
-    /// How many Cartesian functions one column spans: `1` for `s`, `3` for `p`.
+    /// How many Cartesian functions one column spans: `1` for `s`, `3` for `p`, `6` for `d`.
+    ///
+    /// Not `2l + 1`, which is the count of *pure* functions: see [`crate::gaussian::components`] for why this
+    /// reader's `d` is the six Cartesian quadratics and what that costs a file that meant five.
     pub fn cartesians(&self, column: usize) -> usize {
-        2 * self.angular[column] as usize + 1
+        crate::gaussian::components(self.angular[column])
     }
 
     /// Whether `column` is a single primitive with a unit coefficient — a contraction that contracts nothing.
@@ -230,7 +240,7 @@ pub enum BasisError {
     TooManyColumns(usize),
     /// An element with more shells than [`MAX_SHELLS`]: the number it needed.
     TooManyShells(usize),
-    /// An angular momentum this crate cannot integrate, in the column it appeared in.
+    /// An angular momentum above `d`, which this crate cannot integrate.
     Angular(u8),
     /// A `function_type` other than `gto`.
     NotGto,
@@ -262,7 +272,7 @@ impl fmt::Display for BasisError {
             BasisError::TooManyPrimitives(n) => write!(f, "{n} primitives, over {MAX_PRIMITIVES}"),
             BasisError::TooManyColumns(n) => write!(f, "{n} columns, over {MAX_COLUMNS}"),
             BasisError::TooManyShells(n) => write!(f, "{n} shells, over {MAX_SHELLS}"),
-            BasisError::Angular(l) => write!(f, "angular momentum {l} is not s or p"),
+            BasisError::Angular(l) => write!(f, "angular momentum {l} is above d"),
             BasisError::NotGto => write!(f, "function_type is not \"gto\""),
             BasisError::Schema(v) => write!(f, "schema version {v} is not 0.1"),
             BasisError::NoElement(z) => write!(f, "element {z} is not in the file"),
@@ -366,7 +376,7 @@ fn read_shell(s: &mut Scanner<'_>) -> Result<Shell, BasisError> {
                     return Err(BasisError::TooManyColumns(needed));
                 }
                 let l = s.number()? as u8;
-                if l > 1 {
+                if l > 2 {
                     return Err(BasisError::Angular(l));
                 }
                 shell.angular[angular] = l;

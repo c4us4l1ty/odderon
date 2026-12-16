@@ -68,7 +68,7 @@ use crate::rhf::{Matrix, MAX_FUNCTIONS};
 pub const MAX_CONTRACTED: usize = crate::basis::MAX_PRIMITIVES;
 
 /// The widest shell this file will turn into functions, in Cartesian components: one `s` or three `p`.
-const MAX_COMPONENTS: usize = 3;
+const MAX_COMPONENTS: usize = 6;
 
 /// One contracted basis function, normalised to unit self-overlap.
 #[derive(Clone, Copy, Debug)]
@@ -224,15 +224,15 @@ pub fn placement(
                 *slot = shell.coefficient(column, k);
             }
             let components = shell.cartesians(column);
+            let angular = shell.angular(column);
             assert!(components <= MAX_COMPONENTS, "{} components", components);
             for axis in 0..components {
                 let mut terms = [Primitive::s(centre, 0.0); MAX_CONTRACTED];
                 for k in 0..primitives {
-                    terms[k] = if axis == 0 && components == 1 {
-                        Primitive::s(centre, exponents[k])
-                    } else {
-                        Primitive::p(centre, exponents[k], axis as u8)
-                    };
+                    // Which Cartesian function `axis` is, and how many there should be, is
+                    // `gaussian`'s answer and not this loop's: one place fixes the order, so a `d` shell cannot
+                    // be built in an order the integrals were not gated in.
+                    terms[k] = Primitive::component(centre, exponents[k], angular, axis);
                 }
                 out[written] = Function::new(&terms[..primitives], &coefficients[..primitives]);
                 written += 1;
