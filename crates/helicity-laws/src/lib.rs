@@ -8,6 +8,10 @@
 //! 21 cm line out of measured magnetic moments and the wavefunction at the origin, and states its known gap to
 //! the measurement instead of absorbing it.
 //!
+//! [`nuclear`] is the first code of M1 (B4): masses that carry their table, Q-values that refuse a mixture of
+//! tables, and a one-zone network whose every link is a balanced reaction, so the inventory cannot be created
+//! or destroyed by a typo. It computes nothing it does not have a provenance for.
+//!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
 //! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
 //! solved and its integral held to `π⁴/15`, and [`ensemble`] is the histogram and KL machinery that turns draws
@@ -23,6 +27,7 @@ pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;
 pub mod mp2;
+pub mod nuclear;
 pub mod planck;
 pub mod rhf;
 pub mod rng;
@@ -36,6 +41,7 @@ pub use h2::{solve as solve_h2, H2};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use mp2::{correlation as solve_mp2, Mp2};
+pub use nuclear::{q_value, Chain, Link, Mass, MassError, Provenance, QValue};
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
 pub use rhf::solve as solve_rhf;
 pub use rng::Rng;
