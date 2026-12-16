@@ -41,7 +41,10 @@ pub use h2::{solve as solve_h2, H2};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
 pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use mp2::{correlation as solve_mp2, Mp2};
-pub use nuclear::{q_value, Chain, Link, Mass, MassError, Provenance, QValue};
+pub use nuclear::{
+    admits, q_value, q_value_from, BuildProfile, Chain, Link, Mass, MassError, NuclideSource,
+    Provenance, QValue,
+};
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
 pub use rhf::solve as solve_rhf;
 pub use rng::Rng;

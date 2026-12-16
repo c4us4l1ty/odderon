@@ -1158,6 +1158,12 @@ unconditional at any stiffness; the test asserts the **−999** an explicit step
 order, and the order is *measured* (1.99 on halving the step) rather than asserted, because an integrator whose
 accuracy is unknown is one whose results cannot be quoted.
 
+**And the seam they arrive through.** `NuclideSource` is the trait a player's dataset implements — `dataset`,
+`revision`, `redistributable`, `mass_u` — with `admits(profile, source)` refusing a non-redistributable source
+in a `Release` build and `q_value_from` attaching the *source's* provenance, so a Q-value through the seam
+cannot be a mixture of tables even in principle. No install function, no registry, `no_std`: a backend has
+nowhere to live but the caller's hands.
+
 The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are classed in
 `src/classes.json` and were **read on 2026-12-16** (`DATA-LICENSING.md` §6.1). **ENDF/B-VIII.0 is OPEN** on a US
 government-work basis, so the s-process half of this block can be built on it now. The other three are GATED on the

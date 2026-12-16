@@ -338,6 +338,99 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
     }
 }
 
+/// Where a mass comes from: the seam that lets a dataset be a backend rather than a table.
+///
+/// This is `helicity-astro`'s `survey` module's argument applied to nuclear data, and it exists because
+/// `DATA-LICENSING.md` §6.2 decided that AME2020, NUBASE2020 and REACLIB may **not** ship: they arrive as
+/// player-supplied files. A `const` array would ship in the binary, so the only shape that keeps the decision
+/// true is a trait the caller implements — there is no install function and no global registry here, and the
+/// crate is `no_std`, so a backend has nowhere to live except the caller's hands.
+///
+/// The trait is deliberately narrow: it hands back **a number of atomic mass units**, not a [`Mass`]. The
+/// provenance is attached by [`mass_from`], from the source's own [`NuclideSource::dataset`] and
+/// [`NuclideSource::revision`], so a source cannot mislabel its values — and, because
+/// [`Provenance`] comes from one source per call, a Q-value computed through this seam **cannot be a mixture**.
+/// That is the structural version of the refusal [`q_value`] makes by inspection.
+pub trait NuclideSource {
+    /// The dataset's name, as the class gate names it (`src/classes.json`).
+    fn dataset(&self) -> &'static str;
+    /// The revision, as the distributor states it.
+    fn revision(&self) -> &'static str;
+    /// Whether the dataset may be redistributed in a commercial build — the `OPEN` / `GATED` verdict, as data.
+    fn redistributable(&self) -> bool;
+    /// The mass in atomic mass units, or `None` if this source does not carry it.
+    fn mass_u(&self, nuclide: Nuclide) -> Option<f64>;
+}
+
+/// Which build is asking. The same two variants as `helicity-astro`'s `BuildProfile`, kept local rather than
+/// shared: a crate edge for a two-variant enum costs more than the duplicate, and this note is the thing that
+/// says so. If a third copy appears, it moves to `helicity-state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildProfile {
+    /// Development builds may use anything; a `GATED` dataset is a player's own copy.
+    Development,
+    /// Release builds may use only redistributable data.
+    Release,
+}
+
+/// Whether `profile` may use `source`.
+///
+/// An argument rather than a `cfg!`, so both branches are exercised by one test suite instead of one branch
+/// being dead at build time — the reasoning `helicity-astro`'s `admits` writes down at length.
+pub fn admits(profile: BuildProfile, source: &dyn NuclideSource) -> bool {
+    match profile {
+        BuildProfile::Development => true,
+        BuildProfile::Release => source.redistributable(),
+    }
+}
+
+/// A [`Mass`] from a source, with the source's own provenance attached.
+///
+/// The caller cannot pass a provenance in, which is the point: a value and its table arrive together or not at
+/// all.
+pub fn mass_from(source: &dyn NuclideSource, nuclide: Nuclide) -> Option<Mass> {
+    let u = source.mass_u(nuclide)?;
+    Some(Mass::new(
+        nuclide,
+        u,
+        Provenance::new(source.dataset(), source.revision()),
+    ))
+}
+
+/// `q_value` through the seam: the same arithmetic, with the provenance taken from the source.
+///
+/// # Errors
+///
+/// [`MassError::Missing`] if the source does not carry a participant, [`MassError::Empty`] if the reaction has
+/// no participants. [`MassError::Mixed`] is unreachable here, which is the point of the seam.
+pub fn q_value_from(
+    source: &dyn NuclideSource,
+    reaction: &Reaction<'_>,
+) -> Result<QValue, MassError> {
+    let mut sum = 0.0f64;
+    let mut participants = 0usize;
+    for (sign, side) in [
+        (1.0f64, reaction.reactants()),
+        (-1.0f64, reaction.products()),
+    ] {
+        for nuclide in side {
+            let u = match source.mass_u(*nuclide) {
+                Some(u) => u,
+                None => return Err(MassError::Missing(*nuclide)),
+            };
+            sum += sign * u;
+            participants += 1;
+        }
+    }
+    if participants == 0 {
+        return Err(MassError::Empty);
+    }
+    Ok(QValue {
+        mev: sum * MEV_PER_U,
+        prov: Provenance::new(source.dataset(), source.revision()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -547,5 +640,119 @@ mod tests {
 
         let negative = Chain::new([C14, N14], [1.5, -0.5], links, 1e-3).err();
         assert_eq!(negative, Some(ChainError::BadFraction(1)));
+    }
+
+    /// A source that carries a table, and says whether it may ship. Two of these, differing in the answer, are
+    /// enough to exercise the seam: no real dataset is involved, which is the honest scope of a test that can
+    /// only prove the *seam's* behaviour.
+    struct Table {
+        dataset: &'static str,
+        revision: &'static str,
+        redistributable: bool,
+        masses: &'static [Mass],
+    }
+
+    impl NuclideSource for Table {
+        fn dataset(&self) -> &'static str {
+            self.dataset
+        }
+
+        fn revision(&self) -> &'static str {
+            self.revision
+        }
+
+        fn redistributable(&self) -> bool {
+            self.redistributable
+        }
+
+        fn mass_u(&self, nuclide: Nuclide) -> Option<f64> {
+            self.masses
+                .iter()
+                .find(|m| m.nuclide == nuclide)
+                .map(|m| m.u)
+        }
+    }
+
+    /// Three nuclides: enough for a capture, and short of the leptons on purpose so the refusal has something to
+    /// name.
+    const CAPTURE_MASSES: [Mass; 3] = [
+        Mass::new(Nuclide::NEUTRON, 1.0, AME),
+        Mass::new(C14, 14.003, AME),
+        Mass::new(N14, 14.000, AME),
+    ];
+
+    /// The same table plus the leptons a beta decay emits, so the seam can be compared against the direct path
+    /// on a reaction that has them.
+    const BETA_MASSES: [Mass; 5] = [
+        Mass::new(C14, 14.003, AME),
+        Mass::new(N14, 14.000, AME),
+        Mass::new(Nuclide::ELECTRON, 0.000_548_579_9, AME),
+        Mass::new(Nuclide::NEUTRINO, 0.0, AME),
+        Mass::new(Nuclide::NEUTRON, 1.0, AME),
+    ];
+
+    fn table(redistributable: bool) -> Table {
+        Table {
+            dataset: "synthetic-ame",
+            revision: "test",
+            redistributable,
+            masses: &CAPTURE_MASSES,
+        }
+    }
+
+    fn beta_table() -> Table {
+        Table {
+            dataset: "synthetic-ame",
+            revision: "test",
+            redistributable: true,
+            masses: &BETA_MASSES,
+        }
+    }
+
+    #[test]
+    fn the_seam_and_the_table_agree() {
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let r = reaction(&reactants, &products);
+        let source = beta_table();
+        let masses = BETA_MASSES;
+        let direct = q_value(&r, &masses).expect("every participant has a mass");
+        let through = q_value_from(&source, &r).expect("the source carries every participant");
+
+        // The two paths must agree to the bit: same arithmetic, same constant, and the seam must not be a
+        // second implementation that drifts.
+        assert_eq!(through.mev, direct.mev);
+        // The provenance comes from the source, not from the caller.
+        assert_eq!(through.prov, Provenance::new("synthetic-ame", "test"));
+    }
+
+    #[test]
+    fn the_seam_names_the_nuclide_it_cannot_weigh() {
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let r = reaction(&reactants, &products);
+        // The electron is not in this source's table, and the refusal says which nuclide is missing.
+        assert_eq!(
+            q_value_from(&table(true), &r),
+            Err(MassError::Missing(Nuclide::ELECTRON))
+        );
+    }
+
+    #[test]
+    fn a_release_build_refuses_data_a_development_build_may_borrow() {
+        let shipped = table(true);
+        let borrowed = table(false);
+        assert!(admits(BuildProfile::Release, &shipped));
+        assert!(admits(BuildProfile::Development, &shipped));
+        // The player's own copy: fine to read, never fine to ship.
+        assert!(admits(BuildProfile::Development, &borrowed));
+        assert!(!admits(BuildProfile::Release, &borrowed));
+    }
+
+    #[test]
+    fn a_mass_carries_the_provenance_of_its_source() {
+        let source = table(true);
+        let mass = mass_from(&source, C14).expect("the source carries 14C");
+        assert_eq!(mass.u, 14.003);
+        assert_eq!(mass.prov, Provenance::new("synthetic-ame", "test"));
+        assert_eq!(mass_from(&source, N15), None);
     }
 }
