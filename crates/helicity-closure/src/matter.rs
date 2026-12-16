@@ -7,7 +7,7 @@
 //! right, B3.2's say a basis expansion of *several* functions agrees with it, B3.3's say the coupling between
 //! components of one radial function is the operator's and not the basis's.
 //!
-//! Seventeen rows:
+//! Eighteen rows:
 //!
 //! * **`helium-hf-energy`** — the self-consistent two-electron energy against the analytic Hartree–Fock limit,
 //!   gated at 5×10⁻⁴. Our value sits 1.5×10⁻⁴ *below* the limit, because the discretized functional is not
@@ -39,6 +39,7 @@
 //!   from Slater functions in spheroidal coordinates. A third method on the same limit is the cheapest test this
 //!   table has, and it is the one that puts the many-centre machinery — the basis water will need — into the
 //!   battery at all.
+//! * **`water-mp2-correlation`** — many-centre MP2 against a same-basis PySCF calculation, not a basis limit.
 
 use helicity_dmath::pow;
 use helicity_laws::gaussian::Primitive;
@@ -177,8 +178,36 @@ pub fn beryllium_gaussian_energy() -> f64 {
     gaussian_energy(4.0, 4, 0.03)
 }
 
-/// The B3.1 to B3.4 rows, and B3.11c's three.
-pub const ROWS: [Row; 17] = [
+/// All-electron MP2 correction for fixed water geometry (95.72 pm, 104.45°).
+/// The custom uncontracted O 5s3p / H 1s basis is a numerical benchmark,
+/// not a chemically accurate model. Coordinates and exponents are in atomic units.
+pub fn water_mp2_correlation() -> f64 {
+    water_mp2().e2
+}
+
+fn water_mp2() -> mp2::Mp2 {
+    let o = [0.0; 3];
+    let h1 = [1.429_752_218_846_707_3, 0.0, 1.108_030_637_440_69];
+    let h2 = [-h1[0], 0.0, h1[2]];
+    let mut basis = [Primitive::s(o, 0.59121); 16];
+    for (i, alpha) in [0.59121, 7.4535, 27.744, 123.19, 815.94]
+        .into_iter()
+        .enumerate()
+    {
+        basis[i] = Primitive::s(o, alpha);
+    }
+    for (i, alpha) in [0.27227, 1.3603, 6.7355].into_iter().enumerate() {
+        for axis in 0..3 {
+            basis[5 + 3 * i + axis] = Primitive::p(o, alpha, axis as u8);
+        }
+    }
+    basis[14] = Primitive::s(h1, 0.85562);
+    basis[15] = Primitive::s(h2, 0.85562);
+    mp2::gaussian_correlation(&basis, &[(o, 8.0), (h1, 1.0), (h2, 1.0)], 10, 300)
+}
+
+/// The B3.1 to B3.4 and B3.11c–d rows.
+pub const ROWS: [Row; 18] = [
     Row {
         id: "helium-hf-energy",
         quantity: "He Hartree-Fock energy, Ha",
@@ -366,11 +395,22 @@ pub const ROWS: [Row; 17] = [
         revision: "1977",
         note: "two shells on a Gaussian basis: measured 3.6e-6 relative, the tightest the even-tempered set allows",
     },
+    Row {
+        id: "water-mp2-correlation",
+        quantity: "H₂O MP2 correction, Ha",
+        measure: water_mp2_correlation,
+        published: -0.126_831_750_952_2,
+        sigma: 0.0,
+        gate: Gate::Relative(1e-7),
+        dataset: "pyscf-water-5s3p-1s",
+        revision: "2.15.1",
+        note: "PySCF Cartesian all-electron RHF/MP2 at fixed geometry and the same 16-function basis; 1e-7 relative allows numerical differences, not chemical accuracy or complete-basis agreement",
+    },
 ];
 
 /// Write both tables: the gated rows, and the per-system fidelity table underneath them.
 pub fn write_report<W: core::fmt::Write>(w: &mut W) -> core::fmt::Result {
-    let head = "B3.1-B3.4 and B3.11c - atoms (published values pinned per row)";
+    let head = "B3.1-B3.4 and B3.11c-d - atoms and water (reference values pinned per row)";
     write_table(w, head, &ROWS)?;
     write_basis_table(w)
 }
@@ -434,6 +474,13 @@ mod tests {
     use crate::rules::{deviation, passes};
 
     use super::*;
+
+    #[test]
+    fn water_reference_has_the_expected_energy_and_partition() {
+        let m = water_mp2();
+        assert!(helicity_dmath::fabs(m.e_hf - (-75.690_578_011_469)) < 1e-8);
+        assert_eq!((m.occupied, m.virtuals, m.amplitudes), (5, 11, 3025));
+    }
 
     #[test]
     fn every_b3_row_is_inside_its_gate() {

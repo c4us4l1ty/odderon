@@ -49,7 +49,7 @@ pub struct Row {
 /// Evaluate a row's measure once per process.
 ///
 /// Every measure is a pure function of the law, and the table asks the same row for the same number several times:
-/// `summarise`, the printed report and the example each walk all 33 block rows, and `write_table` called
+/// `summarise`, the printed report and the example each walk all block rows, and `write_table` called
 /// `measure` three times per row (the printed value, the deviation, the verdict). Wiring the H₂ rows into the
 /// table took CI's `test (native)` from 2 min 38 s to 10 min 45 s without computing a single new number, which is
 /// what this exists to stop.

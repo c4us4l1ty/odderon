@@ -163,7 +163,7 @@ became unavoidable:
 
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
-| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 54-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
+| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 55-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
@@ -782,7 +782,7 @@ The same commit made the footer honest. `summarise()` iterated `battery::ROWS` �
 `examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
 one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
 `Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
-`block_rows()` plus two loops rather than one `chain`: **54 rows, one summary.**
+`block_rows()` plus two loops rather than one `chain`: **55 rows, one summary.**
 
 That footer cost something worth recording. With every row scored in every context, `test (native)` went from
 2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per
