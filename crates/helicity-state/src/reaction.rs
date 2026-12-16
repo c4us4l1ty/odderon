@@ -9,9 +9,10 @@
 //! # Why `Z` is signed and `A` is not
 //!
 //! A beta decay balances only if the emitted electron is in the sum: `¹⁴C → ¹⁴N + e⁻ + ν̄ₑ` has `A` 14 = 14 and
-//! `Z` 6 = 7 − 1 + 0. Drop the electron and the charge book is one short. That is exactly the mistake a
-//! hand-typed decay table makes, and it is why the electron is a *nuclide* here with `A = 0, Z = −1` rather than
-//! an exception the arithmetic has to special-case. Nucleon number cannot be negative, so `A` is unsigned.
+//! `Z` 6 = 7 − 1 + 0. Drop the electron and the reaction creates a unit of positive charge, which a ledger asked
+//! to absorb it would have to move by `+1`. That is exactly the mistake a hand-typed decay table makes, and it is
+//! why the electron is a *nuclide* here with `A = 0, Z = −1` rather than an exception the arithmetic has to
+//! special-case. Nucleon number cannot be negative, so `A` is unsigned.
 //!
 //! # What this module does not do, and where it goes
 //!
@@ -91,18 +92,24 @@ impl<'a> Reaction<'a> {
         })
     }
 
-    /// How far the two books would move, without deciding whether that is acceptable.
+    /// How far the two books would have to move to absorb this reaction, without deciding whether that is
+    /// acceptable: **products minus reactants**, so a balanced reaction gives `(0, 0)` and a decay that creates a
+    /// unit of charge reads `(0, 1)` rather than `(0, −1)`.
+    ///
+    /// The sign is the ledger's, not the chemistry's. `¹⁴C → ¹⁴N` without its electron *creates* one unit of
+    /// positive charge, so a ledger asked to absorb it must move charge by `+1`; reporting `−1` would describe the
+    /// reactants being short, which is the same fact stated in the direction nobody debugs from.
     ///
     /// Exposed because a network builder wants to *report* an unbalanced row rather than drop it, and because a
     /// test that asserts a reaction is refused needs the number the refusal quotes.
     pub fn deltas(reactants: &[Nuclide], products: &[Nuclide]) -> (i32, i32) {
         let mut da = 0i32;
         let mut dz = 0i32;
-        for n in reactants {
+        for n in products {
             da += i32::from(n.a);
             dz += i32::from(n.z);
         }
-        for n in products {
+        for n in reactants {
             da -= i32::from(n.a);
             dz -= i32::from(n.z);
         }
@@ -130,8 +137,8 @@ impl<'a> Reaction<'a> {
         let (da, dz) = Self::deltas(self.reactants, self.products);
         // `new` guarantees these are zero; the calls still run so that the ledger, not this comment, is what
         // holds the record.
-        ledger.move_nucleons(-i128::from(da), mask)?;
-        ledger.move_charge(-i128::from(dz), mask)?;
+        ledger.move_nucleons(i128::from(da), mask)?;
+        ledger.move_charge(i128::from(dz), mask)?;
         Ok(())
     }
 }
@@ -194,7 +201,8 @@ mod tests {
         // Wrong in both, so the report must be the fixed one: nucleons first.
         let he4 = Nuclide::new(4, 2);
         let p = Nuclide::PROTON;
-        assert_eq!(Reaction::new(&[p], &[he4]), Err(Imbalance::Nucleons(-3)));
+        // `p -> 4He` would have to create three nucleons, so the book moves by +3.
+        assert_eq!(Reaction::new(&[p], &[he4]), Err(Imbalance::Nucleons(3)));
     }
 
     #[test]
