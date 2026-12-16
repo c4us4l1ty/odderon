@@ -1210,6 +1210,17 @@ the s-process thermal energy, with the reduced mass taken from A = 1 and 56; and
 second, deliberately dumb midpoint rule over the same range agrees with it to the tolerance the test names. Two
 schemes that agree are evidence. One scheme agreeing with itself is not.
 
+**And the table a network actually reads.** `RateTable` is a `Table` with its units stamped on the outside — `kT`
+in electronvolts, ⟨σv⟩ in m³ s⁻¹ — and one deliberate difference in behaviour: asking outside its range is
+**refused**, where a cross-section table clamps, because a clamped rate changes a luminosity and says nothing
+about it. `rate_nodes` fills a caller's buffer and writes nothing when it refuses; it also refuses a node whose
+quadrature did not converge, above 1e-9 relative, so a table never contains a number with no quoted error behind
+it. The interpolation law is the file's own `Interp`, so there is one implementation of what log-log means, and
+the check that matters is that a `1/v` table's nodes are all the same number and interpolation *between* them
+stays that number — which is the flatness a network leans on. The honest limit is measured too: ⁵⁶Fe capture
+peaks between 10 and 30 keV, so a two-node table over that span stays inside its bracket and misses the directly
+computed value by percent, and the test asserts the miss rather than the illusion that two nodes suffice.
+
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
 a rate is refused by name instead of returning zero — a zero rate would make a stable species merely slow, and a
