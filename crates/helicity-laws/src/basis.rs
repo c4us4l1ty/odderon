@@ -24,13 +24,18 @@
 //! * **Several exponents, one contraction each.** `coefficients` is a list of *columns* over the same exponent
 //!   set, because an `sp` shell shares its primitives between an `s` and a `p` function. A shell whose column
 //!   count disagrees with its `angular_momentum` length is refused, not padded.
-//! * **Angular momentum above `d` is refused**, and `d` is read as *six* Cartesian functions rather than five pure
-//!   ones. `6`, not `5`, because that is what `function_type: gto` with `angular_momentum: [2]` means in an `spd`
-//!   shell built on Cartesian Gaussians, and because it is the Pople convention — 6-31G(d) is six `d` functions.
-//!   A correlation-consistent set's five pure `d` functions are a different object: they need the spherical
-//!   transform this crate does not have, so a file that means those is refused at the boundary rather than read as
-//!   six functions it never described. Above `d` (an `f`) there is nothing to be honest about yet, and the file is
-//!   refused instead of being silently narrowed.
+//! * **Angular momentum above `d` is refused**, and a `d` column is refused *until the caller says which `d` it is*.
+//!   This is the one place the format is silent about a fact the arithmetic depends on: `electron_shell` in schema
+//!   `0.1` has exactly five members — `function_type`, `region`, `angular_momentum`, `exponents`, `coefficients` —
+//!   and **none of them says whether an `[2]` column means six Cartesian quadratics or five pure spherical
+//!   harmonics**. The distinction lives in the basis set's prose (`notes`) and in its family's convention: a Pople
+//!   set is 6d, a correlation-consistent set is 5d, and both files look identical to a parser. Reading one as the
+//!   other is a *different basis set* that parses, integrates and converges — the exact silent substitution this
+//!   file exists to prevent — so [`basis`] refuses a `d` column with [`BasisError::Harmonic`] and
+//!   [`basis_cartesian`] is the caller's claim that these are Cartesian. Six is what that claim buys, because six
+//!   Cartesian functions are what this crate can integrate; the five pure ones need a spherical transform it does
+//!   not have, so a caller who means those has nothing to call and is told so. Above `d` (an `f`) there is nothing
+//!   to be honest about yet, and the file is refused instead of being silently narrowed.
 //! * **Capacity is refused, not truncated.** A shell with more primitives or columns than this reader holds, or
 //!   an element with more shells, returns the number it needed — a truncated basis is a different basis that
 //!   parses.
@@ -164,7 +169,20 @@ pub struct Element {
 ///
 /// Whatever [`basis`] refuses, unchanged — a source that does not parse is not made to look like one that does.
 pub fn read(source: &dyn BasisSource, z: u8) -> Result<Element, BasisError> {
-    let basis = basis(source.text(), z)?;
+    element(source, basis(source.text(), z)?)
+}
+
+/// [`read`] with the caller's claim that the document's `d` columns are Cartesian; see [`basis_cartesian`].
+///
+/// # Errors
+///
+/// The same refusals as [`read`], minus [`BasisError::Harmonic`].
+pub fn read_cartesian(source: &dyn BasisSource, z: u8) -> Result<Element, BasisError> {
+    element(source, basis_cartesian(source.text(), z)?)
+}
+
+/// The shells and the source's own provenance, together — the one place an [`Element`] is built.
+fn element(source: &dyn BasisSource, basis: Basis) -> Result<Element, BasisError> {
     Ok(Element {
         basis,
         prov: Provenance::new(source.dataset(), source.revision()),
@@ -242,6 +260,9 @@ pub enum BasisError {
     TooManyShells(usize),
     /// An angular momentum above `d`, which this crate cannot integrate.
     Angular(u8),
+    /// A `d` column, in the column it appeared in: the file does not say whether its `d` functions are six
+    /// Cartesian or five pure, so [`basis`] will not guess and [`basis_cartesian`] is the claim.
+    Harmonic(usize),
     /// A `function_type` other than `gto`.
     NotGto,
     /// A `molssi_bse_schema.schema_version` this reader was not written for.
@@ -273,6 +294,11 @@ impl fmt::Display for BasisError {
             BasisError::TooManyColumns(n) => write!(f, "{n} columns, over {MAX_COLUMNS}"),
             BasisError::TooManyShells(n) => write!(f, "{n} shells, over {MAX_SHELLS}"),
             BasisError::Angular(l) => write!(f, "angular momentum {l} is above d"),
+            BasisError::Harmonic(column) => write!(
+                f,
+                "column {column} is a d shell, and schema 0.1 does not say whether that is six Cartesian \
+                 functions or five pure ones: `basis` refuses it, `basis_cartesian` states the convention"
+            ),
             BasisError::NotGto => write!(f, "function_type is not \"gto\""),
             BasisError::Schema(v) => write!(f, "schema version {v} is not 0.1"),
             BasisError::NoElement(z) => write!(f, "element {z} is not in the file"),
@@ -281,15 +307,46 @@ impl fmt::Display for BasisError {
     }
 }
 
-/// Read one element's shells out of a BSE document.
+/// Whether a `d` column means six Cartesian functions or five pure ones. Only [`Cartesian`] can be read.
+///
+/// The format has no member for this — see the module doc — so it is an argument the caller supplies or a refusal,
+/// never a default. There is deliberately no third variant for "not stated": that is [`basis`]'s refusal, and a
+/// variant would turn the absence of a fact into a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Harmonic {
+    /// Six Cartesian quadratics per `d` column: the Pople convention, and the only one this crate integrates.
+    Cartesian,
+}
+
+/// Read one element's shells out of a BSE document, refusing any `d` column.
 ///
 /// `z` is the nuclear charge, which is the key the file uses: `"8"` for oxygen. The document is read, not stored:
 /// nothing here holds a table that could ship.
+///
+/// A document with no `d` column is read exactly as it always was; a document with one is refused with
+/// [`BasisError::Harmonic`], because whether that column is six functions or five is not in the file. Use
+/// [`basis_cartesian`] to state the convention and get the six.
 ///
 /// # Errors
 ///
 /// Every refusal in [`BasisError`], with the offset of the byte that caused it where there is one.
 pub fn basis(text: &str, z: u8) -> Result<Basis, BasisError> {
+    parse_element(text, z, None)
+}
+
+/// Read one element's shells, taking the caller's word that its `d` columns are Cartesian.
+///
+/// This is a claim, not a setting: a correlation-consistent set read through this function is a different basis
+/// set, silently, and the reason the claim has to be made out loud is that nothing in the file contradicts it.
+///
+/// # Errors
+///
+/// The same refusals as [`basis`], minus [`BasisError::Harmonic`].
+pub fn basis_cartesian(text: &str, z: u8) -> Result<Basis, BasisError> {
+    parse_element(text, z, Some(Harmonic::Cartesian))
+}
+
+fn parse_element(text: &str, z: u8, harmonic: Option<Harmonic>) -> Result<Basis, BasisError> {
     let mut s = Scanner::new(text);
     let wanted = Decimal::of(z);
     let mut basis = Basis {
@@ -328,7 +385,7 @@ pub fn basis(text: &str, z: u8) -> Result<Basis, BasisError> {
                             let needed = basis.count + 1;
                             return Err(BasisError::TooManyShells(needed));
                         }
-                        let shell = read_shell(s)?;
+                        let shell = read_shell(s, harmonic)?;
                         basis.shells[basis.count] = shell;
                         basis.count += 1;
                         Ok(())
@@ -351,7 +408,7 @@ pub fn basis(text: &str, z: u8) -> Result<Basis, BasisError> {
 }
 
 /// One `electron_shell` object.
-fn read_shell(s: &mut Scanner<'_>) -> Result<Shell, BasisError> {
+fn read_shell(s: &mut Scanner<'_>, harmonic: Option<Harmonic>) -> Result<Shell, BasisError> {
     let mut shell = Shell {
         primitives: 0,
         columns: 0,
@@ -378,6 +435,11 @@ fn read_shell(s: &mut Scanner<'_>) -> Result<Shell, BasisError> {
                 let l = s.number()? as u8;
                 if l > 2 {
                     return Err(BasisError::Angular(l));
+                }
+                // A `d` column is only meaningful once somebody has said which `d` it is; `sp` needs no such
+                // statement, which is why the older path is untouched by this.
+                if l == 2 && harmonic.is_none() {
+                    return Err(BasisError::Harmonic(angular));
                 }
                 shell.angular[angular] = l;
                 angular += 1;

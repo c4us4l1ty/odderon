@@ -38,7 +38,10 @@ pub mod spheroid;
 pub mod state;
 pub mod two_slit;
 
-pub use basis::{basis, read as read_basis, Basis, BasisError, BasisSource, Element, Shell};
+pub use basis::{
+    basis, basis_cartesian, read as read_basis, read_cartesian as read_basis_cartesian, Basis,
+    BasisError, BasisSource, Element, Harmonic, Shell,
+};
 pub use bell::{chsh, optimal_chsh, sampled_chsh, visibility_threshold};
 pub use h2::{solve as solve_h2, H2};
 pub use hydrogen::{air_wavelength, energy, h_alpha_air, lyman_alpha, wavelength};
