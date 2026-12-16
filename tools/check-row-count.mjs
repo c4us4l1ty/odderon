@@ -115,12 +115,22 @@ if (row) {
 /// Each claim states a different number of values (the table row has the kernel-file count, the prose
 /// quotation does not), so each claim carries the values it is about rather than the checker guessing an
 /// arity from a regex.
+// The kernel's `.rs` files: `crates/*/src/**`, with `tests/`, `benches/` and `examples/` excluded.
+//
+// The number this returns is the one `docs/ROADMAP.md` and `docs/CLASSES.md` pin, and it is deliberately
+// not "every file under `crates/`": a count that changes when somebody adds a test file forces that
+// person to edit a sentence in a document they may not own, which is how a checker turns into a merge
+// conflict. `check-classes.mjs` prints both numbers and says which is which.
+const TEST_DIRS = new Set(['tests', 'benches', 'examples']);
+
 function countRust(dir) {
   let n = 0;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) n += countRust(p);
-    else if (name.endsWith('.rs')) n += 1;
+    if (statSync(p).isDirectory()) {
+      if (TEST_DIRS.has(name)) continue;
+      n += countRust(p);
+    } else if (name.endsWith('.rs')) n += 1;
   }
   return n;
 }

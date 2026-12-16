@@ -162,19 +162,39 @@ for (const r of records) {
 // typing the source's name into a struct. `docs/CLASSES.md` §3 item 2 states the boundary.
 // ---------------------------------------------------------------------------------------------
 
-function rustFiles(dir, out = []) {
+// ---------------------------------------------------------------------------------------------
+// Two counts, and the difference between them is the reason this function takes a flag.
+//
+// The scan is over **every** `.rs` file under `crates/`, integration tests included: a gated record's
+// id typed into a test is still an id somebody typed, and this check is cheap enough to keep covering
+// them. The *count* that `docs/ROADMAP.md` and `docs/CLASSES.md` pin is the kernel's, which means
+// `crates/*/src/**` and nothing else — `ci/kernel-policy.sh` R1 says the same thing in the same words,
+// "test code is not the kernel", and this count had been quietly disagreeing with it.
+//
+// It disagreed expensively: adding one integration-test file took the number from 202 to 203, which
+// failed `check-row-count.mjs` against two documents, which meant that a branch could not add a test
+// without also editing prose in a file it did not own. A number that moves when you add a test is
+// measuring the wrong thing, so it is now two numbers with two names and only one of them is pinned.
+// ---------------------------------------------------------------------------------------------
+
+const TEST_DIRS = new Set(["tests", "benches", "examples"]);
+
+function rustFiles(dir, out = [], kernelOnly = false) {
   if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
     const p = resolve(dir, name);
     const st = statSync(p);
-    if (st.isDirectory()) rustFiles(p, out);
-    else if (name.endsWith(".rs")) out.push(p);
+    if (st.isDirectory()) {
+      if (kernelOnly && TEST_DIRS.has(name)) continue;
+      rustFiles(p, out, kernelOnly);
+    } else if (name.endsWith(".rs")) out.push(p);
   }
   return out;
 }
 
-const kernelFiles = rustFiles(resolve(root, "crates"));
-const kernelSource = kernelFiles.map((p) => ({ path: relative(root, p), text: readFileSync(p, "utf8") }));
+const kernelFiles = rustFiles(resolve(root, "crates"), [], true);
+const scannedFiles = rustFiles(resolve(root, "crates"));
+const kernelSource = scannedFiles.map((p) => ({ path: relative(root, p), text: readFileSync(p, "utf8") }));
 
 // The tokens that would betray a gated source: its id, and any identifier the record itself declares.
 // Comments are excluded, because a doc comment *explaining* why Gaia is not shipped is the opposite of
@@ -267,7 +287,10 @@ if (findings.length === 0) {
   const open = records.filter((r) => r.class === "OPEN").length;
   const gated = records.filter((r) => r.class === "GATED").length;
   const present = records.filter((r) => r.state === "present").length;
-  console.log(`ok  class list: ${open} OPEN, ${gated} GATED, ${present} present, ${kernelFiles.length} kernel files scanned`);
+  console.log(
+    `ok  class list: ${open} OPEN, ${gated} GATED, ${present} present, ${kernelFiles.length} kernel files scanned ` +
+      `(${scannedFiles.length} files, tests included)`
+  );
   process.exit(0);
 }
 
