@@ -163,7 +163,7 @@ became unavoidable:
 
 | block | milestone | status, measured | evidence |
 | --- | --- | --- | --- |
-| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 54-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
+| **B0** metrology, the kit, the revision ledger | **M0**, and inherited by every block after it | the 55-row battery is a CI job (`battery (B0 metrology)`, 2–3 min) | `helicity-closure` (six report tables), `helicity-units` |
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck) and B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
@@ -782,7 +782,7 @@ The same commit made the footer honest. `summarise()` iterated `battery::ROWS` �
 `examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
 one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and
 `Tier` for B0's bit-exactness; `rules::Row` carries a `Gate` for everything from B1 on), which is why the fix is
-`block_rows()` plus two loops rather than one `chain`: **54 rows, one summary.**
+`block_rows()` plus two loops rather than one `chain`: **55 rows, one summary.**
 
 That footer cost something worth recording. With every row scored in every context, `test (native)` went from
 2 min 38 s to 10 min 45 s without computing a single new number: `write_table` called `measure` three times per
@@ -1093,6 +1093,37 @@ sets, and the O–H residue is what will show whether this loop is worth extendi
 `beryllium-gaussian-energy` join the battery beside the shooting and Slater rows that already hold the same three
 limits. They are the same limits a third time, from a basis water will need, and they are the rows that make the
 Gaussian solver part of the published fraction rather than a private test.
+
+**B3.11d — correlation, and the first row that is not a measurement of nature.** MP2 over the many-centre basis,
+from the same integrals: the occupied–virtual block is transformed once and the amplitudes summed over it.
+`solve` keeps its signature and delegates to a `reference` that also hands back the coefficients, the ERI tensor
+and whether the RHF loop converged — and an MP2 correction on an **unconverged** reference is refused rather than
+computed, because it is a number with no meaning.
+
+| | |
+|---|---|
+| system | H₂O, O 5s3p / H 1s uncontracted, 16 functions, O–H 95.72 pm, H–O–H 104.45° |
+| RHF reference | −75.690 578 011 469 Ha, 5 occupied, 11 virtual, 3 025 amplitudes |
+| MP2 correction | **−0.126 831 750 952 Ha** |
+| against | PySCF 2.15.1, same geometry, same basis, Cartesian all-electron |
+| agreement | **8.8×10⁻¹¹** relative, in a row gated at 1e−7 |
+
+**What that number is, and is not.** It is agreement between two programs at a fixed geometry in a fixed
+sixteen-function basis. It validates the integrals, the transform and the sum; it says **nothing** about water —
+there is no complete-basis limit here, no extrapolation, and no comparison with any measured property. The row's
+id says `water-mp2-vs-pyscf` for exactly that reason: the printed table cannot print the paragraph, and a reader
+of the table is the person the distinction matters to. Every other row in all six tables is a comparison with
+nature; this one is a comparison with another program, and the count of 55 therefore contains 54 measurements and
+one oracle.
+
+**Why it still belongs in the battery.** A code-to-code comparison is the only test that can catch an error the
+code's own tests share — the transform could be consistently wrong in both the integrals and the sum and pass
+every internal check. It is the cheapest possible version of the "three instruments agree" rule B3's exit
+criterion asks for, and it is the first time the Gaussian path carries a *molecular* system at all.
+
+**What it changes for the ladder.** Nothing about the basis cap: B3.11e is still the rung that brings licensed
+basis sets and a real comparison with the complete-basis limit, and the O–H residue is still the number that will
+show whether this loop is worth extending.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
