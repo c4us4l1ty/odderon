@@ -371,8 +371,11 @@ B4 is unblocked in the way the architecture intends, not by a licence.
    `helicity-laws::nuclear` is a trait the caller implements, `admits` refuses a non-redistributable source in a
    `Release` build, and `q_value_from` attaches the *source's* provenance, so a Q-value computed through the
    seam cannot be a mixture of tables at all. `DecaySource` carries NUBASE's half-lives and branches under the
-   same `admits` rule. There is no install function and no registry, and the crate is `no_std`, so a backend has
-   nowhere to live except the caller's hands.
+   same `admits` rule. **The rate path carries it too**: `rate::CrossSectionSource` is `Licenced`, a `RateTable`
+   has no constructor without a `Provenance`, and `rate_table_from` takes it from the source — so point 1's
+   "ENDF/B-VIII.0 ships" is enforced where the data is used, not where it is described. There is no install
+   function and no registry, and the crate is `no_std`, so a backend has nowhere to live except the caller's
+   hands.
    When that model exists it gets a record of its own — OPEN, `PUBLIC-DOMAIN-PHYSICS`, `present`, with its
    assumptions named, the way `thermal-network` already does — because "we computed it ourselves" is a
    classification too, and an unclassified model inside the kernel is the exact case `CLASSES.md` exists for.
