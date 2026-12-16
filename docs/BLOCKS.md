@@ -1186,6 +1186,30 @@ The test fixture is the evaluation's own 57 cards
 file** — so the tests run on the real bytes, not a transcription that merely looks right: 159 points, zero at
 100 keV, the step at 850 keV, the last point at 1.5×10⁸ eV.
 
+**And what that table is worth at a temperature.** `nuclear::rate` averages σ(E) over a Maxwellian —
+⟨σv⟩ = √(8kT/πμ)·∫₀^∞ σ(x·kT)·x·e⁻ˣ dx, with x = E/kT — because a network asks for a rate and a beam asks for a
+cross-section. Three things there are decisions rather than arithmetic. **The units are the file's**: ENDF writes
+`MF=3` in electronvolts and barns, so `kt_ev` is in electronvolts and the answer is in m³ s⁻¹, because a table read
+as MeV by a function that believes it is in eV is a silent factor of 10⁶ inside the exponent. **The integral is
+taken in u = √x**, not in x: a `1/v` cross-section, which is what capture is near a threshold, makes σ·x behave as
+√x at the origin, where Simpson's error falls as √h rather than h⁴ and the refinement stalls a long way from any
+useful tolerance; in u the integrand is 2·σ(u²kT)·u³·e^{−u²}, smooth wherever the table is. And **the partition is
+the table's own, with one-sided ends**: Simpson runs between consecutive tabulated energies, so the 850 keV step
+lands on a boundary — and each piece takes its endpoint cross-sections from the table's *points* rather than from
+`xs`, because at a repeated energy `xs` returns the value above the step, and using that as the left-hand piece's
+right end would put the discontinuity back inside a panel, where it never converges. The returned `Average`
+carries the *measured* relative change between refinements rather than an error formula that assumes a smooth
+integrand and data without steps, and the integral stops at x = 40, where the tail left behind is
+41·e⁻⁴⁰ = 1.7×10⁻¹⁶ of the integrand's own integral.
+
+**Two closed forms anchor the arithmetic, and both are tests**, because neither needs a table from outside the
+tree: a constant cross-section must average to σ·√(8kT/πμ), and a `1/v` cross-section — which `LogLog`
+interpolation reproduces exactly, so the table adds no error of its own — must average to a **constant,
+independent of temperature**, checked at 1 keV and at 100 keV. The real ⁵⁶Fe table is then averaged at 30 keV,
+the s-process thermal energy, with the reduced mass taken from A = 1 and 56; and the number is accepted because a
+second, deliberately dumb midpoint rule over the same range agrees with it to the tolerance the test names. Two
+schemes that agree are evidence. One scheme agreeing with itself is not.
+
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
 a rate is refused by name instead of returning zero — a zero rate would make a stable species merely slow, and a
