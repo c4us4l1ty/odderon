@@ -59,7 +59,7 @@ use helicity_dmath::sqrt;
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::gaussian_rhf::{roothaan, Integrals, Solution};
-use crate::rhf::MAX_FUNCTIONS;
+use crate::rhf::{Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
 ///
@@ -337,6 +337,60 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
     }
 }
 
+/// A molecule's electric dipole moment, and the two halves it is built from.
+///
+/// The halves are kept apart because the moment is their *sum*: each moves when the origin does, and only a
+/// neutral molecule's total is independent of it — which is the gate
+/// [`the_dipole_of_a_neutral_molecule_does_not_depend_on_the_origin`] carries.
+///
+/// The unit is `e·a₀`, which is what an all-electron Gaussian calculation produces. Converting it to a debye is a
+/// units question, and this crate has no units table; the conversion belongs where the number is shown, with its
+/// source beside it, not typed into a kernel.
+#[derive(Clone, Copy, Debug)]
+pub struct Dipole {
+    /// `−2 Σ_i ⟨φ_i|r|φ_i⟩` over the occupied orbitals.
+    pub electronic: [f64; 3],
+    /// `Σ_A Z_A R_A`.
+    pub nuclear: [f64; 3],
+    /// Their sum.
+    pub moment: [f64; 3],
+}
+
+impl Dipole {
+    /// `|moment|`, which is the number a table quotes.
+    pub fn magnitude(&self) -> f64 {
+        let [x, y, z] = self.moment;
+        helicity_dmath::sqrt(x * x + y * y + z * z)
+    }
+}
+
+/// One coordinate's moment matrix, `D_k[p][q] = ⟨φ_p|r_k|φ_q⟩`.
+///
+/// The sums are the same shape as [`assemble`]'s: a primitive pair contributes its own dipole integral weighted by
+/// the two contraction coefficients.
+fn moment_matrix(functions: &[Function], axis: usize) -> Matrix {
+    let n = functions.len();
+    let mut d = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..=p {
+            let mut value = 0.0;
+            for a in 0..functions[p].count {
+                for b in 0..functions[q].count {
+                    let weight = functions[p].coefficients[a] * functions[q].coefficients[b];
+                    let primitive = crate::gaussian::dipole(
+                        &functions[p].primitives[a],
+                        &functions[q].primitives[b],
+                    )[axis];
+                    value += weight * primitive;
+                }
+            }
+            d[p][q] = value;
+            d[q][p] = value;
+        }
+    }
+    d
+}
+
 /// Run the closed-shell Roothaan loop in a contracted basis.
 ///
 /// # Panics
@@ -350,6 +404,60 @@ pub fn solve(
     iterations: usize,
 ) -> Solution {
     roothaan(&assemble(functions, nuclei), electrons, iterations).solution
+}
+
+/// The electric dipole moment of a molecule in a contracted basis, in units of `e·a₀`.
+///
+/// One Roothaan loop, then `μ_k = −2 Σ_i^occ Σ_pq C_pi C_qi D_k[p][q] + Σ_A Z_A R_{A,k}`, where the density is
+/// taken from the occupied columns of the coefficient matrix rather than rebuilt as a matrix first: `2 Σ_i C_pi
+/// C_qi` *is* the density, and writing it twice invites the two copies to drift.
+///
+/// # Panics
+///
+/// For the same reasons [`solve`] does, and for no others.
+pub fn dipole(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Dipole {
+    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    let n = functions.len();
+    let occupied = reference.solution.occupied;
+    let c = &reference.coefficients;
+
+    let mut electronic = [0.0; 3];
+    for (axis, component) in electronic.iter_mut().enumerate() {
+        let d = moment_matrix(functions, axis);
+        let mut sum = 0.0;
+        for p in 0..n {
+            for q in 0..n {
+                let mut density = 0.0;
+                for i in 0..occupied {
+                    density += c[p][i] * c[q][i];
+                }
+                sum += 2.0 * density * d[p][q];
+            }
+        }
+        *component = -sum;
+    }
+
+    let mut nuclear = [0.0; 3];
+    for &(centre, charge) in nuclei {
+        for axis in 0..3 {
+            nuclear[axis] += charge * centre[axis];
+        }
+    }
+
+    Dipole {
+        electronic,
+        nuclear,
+        moment: [
+            electronic[0] + nuclear[0],
+            electronic[1] + nuclear[1],
+            electronic[2] + nuclear[2],
+        ],
+    }
 }
 
 #[cfg(test)]

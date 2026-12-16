@@ -362,6 +362,63 @@ fn a_quadrature_agrees_with_every_closed_form() {
     );
 }
 
+/// `⟨a|r|b⟩` against a Cartesian quadrature of `r g_a g_b`, for the four cases that separate the identity's two
+/// terms: `s·s` (the `A_x` term only, since the raised power is zero for `s`), `p·s` and `s·p` off-centre (both
+/// terms), `p·p` on different axes (a diagonal and an off-diagonal element), and `p·p` on the same axis at two
+/// centres, which is the case where the normalisation ratio is not 1 and the centres are not the same.
+#[test]
+fn the_dipole_integral_agrees_with_a_cartesian_quadrature() {
+    let (x, w) = cube();
+    let cases: [(&Primitive, &Primitive); 5] = [
+        (
+            &Primitive::s([0.0, 0.0, 0.0], 0.9),
+            &Primitive::s([0.2, -0.1, 0.6], 0.5),
+        ),
+        (
+            &Primitive::p([0.0, 0.0, 0.0], 0.9, 0),
+            &Primitive::s([0.2, -0.1, 0.6], 0.5),
+        ),
+        (
+            &Primitive::s([0.0, 0.0, 0.0], 1.4),
+            &Primitive::p([0.2, -0.1, 0.6], 0.5, 2),
+        ),
+        (
+            &Primitive::p([0.0, 0.0, 0.0], 0.9, 0),
+            &Primitive::p([0.2, -0.1, 0.6], 0.5, 1),
+        ),
+        (
+            &Primitive::p([0.0, 0.0, 0.0], 0.9, 2),
+            &Primitive::p([0.2, -0.1, 0.6], 0.5, 2),
+        ),
+    ];
+    for (a, b) in cases {
+        let mut quad = [0.0; 3];
+        for (xi, wi) in x.iter().zip(w.iter()) {
+            for (yj, wj) in x.iter().zip(w.iter()) {
+                for (zk, wk) in x.iter().zip(w.iter()) {
+                    let r = [*xi, *yj, *zk];
+                    let weight =
+                        wi * wj * wk * value_and_gradient(a, r).0 * value_and_gradient(b, r).0;
+                    for axis in 0..3 {
+                        quad[axis] += weight * r[axis];
+                    }
+                }
+            }
+        }
+        let exact = dipole(a, b);
+        for axis in 0..3 {
+            assert!(
+                fabs(quad[axis] - exact[axis]) < 1e-12,
+                "component {axis}: quadrature {} vs {} (bra {:?}, ket {:?})",
+                quad[axis],
+                exact[axis],
+                a,
+                b
+            );
+        }
+    }
+}
+
 /// Nothing in an integral may depend on where the molecule is. Every element is recomputed after a rigid
 /// translation, and the overlap after a rotation, and all of them must return the same number: the test that
 /// catches a centre coordinate used where a difference was meant, which is the mistake a Gaussian code makes
