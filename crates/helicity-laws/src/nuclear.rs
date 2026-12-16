@@ -23,6 +23,8 @@
 //! unquotable.
 
 use helicity_dmath::{is_finite, LN_2};
+
+pub mod endf;
 use helicity_state::{Nuclide, Reaction};
 use helicity_units::{ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE};
 

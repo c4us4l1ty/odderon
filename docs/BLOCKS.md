@@ -1158,6 +1158,16 @@ unconditional at any stiffness; the test asserts the **−999** an explicit step
 order, and the order is *measured* (1.99 on halving the step) rather than asserted, because an integrator whose
 accuracy is unknown is one whose results cannot be quoted.
 
+**And ENDF's own arithmetic, which is the first real evaluation in the tree's path.** `nuclear::endf` parses the
+eleven-character float (`±1.234567±e`, the `E` implied, applied by repeated multiplication by ten so the bits do
+not depend on a platform's `pow`) and implements all five interpolation laws the standard defines, keeping the
+file's region table as structure rather than flattening it, because flattening would silently pick one law for
+points the evaluator gave another. Three refusals: a number in any other form — **including `1.0E+5`, which is a
+fine number and not the format**, so accepting it would mean the file had been rewritten on the way; energies
+that do not strictly increase; and a log axis over a non-positive point, because `ln 0` is undefined and a
+threshold reaction's first point is exactly where a log-log region begins. What it does not do is read a file:
+that is the next step, and it needs real bytes rather than a hand-written skeleton.
+
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
 a rate is refused by name instead of returning zero — a zero rate would make a stable species merely slow, and a
