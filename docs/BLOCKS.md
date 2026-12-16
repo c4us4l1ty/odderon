@@ -167,7 +167,7 @@ became unavoidable:
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck), B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) and B2.3 (the singlet, CHSH on it, the visibility threshold) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs`, `state.rs`, `bell.rs`, `two_slit.rs`; three rows in `helicity-closure::entanglement` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11c landed; **B3.11d (MP2) and B3.11e (licensed bases) next**; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
-| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, and a rate table that carries the dataset and revision it came from. **Mass, decay and network data are not started** — they are GATED, and arrive through the seam | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
+| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries **Mass, decay and network data are not started** — they are GATED, and arrive through the seam | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
 | **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
 | **B7** gravity, structure, and the star | **M1** | not started | — |
@@ -1229,6 +1229,19 @@ licence decision lands: `admits(BuildProfile::Release, &source)` gates the rate 
 so `§6.2`'s "ENDF/B-VIII.0 ships" is enforced at the point the data is *used* rather than restated in a document.
 The nodes' refusals are `EndfError`, carried inside `RateError::BadTable`, because a rate table and a
 cross-section table should not be able to disagree about what a log axis may contain.
+
+**And the multiplication that gets a rate into a network.** ⟨σv⟩ is a volume rate — m³ s⁻¹ — and a `Link` carries
+λ in s⁻¹, so a table can compute a reaction rate and still not be able to fill one. `rate_constant` is that
+bridge and nothing more: `λ = n·⟨σv⟩`, one multiplication, with the table's provenance attached. What it buys is
+stated rather than hidden — the bath is a **reservoir**, not a species in the inventory, so the constant is exact
+only while the reaction does not deplete it. For `n + ⁵⁶Fe → ⁵⁷Fe + γ` the neutron is that reservoir, and
+`Chain`'s books close because the fraction that leaves the iron is the fraction that arrives at the capture
+product. The error is honest in both directions: from an `Average` it is the average's own relative error,
+unchanged by a positive density, and from a `RateTable` it is `None` — a table answers *between* its nodes, and
+quoting a node's quadrature error there would be quoting an error for an interval nobody integrated. The test runs
+the whole path: the real ⁵⁶Fe section at 30 keV, a neutron bath, the link it builds, and one backward-Euler step
+against its closed form `X/(1 + dt·λ)` — with the explicit step the same link would have taken asserted *not* to
+be what the chain did.
 
 **And the rates that follow from a half-life.** `decay_constant` is `ln2/t½` from the crate's own `LN_2`, a
 definition rather than a fit; `HalfLife::Stable` is a state, not a missing value, so asking a stable nuclide for
