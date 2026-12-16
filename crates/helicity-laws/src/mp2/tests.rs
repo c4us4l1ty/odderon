@@ -4,7 +4,7 @@
 //!
 //! Nothing here imports `std`, for the reason given in `spheroid/tests.rs`.
 
-use helicity_dmath::fabs;
+use helicity_dmath::{fabs, pow};
 
 use super::*;
 
@@ -363,4 +363,192 @@ fn gaussian_mp2_requires_a_converged_reference() {
     let origin = [0.0; 3];
     let basis = [Primitive::s(origin, 0.5), Primitive::s(origin, 2.0)];
     gaussian_correlation(&basis, &[(origin, 2.0)], 2, 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// B3.11d, the two-centre gate: many-centre MP2 held against the in-basis exact answer.
+//
+// The atom gates above say the transform and the sum are right when every function sits on one nucleus. A
+// molecule is the case the machinery was built for and the one it has not been tested on: `gaussian` supplies
+// the integrals, `gaussian_rhf` the determinant, and neither has been asked for a correlation energy at two
+// centres. Four functions, two electrons, sixteen determinants `|p α, q β⟩` — small enough to diagonalise with
+// the same Jacobi the SCF uses, which is the only way to say "second order recovered this share of the problem"
+// without a published number standing in for the problem.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The largest two-electron problem this file can diagonalise: `MAX_FUNCTIONS` determinants.
+const QUAD: usize = 4;
+
+/// `t[p][q][r][s] = (pq|rs)` in the molecular basis, for [`QUAD`] functions.
+type Tensor = [[[[f64; QUAD]; QUAD]; QUAD]; QUAD];
+
+/// `(pq|rs)` for every quadruple, by two half-transforms over the pair table.
+///
+/// The same density [`pair_density`] builds for the MP2 block is what a transform needs here, for the same
+/// reason: the table stores `μ ≤ ν` once, so the density carries both orderings and the symmetry is used rather
+/// than assumed away.
+fn mo_tensor(eri: &Eri, c: &Matrix, n: usize) -> Tensor {
+    let mut half = [[0.0f64; PAIRS]; QUAD * QUAD];
+    for p in 0..n {
+        for q in 0..n {
+            let density = pair_density(c, n, p, q);
+            let slot = p * n + q;
+            for a in 0..PAIRS {
+                let weight = density[a];
+                if weight == 0.0 {
+                    continue;
+                }
+                for b in 0..PAIRS {
+                    half[slot][b] += weight * eri[a][b];
+                }
+            }
+        }
+    }
+    let mut t = [[[[0.0f64; QUAD]; QUAD]; QUAD]; QUAD];
+    for p in 0..n {
+        for q in 0..n {
+            let left = p * n + q;
+            for r in 0..n {
+                for s in 0..n {
+                    let density = pair_density(c, n, r, s);
+                    let mut acc = 0.0;
+                    for b in 0..PAIRS {
+                        acc += density[b] * half[left][b];
+                    }
+                    t[p][q][r][s] = acc;
+                }
+            }
+        }
+    }
+    t
+}
+
+/// The one-electron matrix in the molecular basis, rebuilt from the orbital energies and the two-electron part.
+///
+/// `F = h + Σ_i [2 (pq|ii) − (pi|iq)]` and `F` is diagonal in its own basis, so `h` follows from `ε`, the
+/// occupied orbitals and the tensor. Rebuilding it this way rather than transforming the core Hamiltonian keeps
+/// this file's check independent of `gaussian_rhf`'s internals — if the Fock build and this arithmetic disagreed,
+/// the determinant's own expectation below would not come back as the SCF's energy.
+fn one_electron_from(eigenvalues: &[f64], t: &Tensor, occupied: usize, n: usize) -> Matrix {
+    let mut h = [[0.0f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            let mut acc = if p == q { eigenvalues[p] } else { 0.0 };
+            for i in 0..occupied {
+                acc -= 2.0 * t[p][q][i][i] - t[p][i][i][q];
+            }
+            h[p][q] = acc;
+        }
+    }
+    h
+}
+
+/// The Hamiltonian over the `n²` determinants `|p α, q β⟩`, by Slater–Condon's rules for two electrons.
+///
+/// Three cases, and the two that are missing are missing for a reason: a determinant with one spin-orbital in
+/// common has no two-electron term, and a determinant with none in common has no exchange term, because the two
+/// electrons are on opposite spins and cannot be exchanged.
+fn two_electron(h: &Matrix, t: &Tensor, n: usize) -> (Matrix, usize) {
+    let mut operator = [[0.0f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            for r in 0..n {
+                for s in 0..n {
+                    operator[p * n + q][r * n + s] = if p == r && q == s {
+                        h[p][p] + h[q][q] + t[p][p][q][q]
+                    } else if p == r {
+                        h[q][s]
+                    } else if q == s {
+                        h[p][r]
+                    } else {
+                        t[p][r][q][s]
+                    };
+                }
+            }
+        }
+    }
+    (operator, n * n)
+}
+
+/// A two-function-per-centre `s` basis on two protons `r` bohr apart, the basis the RHF gate uses.
+fn hydrogen(r: f64) -> ([Primitive; QUAD], [([f64; 3], f64); 2]) {
+    let nuclei = [([0.0, 0.0, 0.0], 1.0), ([0.0, 0.0, r], 1.0)];
+    let mut basis = [Primitive::s([0.0, 0.0, 0.0], 0.10); QUAD];
+    for (k, centre) in [nuclei[0].0, nuclei[1].0].iter().enumerate() {
+        for i in 0..2 {
+            basis[2 * k + i] = Primitive::s(*centre, 0.10 * pow(2.3, i as f64));
+        }
+    }
+    (basis, nuclei)
+}
+
+#[test]
+fn the_determinant_expectation_is_the_scf_energy_at_two_centres() {
+    let (basis, nuclei) = hydrogen(1.4);
+    let reference = gaussian_rhf::reference(&basis, &nuclei, 2, 300);
+    assert!(reference.converged, "the reference did not converge");
+    let s = &reference.solution;
+    let t = mo_tensor(&reference.eri, &reference.coefficients, QUAD);
+    let h = one_electron_from(&s.eigenvalues, &t, s.occupied, QUAD);
+
+    // The closed-shell determinant is `|0 α, 0 β⟩`, its element is `2h₀₀ + (00|00)`, and that has to be the
+    // electronic energy the SCF returned — otherwise one of the two conventions is off by a term, and every
+    // number below inherits it.
+    let (operator, _) = two_electron(&h, &t, QUAD);
+    let electronic = s.energy - s.nuclear;
+    assert!(
+        fabs(operator[0][0] - electronic) < 1e-9,
+        "{} against {electronic}",
+        operator[0][0]
+    );
+}
+
+/// The in-basis exact energy, the SCF energy, and the MP2 correction for H₂ at `r` bohr, from one reference.
+fn hydrogen_at(r: f64) -> (Mp2, f64) {
+    let (basis, nuclei) = hydrogen(r);
+    let reference = gaussian_rhf::reference(&basis, &nuclei, 2, 500);
+    assert!(reference.converged, "the reference did not converge at {r}");
+    let s = &reference.solution;
+    let t = mo_tensor(&reference.eri, &reference.coefficients, QUAD);
+    let h = one_electron_from(&s.eigenvalues, &t, s.occupied, QUAD);
+    let (operator, count) = two_electron(&h, &t, QUAD);
+    let mp2 = gaussian_correlation(&basis, &nuclei, 2, 500);
+    (mp2, lowest(&operator, count) + s.nuclear)
+}
+
+/// Second order must stay above the in-basis exact answer, and the distance over which it stops being a small
+/// correction is the measured statement.
+///
+/// | R (bohr) | `E_HF` | `E₂` | in-basis exact | share of the residue | MP2 above the exact answer by |
+/// |---|---|---|---|---|---|
+/// | 1.4 | −0.892 892 274 | −0.006 978 756 | −0.923 427 081 | 22.9 % | 2.36×10⁻² |
+/// | 4.0 | −0.805 541 609 | −0.026 478 220 | −0.899 815 185 | 28.1 % | 6.78×10⁻² |
+///
+/// The share *rises* with separation while the answer gets further away, which is the whole trouble with a
+/// single reference: at 4 bohr the exact answer within this basis has found the correlation a product of
+/// orbitals cannot express (two determinants, one per centre), and second order is integrating a plateau of
+/// dynamical correlation beside it. The gate is that the wrong direction never becomes a wrong sign: MP2 stays
+/// above the exact answer at both distances, and its residue nearly triples — measured, not asserted from
+/// theory.
+#[test]
+fn many_centre_mp2_stays_above_the_in_basis_exact_answer() {
+    let (near, exact_near) = hydrogen_at(1.4);
+    let (far, exact_far) = hydrogen_at(4.0);
+
+    for (mp2, exact, at) in [(near, exact_near, 1.4), (far, exact_far, 4.0)] {
+        // Variational, and not by a rounding: four functions on two centres leave a real residue behind.
+        assert!(exact < mp2.e_hf - 1e-3, "no correlation at {at}");
+        // Not a theorem — second order is not variational — which is why it is a measurement at two distances
+        // rather than a claim.
+        assert!(mp2.total() > exact, "MP2 fell below FCI at {at}");
+        let share = mp2.recovered(exact);
+        assert!((0.2..0.3).contains(&share), "share at {at} = {share}");
+    }
+
+    let near_gap = near.total() - exact_near;
+    let far_gap = far.total() - exact_far;
+    assert!(
+        near_gap > 0.0 && far_gap > 2.0 * near_gap,
+        "{near_gap} {far_gap}"
+    );
 }

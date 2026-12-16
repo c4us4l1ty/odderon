@@ -48,7 +48,12 @@ the basis, the product theorem and Boys' function, is held to quadrature at 2.7e
 angular nuclear attraction and the two-electron integral; **B3.11c**, the self-consistent loop on top of
 both — helium, Li⁺ and beryllium land within 5.5e−7, 3.2e−6 and 5.3e−5 hartree of their published
 Hartree–Fock limits, never below them, and the three rows they add to the table are the first whose
-integrals were never written in spheroidal coordinates.
+integrals were never written in spheroidal coordinates. **B3.11d** puts correlation on top of that loop, reusing
+the block transform, and holds it against the one answer no published number can supply: two electrons in four
+functions across two centres, diagonalised exactly over sixteen determinants. MP2 recovers **22.9 %** of H₂'s
+in-basis correlation at 1.4 bohr and **28.1 %** at 4.0, stays above the exact answer at both, and its residue
+grows from 2.36×10⁻² to 6.78×10⁻² hartree — the single-reference failure measured rather than described.
+Water's published correlation energy waits on **B3.11e**, because a number quoted "per basis" needs the basis.
 
 **Start here: [`docs/README.md`](docs/README.md)** — the documentation index, in reading order, with an
 authority table for which document decides what. The plan of record is
@@ -81,7 +86,7 @@ was that page) was deleted in the same commit and is recoverable from git histor
 |---|---|---|---|
 | **M0** | ledger, propagator, gravity | energy and momentum close over a full period; determinism holds | **partly**: the five books are audited at every step of the state's own dynamics (1e-15), and both astronomical propagators now book an orbit through the same books — the J2+J3+J4 integrator at every step it accepts (`integrate_zonal_observed`), the closed-form one at its single closed evaluation, still against `zonal`'s 1e−9 and `edge-cases`' published bound, each with a case that must fail (`helicity-astro/tests/conservation.rs`); GPB's geodetic precession is the ninth gravity row (6601.8 ± 18.3 mas/yr, +1.0σ, the residual traced to the reference radius), and its frame-dragging sibling prints as a refusal. M0's gate is met for energy and angular momentum; linear momentum has a mover and no law with a conserved one to test |
 | **M1** | the star: composition and mass in, nuclear network out, L☉, T_eff, spectrum, neutrino fluxes | L☉ = 3.828×10²⁶ W within SSM error; the player's bolometer at 1 AU reads 1361 W/m² | **not started** |
-| **M2** | the atom: the Hamiltonian, the ladder, the generated periodic table | the ionisation-energy curve across Z, shell structure emergent, three instruments consistent on ten molecules | **in progress**: B3.11a–c merged, B3.11d (MP2 over the occupied/virtual split) and B3.11e (licensed basis sets) next |
+| **M2** | the atom: the Hamiltonian, the ladder, the generated periodic table | the ionisation-energy curve across Z, shell structure emergent, three instruments consistent on ten molecules | **in progress**: B3.11a–d merged (many-centre MP2 gated at two centres against the in-basis exact answer), B3.11e (licensed basis sets) next |
 | **M3** | matter in bulk: bonds → bands → phases, allotropes as minima, free energy at (P, T), optical response | gold yellow, mercury liquid, a measured refractive index recovered from the rendered image | not started |
 | **M4** | the sky: a radiance field from a 3-D catalogue | constellations as a consequence of standing somewhere | not started |
 | **M5** | the surface: irradiance in, temperature out, Planck out — the room returns | its warmth is a reading of the same ledger as the star's core | not started |
