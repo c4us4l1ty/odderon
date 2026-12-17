@@ -1633,6 +1633,23 @@ fingerprint, which is why the golden hash moved, and that move is recorded in `D
 | the side is not baked in | the same lattice in a cell three times as large, with `α` scaled with it, gives the same Madelung constant to **10⁻¹²** relative — the gate for a unit that leaked into a prefactor |
 | a charged cell is **refused** | `EwaldError::Charged { total }` carrying the charge it saw, because the conditionally convergent sum of a non-neutral cell depends on the shape of the region it is counted in, and the background term that would hide that is a convention nobody here has argued for. `Empty`, `Split` and `NoImages` are typed the same way |
 
+**And the identity the periodic integrals will rest on is in, with no integral computed.** A Gaussian summed over cell
+images is slow in real space and — by Poisson summation — *exactly* a sum over reciprocal lattice vectors that is
+exponentially convergent in the other regime:
+
+```text
+Σ_n e^{−α|r+n·a|²} = (π/α)^{3/2}/V · Σ_m e^{−π²|m|²/(αa²)} e^{2πi m·r/a}
+```
+
+`gaussian_lattice_direct` and `gaussian_lattice_reciprocal` are the two sides of it, and the gate is that they agree:
+four exponent/offset pairs chosen so both tails are under 10⁻³⁰ in the term that carries them come out **3.4×10⁻¹⁶,
+6.4×10⁻¹⁶, 8.5×10⁻¹⁶ and 1.5×10⁻¹⁵ relative** apart — the last bit of each result, which is all that is left when two
+exact formulas are evaluated in double precision, against a gate of 10⁻¹³. Two further gates make the same point from
+outside the identity: shifting the offset by a whole cell changes the reciprocal sum by **exactly 0.0** (`e^{2πim} = 1`)
+and the eight-image direct sum by **1.6×10⁻¹⁶**, while a two-image direct sum is not periodic at all — it moves by
+**1.7×10⁻²**. That last number is the one worth keeping: a truncated lattice sum is not a slow lattice sum, it is a
+wrong one, and the test prints the size of the wrongness rather than warning about it in a comment.
+
 What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
 machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
 integrals — the lattice-summed two-electron integrals at `k = 0` — and NaCl's lattice energy needs the same before
