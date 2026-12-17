@@ -176,6 +176,18 @@ fn water_at(pm: f64, degrees: f64) -> [([f64; 3], f64); 3] {
     ]
 }
 
+/// Water with two *independent* O–H lengths and the included angle: the three internal coordinates a bent triatomic
+/// actually has. `water_at` is the symmetric section of this, where both lengths are one number.
+fn water_open(r1_pm: f64, r2_pm: f64, degrees: f64) -> [([f64; 3], f64); 3] {
+    let (first, second) = (r1_pm / PM_PER_BOHR, r2_pm / PM_PER_BOHR);
+    let half = 0.5 * degrees.to_radians();
+    [
+        ([0.0, 0.0, 0.0], 8.0),
+        ([first * half.sin(), -first * half.cos(), 0.0], 1.0),
+        ([-second * half.sin(), -second * half.cos(), 0.0], 1.0),
+    ]
+}
+
 /// Water's geometry at `(pm, degrees)` and the energy of its closed-shell reference, which is the surface the
 /// search minimises.
 fn water_energy(oxygen: &Basis, hydrogen: &Basis, pm: f64, degrees: f64) -> f64 {
@@ -1034,5 +1046,106 @@ fn the_bend_turns_over_and_the_curvature_says_which_side_of_it_we_are_on() {
     assert!(
         fabs(per_wavenumber - 219_474.631_363_604) < 1e-5,
         "the wavenumber per hartree is {per_wavenumber}"
+    );
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn three_coordinates_say_what_two_said_about_water() {
+    // Water has three internal coordinates and the machinery above uses two of them: one bond length for both O–H
+    // bonds, and the angle. That is a *section* of the surface, chosen because C₂ᵥ symmetry lets one number describe
+    // two bonds. This test takes the section away — `water_open` has `r₁`, `r₂` and the angle — and asks the
+    // three-coordinate curvature whether it contains the two-coordinate one. If the refactor that made the searches
+    // generic got an index or a coupling wrong, these are the numbers that show it.
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let text = std::fs::read_to_string(format!("{dir}/sto-3g.json")).expect("sto-3g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &text,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+    let symmetric = water_slope(&oxygen, &hydrogen);
+
+    // The three-coordinate slope: the gradient projected onto `dR/dq`, with `dR/dq` a central difference of the
+    // geometry map rather than an algebra that could be wrong in the same direction as the machinery under test.
+    let open = |p: [f64; 3]| -> (f64, [f64; 3]) {
+        let nuclei = water_open(p[0], p[1], p[2]);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &oxygen);
+        append(&mut functions, nuclei[1].0, &hydrogen);
+        append(&mut functions, nuclei[2].0, &hydrogen);
+        let mut force = [[0.0; 3]; 3];
+        let solution = gradient(&functions, &nuclei, 10, 200, &mut force);
+        let h = 1e-4;
+        let mut slope = [0.0; 3];
+        for axis in 0..3 {
+            let mut offset = [0.0; 3];
+            offset[axis] = h;
+            let forward = water_open(p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]);
+            let backward = water_open(p[0] - offset[0], p[1] - offset[1], p[2] - offset[2]);
+            let mut total = 0.0;
+            for atom in 0..3 {
+                for component in 0..3 {
+                    let rate =
+                        (forward[atom].0[component] - backward[atom].0[component]) / (2.0 * h);
+                    total += force[atom][component] * rate;
+                }
+            }
+            slope[axis] = total;
+        }
+        (solution.energy, slope)
+    };
+
+    let (pm, degrees) = (98.93, 100.02);
+    let matrix3 = curvature(open, [pm, pm, degrees], 2.0);
+    let matrix2 = curvature(|p| symmetric(p[0], p[1]), [pm, degrees], 2.0);
+    // `u = (1, 1, 0)` is "lengthen both bonds by one picometre", which is exactly the two-coordinate stretch; and
+    // `u = (1, −1, 0)` is the asymmetric stretch, a direction the section cannot see at all.
+    let symmetric_stretch = matrix3[0][0] + 2.0 * matrix3[0][1] + matrix3[1][1];
+    let asymmetric_stretch = matrix3[0][0] - 2.0 * matrix3[0][1] + matrix3[1][1];
+    println!(
+        "        three coordinates: [[{:.4e}, {:.4e}, {:.4e}], [{:.4e}, {:.4e}, {:.4e}], \
+         [{:.4e}, {:.4e}, {:.4e}]]",
+        matrix3[0][0],
+        matrix3[0][1],
+        matrix3[0][2],
+        matrix3[1][0],
+        matrix3[1][1],
+        matrix3[1][2],
+        matrix3[2][0],
+        matrix3[2][1],
+        matrix3[2][2]
+    );
+    println!(
+        "        symmetric {symmetric_stretch:.4e} Vs {:.4e} two-coordinate; asymmetric {asymmetric_stretch:.4e} \
+         Ha/pm²; bend {:.4e} Ha/deg² Vs {:.4e}; r₁/r₂ coupling to the bend {:.4e} and {:.4e}",
+        matrix2[0][0], matrix3[2][2], matrix2[1][1], matrix3[0][2], matrix3[1][2]
+    );
+    assert!(
+        fabs(symmetric_stretch - matrix2[0][0]) / matrix2[0][0] < 0.01,
+        "the three-coordinate symmetric stretch {symmetric_stretch:.4e} against the section's {:.4e}",
+        matrix2[0][0]
+    );
+    assert!(
+        fabs(matrix3[2][2] - matrix2[1][1]) / matrix2[1][1] < 0.01,
+        "the three-coordinate bend {:.4e} against the section's {:.4e}",
+        matrix3[2][2],
+        matrix2[1][1]
+    );
+    // The two bonds are equivalent at this geometry, so the curvature must not prefer either: a machine that mixed
+    // up the two hydrogens would put different numbers in these two entries.
+    assert!(
+        fabs(matrix3[0][2] - matrix3[1][2]) < 1e-8 * fabs(matrix3[0][2]),
+        "r₁–θ is {:.6e} and r₂–θ is {:.6e}",
+        matrix3[0][2],
+        matrix3[1][2]
+    );
+    // And the direction the section cannot describe is stiffer than the one it can, which is the physics of an
+    // antisymmetric stretch against a symmetric one.
+    assert!(
+        asymmetric_stretch > symmetric_stretch,
+        "the asymmetric stretch {asymmetric_stretch:.4e} is not stiffer than the symmetric {symmetric_stretch:.4e}"
     );
 }

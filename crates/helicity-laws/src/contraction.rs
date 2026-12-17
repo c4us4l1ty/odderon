@@ -870,12 +870,12 @@ fn golden(mut f: impl FnMut(f64) -> f64, lo: f64, hi: f64, tolerance: f64) -> Op
 ///
 /// The evaluator is `FnMut` and takes the point, so a caller can build whatever geometry it needs; nothing here
 /// knows what the parameters mean.
-pub fn minimise(
-    mut energy: impl FnMut([f64; 2]) -> f64,
-    start: [f64; 2],
-    range: [[f64; 2]; 2],
+pub fn minimise<const N: usize>(
+    mut energy: impl FnMut([f64; N]) -> f64,
+    start: [f64; N],
+    range: [[f64; 2]; N],
     tolerance: f64,
-) -> Option<([f64; 2], f64)> {
+) -> Option<([f64; N], f64)> {
     let mut at = start;
     let mut value = energy(at);
     // The loop leaves on the movement, not on a count. The count is high because coordinate descent converges
@@ -885,17 +885,15 @@ pub fn minimise(
     // still stops.
     for _ in 0..200 {
         let mut moved = 0.0f64;
-        for axis in 0..2 {
-            let held = at[1 - axis];
+        for axis in 0..N {
             // A coordinate the energy does not depend on at all — a symmetric molecule's angle, a translation —
             // has every point as a minimum, and a section search would walk it into the bracket's edge and be
             // refused. It is left where the caller put it, which is the only answer that is not an artefact of
-            // the search.
+            // the search: a line search along an axis holds every *other* coordinate at the value `at` already has.
             let (lo, hi) = (range[axis][0], range[axis][1]);
             let mut probe = |t: f64| {
                 let mut point = at;
                 point[axis] = t;
-                point[1 - axis] = held;
                 energy(point)
             };
             let (start_value, middle_value, end_value) =
@@ -907,7 +905,6 @@ pub fn minimise(
             let one_dimensional = |t: f64| {
                 let mut point = at;
                 point[axis] = t;
-                point[1 - axis] = held;
                 energy(point)
             };
             let (best, best_value) =
@@ -951,34 +948,35 @@ pub fn minimise(
 /// # Panics
 ///
 /// If `range` is reversed on either axis.
-pub fn minimise_by_gradient(
-    value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
-    start: [f64; 2],
-    range: [[f64; 2]; 2],
+pub fn minimise_by_gradient<const N: usize>(
+    value: impl FnMut([f64; N]) -> (f64, [f64; N]),
+    start: [f64; N],
+    range: [[f64; 2]; N],
     tolerance: f64,
-) -> Option<([f64; 2], f64)> {
-    descend(value, start, range, tolerance, [false, false])
+) -> Option<([f64; N], f64)> {
+    descend(value, start, range, tolerance, [false; N])
 }
 
 /// The same descent with coordinates `held`: their step component is zero at every iteration, so they stay exactly
 /// where the caller put them and only the others are relaxed. Zeroing the *step* rather than trusting the gradient to
 /// be zero is the point — the inverse Hessian can couple a held coordinate to a free one, and a relaxed scan that
 /// drifts in the coordinate it is scanning is a scan of nothing.
-fn descend(
-    mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
-    start: [f64; 2],
-    range: [[f64; 2]; 2],
+fn descend<const N: usize>(
+    mut value: impl FnMut([f64; N]) -> (f64, [f64; N]),
+    start: [f64; N],
+    range: [[f64; 2]; N],
     tolerance: f64,
-    held: [bool; 2],
-) -> Option<([f64; 2], f64)> {
-    for (axis, [low, high]) in range.iter().copied().enumerate() {
+    held: [bool; N],
+) -> Option<([f64; N], f64)> {
+    for (axis, bounds) in range.iter().enumerate() {
+        let (low, high) = (bounds[0], bounds[1]);
         assert!(
             low < high,
             "bracket {axis} is not a bracket: {low} to {high}"
         );
     }
     let mut at = start;
-    let mask = |g: &mut [f64; 2]| {
+    let mask = |g: &mut [f64; N]| {
         for (axis, held) in held.iter().enumerate() {
             if *held {
                 g[axis] = 0.0;
@@ -991,13 +989,17 @@ fn descend(
     // convenience: the identity is a statement about units, and the caller's parameters have them. Water's surface
     // has a curvature of 4.5e−4 Ha/pm², so a first step of `−g` is four orders of magnitude too short and the
     // search stops where it started — which is exactly what happened before this existed, on the real molecule.
-    // Two evaluations buy the scale; a curvature that is not positive leaves that axis at one, which is the
-    // uninformative answer rather than a wrong one.
-    let mut inverse = [[1.0, 0.0], [0.0, 1.0]];
-    for (axis, [low, high]) in range.iter().copied().enumerate() {
+    // Two evaluations per coordinate buy the scale; a curvature that is not positive leaves that axis at one, which
+    // is the uninformative answer rather than a wrong one.
+    let mut inverse = [[0.0; N]; N];
+    for axis in 0..N {
+        inverse[axis][axis] = 1.0;
+    }
+    for (axis, bounds) in range.iter().enumerate() {
         if held[axis] {
             continue;
         }
+        let (low, high) = (bounds[0], bounds[1]);
         let probe = fmax(1e-3 * (high - low), tolerance);
         let mut away = at;
         away[axis] += probe;
@@ -1012,21 +1014,28 @@ fn descend(
     for _ in 0..200 {
         // `p = −H g`. A quasi-Newton direction is a descent direction whenever `H` is positive definite, which the
         // curvature guard below keeps it.
-        let mut step = [0.0; 2];
-        for row in 0..2 {
-            step[row] = -(inverse[row][0] * gradient[0] + inverse[row][1] * gradient[1]);
+        let mut step = [0.0; N];
+        for row in 0..N {
+            let mut total = 0.0;
+            for column in 0..N {
+                total += inverse[row][column] * gradient[column];
+            }
+            step[row] = -total;
         }
         for (axis, held) in held.iter().enumerate() {
             if *held {
                 step[axis] = 0.0;
             }
         }
-        let slope = gradient[0] * step[0] + gradient[1] * step[1];
+        let mut slope = 0.0;
+        for axis in 0..N {
+            slope += gradient[axis] * step[axis];
+        }
         if slope >= 0.0 {
             // Either the point is stationary — a gradient of exactly zero, which is a legitimate answer and is
             // returned, since whether it is a minimum is not this function's to know — or the step points uphill,
             // which is a broken gradient and is refused.
-            if fmax(fabs(gradient[0]), fabs(gradient[1])) == 0.0 {
+            if gradient.iter().all(|component| *component == 0.0) {
                 break;
             }
             return None;
@@ -1037,9 +1046,12 @@ fn descend(
         let mut t = 1.0;
         let mut accepted = None;
         for _ in 0..40 {
-            let next = [at[0] + t * step[0], at[1] + t * step[1]];
+            let mut next = at;
+            for axis in 0..N {
+                next[axis] = at[axis] + t * step[axis];
+            }
             let inside =
-                (0..2).all(|axis| next[axis] >= range[axis][0] && next[axis] <= range[axis][1]);
+                (0..N).all(|axis| next[axis] >= range[axis][0] && next[axis] <= range[axis][1]);
             if inside {
                 let (value_next, gradient_next) = value(next);
                 if value_next <= here + 1e-4 * t * slope {
@@ -1051,42 +1063,49 @@ fn descend(
         }
         let (next, value_next, mut gradient_next) = accepted?;
         mask(&mut gradient_next);
-        let movement = [next[0] - at[0], next[1] - at[1]];
-        let change = [
-            gradient_next[0] - gradient[0],
-            gradient_next[1] - gradient[1],
-        ];
-        let curvature = movement[0] * change[0] + movement[1] * change[1];
+        let mut movement = [0.0; N];
+        let mut change = [0.0; N];
+        let mut curvature = 0.0;
+        for axis in 0..N {
+            movement[axis] = next[axis] - at[axis];
+            change[axis] = gradient_next[axis] - gradient[axis];
+            curvature += movement[axis] * change[axis];
+        }
         // The BFGS update, skipped when the curvature is not positive: `sy ≤ 0` means the model has stopped being a
         // model of a minimum, and keeping the last matrix is a better guess than making it indefinite.
         if curvature > 1e-18 {
             let rho = 1.0 / curvature;
-            let v = [
-                [
-                    1.0 - rho * movement[0] * change[0],
-                    -rho * movement[0] * change[1],
-                ],
-                [
-                    -rho * movement[1] * change[0],
-                    1.0 - rho * movement[1] * change[1],
-                ],
-            ];
-            let mut product = [[0.0; 2]; 2];
-            for row in 0..2 {
-                for column in 0..2 {
-                    product[row][column] =
-                        v[row][0] * inverse[0][column] + v[row][1] * inverse[1][column];
+            let mut v = [[0.0; N]; N];
+            for row in 0..N {
+                for column in 0..N {
+                    v[row][column] = if row == column { 1.0 } else { 0.0 }
+                        - rho * movement[row] * change[column];
                 }
             }
-            for row in 0..2 {
-                for column in 0..2 {
-                    inverse[row][column] = product[row][0] * v[column][0]
-                        + product[row][1] * v[column][1]
-                        + rho * movement[row] * movement[column];
+            let mut product = [[0.0; N]; N];
+            for row in 0..N {
+                for column in 0..N {
+                    let mut total = 0.0;
+                    for inner in 0..N {
+                        total += v[row][inner] * inverse[inner][column];
+                    }
+                    product[row][column] = total;
+                }
+            }
+            for row in 0..N {
+                for column in 0..N {
+                    let mut total = rho * movement[row] * movement[column];
+                    for inner in 0..N {
+                        total += product[row][inner] * v[column][inner];
+                    }
+                    inverse[row][column] = total;
                 }
             }
         }
-        let travelled = fmax(fabs(movement[0]), fabs(movement[1]));
+        let mut travelled = 0.0f64;
+        for axis in 0..N {
+            travelled = fmax(travelled, fabs(movement[axis]));
+        }
         at = next;
         here = value_next;
         gradient = gradient_next;
@@ -1094,7 +1113,7 @@ fn descend(
             break;
         }
     }
-    for axis in 0..2 {
+    for axis in 0..N {
         if fabs(at[axis] - range[axis][0]) < tolerance
             || fabs(at[axis] - range[axis][1]) < tolerance
         {
@@ -1119,28 +1138,29 @@ fn descend(
 /// # Panics
 ///
 /// If `step` is not positive.
-pub fn curvature(
-    mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
-    at: [f64; 2],
+pub fn curvature<const N: usize>(
+    mut value: impl FnMut([f64; N]) -> (f64, [f64; N]),
+    at: [f64; N],
     step: f64,
-) -> [[f64; 2]; 2] {
+) -> [[f64; N]; N] {
     assert!(step > 0.0, "a step of {step} is not a step");
-    let mut matrix = [[0.0; 2]; 2];
-    for axis in 0..2 {
+    let mut matrix = [[0.0; N]; N];
+    for axis in 0..N {
         let mut high = at;
         high[axis] += step;
         let mut low = at;
         low[axis] -= step;
         let (_, forward) = value(high);
         let (_, backward) = value(low);
-        matrix[axis][axis] = (forward[axis] - backward[axis]) / (2.0 * step);
-        let off = (forward[1 - axis] - backward[1 - axis]) / (2.0 * step);
-        // The other axis will produce its own estimate of the same element; keeping half of each here and adding the
-        // sibling's half below makes the matrix symmetric by construction, which is what an eigenvalue needs.
-        matrix[axis][1 - axis] = 0.5 * off;
+        for other in 0..N {
+            // Half of `∂g_other/∂q_axis`. Each element receives one half from its own axis and one from the axis it
+            // is transposed with, so the matrix is symmetric by construction — which is what an eigenvalue needs,
+            // and the diagonal receives its own term once because `axis == other` contributes it a single time.
+            let half = (forward[other] - backward[other]) / (4.0 * step);
+            matrix[axis][other] += half;
+            matrix[other][axis] += half;
+        }
     }
-    matrix[0][1] += matrix[1][0];
-    matrix[1][0] = matrix[0][1];
     matrix
 }
 
@@ -1203,16 +1223,16 @@ pub fn curvature_cartesian<const N: usize>(
 /// # Panics
 ///
 /// If `axis` is not `0` or `1`, if `out` is not the length of `values`, or if `range` is reversed on either axis.
-pub fn scan(
-    mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
-    start: [f64; 2],
-    range: [[f64; 2]; 2],
+pub fn scan<const N: usize>(
+    mut value: impl FnMut([f64; N]) -> (f64, [f64; N]),
+    start: [f64; N],
+    range: [[f64; 2]; N],
     tolerance: f64,
     axis: usize,
     values: &[f64],
-    out: &mut [[f64; 2]],
+    out: &mut [[f64; N]],
 ) -> usize {
-    assert!(axis < 2, "axis {axis} is not one of two");
+    assert!(axis < N, "axis {axis} is not one of {N}");
     assert_eq!(
         out.len(),
         values.len(),
@@ -1220,7 +1240,8 @@ pub fn scan(
         out.len(),
         values.len()
     );
-    let held = [axis == 0, axis == 1];
+    let mut held = [false; N];
+    held[axis] = true;
     let mut at = start;
     let mut relaxed = 0;
     for (slot, &along) in out.iter_mut().zip(values) {
