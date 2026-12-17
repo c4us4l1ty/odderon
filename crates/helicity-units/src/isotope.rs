@@ -18,7 +18,7 @@
 //! scale of the electrons that are already counted. It is also the harder number to get wrong quietly: a
 //! nuclear mass would be 0.03 % low for hydrogen, which is a frequency three parts in ten thousand wrong.
 //!
-//! ## Where the five values come from
+//! ## Where the values come from
 //!
 //! AME2020, the Atomic Mass Evaluation of Wang, Huang, Kondev, Audi and Naimi — the rounded table it prints, as
 //! transcribed by `python-periodictable` 2.0.1 in `periodictable/mass.py` at commit
@@ -34,8 +34,8 @@
 //!
 //! The parenthesised uncertainty is the published one, read the way the notation means it: `(300)` on a value
 //! with twelve decimals is `3.00×10⁻¹⁰`, and `(200)` on one with thirteen is `2.00×10⁻¹¹`. A table that dropped
-//! the parentheses would be a table of numbers with no scale attached, and the five here are the only ones this
-//! tree has a use for: water's two hydrogens and its oxygen, so that a normal-mode analysis can be done on
+//! the parentheses would be a table of numbers with no scale attached, and these five are the only rows of it
+//! this tree has a use for: water's two hydrogens and its oxygen, so that a normal-mode analysis can be done on
 //! `H₂¹⁶O`, `D₂¹⁶O` and `H₂¹⁸O` with the isotope shift measured rather than assumed.
 //!
 //! The transcription is public domain. The fetch is on record as a URL, a date and a SHA-256 —
@@ -48,6 +48,23 @@
 //! systematics of the oxygen chain, and the compositions average back to the standard atomic weights printed in
 //! the file's own last column. A tree that needed the evaluated table at its own precision would ingest the table
 //! itself, with its own licence and its own revision, exactly as `helicity-laws::nuclear` ingests ENDF.
+//!
+//! ## The neutron, and why it comes from a comment
+//!
+//! A Q-value needs the neutron, and `mass.py` has no neutron row: element 0 is not a table there. The neutron is
+//! two lines in `periodictable/constants.py` of the same commit —
+//! `api.github.com/repos/python-periodictable/periodictable/contents/periodictable/constants.py?ref=38db4f9c`,
+//! fetched **2026-12-17 UTC**, 1 409 bytes, SHA-256
+//! `8bea7df13ed88a45a7bba5322644b5382de72a7c74a1ced3898bf5e3abe87a1b` — and there the live value is CODATA
+//! 2022's `neutron_mass = 1.00866491606 #(40) u`, with AME2020's own **commented out** beside it:
+//! `#neutron_mass = 1.00866491590 #(47) u [AME 2020]`.
+//!
+//! [`N1`] is that commented-out AME2020 value rather than the live CODATA one, and the reason is a seam, not a
+//! taste for comments: `helicity-laws::nuclear::NuclideSource` attaches **one** provenance per source and refuses
+//! to difference across two, so a neutron labelled `codata-2022` beside five nuclides labelled `ame2020` could
+//! not enter a Q-value at all. The two values differ by 1.6×10⁻¹⁰ u — 0.15 keV of Q, four orders below the
+//! deuteron's binding — and the line they sit on has carried CODATA 2006, CODATA 2018, AME2020 and CODATA 2022
+//! within its last two digits, which is what a mass measured this well looks like.
 
 use crate::constants::{Measured, ALPHA_INV, ATOMIC_MASS_UNIT, M_E, M_P};
 
@@ -66,13 +83,22 @@ pub const O17: Measured = Measured::new(16.999_131_756, 7.0e-10, "ame2020", "202
 /// **¹⁸O**, u. AME2020 through `periodictable` 2.0.1.
 pub const O18: Measured = Measured::new(17.999_159_612_1, 7.0e-10, "ame2020", "2020");
 
+/// **n**, the mass of the free neutron, u. AME2020 through `periodictable` 2.0.1's `constants.py` — the
+/// commented-out AME2020 line, not the live CODATA 2022 one; the module doc says why, and what it costs.
+///
+/// This is a *nuclear* mass in the sense that matters here: a free neutron has no electrons, so its mass is
+/// measured rather than assembled, and the difference `N1 − H1` is the energy a neutron releases on decaying
+/// into an atom of protium.
+pub const N1: Measured = Measured::new(1.008_664_915_9, 4.7e-11, "ame2020", "2020");
+
 /// The atomic mass of the neutral atom `(Z, A)`, in atomic mass units, if this table has it.
 ///
-/// The five nuclides here are the ones water is made of. A lookup rather than a sixth constant because the
-/// caller that has a nucleus in its hand has a `(Z, A)`, not a name — and because a table with a refusal is
-/// how the next five arrive.
+/// The five nuclides here are the ones water is made of, plus the neutron that a Q-value needs. A lookup rather
+/// than a sixth constant because the caller that has a nucleus in its hand has a `(Z, A)`, not a name — and
+/// because a table with a refusal is how the next five arrive.
 pub fn atomic_mass(z: u8, a: u8) -> Option<Measured> {
     match (z, a) {
+        (0, 1) => Some(N1),
         (1, 1) => Some(H1),
         (1, 2) => Some(H2),
         (8, 16) => Some(O16),
@@ -178,10 +204,10 @@ mod tests {
 
     #[test]
     fn every_extra_nucleon_is_a_neutron_and_the_even_one_is_the_bound_one() {
-        // What this can check without a neutron mass in the tree: that a step from one isotope to the next is a
-        // neutron and not a proton (1.0073 u) or two electrons (0.0011 u), and that pairing has the sign it is
-        // supposed to have — adding a neutron to an odd-N nucleus (¹⁷O, N = 9) buys less binding than adding one to
-        // an even-N nucleus (¹⁶O, N = 8), so the second step is the *smaller* one.
+        // That a step from one isotope to the next is a neutron and not a proton (1.0073 u) or two electrons
+        // (0.0011 u), and that pairing has the sign it is supposed to have — adding a neutron to an odd-N nucleus
+        // (¹⁷O, N = 9) buys less binding than adding one to an even-N nucleus (¹⁶O, N = 8), so the second step is
+        // the *smaller* one.
         let steps = [
             H2.value() - H1.value(),
             O17.value() - O16.value(),
@@ -191,6 +217,15 @@ mod tests {
             assert!(
                 (1.0..1.01).contains(step),
                 "step {index} is {step:.9} u, which is not a neutron to within a binding energy"
+            );
+        }
+        // Now that the tree carries a neutron mass, the claim is quantitative rather than approximate: a bound
+        // neutron is lighter than a free one, so every step is *below* `N1`, and the gap is the binding the
+        // neutron brought.
+        for (index, step) in steps.iter().enumerate() {
+            assert!(
+                *step < N1.value(),
+                "step {index} is {step:.9} u, heavier than a free neutron"
             );
         }
         // A bound neutron is lighter than a free one, by the binding it brings: 2.22 MeV for the deuteron,
@@ -206,6 +241,30 @@ mod tests {
             "pairing did not favour the even neutron number: {:.9} against {:.9}",
             steps[2],
             steps[1]
+        );
+    }
+
+    #[test]
+    fn the_free_neutron_releases_more_than_the_electron_costs() {
+        // n → ¹H + e + ν̄. The difference of *atomic* masses is the whole Q-value, because the hydrogen atom's
+        // electron stands in for the emitted one; what is left to check is that the release is big enough to pay
+        // for a free electron, which is the reason a free neutron decays and a bound one usually does not. The
+        // window is exactly [m_e, 2·m_e]: between 0.511 and 1.022 MeV, and the answer is 0.782.
+        let electron = M_E.value() / ATOMIC_MASS_UNIT.value();
+        let released = N1.value() - H1.value();
+        assert!(
+            released > electron,
+            "the neutron releases {released:.7} u, less than the {electron:.7} u an electron costs"
+        );
+        assert!(
+            released < 2.0 * electron,
+            "the neutron releases {released:.7} u, more than two electron masses"
+        );
+        // The sigma is the published (47) read as a place, and it is four orders below the difference, so the
+        // inequality above cannot be an artefact of the uncertainty.
+        assert!(
+            N1.sigma() < released / 1.0e3,
+            "the neutron's mass is too vague to sign a decay"
         );
     }
 
@@ -244,7 +303,8 @@ mod tests {
         // A table that returned a neighbour's value would produce a spectrum wrong by a factor nobody would
         // notice, so the lookup is compared to the constants it names, bit for bit.
         for (z, a, want) in [
-            (1u8, 1u8, H1),
+            (0u8, 1u8, N1),
+            (1, 1, H1),
             (1, 2, H2),
             (8, 16, O16),
             (8, 17, O17),
@@ -259,7 +319,7 @@ mod tests {
         assert!(atomic_mass(6, 12).is_none());
         // And every sigma is on the scale the published parentheses say it is: worse than 1e−9 relative would mean
         // the parentheses had been read as a digit count rather than as a place.
-        for mass in [H1, H2, O16, O17, O18] {
+        for mass in [N1, H1, H2, O16, O17, O18] {
             assert!(
                 mass.relative_sigma() > 1e-12,
                 "{mass:?} is too exact to be a table"

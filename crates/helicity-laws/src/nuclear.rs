@@ -363,6 +363,13 @@ pub trait Licenced {
 /// [`NuclideSource::revision`], so a source cannot mislabel its values — and, because
 /// [`Provenance`] comes from one source per call, a Q-value computed through this seam **cannot be a mixture**.
 /// That is the structural version of the refusal [`q_value`] makes by inspection.
+///
+/// **A source of atomic masses weighs the electron at zero.** AME and every table like it tabulates the neutral
+/// *atom*, so the Z electrons of a participant are already inside the number it returns; the extra electron that
+/// a charge-balanced [`Reaction`] names explicitly on the product side of a β⁻ channel is therefore the same
+/// electron the daughter's mass already carries. Counting it again at `m_e` costs 0.511 MeV of a total of 0.782,
+/// and the test below measures exactly that — the error a reader would not catch, because it leaves the answer in
+/// the right units and the wrong half of the electron's rest energy.
 pub trait NuclideSource: Licenced {
     /// The dataset's name, as the class gate names it (`src/classes.json`).
     fn dataset(&self) -> &'static str;
@@ -901,6 +908,216 @@ mod tests {
         assert_eq!(mass.u, 14.003);
         assert_eq!(mass.prov, Provenance::new("synthetic-ame", "test"));
         assert_eq!(mass_from(&source, N15), None);
+    }
+
+    // ---- The masses this tree actually has, through the seam ------------------------------------------------
+    //
+    // Everything above this line exercises the machinery with numbers chosen so the arithmetic is visible.
+    // Everything below it runs the machinery on the six masses the tree carries, and is the first place a
+    // physical Q-value exists — which is why each test says what it is *not* checking.
+
+    /// The seam's first real backend: `helicity-units::isotope`'s six masses.
+    ///
+    /// It lives in a test on purpose. `DATA-LICENSING.md` §6.2 says the evaluated table may not ship, and this is
+    /// not the evaluated table — it is six rows of a public-domain transcription — but deciding that here would
+    /// put a table in the kernel, and the kernel's whole argument is that it contains none. So this source sits
+    /// where a player's own AME file would: outside, implementing the same trait.
+    struct Isotopes;
+
+    impl Licenced for Isotopes {
+        fn redistributable(&self) -> bool {
+            true
+        }
+    }
+
+    impl NuclideSource for Isotopes {
+        fn dataset(&self) -> &'static str {
+            "ame2020"
+        }
+
+        fn revision(&self) -> &'static str {
+            "2020"
+        }
+
+        fn mass_u(&self, nuclide: Nuclide) -> Option<f64> {
+            if nuclide.a == 0 {
+                // No nucleus, so no atomic mass: a lepton enters an atomic-mass sum at zero. See the trait's
+                // documentation and `the_electron_weighs_nothing` below, which measures what the other
+                // convention would cost.
+                return Some(0.0);
+            }
+            if nuclide.z < 0 {
+                return None;
+            }
+            helicity_units::isotope::atomic_mass(nuclide.z as u8, nuclide.a as u8)
+                .map(|mass| mass.value())
+        }
+    }
+
+    const DEUTERON: Nuclide = Nuclide::new(2, 1);
+    const O16: Nuclide = Nuclide::new(16, 8);
+    const O17: Nuclide = Nuclide::new(17, 8);
+    const O18: Nuclide = Nuclide::new(18, 8);
+
+    /// The binding energy of a nuclide in MeV, from atomic masses: `Z·M(¹H) + N·m_n − M(A,Z)`.
+    ///
+    /// Atomic masses throughout, which is why ¹H and the neutron come out at exactly zero rather than at 13.6 eV
+    /// and at nothing: in this convention the electrons cancel because both sides carry the same Z of them.
+    fn binding_mev(nuclide: Nuclide) -> f64 {
+        let z = nuclide.z as u8;
+        let h1 = helicity_units::isotope::H1.value();
+        let n1 = helicity_units::isotope::N1.value();
+        let mass = helicity_units::isotope::atomic_mass(z, nuclide.a as u8)
+            .expect("the table carries this nuclide")
+            .value();
+        let neutrons = f64::from(nuclide.a) - f64::from(z);
+        (f64::from(z) * h1 + neutrons * n1 - mass) * MEV_PER_U
+    }
+
+    #[test]
+    fn a_deuteron_is_two_nucleons_and_a_binding_energy() {
+        // The first nuclear number this tree can state, n + p → ²H. What is *held* is its shape rather than a
+        // remembered digit: positive (the deuteron is bound), between two and three MeV (one nucleon's worth of
+        // mass defect), and equal to the same defect computed from the masses directly. What is *printed* is the
+        // number itself, 2.224 566 MeV, which is AME2020's and cannot be pinned here against a second source the
+        // tree does not have.
+        let (reactants, products) = ([Nuclide::NEUTRON, Nuclide::PROTON], [DEUTERON]);
+        let r = reaction(&reactants, &products);
+        let q = q_value_from(&Isotopes, &r).expect("the table carries both sides");
+        std::println!("Q(n + p → ²H) = {:.9} MeV", q.mev);
+        assert!(q.mev > 2.0 && q.mev < 3.0, "Q = {} MeV", q.mev);
+        assert_eq!(q.prov, Provenance::new("ame2020", "2020"));
+
+        // Two roads to one number: the reaction's Q-value, and the deuteron's mass defect. They are the same
+        // arithmetic written twice, so the gate is tight on purpose — a factor of two, a dropped electron
+        // (0.511 MeV) or a nuclear-for-atomic substitution (0.03 % here) all show up as a violation.
+        let defect = binding_mev(DEUTERON);
+        std::println!("B(²H) = {defect:.9} MeV");
+        assert!(fabs(q.mev - defect) < 1e-12, "Q = {}, B = {defect}", q.mev);
+
+        // And the deuteron is the loosest nucleus in this table by a factor of seven: 1.11 MeV per nucleon
+        // against ¹⁶O's 7.98. That ratio is why a star's first step is the hard one, and it is a statement this
+        // table can make without any other data.
+        let per_nucleon = [
+            (DEUTERON, defect / 2.0),
+            (O16, binding_mev(O16) / 16.0),
+            (O17, binding_mev(O17) / 17.0),
+            (O18, binding_mev(O18) / 18.0),
+        ];
+        for (nuclide, energy) in per_nucleon {
+            std::println!("B/A({nuclide:?}) = {energy:.6} MeV");
+            assert!(energy > 0.0, "{nuclide:?} is unbound");
+        }
+        assert!(
+            per_nucleon[0].1 < 0.2 * per_nucleon[1].1,
+            "the deuteron is not the loose one: {} against {}",
+            per_nucleon[0].1,
+            per_nucleon[1].1
+        );
+        // ¹⁶O is doubly magic: eight protons and eight neutrons, and the tightest of the three oxygens.
+        assert!(per_nucleon[1].1 > per_nucleon[2].1 && per_nucleon[1].1 > per_nucleon[3].1);
+    }
+
+    #[test]
+    fn a_capture_and_its_reversal_are_one_number_and_a_sign() {
+        // A Q-value has one sign convention — reactants minus products — and the reversal has to obey it
+        // exactly, because a network runs links in both directions. The tolerance is 1e−15 u rather than a bit:
+        // the two sums add their three terms in different orders, so IEEE does not promise the same bits, and a
+        // test that demanded them would be testing the order of a `for` loop.
+        let forward = {
+            let (reactants, products) = ([O16, Nuclide::NEUTRON], [O17]);
+            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all three masses")
+        };
+        let reverse = {
+            let (reactants, products) = ([O17], [O16, Nuclide::NEUTRON]);
+            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all three masses")
+        };
+        std::println!(
+            "S_n(¹⁷O) = {:.9} MeV, reversed {:.9}",
+            forward.mev,
+            reverse.mev
+        );
+        assert!(
+            forward.mev > 0.0,
+            "capturing a neutron into ¹⁷O is endothermic"
+        );
+        assert!(
+            fabs(forward.mev + reverse.mev) < 1e-9,
+            "{forward:?} {reverse:?}"
+        );
+        // The step is a neutron's worth of mass less the binding it brings: 1.0087 u − 0.0044 u. Written as an
+        // identity on the isotope table so that a mistyped digit in *either* module breaks it.
+        let step = helicity_units::isotope::N1.value() + helicity_units::isotope::O16.value()
+            - helicity_units::isotope::O17.value();
+        assert!(fabs(forward.mev - step * MEV_PER_U) < 1e-12);
+    }
+
+    #[test]
+    fn a_chain_of_captures_adds_up() {
+        // ¹⁶O + 2n → ¹⁸O is the sum of the two steps through ¹⁷O, and the intermediate cancels because both runs
+        // read the same digits for it. This is the property a network needs: a path that arrives in two links
+        // must release what one link releases, or the abundances move mass that the Q-values do not account for.
+        let first = {
+            let (reactants, products) = ([O16, Nuclide::NEUTRON], [O17]);
+            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+        };
+        let second = {
+            let (reactants, products) = ([O17, Nuclide::NEUTRON], [O18]);
+            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+        };
+        let direct = {
+            let (reactants, products) = ([O16, Nuclide::NEUTRON, Nuclide::NEUTRON], [O18]);
+            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+        };
+        std::println!(
+            "S_n(¹⁷O) + S_n(¹⁸O) = {:.9} against {:.9} MeV for ¹⁶O + 2n → ¹⁸O",
+            first.mev + second.mev,
+            direct.mev
+        );
+        assert!(fabs(first.mev + second.mev - direct.mev) < 1e-12);
+    }
+
+    #[test]
+    fn the_electron_weighs_nothing_in_an_atomic_mass_sum() {
+        // n → ¹H + e + ν̄. The atomic masses make this a one-term difference, because ¹H's electron stands in
+        // for the one the reaction emits — and the check needs no published MeV: the release has to be more than
+        // the electron costs and less than two of them, which is 0.511 < Q < 1.022 MeV. It is 0.782.
+        let (reactants, products) = (
+            [Nuclide::NEUTRON],
+            [Nuclide::PROTON, Nuclide::ELECTRON, Nuclide::NEUTRINO],
+        );
+        let r = reaction(&reactants, &products);
+        let q = q_value_from(&Isotopes, &r).expect("the electron and the neutrino weigh nothing");
+        let electron_mev = helicity_units::M_E.value() * C * C / (1.0e6 * ELEMENTARY_CHARGE);
+        std::println!(
+            "Q(n → ¹H + e + ν̄) = {:.9} MeV against m_e c² = {electron_mev:.9} MeV",
+            q.mev
+        );
+        assert!(
+            q.mev > electron_mev,
+            "the neutron could not decay: {}",
+            q.mev
+        );
+        assert!(
+            q.mev < 2.0 * electron_mev,
+            "two electron masses went missing"
+        );
+
+        // The convention, measured. Weighing the emitted electron at m_e instead of zero gives 0.271 MeV — below
+        // the electron's own rest energy, so a decay that is plainly allowed would come out looking forbidden.
+        let wrong = q.mev - electron_mev;
+        std::println!("   with the electron counted at m_e: {wrong:.9} MeV");
+        assert!(wrong < electron_mev, "the wrong convention did not show");
+    }
+
+    #[test]
+    fn the_table_names_the_nuclide_it_cannot_weigh() {
+        // What this rung does not do, said by the code: the tree has hydrogen, oxygen and the neutron, so ¹⁴C —
+        // the nuclide every previous test used as a plausible stranger — cannot be weighed, and the seam says so
+        // by name rather than by a wrong answer.
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let r = reaction(&reactants, &products);
+        assert_eq!(q_value_from(&Isotopes, &r), Err(MassError::Missing(C14)));
     }
 
     const K40: Nuclide = Nuclide::new(40, 19);

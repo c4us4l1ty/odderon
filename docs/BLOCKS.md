@@ -167,7 +167,7 @@ became unavoidable:
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck), B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) and B2.3 (the singlet, CHSH on it, the visibility threshold) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs`, `state.rs`, `bell.rs`, `two_slit.rs`; three rows in `helicity-closure::entanglement` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader and contraction layer landed** (the exchange's JSON, and a contracted basis the solver takes, both gated offline against the real files) with MP2 in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
-| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries **Mass, decay and network data are not started** — they are GATED, and arrive through the seam | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
+| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries. **`Q` is now computed**: six masses (¹H, ²H, ¹⁶⁻¹⁸O, n) from a public-domain AME2020 transcription, through a `NuclideSource` that lives in a *test* because the evaluated table is GATED — n + p → ²H at **2.224 566 MeV**, the neutron's β decay at **0.782 347 MeV**, oxygen's two capture steps at 4.143 080 and 8.045 370. **Decay and network data are not started**, and ³H, ¹⁴C and ⁵⁶Fe are not in the table | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`, `q_value_from` and its first backend; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
 | **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
 | **B7** gravity, structure, and the star | **M1** | not started | — |
@@ -1543,8 +1543,9 @@ multiset of each, and `Reaction::new` refuses one that moves either integer book
 `Z` is signed and the electron is a nuclide `(0, −1)` for the reason a decay table gets typed wrong: `¹⁴C → ¹⁴N`
 balances in nucleons and is one unit short in charge until the emitted electron is in the sum. Every ingested
 rate will pass through this, so the balancing is structural rather than a test that exists to prove a table was
-typed correctly. What it does not have is masses, so no `Q` — that is the AME table, which is a dataset with a
+typed correctly. What it does not have is masses, so no `Q` of its own — that is the AME table, which is a dataset with a
 licence and a revision, and therefore the next thing this block needs rather than the next thing it writes.
+(It has since been computed, through the seam, at the end of this block.)
 
 **The network followed: `helicity-laws::nuclear`.** A mass is a value with its table attached; a Q-value
 computed across two tables is refused rather than averaged; and `Chain` is a one-zone network whose every link
@@ -1653,6 +1654,41 @@ a rounding. A caller's buffer too small for the branch list is refused, never tr
 in a `Release` build and `q_value_from` attaching the *source's* provenance, so a Q-value through the seam
 cannot be a mixture of tables even in principle. No install function, no registry, `no_std`: a backend has
 nowhere to live but the caller's hands.
+
+**And the first masses through that seam, which is where a Q-value stops being arithmetic and becomes a
+nucleus.** The source is a test's, not the kernel's — `helicity-units::isotope`'s six masses, ¹H, ²H, ¹⁶⁻¹⁸O and
+the neutron — because §6.2 says the evaluated table may not ship and the kernel's whole argument is that it
+contains no table. What a player's own AME file would do, a `NuclideSource` in `nuclear.rs`'s test module does
+first, and the seam cannot tell the difference: same trait, same provenance, same refusals. Four numbers come out,
+each held by something that needs no published MeV.
+
+- **n + p → ²H is 2.224 566 236 MeV**, and the same value computed the other way — as the deuteron's mass defect,
+  `M(¹H) + m_n − M(²H)` — agrees to **1e−12 MeV**. Two roads, one arithmetic written twice, and a factor of two, a
+  dropped electron (0.511) or a nuclear-for-atomic substitution (0.03 %) each show up as a violation. Per nucleon
+  it is **1.112 MeV** against ¹⁶O's **7.976**: the deuteron is the loosest nucleus in this table by a factor of
+  seven, which is why the first step of a star is the slow one, and ¹⁶O is the tightest of the three oxygens
+  because it is doubly magic.
+- **The reversal is the same number with the other sign**, to 1e−15 u rather than to the bit: the two sums add
+  three terms in different orders, so IEEE does not promise the same bits and a test that demanded them would be
+  testing a `for` loop.
+- **A chain adds up.** ¹⁶O + 2n → ¹⁸O is **12.188 450 377 MeV**, which is ¹⁷O's two capture steps (4.143 080 and
+  8.045 370) to 1e−12, the intermediate cancelling because both runs read the same digits for it. That is the
+  property a network leans on: a path that arrives in two links must release what one link releases.
+- **And the electron weighs nothing.** n → ¹H + e + ν̄ comes out at **0.782 347 MeV**, which is `m_n − M(¹H)` with
+  the emitted lepton at zero in the sum — because an atomic mass already carries its Z electrons, and ¹H's
+  electron *is* the one the reaction emits. The bracket around it needs no reference at all: a decay must release
+  more than an electron costs (0.511 MeV) and less than two of them, and the wrong convention — counting the
+  electron at `m_e` — gives **0.271 MeV**, below the electron's own rest energy, so it would report an allowed
+  decay as forbidden. The test asserts that wrong number rather than describing it, which is the difference
+  between a doc comment and a gate.
+
+**What this is not.** ³H is not in the table, so D–T's 17.59 MeV is still out of reach; neither is ¹⁴C, so the β
+decay every earlier test used as a plausible stranger is refused by name (`MassError::Missing`) rather than
+answered; and no s-process Q-value can be computed, because ⁵⁶Fe is not there either. The six values are one
+evaluation's, restated by a third party, and they are **pinned by nothing but themselves** — the deuteron's
+2.2246 MeV is printed, not graded, and grading it needs a second source the tree does not have, which is what the
+PySCF-style offline gate does for energies and what the AME file itself would do here. The numbers print under
+`cargo test -p helicity-laws --lib nuclear -- --nocapture`, beside the arithmetic that produced them.
 
 The four datasets it needs — **AME2020**, **NUBASE2020**, **ENDF/B-VIII.0**, **REACLIB** — are classed in
 `src/classes.json` and were **read on 2026-12-16** (`DATA-LICENSING.md` §6.1). **ENDF/B-VIII.0 is OPEN** on a US
