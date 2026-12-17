@@ -17,7 +17,9 @@
 
 use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
-use helicity_laws::contraction::{dipole, gradient, minimise, placement, solve, Function};
+use helicity_laws::contraction::{
+    dipole, gradient, minimise, minimise_by_gradient, placement, solve, Function,
+};
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
 
@@ -394,17 +396,17 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         // can leave the force at `curvature × TOLERANCE`, which is 6.7e−5 Ha/pm and 1.4e−5 Ha/deg for STO-3G. That
         // is the quantity to check, not a round number picked to pass.
         const TOLERANCE: f64 = 0.15;
-        // The force along water's two internal coordinates — `−∂E/∂r` in Ha/pm, `−∂E/∂θ` in Ha/deg — read off the
-        // nuclear gradient by the chain rule, because an internal coordinate is a direction in three vector
-        // components.
-        let direction = |pm: f64, degrees: f64| -> [f64; 2] {
+        // The energy and its slope along water's two internal coordinates — `∂E/∂r` in Ha/pm, `∂E/∂θ` in Ha/deg —
+        // read off the nuclear gradient by the chain rule, because an internal coordinate is a direction in three
+        // vector components. One Roothaan loop per point, since `gradient` returns the reference it differentiated.
+        let slope = |pm: f64, degrees: f64| -> (f64, [f64; 2]) {
             let nuclei = water_at(pm, degrees);
             let mut functions = Vec::new();
             append(&mut functions, nuclei[0].0, &oxygen);
             append(&mut functions, nuclei[1].0, &hydrogen);
             append(&mut functions, nuclei[2].0, &hydrogen);
             let mut force = [[0.0; 3]; 3];
-            gradient(&functions, &nuclei, 10, 200, &mut force);
+            let solution = gradient(&functions, &nuclei, 10, 200, &mut force);
             let half = 0.5 * degrees.to_radians();
             let (sine, cosine) = (half.sin(), half.cos());
             let r = pm / PM_PER_BOHR;
@@ -420,16 +422,22 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
                 * r
                 * (force[1][0] * cosine + force[1][1] * sine - force[2][0] * cosine
                     + force[2][1] * sine);
-            [-stretch, -bend]
+            (solution.energy, [stretch, bend])
         };
 
-        let here_force = direction(pm, degrees);
+        // `−∂E/∂coordinate`: the force a descent follows and the quantity that must vanish at a minimum.
+        let force_at = |pm: f64, degrees: f64| {
+            let (_, rate) = slope(pm, degrees);
+            [-rate[0], -rate[1]]
+        };
+
+        let here_force = force_at(pm, degrees);
         let mut step_force = [[0.0; 2]; 4];
         for (index, (dp, dd)) in [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)]
             .into_iter()
             .enumerate()
         {
-            step_force[index] = direction(pm + dp, degrees + dd);
+            step_force[index] = force_at(pm + dp, degrees + dd);
         }
         // Half a step either side the force is large and *restoring*: stretched, it pulls back in (negative along
         // +r), compressed, it pushes out (positive) — a spring, and the sign of that is not something a symmetric
@@ -474,6 +482,51 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             here_force[1],
             bend * TOLERANCE
         );
+        // And the third instrument, which differentiates *and* searches: start where the first search started, follow
+        // the force, and see whether it arrives at the same geometry. The descent never differentiates and the
+        // gradient never searches, so agreement between all three is not something one of them can fake — and the
+        // count is the reason the derivative exists: thousands of energies become a dozen gradients. Run on both
+        // bases, from the same start, because a search that only agrees at one basis has agreed with a number.
+        {
+            let counted = std::cell::Cell::new(0usize);
+            let (followed, followed_energy) = minimise_by_gradient(
+                |p| {
+                    counted.set(counted.get() + 1);
+                    slope(p[0], p[1])
+                },
+                [95.72, 104.45],
+                [[70.0, 130.0], [80.0, 150.0]],
+                0.01,
+            )
+            .expect("the force leads to a minimum inside the bracket");
+            assert!(
+                fabs(followed[0] - pm) < TOLERANCE && fabs(followed[1] - degrees) < TOLERANCE,
+                "{name}: the force arrives at {:.2} pm / {:.2}°, the descent at {pm:.2} pm / {degrees:.2}°, \
+                 further apart than the descent's own {TOLERANCE}",
+                followed[0],
+                followed[1]
+            );
+            let followed_force = force_at(followed[0], followed[1]);
+            assert!(
+                fabs(followed_force[0]) <= fabs(here_force[0])
+                    && fabs(followed_force[1]) <= fabs(here_force[1]),
+                "{name}: the followed geometry is no more stationary than the bracketed one: {} against {} \
+                 Ha/pm, {} against {} Ha/deg",
+                followed_force[0],
+                here_force[0],
+                followed_force[1],
+                here_force[1]
+            );
+            println!(
+                "        followed: {:.2} pm, {:.2}°, {followed_energy:.9} Ha in {} gradient evaluations \
+                 (force {:.3e} Ha/pm, {:.3e} Ha/deg)",
+                followed[0],
+                followed[1],
+                counted.get(),
+                followed_force[0],
+                followed_force[1]
+            );
+        }
         println!(
             "        force: {:.3e} Ha/pm and {:.3e} Ha/deg at the found geometry, against {:.3e} and {:.3e} \
              that a {TOLERANCE} search can leave; half a step away they are {:.3e} and {:.3e}",
