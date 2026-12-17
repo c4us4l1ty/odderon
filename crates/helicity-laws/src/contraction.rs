@@ -992,8 +992,8 @@ fn descend<const N: usize>(
     // Two evaluations per coordinate buy the scale; a curvature that is not positive leaves that axis at one, which
     // is the uninformative answer rather than a wrong one.
     let mut inverse = [[0.0; N]; N];
-    for axis in 0..N {
-        inverse[axis][axis] = 1.0;
+    for (axis, row) in inverse.iter_mut().enumerate() {
+        row[axis] = 1.0;
     }
     for (axis, bounds) in range.iter().enumerate() {
         if held[axis] {
@@ -1017,8 +1017,8 @@ fn descend<const N: usize>(
         let mut step = [0.0; N];
         for row in 0..N {
             let mut total = 0.0;
-            for column in 0..N {
-                total += inverse[row][column] * gradient[column];
+            for (column, component) in gradient.iter().enumerate() {
+                total += inverse[row][column] * component;
             }
             step[row] = -total;
         }
@@ -1077,17 +1077,17 @@ fn descend<const N: usize>(
             let rho = 1.0 / curvature;
             let mut v = [[0.0; N]; N];
             for row in 0..N {
-                for column in 0..N {
-                    v[row][column] = if row == column { 1.0 } else { 0.0 }
-                        - rho * movement[row] * change[column];
+                for (column, delta) in change.iter().enumerate() {
+                    v[row][column] =
+                        if row == column { 1.0 } else { 0.0 } - rho * movement[row] * delta;
                 }
             }
             let mut product = [[0.0; N]; N];
             for row in 0..N {
                 for column in 0..N {
                     let mut total = 0.0;
-                    for inner in 0..N {
-                        total += v[row][inner] * inverse[inner][column];
+                    for (inner, line) in inverse.iter().enumerate() {
+                        total += v[row][inner] * line[column];
                     }
                     product[row][column] = total;
                 }
@@ -1103,8 +1103,8 @@ fn descend<const N: usize>(
             }
         }
         let mut travelled = 0.0f64;
-        for axis in 0..N {
-            travelled = fmax(travelled, fabs(movement[axis]));
+        for component in movement {
+            travelled = fmax(travelled, fabs(component));
         }
         at = next;
         here = value_next;
