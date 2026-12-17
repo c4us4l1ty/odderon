@@ -23,6 +23,7 @@ use helicity_laws::contraction::{
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
+use helicity_units::constants::{ALPHA_INV, C, ELEMENTARY_CHARGE, H, M_E};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -192,6 +193,38 @@ fn append(out: &mut Vec<Function>, centre: [f64; 3], element: &Basis) {
     let count =
         placement(centre, element, &mut room).expect("sixteen functions is room for an element");
     out.extend_from_slice(&room[..count]);
+}
+
+/// The energy and its slope along water's two internal coordinates for one basis pair — `∂E/∂r` in Ha/pm and
+/// `∂E/∂θ` in Ha/deg — read off the nuclear gradient by the chain rule, because an internal coordinate is a direction
+/// in three vector components. One Roothaan loop per point: `gradient` returns the reference it differentiated.
+fn water_slope<'a>(
+    oxygen: &'a Basis,
+    hydrogen: &'a Basis,
+) -> impl Fn(f64, f64) -> (f64, [f64; 2]) + 'a {
+    move |pm: f64, degrees: f64| {
+        let nuclei = water_at(pm, degrees);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, oxygen);
+        append(&mut functions, nuclei[1].0, hydrogen);
+        append(&mut functions, nuclei[2].0, hydrogen);
+        let mut force = [[0.0; 3]; 3];
+        let solution = gradient(&functions, &nuclei, 10, 200, &mut force);
+        let half = 0.5 * degrees.to_radians();
+        let (sine, cosine) = (half.sin(), half.cos());
+        let r = pm / PM_PER_BOHR;
+        let radians_per_degree = PI / 180.0;
+        // ∂R/∂pm for the two hydrogens, and the same for the angle; oxygen sits at the origin and does not move.
+        let stretch =
+            (force[1][0] * sine - force[1][1] * cosine - force[2][0] * sine - force[2][1] * cosine)
+                / PM_PER_BOHR;
+        let bend = 0.5
+            * radians_per_degree
+            * r
+            * (force[1][0] * cosine + force[1][1] * sine - force[2][0] * cosine
+                + force[2][1] * sine);
+        (solution.energy, [stretch, bend])
+    }
 }
 
 #[test]
@@ -400,31 +433,7 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         // The energy and its slope along water's two internal coordinates — `∂E/∂r` in Ha/pm, `∂E/∂θ` in Ha/deg —
         // read off the nuclear gradient by the chain rule, because an internal coordinate is a direction in three
         // vector components. One Roothaan loop per point, since `gradient` returns the reference it differentiated.
-        let slope = |pm: f64, degrees: f64| -> (f64, [f64; 2]) {
-            let nuclei = water_at(pm, degrees);
-            let mut functions = Vec::new();
-            append(&mut functions, nuclei[0].0, &oxygen);
-            append(&mut functions, nuclei[1].0, &hydrogen);
-            append(&mut functions, nuclei[2].0, &hydrogen);
-            let mut force = [[0.0; 3]; 3];
-            let solution = gradient(&functions, &nuclei, 10, 200, &mut force);
-            let half = 0.5 * degrees.to_radians();
-            let (sine, cosine) = (half.sin(), half.cos());
-            let r = pm / PM_PER_BOHR;
-            let radians_per_degree = PI / 180.0;
-            // ∂R/∂pm for the two hydrogens, and the same for the angle; oxygen sits at the origin and does not move.
-            let stretch = (force[1][0] * sine
-                - force[1][1] * cosine
-                - force[2][0] * sine
-                - force[2][1] * cosine)
-                / PM_PER_BOHR;
-            let bend = 0.5
-                * radians_per_degree
-                * r
-                * (force[1][0] * cosine + force[1][1] * sine - force[2][0] * cosine
-                    + force[2][1] * sine);
-            (solution.energy, [stretch, bend])
-        };
+        let slope = water_slope(&oxygen, &hydrogen);
 
         // `−∂E/∂coordinate`: the force a descent follows and the quantity that must vanish at a minimum.
         let force_at = |pm: f64, degrees: f64| {
@@ -895,5 +904,135 @@ fn water_has_a_gradient_and_it_is_the_difference_quotient_of_its_energy() {
         functions.len(),
         solution.iterations,
         solution.energy
+    );
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn the_bend_turns_over_and_the_curvature_says_which_side_of_it_we_are_on() {
+    // The same instruments, asked a different question. A minimum is what a search finds; a *saddle* is what it walks
+    // into when the surface stops being convex, and water has one at the linear geometry, where the bend has no
+    // preference left. The oracle is the sign change itself: `∂²E/∂θ²` is positive where the search stopped and
+    // negative at 180°, measured at two geometries by one function, with nothing in between but the surface.
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let text = std::fs::read_to_string(format!("{dir}/sto-3g.json")).expect("sto-3g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &text,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+    let slope = water_slope(&oxygen, &hydrogen);
+
+    // The geometry the searches above found: printed there, recorded here rather than re-derived, because a second
+    // `minimise_by_gradient` inside a gate that already costs minutes is a cost with no evidence attached to it.
+    let (pm, degrees) = (98.93, 100.02);
+    let (low_energy, _) = slope(pm, degrees);
+
+    // Walk the bend to linearity, relaxing the stretch at every point: a relaxed path, so the barrier is the
+    // molecule's rather than the frozen slice's.
+    let along = [120.0, 140.0, 160.0, 172.0, 178.0, 180.0];
+    let mut path = [[0.0; 2]; 6];
+    let walked = scan(
+        |p| slope(p[0], p[1]),
+        [pm, along[0]],
+        [[70.0, 130.0], [80.0, 181.0]],
+        0.01,
+        1,
+        &along,
+        &mut path,
+    );
+    assert_eq!(walked, along.len(), "the path stopped after {walked} of 6");
+    let mut energies = [0.0; 6];
+    for (index, geometry) in path.iter().enumerate() {
+        assert!(
+            geometry[1] == along[index],
+            "the scanned angle moved to {}",
+            geometry[1]
+        );
+        energies[index] = slope(geometry[0], geometry[1]).0;
+    }
+    // Every point above the one before it: the minimum is behind us at 120° and the surface has no second dip
+    // between here and linearity. A relaxation that failed would show up as a step backwards.
+    for index in 1..6 {
+        assert!(
+            energies[index] > energies[index - 1],
+            "the path dips at {:.0}°: {:.9} against {:.9}",
+            along[index],
+            energies[index],
+            energies[index - 1]
+        );
+    }
+    let linear_relaxed = energies[5];
+    let linear_frozen = water_energy(&oxygen, &hydrogen, pm, 180.0);
+    let barrier = linear_relaxed - low_energy;
+    let frozen = linear_frozen - low_energy;
+    assert!(
+        linear_relaxed < linear_frozen,
+        "the relaxed linear geometry {linear_relaxed:.9} is not below the frozen one {linear_frozen:.9}"
+    );
+    assert!(
+        barrier < frozen,
+        "the relaxed barrier {barrier:.3e} is not below the frozen {frozen:.3e}"
+    );
+
+    // The curvature on both sides. `h = 2°` either side of 180° means 178 and 182 — the mirror of a geometry we
+    // already trust, which is the point of a central difference.
+    let foot = curvature(|p| slope(p[0], p[1]), [pm, degrees], 2.0);
+    let top = curvature(|p| slope(p[0], p[1]), [path[5][0], 180.0], 2.0);
+    assert!(
+        foot[1][1] > 0.0,
+        "the bend at the minimum is {:.3e}, not a minimum",
+        foot[1][1]
+    );
+    assert!(
+        top[1][1] < 0.0,
+        "the bend at linearity is {:.3e}, not a maximum",
+        top[1][1]
+    );
+    // The stretch is a minimum on both sides: water's O–H length is an answer whether or not the molecule is bent,
+    // and a matrix that had both coordinates turning over at once would be describing a different surface.
+    assert!(
+        foot[0][0] > 0.0 && top[0][0] > 0.0,
+        "the stretch: {:.3e} at the minimum, {:.3e} at linearity",
+        foot[0][0],
+        top[0][0]
+    );
+
+    // The units, derived from the crate's own CODATA 2022 rather than pasted in: one hartree is `m_e c² α²` joules,
+    // so electronvolts divide by the elementary charge and wavenumbers by `hc`.
+    let alpha = 1.0 / ALPHA_INV.value();
+    let hartree = M_E.value() * C * C * alpha * alpha;
+    let per_ev = hartree / ELEMENTARY_CHARGE;
+    // `h c` in J·m gives wavenumbers per metre; a wavenumber is per centimetre, so the last factor is 1e−2.
+    let per_wavenumber = hartree / (H * C) * 1e-2;
+    for (index, geometry) in path.iter().enumerate() {
+        println!(
+            "        path: {:.0}° -> {:.2} pm, {:.9} Ha",
+            along[index], geometry[0], energies[index]
+        );
+    }
+    println!(
+        "        barrier: {barrier:.6e} Ha = {:.2} eV = {:.0} cm⁻¹, relaxed to {:.2} pm at 180°; the frozen slice \
+         would say {frozen:.6e} Ha",
+        barrier * per_ev,
+        barrier * per_wavenumber,
+        path[5][0]
+    );
+    println!(
+        "        curvature: the bend is {:+.3e} Ha/deg² at the minimum and {:+.3e} at linearity; the stretch \
+         {:+.3e} and {:+.3e}",
+        foot[1][1], top[1][1], foot[0][0], top[0][0]
+    );
+    // A number with units is only worth printing if the conversion is the same one twice, so it is checked against
+    // the constant every chemistry text quotes: 27.2114 eV, 219 474.63 cm⁻¹.
+    assert!(
+        fabs(per_ev - 27.211_386_245_988) < 1e-9,
+        "the electronvolt per hartree is {per_ev}"
+    );
+    assert!(
+        fabs(per_wavenumber - 219_474.631_363_604) < 1e-5,
+        "the wavenumber per hartree is {per_wavenumber}"
     );
 }
