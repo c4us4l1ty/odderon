@@ -1300,7 +1300,10 @@ test that prints one, beside the constant that makes it.
 golden-section search per coordinate, swept until neither coordinate moves — the smallest thing that finds a
 geometry, and it says so: a gradient-based optimiser is what would scale, and a molecule with fifty internal
 coordinates would want one. The bracketed search is deliberately *not* a finite-difference gradient, because an
-SCF energy is not differentiable to the accuracy a difference quotient would need.
+SCF energy is not differentiable to the accuracy a difference quotient would need — the analytic one is, and
+`minimise_by_gradient` now exists (its gate is with the force, below). It is not a different answer: seven
+evaluations instead of thousands, to the same tenth of a picometre. The bracketed search's numbers stay the pinned
+ones, because replacing them is a separate decision from being able to check them.
 
 Five gates, four of them pure mathematics so that the fifth can be believed — and a sixth that turns the fifth
 from a grid statement into a curvature one:
@@ -1360,6 +1363,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | a symmetric molecule | two nuclei, equal and opposite forces along the bond, outward rather than inward, with no perpendicular component |
 | the shift identity alone | `derivative_terms` against a difference quotient of `overlap` for an `s`, a `p` and a contracted `s`: the one relation the rest of the file is bookkeeping around |
 | the operator alone | `nuclear_centre_derivative` against a difference quotient of `nuclear`, for `s`/`s`, `p`/`p` and `d`/`s` — the `d` because the operator term is the one place the gradient meets the shell that has no basis file |
+| the minimum found by following the force | the same surface searched by a method that only follows the gradient — BFGS from the geometry the descent was measured at, 95.72 pm / 104.45°, bracket `[[70,130],[80,150]]`, stopping at 0.01 — arrives at **98.94 pm / 100.03°** on STO-3G and **94.96 pm / 111.55°** on 6-31G in **seven** gradient evaluations each, inside the 0.15 the bracketing search itself stops at, and leaves **3.6e−9** and **1.9e−9** Ha/pm behind: three orders below the 4.5e−6 the bracketing search leaves, because a search that can see the slope stops where the slope is zero. One instrument differentiates and never searches, one searches and never differentiates, one does both, and all three put the minimum in the same tenth of a picometre |
 | the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
@@ -1376,16 +1380,25 @@ plane, and the three vectors sum to zero. That geometry is not the minimum — t
 so these are forces with content rather than symmetry tidiness. Printed, not pinned: a gradient is a battery row the
 day an external number for one exists, and none of these is cited from anywhere but this tree.
 
-The last row of that table is the one worth the words. `minimise` predates the gradient by two rungs and was
+The last two rows are the ones worth the words. `minimise` predates the gradient by two rungs and was
 written testable without one, so it is a genuinely independent instrument: it bracketed water's surface to
 98.93 pm / 100.02° by comparing energies, and the force that had never been computed at that point is 4.5e−6 Ha/pm
 out — not zero, and not a number chosen to pass, but the `curvature × tolerance` the search's own stopping rule
 predicts, with the sign of a spring in both directions. A wrong gradient sign, a factor of two in the exchange term
 or a misplaced Pulay term would all put a force of order 1e−1 there instead.
 
-What it does not do: there is no gradient for the MP2 correlation energy, and `minimise` still brackets rather than
-follows a gradient. Switching the search now would move water's minima and every number pinned beside them, and a
-one-molecule geometry does not need the derivative the painter's landscape will.
+And the second of them is what makes the first more than a curiosity. A force that is small where a search puts its
+minimum is evidence; a *search* that follows that force from the under-optimised geometry and lands within two
+hundredths of a picometre of where the derivative-free one landed is a second opinion, and it costs seven
+evaluations where coordinate descent spends thousands — the arithmetic that justifies the derivative's algebra. It
+also fails loudly in the direction the first instrument cannot check: a wrong slope sends the search *away* from the
+minimum, and a search that reaches the edge of its bracket returns nothing rather than a clipped point, so a gradient
+with a factor of two in it cannot quietly agree.
+
+What it does not do: nothing differentiates the MP2 correlation energy, so the search that follows the force
+minimises the reference surface, and the correlation search still brackets. Switching that one would move water's
+correlation numbers and every value pinned beside them, and a one-molecule geometry does not need the derivative the
+painter's landscape will; when it does, the machinery is here and gated.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

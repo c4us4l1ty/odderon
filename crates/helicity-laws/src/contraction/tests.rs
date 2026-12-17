@@ -20,6 +20,7 @@
 //! each basis spans a subspace of the one before it. Elements 5 and 6 gate the `sp` shell against the `s` shell it
 //! shares its coefficients with, and the three `p` components against each other.
 
+use core::cell::Cell;
 use core::fmt::Write as _;
 
 use helicity_dmath::{fabs, fmax, is_finite, sin_cos};
@@ -988,4 +989,153 @@ fn the_shift_identity_moves_a_function_the_way_a_difference_quotient_does() {
             );
         }
     }
+}
+
+#[test]
+fn the_force_finds_what_the_descent_finds_and_sooner() {
+    // The two searches on the same coupled quadratic, which is the surface coordinate descent is worst at: moving
+    // either coordinate alone does not go to the bottom, so the descent pays a geometric factor per sweep. Both
+    // must land on the same point, and the one that reads a gradient must need far fewer evaluations to do it —
+    // counted, because "fewer" is the whole reason to carry a derivative around.
+    let coupled = |p: [f64; 2]| {
+        let (x, y) = (p[0] - 0.1, p[1] - 0.2);
+        x * x + y * y + 1.2 * x * y
+    };
+    let slope = |p: [f64; 2]| {
+        let (x, y) = (p[0] - 0.1, p[1] - 0.2);
+        [2.0 * x + 1.2 * y, 2.0 * y + 1.2 * x]
+    };
+    let bracket = [[-3.0, 3.0], [-3.0, 3.0]];
+
+    let counted = Cell::new(0);
+    let (by_descent, _) = minimise(
+        |p| {
+            counted.set(counted.get() + 1);
+            coupled(p)
+        },
+        [-1.0, 1.0],
+        bracket,
+        1e-12,
+    )
+    .unwrap();
+    let descent_calls = counted.get();
+
+    let counted = Cell::new(0);
+    let (by_force, _) = minimise_by_gradient(
+        |p| {
+            counted.set(counted.get() + 1);
+            (coupled(p), slope(p))
+        },
+        [-1.0, 1.0],
+        bracket,
+        1e-12,
+    )
+    .unwrap();
+    let force_calls = counted.get();
+
+    for axis in 0..2 {
+        assert!(
+            fabs(by_force[axis] - by_descent[axis]) < 1e-9,
+            "axis {axis}: {} by force, {} by descent",
+            by_force[axis],
+            by_descent[axis]
+        );
+    }
+    assert!(
+        force_calls * 32 < descent_calls,
+        "{force_calls} gradient evaluations against {descent_calls} energies is not the win this is for"
+    );
+}
+
+#[test]
+fn a_quadratic_comes_out_in_a_handful_of_steps() {
+    // Five: the point, the two evaluations that measure the curvature along each axis, the step those two make exact
+    // — this surface's Hessian is diagonal, so the estimate *is* the Hessian — and the point that reports a zero
+    // gradient. From the identity it was nine, all of them zigzag corrections: the same search, six evaluations
+    // poorer, for want of one number about the units. Tightly enough that a search ignoring its gradient, or
+    // resetting to the identity every step, cannot pass.
+    let quadratic = |p: [f64; 2]| {
+        (
+            (p[0] - 0.3) * (p[0] - 0.3) + 2.0 * (p[1] + 0.7) * (p[1] + 0.7),
+            [2.0 * (p[0] - 0.3), 4.0 * (p[1] + 0.7)],
+        )
+    };
+    let counted = Cell::new(0);
+    let (at, value) = minimise_by_gradient(
+        |p| {
+            counted.set(counted.get() + 1);
+            quadratic(p)
+        },
+        [2.0, 2.0],
+        [[-3.0, 3.0], [-3.0, 3.0]],
+        1e-12,
+    )
+    .unwrap();
+    assert!(fabs(at[0] - 0.3) < 1e-9, "x = {}", at[0]);
+    assert!(fabs(at[1] + 0.7) < 1e-9, "y = {}", at[1]);
+    assert!((0.0..1e-18).contains(&value), "value {value}");
+    assert!(
+        counted.get() <= 6,
+        "{} evaluations for a quadratic",
+        counted.get()
+    );
+}
+
+#[test]
+fn a_curved_valley_is_found_by_the_force_too() {
+    // The same non-quadratic surface the descent is gated on, through the gradient: `(x² − 1)² + ½(y − x)²`, whose
+    // minima are `x = y = ±1` and whose gradient is written out rather than approximated, so a sign error in it is a
+    // failure and not a slower walk.
+    let valley = |p: [f64; 2]| {
+        let x = p[0];
+        let (a, b) = (x * x - 1.0, p[1] - x);
+        (a * a + 0.5 * b * b, [4.0 * x * a - b, b])
+    };
+    let (at, value) =
+        minimise_by_gradient(valley, [0.2, -0.5], [[-2.0, 2.0], [-2.0, 2.0]], 1e-10).unwrap();
+    assert!(fabs(fabs(at[0]) - 1.0) < 1e-6, "x = {}", at[0]);
+    assert!(
+        fabs(at[1] - at[0]) < 1e-6,
+        "y = {} against x = {}",
+        at[1],
+        at[0]
+    );
+    assert!(value < 1e-12, "value {value}");
+}
+
+#[test]
+fn a_minimum_on_the_edge_is_refused_with_a_gradient_too() {
+    // The same refusal as `minimise`'s, on a surface whose minimum is the bracket's corner: the answer is not the
+    // corner, it is that the caller's bracket was wrong.
+    let monotone = |p: [f64; 2]| (p[0] + 2.0 * p[1], [1.0, 2.0]);
+    assert_eq!(
+        minimise_by_gradient(monotone, [0.0, 0.0], [[-3.0, 3.0], [-3.0, 3.0]], 1e-10),
+        None
+    );
+}
+
+#[test]
+fn a_gradient_that_points_the_wrong_way_is_refused_rather_than_followed() {
+    // The gate on the gate. A negated gradient is the shape a sign error in a force takes, and a search that
+    // followed it would report the point it climbed to as a minimum. It is refused because no step along the
+    // direction lowers the value — which is exactly the information a sign error should produce.
+    let hill = |p: [f64; 2]| {
+        let (x, y) = (p[0] - 0.4, p[1] + 0.2);
+        (x * x + y * y, [-2.0 * x, -2.0 * y])
+    };
+    assert_eq!(
+        minimise_by_gradient(hill, [2.0, 2.0], [[-3.0, 3.0], [-3.0, 3.0]], 1e-12),
+        None
+    );
+}
+
+#[test]
+fn a_coordinate_the_surface_does_not_depend_on_is_left_where_it_was() {
+    // The behaviour `minimise` already has, for the same reason: a symmetric molecule's angle has every point as a
+    // minimum, so the answer is the caller's own coordinate, not whatever the search wandered into.
+    let flat_in_y = |p: [f64; 2]| ((p[0] - 0.5) * (p[0] - 0.5), [2.0 * (p[0] - 0.5), 0.0]);
+    let (at, _) =
+        minimise_by_gradient(flat_in_y, [2.0, 0.7], [[-3.0, 3.0], [-3.0, 3.0]], 1e-12).unwrap();
+    assert!(fabs(at[0] - 0.5) < 1e-9, "x = {}", at[0]);
+    assert!(at[1] == 0.7, "y moved to {}", at[1]);
 }
