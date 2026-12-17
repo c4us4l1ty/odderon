@@ -42,12 +42,23 @@
 //! that propagating the solved departure state forward by the flight time reproduces the target
 //! position — a self-consistency check that does not depend on the solver's own internals.
 //!
+//! ## Positive revolution counts
+//!
+//! For `M > 0` use the signed elliptic variable `x`, where `1 − x² = s/(2a)` for
+//! semiperimeter `s` and semimajor axis `a`. The chord `c` fixes `λ² = 1 − c/s` and
+//! `y² = 1 − λ²(1 − x²)`. In units of `sqrt(s³/(2μ))`, flight time is
+//! `((ψ + Mπ)/sqrt(1 − x²) − x + λy)/(1 − x²)`, where `ψ` is half the partial
+//! eccentric-anomaly advance. The complete periods change time, not endpoint velocities.
+//!
+//! Increasing `M` raises and shifts the minimum of this curve. The branches coalesce there;
+//! Newton steps can cross the minimum or, in universal anomaly, land in another revolution
+//! interval. Bisect the time derivative first, then bisect only on the requested side.
+//! Chord-based velocity reconstruction avoids dividing by the Lagrange `g` at 180°.
+//!
 //! ## What is not modelled
 //!
-//! **Multi-rev transfers.** The solver finds the minimum-energy (short-way) transfer. A transfer
-//! that wraps around the central body more than once needs a multi-rev search, which is a
-//! different problem with its own convergence properties. This module does not model it and says
-//! so by refusing inputs where the short-way solution does not converge.
+//! The positive-revolution solver selects short-way transfers only and one deterministic
+//! plane for antipodal endpoints. Same-ray collinear endpoints are unsupported.
 
 use crate::{is_positive_finite, Vec3};
 use helicity_dmath::{fabs, fmax, sqrt};
@@ -388,4 +399,289 @@ fn unconverged_result() -> Lambert {
         residual: f64::NAN,
         unconverged: true,
     }
+}
+
+/// Side of the minimum-time point in the signed elliptic variable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Branch {
+    /// Smaller signed elliptic variable.
+    Left,
+    /// Larger signed elliptic variable.
+    Right,
+}
+
+/// A labelled Lambert solution.
+#[derive(Clone, Copy, Debug)]
+pub struct Transfer {
+    /// Departure velocity, km/s.
+    pub v1: Vec3,
+    /// Arrival velocity, km/s.
+    pub v2: Vec3,
+    /// Complete revolutions before arrival.
+    pub revolutions: u32,
+    /// Side of the minimum-time point.
+    pub branch: Branch,
+    /// Root iterations, excluding the minimum search.
+    pub iterations: u32,
+    /// Computed flight time minus requested flight time, seconds.
+    pub residual: f64,
+}
+
+/// Why a transfer was not returned.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LambertError {
+    /// Nonfinite or invalid input, including coincident endpoints.
+    InvalidInput,
+    /// Same-ray endpoints have no selected nonradial transfer.
+    UnsupportedGeometry,
+    /// Insufficient time for the requested revolution count.
+    BelowMinimumTime,
+    /// The solve did not meet its numerical convergence requirements.
+    Unconverged,
+    /// The fixed-capacity buffer cannot hold all the solutions.
+    CapacityExceeded,
+}
+
+// Bounded work, with enough halvings to reach adjacent binary64 values near either endpoint.
+const ROOT_STEPS: u32 = 64;
+
+struct Geometry {
+    u1: Vec3,
+    u2: Vec3,
+    normal: Vec3,
+    r1: f64,
+    r2: f64,
+    lambda: f64,
+    rho: f64,
+    sigma: f64,
+    time_scale: f64,
+    gamma: f64,
+}
+
+impl Geometry {
+    fn new(r1: Vec3, r2: Vec3, mu: f64) -> Result<Self, LambertError> {
+        let (n1, n2, chord) = (r1.norm(), r2.norm(), (r2 - r1).norm());
+        if ![n1, n2, chord, mu].into_iter().all(is_positive_finite) {
+            return Err(LambertError::InvalidInput);
+        }
+        let (u1, u2) = (r1 * (1.0 / n1), r2 * (1.0 / n2));
+        let cross = u1.cross(u2);
+        let normal = if cross.norm() > 0.0 {
+            cross.unit()
+        } else if u1.dot(u2) < 0.0 {
+            perpendicular_to(&u1)
+        } else {
+            return Err(LambertError::UnsupportedGeometry);
+        };
+        let s = 0.5 * n1 + 0.5 * n2 + 0.5 * chord;
+        // Rationalise 1 − c/s to retain the small half-angle near antipodal endpoints.
+        let lambda = 0.5 * sqrt(n1 / s) * sqrt(n2 / s) * (u1 + u2).norm();
+        let rho = (n1 - n2) / chord;
+        let sigma = sqrt((1.0 - rho) * (1.0 + rho));
+        let time_scale = s * sqrt(0.5 * s / mu);
+        let gamma = sqrt(0.5 * mu) * sqrt(s);
+        if ![time_scale, gamma, sigma]
+            .into_iter()
+            .all(is_positive_finite)
+            || lambda >= 1.0
+        {
+            return Err(LambertError::Unconverged);
+        }
+        Ok(Self {
+            u1,
+            u2,
+            normal,
+            r1: n1,
+            r2: n2,
+            lambda,
+            rho,
+            sigma,
+            time_scale,
+            gamma,
+        })
+    }
+
+    fn time(&self, x: f64, n: u32) -> (f64, f64) {
+        let q = (1.0 - x) * (1.0 + x);
+        let l = self.lambda;
+        let y = sqrt(1.0 - l * l * q);
+        let psi = helicity_dmath::atan2(sqrt(q) * (y - l * x), x * y + l * q);
+        (
+            ((psi + core::f64::consts::PI * f64::from(n)) / sqrt(q) - x + l * y) / q,
+            y,
+        )
+    }
+
+    fn minimum(&self, n: u32) -> (f64, f64) {
+        // dT/dx is negative at zero and positive toward x = 1. Its denominator is
+        // positive throughout the bracket, so only the numerator matters here.
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..ROOT_STEPS {
+            let x = 0.5 * (lo + hi);
+            let (t, y) = self.time(x, n);
+            let l = self.lambda;
+            if 3.0 * t * x - 2.0 + 2.0 * l * l * l * x / y < 0.0 {
+                lo = x;
+            } else {
+                hi = x;
+            }
+        }
+        let x = 0.5 * (lo + hi);
+        (x, self.time(x, n).0 * self.time_scale)
+    }
+
+    fn solve(
+        &self,
+        dt_s: f64,
+        n: u32,
+        branch: Branch,
+        minimum: (f64, f64),
+    ) -> Result<Transfer, LambertError> {
+        let (xmin, tmin) = minimum;
+        if dt_s < tmin {
+            return Err(LambertError::BelowMinimumTime);
+        }
+        let target = dt_s / self.time_scale;
+        if !is_positive_finite(target) || !is_positive_finite(tmin) {
+            return Err(LambertError::Unconverged);
+        }
+        let mut iterations = 0;
+        let mut x = xmin;
+        if dt_s > tmin {
+            // The outside endpoint starts at infinite time and is never evaluated there.
+            let mut outside = if branch == Branch::Left { -1.0 } else { 1.0 };
+            while iterations < ROOT_STEPS {
+                let mid = 0.5 * (x + outside);
+                if mid == x || mid == outside {
+                    break;
+                }
+                iterations += 1;
+                if self.time(mid, n).0 <= target {
+                    x = mid;
+                } else {
+                    outside = mid;
+                }
+            }
+            if fabs(outside) < 1.0
+                && fabs(self.time(outside, n).0 - target) < fabs(self.time(x, n).0 - target)
+            {
+                x = outside;
+            }
+        }
+        let (time, y) = self.time(x, n);
+        let residual = (time - target) * self.time_scale;
+        if !residual.is_finite() || fabs(residual) > 1e-12 * dt_s {
+            return Err(LambertError::Unconverged);
+        }
+        let ly = self.lambda * y;
+        let transverse = self.gamma * self.sigma * (y + self.lambda * x);
+        let v1 = self.u1 * (self.gamma * (ly - x - self.rho * (ly + x)) / self.r1)
+            + self.normal.cross(self.u1) * (transverse / self.r1);
+        let v2 = self.u2 * (-self.gamma * (ly - x + self.rho * (ly + x)) / self.r2)
+            + self.normal.cross(self.u2) * (transverse / self.r2);
+        if ![v1.norm(), v2.norm()].into_iter().all(is_positive_finite) {
+            return Err(LambertError::Unconverged);
+        }
+        Ok(Transfer {
+            v1,
+            v2,
+            revolutions: n,
+            branch,
+            iterations,
+            residual,
+        })
+    }
+}
+
+/// Minimum feasible time in seconds for a positive revolution count.
+pub fn lambert_minimum_time(
+    r1: Vec3,
+    r2: Vec3,
+    mu: f64,
+    revolutions: u32,
+) -> Result<f64, LambertError> {
+    if revolutions == 0 {
+        return Err(LambertError::InvalidInput);
+    }
+    let t = Geometry::new(r1, r2, mu)?.minimum(revolutions).1;
+    if !is_positive_finite(t) {
+        return Err(LambertError::Unconverged);
+    }
+    Ok(t)
+}
+
+/// Solve one short-way branch. Zero revolutions delegates to the legacy solver and has only `Left`.
+pub fn lambert_rev(
+    r1: Vec3,
+    r2: Vec3,
+    dt_s: f64,
+    mu: f64,
+    revolutions: u32,
+    branch: Branch,
+) -> Result<Transfer, LambertError> {
+    if ![dt_s, mu, (r2 - r1).norm()]
+        .into_iter()
+        .all(is_positive_finite)
+    {
+        return Err(LambertError::InvalidInput);
+    }
+    if revolutions == 0 {
+        if branch == Branch::Right || ![r1.norm(), r2.norm()].into_iter().all(is_positive_finite) {
+            return Err(LambertError::InvalidInput);
+        }
+        let Lambert {
+            v1,
+            v2,
+            iterations,
+            residual,
+            unconverged,
+        } = lambert(r1, r2, dt_s, mu);
+        if unconverged {
+            return Err(LambertError::Unconverged);
+        }
+        return Ok(Transfer {
+            v1,
+            v2,
+            revolutions,
+            branch,
+            iterations,
+            residual,
+        });
+    }
+    let g = Geometry::new(r1, r2, mu)?;
+    g.solve(dt_s, revolutions, branch, g.minimum(revolutions))
+}
+
+/// Maximum number of short-way solutions returned by [`lambert_solutions`].
+pub const LAMBERT_SOLUTION_CAPACITY: usize = 17;
+
+/// Enumerate short-way solutions in revolution order, left before right, counting a double root once.
+/// Returns an error rather than a partial list if a solve fails or the buffer would overflow.
+pub fn lambert_solutions(
+    r1: Vec3,
+    r2: Vec3,
+    dt_s: f64,
+    mu: f64,
+) -> Result<([Option<Transfer>; LAMBERT_SOLUTION_CAPACITY], usize), LambertError> {
+    let mut solutions = [None; LAMBERT_SOLUTION_CAPACITY];
+    solutions[0] = Some(lambert_rev(r1, r2, dt_s, mu, 0, Branch::Left)?);
+    let g = Geometry::new(r1, r2, mu)?;
+    let mut len = 1;
+    for n in 1.. {
+        let minimum = g.minimum(n);
+        if dt_s < minimum.1 {
+            break;
+        }
+        for branch in [Branch::Left, Branch::Right] {
+            if branch == Branch::Right && dt_s == minimum.1 {
+                break;
+            }
+            let slot = solutions
+                .get_mut(len)
+                .ok_or(LambertError::CapacityExceeded)?;
+            *slot = Some(g.solve(dt_s, n, branch, minimum)?);
+            len += 1;
+        }
+    }
+    Ok((solutions, len))
 }

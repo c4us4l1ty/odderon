@@ -7,7 +7,7 @@
  * time of flight, find the transfer orbit's departure and arrival velocities. It is the inverse of
  * the propagator and the transfer-planning primitive a rendezvous or interplanetary trajectory
  * needs. The acceptance criterion (`CREDIBILITY.md` §3.1) is: arrival velocity error < 1e-8 relative
- * against published Vallado/Izzo solutions, covering zero-rev, one-rev, and the 180° degenerate case.
+ * for the legacy reference case and multi-rev propagation, with independent multi-rev timing.
  *
  * The checks:
  *
@@ -161,6 +161,20 @@ check("self-consistency: propagate solved state to target", async () => {
   }
   if (!live.includes("assert_propagation_reaches_target")) {
     throw new Error("test file has no propagation self-consistency helper");
+  }
+});
+
+check("multi-rev API and independent timing and propagation gates exist", async () => {
+  const src = liveRust(await read("crates/helicity-astro/src/lambert.rs"));
+  const tests = liveRust(await read("crates/helicity-astro/tests/lambert-multirev.rs"));
+  for (const name of ["lambert_rev", "lambert_minimum_time", "lambert_solutions"]) {
+    if (!src.includes(`pub fn ${name}(`)) throw new Error(`missing public ${name}`);
+  }
+  for (const name of [
+    "zero_rev_is_bitwise_legacy", "both_branches_propagate_to_target",
+    "arrival_velocity_closes_kepler_time_with_requested_turns", "minimum_time_rises_and_branches_coalesce",
+  ]) {
+    if (!tests.includes(`fn ${name}(`)) throw new Error(`missing ${name} test`);
   }
 });
 
