@@ -1372,6 +1372,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | the molecule in a field | `solve_in_field` adds one term to the core Hamiltonian — `F_α⟨p\|x_α\|q⟩`, the moment integrals `dipole` already builds — and the nuclei's `−F·ΣZ R`. The polarisability then arrives by two routes that share no differencing: the **energy's** curvature in `F` and the **moment's** slope, agreeing to a few parts in a million (the residual is the cubic term each second-order scheme carries). STO-3G **α = [5.5059, 2.5656, 0.0400]** a.u., mean **2.7038** = **0.4007 Å³**; 6-31G **[7.2445, 5.1072, 1.3400]**, mean **4.5639** = **0.6763 Å³**. `μ_z` is zero to 1e−9 for every in-plane field and no field induces a moment on an axis it does not point along — C₂ᵥ makes the tensor diagonal, and the test is what says the frame is the molecule's. The out-of-plane component moving by a factor of **33** between the two bases is the basis speaking: STO-3G's occupied `1b₁` is its highest occupied orbital and there is no `b₁` virtual below the antibonding ones, so out-of-plane polarisation asks for a function the minimal basis does not have |
 | the correlated minimum | `minimise` on the **MP2** total — a bracketed search needs no derivative, only a number per point, and MP2 supplies one — moves the geometry off the reference's: **101.35 pm / 97.27°** from 98.93 / 100.02° (STO-3G) and **97.46 / 109.28°** from 94.94 / 111.56° (6-31G), at −75.006 136 327 and −76.114 211 927 Ha. The bond lengthens by **+2.42** and **+2.52 pm**, the angle closes by **−2.75** and **−2.28°**. The gate is not the size but the *agreement*: two bases whose reference geometries differ by 4 pm and 11° put the correlated bond within half a picometre of each other, which makes the shift the correlation treatment's rather than the basis's |
 | the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
+| the harmonic problem | `contraction::modes` is the mass-weighted Hessian's spectrum, `H̃_ia,jb = H_ia,jb/√(m_i m_j)`, eigenvalues ascending and a negative one left negative. Gated where a molecule is not needed: the diatomic's closed form `ω² = k/μ` from three sides — the written-down Hessian (**1e−12** relative, five zeros below `1e−14` of it), the same bond with one mass doubled (the ratio is `μ/μ'` to **1e−12**, which a weighting by `1/(m_i m_j)` would miss by its square), and the same spring turned along `(1,1,1)/√3` so every block is populated and the index order cannot be right by accident. On water at its own minimum — relaxed by `minimise_by_gradient` to **98.9409 pm / 100.0269°**, `E = −74.965 901 217 299 Ha` — the 9×9 Cartesian matrix gives three translations at `2.6e−13, −7.8e−13, 9.4e−14`, three rotations at `+2.9e−7, +8.8e−8, −4.0e−7`, and the nine eigenvalues as **six below a ten-millionth** of the stiffest (`−4.0e−7, −5.5e−10, −7.8e−13, +3.9e−11, +8.8e−8, +2.9e−7`) and **three** at `2.700982e−1`, `1.158099`, `1.488683 Ha/bohr²`. The gate is `< 1e−5 × 1.4887` for all six, and what it costs to skip the relaxation is measured in the same row: at the reference geometry, a hundredth of a picometre away, the rotations read **7.6e−4**. Printed, not pinned: **no wavenumber appears here**, because `√(λ·u/m_e) × 219 474.631…` needs an isotope mass this tree does not carry — ¹H is not `M_P` and ¹⁶O is not eight protons and eight neutrons — and a rounded mass typed in would be an uncited constant at the one place where the citation is the difficulty |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
 iterations, `E = −74.962 949 874 Ha` — is:
@@ -1460,6 +1461,36 @@ What it does not do: nothing differentiates the MP2 correlation energy, so the s
 minimises the reference surface, and the correlation search still brackets. Switching that one would move water's
 correlation numbers and every value pinned beside them, and a one-molecule geometry does not need the derivative the
 painter's landscape will; when it does, the machinery is here and gated.
+
+**The next rung is the one the curvature was for, and it is the first in this section that is two statements in one
+function.** `contraction::modes` mass-weights the Cartesian Hessian — `H̃_ia,jb = H_ia,jb/√(m_i m_j)` — and hands the
+eigenvalues back ascending as `λ = ω²`, with a negative one left negative, because at the saddle above the direction a
+molecule falls off is a result and a magnitude would read as a minimum with a strange number beside it. What gates it
+needs no molecule: the diatomic oscillator is `ω² = k/μ` in closed form, and three unit tests take that apart from
+three sides — the written-down Hessian against the closed form, the same bond with one mass doubled (the ratio must be
+`μ/μ'`, which a weighting by `1/(m_i m_j)` misses by *its square*, and a spectrum is read against a spectrum, so both
+would look like frequencies), and the same spring turned to point along `(1,1,1)/√3`, where every block of the matrix
+is populated and the order `[nucleus][component][nucleus][component]` cannot be right by accident. The third of those
+has to be a spring rather than water: no molecule has a bond along all three axes at once. The same edit corrected a
+doc comment that told callers to negate [`gradient`]'s output before handing it to `curvature_cartesian`; the field
+test's field and the sign of a spring both say that output already *is* the gradient, and a caller who obeyed the
+comment got a minimum's spectrum as imaginary frequencies.
+
+Water's half of it is the *shape* of the spectrum rather than its numbers, and the shape is the geometry. A hundredth
+of a picometre from the minimum, where the searches above had left it, the three rigid rotations read `7.6e−4
+Ha/bohr²`; relaxed with `minimise_by_gradient` — 98.9409 pm / 100.0269° from 98.93 / 100.02, `E = −74.965 901 217 Ha`
+— they read `+2.9e−7`, `+8.8e−8` and `−4.0e−7` against a stiffest `1.49`, and the translations `2.6e−13`, `−7.8e−13`,
+`9.4e−14`. The nine eigenvalues come back as six below a ten-millionth of the stiffest and three at `2.700982e−1`,
+`1.158099`, `1.488683 Ha/bohr²` — three modes and not four, which is a statement about the geometry that no answer key
+had to supply, and the reason the relaxation is not optional: a rotation sweeps each nucleus along the gradient, so its
+curvature is `|∂E/∂R|/R` and not zero until the gradient is.
+
+What it does **not** do, and this is the first rung in the section that stops short on purpose: it does not print a
+wavenumber. `√(λ · u/m_e) × 219 474.631 363 604` is one line and two of the three things in it are CODATA constants
+this repository already carries — but the third is an isotope mass, and ¹H is not `M_P` and ¹⁶O is not eight protons
+and eight neutrons. There is no such table in this tree, so the conversion has nothing to stand on, and a plausible
+number typed in here would be an uncited constant exactly where the citation is the whole difficulty. The table is the
+next errand; when it lands the printed spectrum becomes a column of `cm⁻¹` and the three closed forms stay as they are.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

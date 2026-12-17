@@ -23,7 +23,7 @@
 use core::cell::Cell;
 use core::fmt::Write as _;
 
-use helicity_dmath::{fabs, fmax, is_finite, sin_cos};
+use helicity_dmath::{fabs, fmax, is_finite, sin_cos, sqrt};
 
 use super::*;
 use crate::basis::{basis_cartesian, Basis};
@@ -1324,6 +1324,99 @@ fn a_chain_of_springs_has_the_matrix_its_algebra_has_and_a_translation_in_it() {
         fabs(quadratic) < 1e-9,
         "a translation costs {quadratic} Ha/bohr²"
     );
+}
+
+#[test]
+fn a_spring_has_one_frequency_and_five_directions_that_are_not_motion() {
+    // Two nuclei and one harmonic bond, `E = ½k(x₂ − x₁)²`, so the Hessian is written down rather than differenced.
+    // The mass-weighted problem then has a closed form, `ω² = k(1/m₁ + 1/m₂) = k/μ`, and five zeros beside it
+    // because a diatomic in three dimensions can translate three ways and turn two. Twenty orders separate a zero
+    // from a real number here, so this is a test of the weighting and the eigensolver, not of a tolerance.
+    let stiffness = 0.4;
+    let masses = [12.0, 16.0];
+    let mut hessian = [[[[0.0; 3]; 2]; 3]; 2];
+    hessian[0][0][0][0] = stiffness;
+    hessian[0][0][1][0] = -stiffness;
+    hessian[1][0][0][0] = -stiffness;
+    hessian[1][0][1][0] = stiffness;
+    let mut spectrum = [0.0; 6];
+    assert_eq!(modes(&hessian, &masses, &mut spectrum), 6);
+    let reduced = masses[0] * masses[1] / (masses[0] + masses[1]);
+    let want = stiffness / reduced;
+    assert!(
+        fabs(spectrum[5] / want - 1.0) < 1e-12,
+        "ω² = {} against the closed form {want}",
+        spectrum[5]
+    );
+    for (index, &value) in spectrum[..5].iter().enumerate() {
+        assert!(
+            fabs(value) < 1e-14 * want,
+            "mode {index} is {value}, which is not a zero against {want}"
+        );
+    }
+}
+
+#[test]
+fn the_masses_enter_as_a_square_root_and_not_as_a_square() {
+    // The same bond with the heavy nucleus doubled. `ω² = k/μ` says the ratio must be `μ/μ'`, and a weighting by
+    // `1/(m_i m_j)` rather than `1/√(m_i m_j)` would move it by that ratio *squared* — which is the mistake worth a
+    // gate, because a spectrum is read against a spectrum and both numbers look like frequencies either way.
+    let stiffness = 0.4;
+    let mut hessian = [[[[0.0; 3]; 2]; 3]; 2];
+    hessian[0][0][0][0] = stiffness;
+    hessian[0][0][1][0] = -stiffness;
+    hessian[1][0][0][0] = -stiffness;
+    hessian[1][0][1][0] = stiffness;
+    let lighter = [12.0, 16.0];
+    let heavier = [12.0, 32.0];
+    let mut first = [0.0; 6];
+    let mut second = [0.0; 6];
+    modes(&hessian, &lighter, &mut first);
+    modes(&hessian, &heavier, &mut second);
+    let reduced = |m: [f64; 2]| m[0] * m[1] / (m[0] + m[1]);
+    let (mu, mu_heavy) = (reduced(lighter), reduced(heavier));
+    assert!(
+        fabs(second[5] / first[5] - mu / mu_heavy) < 1e-12,
+        "the doubled mass moved ω² by {} and the closed form by {}",
+        second[5] / first[5],
+        mu / mu_heavy
+    );
+}
+
+#[test]
+fn the_bond_may_point_anywhere_and_the_spectrum_may_not_notice() {
+    // A spring along `x` is the one direction that cannot tell the Hessian's index order from any other: only one
+    // component is nonzero, so `[α][component][β][other]` and `[α][β][component][other]` are the same matrix. Put
+    // the same spring along `(1, 1, 1)/√3` — every block populated, every component coupled — and the spectrum has
+    // to be the same oscillator, `k/μ`, with the same five zeros. This is the gate on the ordering, and it is the one
+    // that a real molecule cannot give, because no bond points along all three axes at once.
+    let stiffness = 0.7;
+    let masses = [1.0, 4.0];
+    let unit = 1.0 / sqrt(3.0);
+    let direction = [unit, unit, unit];
+    let mut hessian = [[[[0.0; 3]; 2]; 3]; 2];
+    for (alpha, block) in hessian.iter_mut().enumerate() {
+        for (component, line) in block.iter_mut().enumerate() {
+            for (beta, other_block) in line.iter_mut().enumerate() {
+                for (other, entry) in other_block.iter_mut().enumerate() {
+                    let sign = if alpha == beta { 1.0 } else { -1.0 };
+                    *entry = sign * stiffness * direction[component] * direction[other];
+                }
+            }
+        }
+    }
+    let mut spectrum = [0.0; 6];
+    modes(&hessian, &masses, &mut spectrum);
+    let reduced = masses[0] * masses[1] / (masses[0] + masses[1]);
+    let want = stiffness / reduced;
+    assert!(
+        fabs(spectrum[5] / want - 1.0) < 1e-12,
+        "ω² = {} against the closed form {want}",
+        spectrum[5]
+    );
+    for (index, &value) in spectrum[..5].iter().enumerate() {
+        assert!(fabs(value) < 1e-14 * want, "mode {index} is {value}");
+    }
 }
 
 #[test]

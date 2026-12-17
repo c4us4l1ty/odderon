@@ -59,7 +59,7 @@ use helicity_dmath::{fabs, fmax, sqrt};
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
 use crate::gaussian_rhf::{roothaan, Integrals, Reference, Solution};
-use crate::rhf::{Matrix, MAX_FUNCTIONS};
+use crate::rhf::{jacobi, Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
 ///
@@ -1237,10 +1237,12 @@ pub fn curvature<const N: usize>(
 
 /// The Cartesian curvature matrix `∂²E/∂R_iα∂R_jβ` for `N` nuclei, from central differences of the analytic gradient.
 ///
-/// `slope` maps positions to `∂E/∂R` for every nucleus — [`gradient`]'s output with its sign put back, since that
-/// function returns the force — and the matrix is written `out[i][α][j][β]`. Every element is computed twice, once
-/// from each of the two displacements it belongs to, and the halves are accumulated, which is again the only sense in
-/// which a finite-difference matrix is symmetric.
+/// `slope` maps positions to `∂E/∂R` for every nucleus, which is [`gradient`]'s output as it comes back, unnegated:
+/// the name of that function's argument says `force` and its value is the gradient — the field test's field, and the
+/// sign of a spring here, are what settled it — so a caller who negates it gets a matrix whose eigenvalues all
+/// change sign, which is a spectrum of imaginary frequencies for a molecule at its minimum. The matrix is written
+/// `out[i][α][j][β]`. Every element is computed twice, once from each of the two displacements it belongs to, and the
+/// halves are accumulated, which is again the only sense in which a finite-difference matrix is symmetric.
 ///
 /// Three of the nine coordinates per atom describe where the *molecule* is, and the energy of an isolated molecule
 /// does not depend on that: every rigid translation and rotation is a null direction of this matrix, whatever the
@@ -1276,6 +1278,98 @@ pub fn curvature_cartesian<const N: usize>(
             }
         }
     }
+}
+
+/// The normal modes: the eigenvalues of the mass-weighted Cartesian Hessian, ascending, `λ = ω²`.
+///
+/// [`curvature_cartesian`] returns a `3N × 3N` matrix in `Ha/bohr²`, and its entries are not comparable with each
+/// other: a bohr of hydrogen and a bohr of oxygen are the same displacement and not the same motion. Weighting each
+/// block by `1/√(m_i m_j)` is what makes the matrix's eigenvalues frequencies —
+///
+/// ```text
+/// H̃_{ia,jb} = H_{ia,jb} / √(m_i m_j)     ⇒     det(H̃ − ω² 1) = 0,     λ = ω²,
+/// ```
+///
+/// with `λ` in `Ha/(bohr² u)` when the masses are in atomic mass units and `ω` in hartree (`ħ = 1`). A wavenumber
+/// is one line further on, `√(λ · u/m_e) × 219 474.631 363 604 cm⁻¹`, and it is the caller's line: this function
+/// does not know what a wave number is, but it does not need to, because the harmonic problem *is* the eigenvalue
+/// problem. For the diatomic it has a closed form — `ω² = k(1/m₁ + 1/m₂) = k/μ` — and that is what the unit tests
+/// gate the weighting and the eigensolver against, with no molecule and no basis set in the way.
+///
+/// A **negative** eigenvalue is an imaginary frequency and is returned negative rather than dropped or taken in
+/// absolute value. At a saddle the direction the molecule falls off is as much an answer as the ones it oscillates
+/// in: the bend of a bent triatomic turns over to `−9.3e−5 Ha/deg²` at linearity, and a spectrum that printed the
+/// magnitude of that would call a transition state a minimum with a strange number beside it.
+///
+/// ## Six of the nine are not vibrations, and only six
+///
+/// A non-linear molecule of `N` nuclei has `3N − 6` vibrations; the other six describe where it is and how it is
+/// turned. At a **stationary point** all six are null vectors of the Cartesian Hessian exactly — a translated or
+/// rotated copy has the same energy, so the second derivative along those directions is zero — and that is an oracle
+/// that needs no answer key, which is why [`curvature_cartesian`] and its gates came first.
+///
+/// The word doing the work is *stationary*. A translation is null at every geometry, because it differences a sum
+/// that is zero by construction and only the rounding of a zero survives. A rotation is null only where the gradient
+/// is: each nucleus is swept along `∂E/∂R`, so the direction carries a curvature of `|∂E/∂R|/R` that the electrons
+/// did not put there. STO-3G water's pinned reference geometry is a hundredth of a picometre from the minimum, and
+/// its rotations still read `7.6e−4 Ha/bohr²` against a stiffest `8.0e−1` — a tenth of a per cent of the
+/// stretch, which is nothing to a curvature and 2 600 times the rotation's own zero once the gradient is gone. That
+/// ratio is the whole reason the water gate relaxes first and reads the spectrum after: a handful of gradient
+/// evaluations, against a molecule whose frequencies depend on how far its geometry was left from the minimum.
+///
+/// ## What it does not return
+///
+/// The eigenvectors. A mode's *shape* is a statement about which nuclei move together, and the eigensolver inside
+/// [`crate::rhf`] does produce them; they are not exposed here because nothing in this tree has needed one yet and an
+/// unused return value is a signature written for a hypothesis. The spectrum alone is what a frequency is.
+///
+/// # Panics
+///
+/// If `3N` exceeds [`MAX_FUNCTIONS`] — the same dense cap the rest of this file lives under, `16`, so five nuclei —
+/// if `out` has fewer than `3N` slots, or if a mass is not positive: the square root of a negative mass is not a
+/// number, and every eigenvalue downstream would follow it there.
+pub fn modes<const N: usize>(
+    hessian: &[[[[f64; 3]; N]; 3]; N],
+    masses: &[f64; N],
+    out: &mut [f64],
+) -> usize {
+    let count = 3 * N;
+    assert!(
+        count <= MAX_FUNCTIONS,
+        "3 × {N} coordinates is more than the {MAX_FUNCTIONS} the dense machinery holds"
+    );
+    assert!(out.len() >= count, "{} slots for {count} modes", out.len());
+    let mut matrix: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for alpha in 0..N {
+        assert!(
+            masses[alpha] > 0.0,
+            "atom {alpha} has mass {}",
+            masses[alpha]
+        );
+        for component in 0..3 {
+            for beta in 0..N {
+                let weight = sqrt(masses[alpha] * masses[beta]);
+                for other in 0..3 {
+                    matrix[3 * alpha + component][3 * beta + other] =
+                        hessian[alpha][component][beta][other] / weight;
+                }
+            }
+        }
+    }
+    let mut vectors: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let values = jacobi(&mut matrix, count, &mut vectors);
+    out[..count].copy_from_slice(&values[..count]);
+    // Ascending, because the interesting end of a spectrum is the soft one: an imaginary mode is the *first* entry,
+    // and a rotation left over from an unrelaxed geometry would hide at the bottom of the list otherwise. Insertion
+    // sort: `3N ≤ 16`, and a real sort here would be an allocation or a dependency for nine numbers.
+    for slot in 1..count {
+        let mut at = slot;
+        while at > 0 && out[at - 1] > out[at] {
+            out.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+    count
 }
 
 /// A relaxed scan: at each of the caller's values of `axis`, relax the *other* coordinate to its minimum.
