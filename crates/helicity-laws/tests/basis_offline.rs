@@ -1263,3 +1263,95 @@ fn a_field_bends_the_molecule_and_the_tensor_is_diagonal() {
         );
     }
 }
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn correlation_lengthens_the_bonds() {
+    // Every MP2 number in this tree is evaluated at the *Hartree–Fock* geometry, because `minimise` was written for the
+    // reference and the correlation energy has no derivative to follow. It does not need one: a bracketed search asks
+    // only for a number per point, and MP2 supplies a number per point. So the correlated surface gets a minimum of
+    // its own — and the gate is the sign of what moves, because correlation weakening a bond is a property of the
+    // method rather than a number that needs an outside answer.
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto = load("sto-3g.json");
+    let split = load("6-31g.json");
+
+    let mut shifts = [([0.0; 2]); 2];
+    for (index, (name, text, found)) in [
+        ("sto-3g", &sto, (98.93, 100.02)),
+        ("6-31g", &split, (94.94, 111.56)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        let oxygen = read(&source, 8).expect("oxygen").basis;
+        let hydrogen = read(&source, 1).expect("hydrogen").basis;
+        // The correlated total at a geometry: one reference and the correlation on top, which is the only way this
+        // surface can be sampled.
+        let total = |pm: f64, degrees: f64| -> f64 {
+            let nuclei = water_at(pm, degrees);
+            let mut functions = Vec::new();
+            append(&mut functions, nuclei[0].0, &oxygen);
+            append(&mut functions, nuclei[1].0, &hydrogen);
+            append(&mut functions, nuclei[2].0, &hydrogen);
+            let mp2 = helicity_laws::mp2::contracted_correlation(&functions, &nuclei, 10, 200);
+            mp2.e_hf + mp2.e2
+        };
+        let (pm, degrees) = found;
+        let at_reference = total(pm, degrees);
+        let range = [[pm - 10.0, pm + 10.0], [degrees - 8.0, degrees + 8.0]];
+        let (relaxed, energy) = minimise(|p| total(p[0], p[1]), [pm, degrees], range, 0.1)
+            .expect("the correlated minimum is inside the box around the reference geometry");
+        println!(
+            "        {name}: MP2 minimum {:.2} pm / {:.2}° at {energy:.9} Ha, from {pm:.2} / {degrees:.2}° \
+             at {at_reference:.9}; the bond moved {:+.2} pm and the angle {:+.2}°",
+            relaxed[0], relaxed[1], relaxed[0] - pm, relaxed[1] - degrees
+        );
+        assert!(
+            energy < at_reference,
+            "{name}: the search found {energy:.9}, not below the reference geometry's {at_reference:.9}"
+        );
+        // Correlation weakens bonds: the equilibrium length at the correlated minimum is longer than at the
+        // reference's. That sign is the method's, not the basis's, which is why it is asserted.
+        assert!(
+            relaxed[0] > pm,
+            "{name}: the correlated bond is {:.2} pm against the reference's {pm:.2}",
+            relaxed[0]
+        );
+        shifts[index] = [relaxed[0] - pm, relaxed[1] - degrees];
+    }
+    // And the statement worth having is not that each basis moves the geometry, but that they agree about how far.
+    // Two bases whose reference geometries differ by 4 pm and 11° put the correlated bond within half a picometre of
+    // each other: that makes the shift a property of the correlation treatment rather than a residue of the one basis.
+    let stretch = [shifts[0][0], shifts[1][0]];
+    let bend = [shifts[0][1], shifts[1][1]];
+    assert!(
+        fabs(stretch[0] - stretch[1]) < 0.5,
+        "the two bases lengthen the bond by {:.2} and {:.2} pm",
+        stretch[0],
+        stretch[1]
+    );
+    assert!(
+        fabs(bend[0] - bend[1]) < 1.0,
+        "the two bases close the angle by {:.2} and {:.2}°",
+        bend[0],
+        bend[1]
+    );
+    // The angle closes on both bases, so its sign is asserted too — and unlike the bond's, this one has no textbook
+    // sentence behind it to lean on, so the gate is the agreement rather than the expectation.
+    assert!(
+        bend[0] < 0.0 && bend[1] < 0.0,
+        "the angle opens: {:+.2} and {:+.2}°",
+        bend[0],
+        bend[1]
+    );
+}
