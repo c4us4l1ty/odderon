@@ -1144,6 +1144,49 @@ pub fn curvature(
     matrix
 }
 
+/// The Cartesian curvature matrix `∂²E/∂R_iα∂R_jβ` for `N` nuclei, from central differences of the analytic gradient.
+///
+/// `slope` maps positions to `∂E/∂R` for every nucleus — [`gradient`]'s output with its sign put back, since that
+/// function returns the force — and the matrix is written `out[i][α][j][β]`. Every element is computed twice, once
+/// from each of the two displacements it belongs to, and the halves are accumulated, which is again the only sense in
+/// which a finite-difference matrix is symmetric.
+///
+/// Three of the nine coordinates per atom describe where the *molecule* is, and the energy of an isolated molecule
+/// does not depend on that: every rigid translation and rotation is a null direction of this matrix, whatever the
+/// electrons are doing. That is an oracle no answer key has to provide, and it is why this exists beside
+/// [`curvature`] rather than instead of it: the internal matrix says what the surface does, the Cartesian one also
+/// says what it cannot do.
+///
+/// # Panics
+///
+/// If `step` is not positive.
+pub fn curvature_cartesian<const N: usize>(
+    mut slope: impl FnMut(&[[f64; 3]; N]) -> [[f64; 3]; N],
+    at: &[[f64; 3]; N],
+    step: f64,
+    out: &mut [[[[f64; 3]; N]; 3]; N],
+) {
+    assert!(step > 0.0, "a step of {step} is not a step");
+    *out = [[[[0.0; 3]; N]; 3]; N];
+    for alpha in 0..N {
+        for component in 0..3 {
+            let mut forward = *at;
+            let mut backward = *at;
+            forward[alpha][component] += step;
+            backward[alpha][component] -= step;
+            let high = slope(&forward);
+            let low = slope(&backward);
+            for beta in 0..N {
+                for other in 0..3 {
+                    let half = (high[beta][other] - low[beta][other]) / (4.0 * step);
+                    out[alpha][component][beta][other] += half;
+                    out[beta][other][alpha][component] += half;
+                }
+            }
+        }
+    }
+}
+
 /// A relaxed scan: at each of the caller's values of `axis`, relax the *other* coordinate to its minimum.
 ///
 /// Each point starts from the geometry the previous one relaxed to, and the first from `start`. That is what makes a

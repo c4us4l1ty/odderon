@@ -18,7 +18,8 @@
 use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
-    curvature, dipole, gradient, minimise, minimise_by_gradient, placement, scan, solve, Function,
+    curvature, curvature_cartesian, dipole, gradient, minimise, minimise_by_gradient, placement,
+    scan, solve, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
@@ -552,6 +553,143 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         assert!(
             matrix[0][0] > 0.0 && determinant > 0.0,
             "{name}: the force's matrix is not positive definite at a minimum"
+        );
+
+        // And the matrix in Cartesian coordinates, where six of the nine directions per molecule are not shape at
+        // all: translating or rotating the whole molecule cannot change its energy, so those six must come out with
+        // zero curvature whatever the electrons do. That is an oracle that needs no answer key, and the other two
+        // internal directions have to project back onto the matrix above.
+        let nuclei = water_at(pm, degrees);
+        let mut positions = [[0.0; 3]; 3];
+        for (index, (centre, _)) in nuclei.iter().enumerate() {
+            positions[index] = *centre;
+        }
+        let cartesian_slope = |p: &[[f64; 3]; 3]| {
+            let mut functions = Vec::new();
+            append(&mut functions, p[0], &oxygen);
+            append(&mut functions, p[1], &hydrogen);
+            append(&mut functions, p[2], &hydrogen);
+            let here = [(p[0], 8.0), (p[1], 1.0), (p[2], 1.0)];
+            let mut slope = [[0.0; 3]; 3];
+            gradient(&functions, &here, 10, 200, &mut slope);
+            slope
+        };
+        let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
+        curvature_cartesian(cartesian_slope, &positions, 0.05, &mut hessian);
+        // `tᵀHt`, unnormalised: for a *direction* `dR/dq` this is `∂²E/∂q²` at a stationary point, because the term
+        // that would carry the residual force is multiplied by zero. Divided by `tᵀt` it is instead the curvature along
+        // a unit vector, which is the thing that has to vanish for a rigid motion.
+        let rayleigh = |t: &[[f64; 3]; 3]| {
+            let mut numerator = 0.0;
+            let mut denominator = 0.0;
+            for first in 0..3 {
+                for component in 0..3 {
+                    denominator += t[first][component] * t[first][component];
+                    for second in 0..3 {
+                        for other in 0..3 {
+                            numerator += t[first][component]
+                                * hessian[first][component][second][other]
+                                * t[second][other];
+                        }
+                    }
+                }
+            }
+            numerator / denominator
+        };
+        let project = |t: &[[f64; 3]; 3]| {
+            let mut total = 0.0;
+            for first in 0..3 {
+                for component in 0..3 {
+                    for second in 0..3 {
+                        for other in 0..3 {
+                            total += t[first][component]
+                                * hessian[first][component][second][other]
+                                * t[second][other];
+                        }
+                    }
+                }
+            }
+            total
+        };
+        let stiffest = (0..3)
+            .flat_map(|first| (0..3).map(move |component| (first, component)))
+            .map(|(first, component)| fabs(hessian[first][component][first][component]))
+            .fold(0.0, f64::max);
+        let mut rigid = [[[0.0; 3]; 3]; 3];
+        for (axis, motion) in rigid.iter_mut().enumerate() {
+            for displacement in motion.iter_mut() {
+                displacement[axis] = 1.0;
+            }
+        }
+        let mut turned = [[[0.0; 3]; 3]; 3];
+        for (axis, motion) in turned.iter_mut().enumerate() {
+            let mut omega = [0.0; 3];
+            omega[axis] = 1.0;
+            for (displacement, r) in motion.iter_mut().zip(positions) {
+                *displacement = [
+                    omega[1] * r[2] - omega[2] * r[1],
+                    omega[2] * r[0] - omega[0] * r[2],
+                    omega[0] * r[1] - omega[1] * r[0],
+                ];
+            }
+        }
+        // The two families are not equally exact, and the reason is worth the two variables. A translation makes
+        // `Σ_b ∂E/∂R_b` — a sum that is zero at *every* geometry — so differencing it cancels whatever truncation the
+        // step has, and all that is left is the rounding of a zero. A rotation has no such algebraic cancellation: its
+        // null property is a symmetry of the energy, so it is only as exact as the central difference is, order `h²`.
+        let mut worst_rigid = 0.0f64;
+        for motion in rigid.iter() {
+            let measured = fabs(rayleigh(motion));
+            if measured > worst_rigid {
+                worst_rigid = measured;
+            }
+        }
+        let mut worst_turned = 0.0f64;
+        for motion in turned.iter() {
+            let measured = fabs(rayleigh(motion));
+            if measured > worst_turned {
+                worst_turned = measured;
+            }
+        }
+        // The two internal directions, as finite differences of the geometry itself rather than of the energy.
+        let direction = |dp: f64, dd: f64| {
+            let h = 1e-4;
+            let forward = water_at(pm + h * dp, degrees + h * dd);
+            let backward = water_at(pm - h * dp, degrees - h * dd);
+            let mut out = [[0.0; 3]; 3];
+            for atom in 0..3 {
+                for component in 0..3 {
+                    out[atom][component] =
+                        (forward[atom].0[component] - backward[atom].0[component]) / (2.0 * h);
+                }
+            }
+            out
+        };
+        let stretch_along = project(&direction(1.0, 0.0));
+        let bend_along = project(&direction(0.0, 1.0));
+        println!(
+            "        cartesian: translations {worst_rigid:.2e}, rotations {worst_turned:.2e} Ha/bohr² along a unit \
+             vector, against the stiffest {stiffest:.2e}; the internal directions project onto {stretch_along:.4e} \
+             Ha/pm² and {bend_along:.4e} Ha/deg² (the matrix above says {:.4e} and {:.4e})",
+            matrix[0][0], matrix[1][1]
+        );
+        assert!(
+            worst_rigid < 1e-6 * stiffest,
+            "{name}: a translation costs {worst_rigid:.2e} against a stiffness of {stiffest:.2e}"
+        );
+        assert!(
+            worst_turned < 3e-3 * stiffest,
+            "{name}: a rotation costs {worst_turned:.2e} against a stiffness of {stiffest:.2e}"
+        );
+        assert!(
+            fabs(stretch_along - matrix[0][0]) / matrix[0][0] < 0.01,
+            "{name}: the cartesian stretch projects onto {stretch_along:.4e} against {:.4e}",
+            matrix[0][0]
+        );
+        assert!(
+            fabs(bend_along - matrix[1][1]) / matrix[1][1] < 0.01,
+            "{name}: the cartesian bend projects onto {bend_along:.4e} against {:.4e}",
+            matrix[1][1]
         );
 
         // And a scan, which is the fourth route to the same angle: hold the bend at each of several values, relax the
