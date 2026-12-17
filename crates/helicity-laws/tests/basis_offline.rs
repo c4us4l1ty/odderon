@@ -18,12 +18,12 @@
 use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
-    curvature, curvature_cartesian, dipole, gradient, minimise, minimise_by_gradient, placement,
-    scan, solve, Function,
+    curvature, curvature_cartesian, dipole, dipole_in_field, gradient, minimise,
+    minimise_by_gradient, placement, scan, solve, solve_in_field, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
-use helicity_units::constants::{ALPHA_INV, C, ELEMENTARY_CHARGE, H, M_E};
+use helicity_units::constants::{ALPHA_INV, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -1148,4 +1148,118 @@ fn three_coordinates_say_what_two_said_about_water() {
         asymmetric_stretch > symmetric_stretch,
         "the asymmetric stretch {asymmetric_stretch:.4e} is not stiffer than the symmetric {symmetric_stretch:.4e}"
     );
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn a_field_bends_the_molecule_and_the_tensor_is_diagonal() {
+    // A uniform field is one term in the Hamiltonian, and the moment integrals that define it are the ones `dipole`
+    // already builds. What that buys is a second derivative with two independent routes to it: the energy's curvature
+    // in the field, and the slope of the moment — plus symmetry zeros, because water has C₂ᵥ and a polarisability
+    // tensor that cannot have off-diagonal elements in this frame.
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto = load("sto-3g.json");
+    let split = load("6-31g.json");
+    // 1 a.u. = 4πɛ₀a₀³ C²m²/J, from the same CODATA 2022 the crate carries; and an ångström is 1e−30 m³.
+    let bohr = H_BAR * ALPHA_INV.value() / (M_E.value() * C);
+    // One atomic unit of polarisability is `4πɛ₀a₀³` C²m²/J. Dividing out the `4πɛ₀` leaves the volume `a₀³` —
+    // which is the conversion a chemist wants, since a polarisability is a volume of polarised charge.
+    let per_cubic_angstrom = bohr * bohr * bohr * 1e30;
+
+    for (name, text) in [("sto-3g", &sto), ("6-31g", &split)] {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        let oxygen = read(&source, 8).expect("oxygen").basis;
+        let hydrogen = read(&source, 1).expect("hydrogen").basis;
+        let nuclei = water_at(98.93, 100.02);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &oxygen);
+        append(&mut functions, nuclei[1].0, &hydrogen);
+        append(&mut functions, nuclei[2].0, &hydrogen);
+
+        let zero = dipole(&functions, &nuclei, 10, 200);
+        let unsuffixed = solve(&functions, &nuclei, 10, 200).energy;
+        // `δ = 1e−3` atomic units of field: the quadratic term is `½·α·δ² ~ 5e−6` Ha, four orders above the SCF's
+        // last-bit settling, and the cubic term is a thousand times smaller than that.
+        let delta = 1e-3;
+        let mut diagonal = [0.0; 3];
+        for axis in 0..3 {
+            let mut forward = [0.0; 3];
+            forward[axis] = delta;
+            let mut backward = [0.0; 3];
+            backward[axis] = -delta;
+            let ahead = solve_in_field(&functions, &nuclei, 10, 200, forward).energy;
+            let behind = solve_in_field(&functions, &nuclei, 10, 200, backward).energy;
+            let from_energy = -(ahead - 2.0 * unsuffixed + behind) / (delta * delta);
+            let ahead_moment = dipole_in_field(&functions, &nuclei, 10, 200, forward).moment;
+            let behind_moment = dipole_in_field(&functions, &nuclei, 10, 200, backward).moment;
+            // `μ(F) = μ₀ + αF` — the moment *grows* with the field, since the field energy is `−μ·F` and the energy
+            // is lowered either way. So the slope is already α; it is the energy that needs the extra minus.
+            let from_moment = (ahead_moment[axis] - behind_moment[axis]) / (2.0 * delta);
+            diagonal[axis] = from_energy;
+            assert!(
+                from_energy > 0.0,
+                "{name}: a field along {axis} lowers the energy, so α is {}",
+                from_energy
+            );
+            // Two routes to one number: the energy differenced twice, and the moment differenced once.
+            // Two routes to one number: the energy differenced twice, and the moment differenced once. What separates
+            // them is the *cubic* term — each scheme is a second-order formula, so each carries an `O(δ²)` error of
+            // order the hyperpolarisability, which is a few parts in a million. The tolerance is proportional for that
+            // reason, with an absolute floor because the out-of-plane component is a hundred times smaller.
+            assert!(
+                fabs(from_energy - from_moment) < 1e-5 * from_energy + 1e-6,
+                "{name}: axis {axis} gives {from_energy:.6e} from the energy and {from_moment:.6e} from the moment"
+            );
+            // C₂ᵥ: the tensor is diagonal in this frame, so a field along one axis must not induce a moment on the
+            // others — and the permanent `y` moment must be carried through the field unchanged.
+            for other in 0..3 {
+                if other == axis {
+                    continue;
+                }
+                let induced = ahead_moment[other] - behind_moment[other];
+                assert!(
+                    fabs(induced) < 1e-6 * fabs(zero.moment[other]).max(1.0),
+                    "{name}: a field along {axis} moves the {other} moment by {induced:.3e}"
+                );
+            }
+            // The molecule lies in the `xy` plane, so an *in-plane* field cannot produce an out-of-plane moment. (A
+            // field along `z` produces exactly that, which is the other half of the same symmetry.)
+            if axis != 2 {
+                assert!(
+                    fabs(ahead_moment[2]) < 1e-9 && fabs(behind_moment[2]) < 1e-9,
+                    "{name}: a field along {axis} gives μ_z = {}, {}",
+                    ahead_moment[2],
+                    behind_moment[2]
+                );
+            }
+        }
+        let mean = (diagonal[0] + diagonal[1] + diagonal[2]) / 3.0;
+        println!(
+            "        {name}: α = [{:.4}, {:.4}, {:.4}] a.u., mean {mean:.4} a.u. = {:.4} Å³",
+            diagonal[0],
+            diagonal[1],
+            diagonal[2],
+            mean * per_cubic_angstrom
+        );
+        // The anisotropy is the *basis*, not the molecule: STO-3G's occupied `1b₁` lone pair is the highest occupied
+        // orbital and there is no `b₁` virtual beneath the antibonding ones, so out-of-plane polarisation needs a
+        // virtual the minimal basis does not have. What is asserted is the direction of that statement — in the plane
+        // the electrons have somewhere to go, out of it they do not — and not an ordering between the two in-plane
+        // axes, which this basis has no right to get right.
+        assert!(
+            diagonal[2] < diagonal[0] && diagonal[2] < diagonal[1],
+            "{name}: the out-of-plane axis ({:.4}) is not the stiffest, in-plane are {:.4} and {:.4}",
+            diagonal[2],
+            diagonal[0],
+            diagonal[1]
+        );
+    }
 }

@@ -58,7 +58,7 @@ use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
-use crate::gaussian_rhf::{roothaan, Integrals, Solution};
+use crate::gaussian_rhf::{roothaan, Integrals, Reference, Solution};
 use crate::rhf::{Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
@@ -760,17 +760,80 @@ pub fn solve(
 /// # Panics
 ///
 /// For the same reasons [`solve`] does, and for no others.
-pub fn dipole(
+/// A reference in a uniform electric field, in atomic units of field (`Ha/(e·a₀)`).
+///
+/// The perturbation is one term: a charge `−e` in a potential `−F·r` has energy `+F·r`, so the core Hamiltonian gains
+/// `F_α ⟨p|x_α|q⟩` — the same moment integrals [`dipole`] already builds — and the nuclei's own energy `−F·Σ Z R`
+/// goes into the constant. With that, `E(F) = E(0) − F·μ` and a second difference in `F` is a polarisability, measured
+/// twice over: as the curvature of the energy and as the slope of the moment. Two routes to one tensor is the whole
+/// reason this exists.
+///
+/// Nothing else in the SCF changes: the field is a one-electron term, so `roothaan` never learns about it.
+///
+/// # Panics
+///
+/// For the same reasons [`solve`] does.
+pub fn solve_in_field(
     functions: &[Function],
     nuclei: &[([f64; 3], f64)],
     electrons: usize,
     iterations: usize,
+    field: [f64; 3],
+) -> Solution {
+    fielded(functions, nuclei, electrons, iterations, field)
+        .1
+        .solution
+}
+
+/// The dipole moment of the reference in a field: the same moment as [`dipole`], on the density the field produced.
+pub fn dipole_in_field(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+    field: [f64; 3],
 ) -> Dipole {
-    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    let (_, reference) = fielded(functions, nuclei, electrons, iterations, field);
+    moment(functions, nuclei, &reference)
+}
+
+/// The fielded reference, with the integrals it was built from — the field's two terms applied to one assembly.
+fn fielded(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+    field: [f64; 3],
+) -> (Integrals, Reference) {
+    let mut integrals = assemble(functions, nuclei);
+    let n = functions.len();
+    let mut nuclear = integrals.nuclear;
+    for (axis, &strength) in field.iter().enumerate() {
+        if strength == 0.0 {
+            continue;
+        }
+        let d = moment_matrix(functions, axis);
+        for (p, row) in integrals.h.iter_mut().enumerate().take(n) {
+            for (q, value) in row.iter_mut().enumerate().take(n) {
+                *value += strength * d[p][q];
+            }
+        }
+        let mut nuclear_moment = 0.0;
+        for &(centre, charge) in nuclei {
+            nuclear_moment += charge * centre[axis];
+        }
+        nuclear -= strength * nuclear_moment;
+    }
+    integrals.nuclear = nuclear;
+    let reference = roothaan(&integrals, electrons, iterations);
+    (integrals, reference)
+}
+
+/// The dipole of a converged reference, from its coefficients.
+fn moment(functions: &[Function], nuclei: &[([f64; 3], f64)], reference: &Reference) -> Dipole {
     let n = functions.len();
     let occupied = reference.solution.occupied;
     let c = &reference.coefficients;
-
     let mut electronic = [0.0; 3];
     for (axis, component) in electronic.iter_mut().enumerate() {
         let d = moment_matrix(functions, axis);
@@ -786,14 +849,12 @@ pub fn dipole(
         }
         *component = -sum;
     }
-
     let mut nuclear = [0.0; 3];
     for &(centre, charge) in nuclei {
         for axis in 0..3 {
             nuclear[axis] += charge * centre[axis];
         }
     }
-
     Dipole {
         electronic,
         nuclear,
@@ -803,6 +864,16 @@ pub fn dipole(
             electronic[2] + nuclear[2],
         ],
     }
+}
+
+pub fn dipole(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Dipole {
+    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    moment(functions, nuclei, &reference)
 }
 
 /// The golden ratio's fractional part, which is what makes a section search's intervals shrink by a constant
