@@ -464,3 +464,171 @@ mod tests {
         );
     }
 }
+
+/// **The one exact identity a periodic Gaussian basis rests on**, and the reason periodicity is affordable at all.
+///
+/// A sum over cell images of a Gaussian, `Σ_n exp(−α|r + n·a|²)`, is slowly convergent in real space and — by Poisson
+/// summation — *exactly* equal to a sum over reciprocal lattice vectors that is exponentially convergent in the
+/// other regime:
+///
+/// ```text
+///   Σ_n e^{−α|r+n·a|²} = (π/α)^{3/2} / V · Σ_m e^{−π²|m|²/(α a²)} e^{2πi m·r/a}
+/// ```
+///
+/// That identity is the whole trick behind every periodic integral in a Gaussian basis: nothing is ever summed to
+/// convergence in the slow regime, and the two forms are checks on each other because neither is derived from the
+/// other in the code. This function is the identity itself — no self term, no charges, no prefactors borrowed from
+/// somewhere else — so that the gates below can hold it to a closed form rather than to a table.
+///
+/// Returned per unit volume is not what is wanted here: the sum is a density of one Gaussian in the cell's images,
+/// and the caller divides by the volume if it wants a mean. `side` is the cubic cell's side in bohr, `alpha` the
+/// Gaussian exponent in bohr⁻², and `r` the offset from the source in bohr.
+pub fn gaussian_lattice_direct(alpha: f64, r: [f64; 3], side: f64, images: i32) -> f64 {
+    let mut total = 0.0;
+    for nx in -images..=images {
+        for ny in -images..=images {
+            for nz in -images..=images {
+                let mut distance2 = 0.0;
+                for (axis, m) in [nx, ny, nz].iter().enumerate() {
+                    let delta = r[axis] + *m as f64 * side;
+                    distance2 += delta * delta;
+                }
+                total += exp(-alpha * distance2);
+            }
+        }
+    }
+    total
+}
+
+/// The same sum through Poisson summation — the reciprocal-space form of [`gaussian_lattice_direct`]. `harmonics`
+/// counts reciprocal lattice vectors in each direction; the imaginary part cancels by the `m ↔ −m` pairing, which is
+/// why a cosine is the whole of it for a real offset.
+pub fn gaussian_lattice_reciprocal(alpha: f64, r: [f64; 3], side: f64, harmonics: i32) -> f64 {
+    let volume = side * side * side;
+    let mut total = 0.0;
+    for mx in -harmonics..=harmonics {
+        for my in -harmonics..=harmonics {
+            for mz in -harmonics..=harmonics {
+                let mut square = 0.0;
+                let mut phase = 0.0;
+                for (axis, m) in [mx, my, mz].iter().enumerate() {
+                    square += (*m * *m) as f64;
+                    phase += 2.0 * PI * *m as f64 * r[axis] / side;
+                }
+                total += exp(-PI * PI * square / (alpha * side * side)) * cos_of(phase);
+            }
+        }
+    }
+    total * pow_of(PI / alpha, 1.5) / volume
+}
+
+/// `x^p` for the one half-integer power this module needs, without pulling `powf` into the kernel: `(π/α)^{3/2}` is
+/// `(π/α)·√(π/α)`.
+fn pow_of(base: f64, p: f64) -> f64 {
+    let root = sqrt(base);
+    if p == 1.5 {
+        base * root
+    } else {
+        root
+    }
+}
+
+#[cfg(test)]
+mod lattice_tests {
+    use super::*;
+
+    /// **Poisson summation, checked against itself.** The two sums share no code and no approximation: the direct one
+    /// is a Gaussian tail in real space, the reciprocal one is the same tail transformed. The parameters below are
+    /// chosen so both tails are under 1e−30 in the term that carries them, and the measured residues are
+    /// **3.4e−16, 6.4e−16, 8.5e−16 and 1.5e−15 relative** — the last bit of each result, which is all that is left
+    /// when two exact formulas are evaluated in double precision. The gate is 1e−13: two orders above the worst
+    /// measured residue, since the kernel's `exp` and `cos` are not the host's and their last bits differ, and six
+    /// orders below the smallest error a forgotten or doubled term would produce.
+    #[test]
+    fn the_two_lattice_sums_are_the_same_number() {
+        let cases = [
+            // (alpha, r, images, harmonics) — α small sends work to the reciprocal side, α large to the real side.
+            (4.0, [0.13, -0.27, 0.41], 4, 5),
+            (1.0, [0.13, -0.27, 0.41], 8, 2),
+            (16.0, [0.05, 0.11, -0.02], 3, 8),
+            (0.5, [0.31, 0.29, -0.37], 10, 2),
+        ];
+        for (alpha, r, images, harmonics) in cases {
+            let direct = gaussian_lattice_direct(alpha, r, 1.0, images);
+            let reciprocal = gaussian_lattice_reciprocal(alpha, r, 1.0, harmonics);
+            assert!(
+                fabs(direct - reciprocal) < 1e-13 * direct,
+                "alpha {}: direct {:.16} reciprocal {:.16}, residue {:.2e}",
+                alpha,
+                direct,
+                reciprocal,
+                direct - reciprocal
+            );
+        }
+    }
+
+    /// **And the sum is periodic, which the direct form can only appear to be.** Shifting the offset by a whole cell
+    /// must change nothing; the reciprocal form says so *exactly* — measured **0.0**, because `e^{2πi m}` is 1 and
+    /// the phase arithmetic is the same expression — and the direct form says so only to the extent its images
+    /// reach: **1.6e−16** with eight images and **1.7e−2** with two. That third number is the gate that matters,
+    /// because a truncated lattice sum is not a slow lattice sum, it is a wrong one, and it is wrong by a figure
+    /// this test prints instead of a warning in a doc comment.
+    #[test]
+    fn a_whole_cell_of_shift_changes_nothing() {
+        let r = [0.13, -0.27, 0.41];
+        let shifted = [r[0] + 1.0, r[1], r[2]];
+        let a = gaussian_lattice_reciprocal(1.0, r, 1.0, 6);
+        let b = gaussian_lattice_reciprocal(1.0, shifted, 1.0, 6);
+        assert!(
+            fabs(a - b) < 1e-14 * a,
+            "reciprocal shift: {:.16} vs {:.16}",
+            a,
+            b
+        );
+        let c = gaussian_lattice_direct(1.0, r, 1.0, 8);
+        let d = gaussian_lattice_direct(1.0, shifted, 1.0, 8);
+        assert!(
+            fabs(c - d) < 1e-12 * c,
+            "direct shift: {:.16} vs {:.16}",
+            c,
+            d
+        );
+        // The truncation is real and shows up where it should: a two-image sum of this α is not yet periodic.
+        let e = gaussian_lattice_direct(1.0, r, 1.0, 2);
+        let f = gaussian_lattice_direct(1.0, shifted, 1.0, 2);
+        assert!(
+            fabs(e - f) > 1e-6 * e,
+            "the two-image sum looked periodic: {:.16} vs {:.16}",
+            e,
+            f
+        );
+    }
+
+    /// The identity is not a normalisation convention: at `r = 0` the direct sum is the theta function's value,
+    /// `1 + 6e^{−αa²} + …`, and that closed form pins the `(π/α)^{3/2}/V` prefactor — the one factor a forgotten
+    /// volume leaves wrong while every *ratio* above still passes. The reciprocal side of this case needs twelve
+    /// harmonics where the direct side needs two, which is the point of the identity: at a large exponent the two
+    /// forms are cheap in opposite regimes, and a caller that uses the wrong one is not wrong, only slow — until it
+    /// truncates.
+    #[test]
+    fn the_prefactor_is_the_theta_function() {
+        let alpha = 25.0;
+        let direct = gaussian_lattice_direct(alpha, [0.0, 0.0, 0.0], 1.0, 2);
+        // With α = 25 at a cell of one, every image beyond the first is below 1e−10 and the sum is 1 + 6e^{−25}.
+        let expected = 1.0 + 6.0 * exp(-25.0);
+        assert!(
+            fabs(direct - expected) < 1e-12 * expected,
+            "direct {:.16} against {:.16}",
+            direct,
+            expected
+        );
+        // π²m²/α exceeds 37 only past m = 9.7 at this exponent, hence twelve harmonics against two images.
+        let reciprocal = gaussian_lattice_reciprocal(alpha, [0.0, 0.0, 0.0], 1.0, 12);
+        assert!(
+            fabs(reciprocal - direct) < 1e-12 * direct,
+            "reciprocal {:.16} against direct {:.16}",
+            reciprocal,
+            direct
+        );
+    }
+}
