@@ -30,6 +30,7 @@ pub mod hydrogen;
 pub mod hyperfine;
 pub mod mp2;
 pub mod nuclear;
+pub mod periodic;
 pub mod planck;
 pub mod rhf;
 pub mod rng;

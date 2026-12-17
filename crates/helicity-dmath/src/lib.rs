@@ -57,6 +57,7 @@
 
 mod atan;
 mod consts;
+mod erfc;
 mod exp;
 mod hyper;
 mod inverse;
@@ -69,6 +70,7 @@ mod trig;
 
 pub use atan::{atan, atan2};
 pub use consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
+pub use erfc::erfc;
 pub use exp::exp;
 pub use hyper::{cosh, sinh};
 pub use inverse::{acos, asin, clamp_unit};
@@ -184,6 +186,7 @@ mod tests {
                 bound
             );
             assert!(fabs(atan(x) - x.atan()) < 1e-15, "atan at {}", x);
+
             assert!(
                 fabs(atan2(x, 1.0 - x) - x.atan2(1.0 - x)) < 1e-14,
                 "atan2 at {}",
@@ -482,5 +485,83 @@ mod tests {
             "atan2 used {} counted ops (ceiling 12)",
             per_atan2
         );
+    }
+}
+
+#[cfg(test)]
+mod erfc_tests {
+    extern crate std;
+    use super::erfc;
+    use crate::support::fabs;
+
+    /// **`erfc` has no host oracle, so it has a table.**
+    ///
+    /// `std` ships `sin`, `exp` and `ln` but not `erfc`, so the accuracy test above cannot grade this one the way it
+    /// grades the rest — comparing against a second series written in the same crate would be a tautology. These are
+    /// `math.erfc` values from the platform's C library, an implementation that shares nothing with this file, at
+    /// points that straddle the crossover at 1.2 and both signs. The relative bound is 2e−15 because `erfc` is used
+    /// *relatively*: the Ewald sum multiplies distant charges by values like 1e−12 and needs those digits.
+    #[test]
+    fn erfc_matches_its_table() {
+        let table = [
+            (0.0, 1.0),
+            (0.1, 0.887_537_083_981_715_2),
+            (0.25, 0.723_673_609_831_763_1),
+            (0.5, 0.479_500_122_186_953_5),
+            (1.0, 0.157_299_207_050_285_13),
+            (1.2, 0.089_686_021_770_364_65),
+            (1.5, 0.033_894_853_524_689_274),
+            (2.0, 0.004_677_734_981_047_265),
+            (3.0, 2.209_049_699_858_543_8e-5),
+            (4.0, 1.541_725_790_028_002e-8),
+            (5.0, 1.537_459_794_428_035_1e-12),
+            (10.0, 2.088_487_583_762_545e-45),
+            (-1.0, 1.842_700_792_949_715),
+            (-2.0, 1.995_322_265_018_952_8),
+        ];
+        for (x, want) in table {
+            let got = erfc(x);
+            assert!(
+                fabs(got - want) < 2e-15 * fabs(want),
+                "erfc({}) = {} against {}, residue {:e}",
+                x,
+                got,
+                want,
+                got - want
+            );
+        }
+    }
+
+    /// The two branches must agree **at the same argument**, which is the only way this test means anything: an
+    /// earlier version evaluated `erfc` at 1.2 ± 1e−12 and compared, which measures the function's slope — 2.7e−13
+    /// over that step — rather than the two formulas. It failed, correctly.
+    #[test]
+    fn the_two_branches_meet() {
+        let x = super::erfc::CROSSOVER;
+        let from_series = 1.0 - super::erfc::series_erf(x);
+        let from_fraction = super::erfc::fraction(x);
+        let gap = fabs(from_fraction - from_series) / from_series;
+        assert!(
+            gap < 2e-15,
+            "the branches disagree by {:e} relative at the crossover",
+            gap
+        );
+    }
+
+    /// `erfc(−x) = 2 − erfc(x)`: the reflection is a line, not a second approximation, so it must be exact to the
+    /// last bit the addition allows.
+    #[test]
+    fn the_reflection_is_the_complement() {
+        for x in [0.25, 1.0, 2.0, 4.0] {
+            let mirrored = erfc(-x);
+            let expected = 2.0 - erfc(x);
+            assert!(
+                fabs(mirrored - expected) < 4e-16 * fabs(expected),
+                "erfc(-{}) = {} against {}",
+                x,
+                mirrored,
+                expected
+            );
+        }
     }
 }
