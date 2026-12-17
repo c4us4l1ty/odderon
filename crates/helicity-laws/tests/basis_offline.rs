@@ -17,7 +17,8 @@
 //!
 //! **And since 2026-12-18, the numbers themselves.** Five per basis from a program that shares no code with this
 //! one — PySCF 2.15.1, all-electron Cartesian RHF/MP2, the same exchange files, this test's geometry — plus the
-//! geometry PySCF's optimiser finds and the three wavenumbers of each of the three isotopologues. Until then every
+//! geometry PySCF's optimiser finds, the three wavenumbers of each of the three isotopologues, the three diagonal
+//! components of the polarisability in each basis, and the two correlated minima. Until then every
 //! energy in this file was the tree's own output and the docs said so; now the residues to another program run from
 //! **8×10⁻¹⁰** on the correlation energy to **1.3×10⁻⁷ D** on STO-3G's dipole — seven digits or better in every
 //! quantity — and the tolerances are 10 to 400 times those residues rather than a promise of bit equality.
@@ -1274,6 +1275,14 @@ fn a_field_bends_the_molecule_and_the_tensor_is_diagonal() {
 
         let zero = dipole(&functions, &nuclei, 10, 200);
         let unsuffixed = solve(&functions, &nuclei, 10, 200).energy;
+        // PySCF 2.15.1's diagonal at this geometry and in this basis, by the same instrument — a uniform field added
+        // to the one-electron Hamiltonian and the energy differenced twice at δ = 1e−3, with the moment's slope
+        // beside it (this wheel ships no `pyscf.prop`, so there is no analytic CPHF to call, and the finite field is
+        // the honest alternative: a different program's integrals and a different SCF, the same question).
+        let pyscf = match name {
+            "sto-3g" => [5.505_859, 2.565_592, 0.040_047],
+            _ => [7.244_539, 5.107_235, 1.339_992],
+        };
         // `δ = 1e−3` atomic units of field: the quadratic term is `½·α·δ² ~ 5e−6` Ha, four orders above the SCF's
         // last-bit settling, and the cubic term is a thousand times smaller than that.
         let delta = 1e-3;
@@ -1292,6 +1301,14 @@ fn a_field_bends_the_molecule_and_the_tensor_is_diagonal() {
             // is lowered either way. So the slope is already α; it is the energy that needs the extra minus.
             let from_moment = (ahead_moment[axis] - behind_moment[axis]) / (2.0 * delta);
             diagonal[axis] = from_energy;
+            // 1e−5 a.u.: the measured residues are 1.4×10⁻⁷ to 4.7×10⁻⁷, so the gate is twenty times the gap
+            // between two programs' finite-field arithmetic and a tenth of a per cent of the smallest component —
+            // tight enough that an axis swapped for another, or a sign convention flipped, cannot pass.
+            assert!(
+                fabs(from_energy - pyscf[axis]) < 1e-5,
+                "{name}: axis {axis} gives {from_energy:.6} a.u. against PySCF's {:.6}",
+                pyscf[axis]
+            );
             assert!(
                 from_energy > 0.0,
                 "{name}: a field along {axis} lowers the energy, so α is {}",
@@ -1337,6 +1354,15 @@ fn a_field_bends_the_molecule_and_the_tensor_is_diagonal() {
             diagonal[2],
             mean * per_cubic_angstrom
         );
+        println!(
+            "        {name}: against PySCF [{:.6}, {:.6}, {:.6}], residues {:.1e}, {:.1e}, {:.1e} a.u.",
+            pyscf[0],
+            pyscf[1],
+            pyscf[2],
+            fabs(diagonal[0] - pyscf[0]),
+            fabs(diagonal[1] - pyscf[1]),
+            fabs(diagonal[2] - pyscf[2])
+        );
         // The anisotropy is the *basis*, not the molecule: STO-3G's occupied `1b₁` lone pair is the highest occupied
         // orbital and there is no `b₁` virtual beneath the antibonding ones, so out-of-plane polarisation needs a
         // virtual the minimal basis does not have. What is asserted is the direction of that statement — in the plane
@@ -1368,6 +1394,13 @@ fn correlation_lengthens_the_bonds() {
     let sto = load("sto-3g.json");
     let split = load("6-31g.json");
 
+    // PySCF 2.15.1's MP2 optimum per basis — `pyscf.grad.mp2.Gradients` and geomeTRIC 1.1.1 on the analytic MP2
+    // gradient, converged to 1e−9 Ha and 1e−6 Ha/bohr, from the same reference geometry — with the total there.
+    // The tree finds it without any derivative at all, so the two instruments differ in everything but the surface.
+    let pyscf = [
+        (101.3459, 97.2740, -75.006_136_310_920),
+        (97.4469, 109.3009, -76.114_211_937_415),
+    ];
     let mut shifts = [([0.0; 2]); 2];
     for (index, (name, text, found)) in [
         ("sto-3g", &sto, (98.93, 100.02)),
@@ -1407,6 +1440,30 @@ fn correlation_lengthens_the_bonds() {
         assert!(
             energy < at_reference,
             "{name}: the search found {energy:.9}, not below the reference geometry's {at_reference:.9}"
+        );
+        // Two things against PySCF, and they are different claims. The **energy** at PySCF's own geometry is the
+        // surface: this tree's `E_hf + E₂` there against PySCF's total at its optimum, held at 5e−7 Ha against
+        // measured residues of 2.6×10⁻⁸ and 1.2×10⁻⁸ — which is the thousands-times-tighter statement, and the
+        // one that says the two programs are minimising the same function rather than crossing it.
+        let (pyscf_pm, pyscf_degrees, pyscf_total) = pyscf[index];
+        let at_pyscf = total(pyscf_pm, pyscf_degrees);
+        println!(
+            "        {name}: at PySCF's own optimum ({pyscf_pm:.4} pm / {pyscf_degrees:.4}°) this surface gives \
+             {at_pyscf:.12} against PySCF's {pyscf_total:.12} Ha, residue {:.1e}",
+            fabs(at_pyscf - pyscf_total)
+        );
+        assert!(
+            fabs(at_pyscf - pyscf_total) < 5e-7,
+            "{name}: {at_pyscf:.12} against PySCF's {pyscf_total:.12} Ha"
+        );
+        // And the **geometry**, held at 1e−1 pm and 1e−1° — which is the search's own resolution, not the physics:
+        // `minimise` stops when a coordinate stops moving by `TOLERANCE = 0.1`, so a tighter gate here would be
+        // grading the stopping rule. The measured residues are 0.004 pm and 0.013 pm.
+        assert!(
+            fabs(relaxed[0] - pyscf_pm) < 1e-1 && fabs(relaxed[1] - pyscf_degrees) < 1e-1,
+            "{name}: the correlated minimum is {:.4} pm / {:.4}° against PySCF's {pyscf_pm:.4} / {pyscf_degrees:.4}",
+            relaxed[0],
+            relaxed[1]
         );
         // Correlation weakens bonds: the equilibrium length at the correlated minimum is longer than at the
         // reference's. That sign is the method's, not the basis's, which is why it is asserted.
