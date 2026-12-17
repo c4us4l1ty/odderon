@@ -17,7 +17,7 @@
 
 use helicity_dmath::fabs;
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
-use helicity_laws::contraction::{dipole, minimise, placement, solve, Function};
+use helicity_laws::contraction::{dipole, gradient, minimise, placement, solve, Function};
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
 
@@ -386,4 +386,111 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             linear - near_linear
         );
     }
+}
+
+/// Water's nuclear gradient against a central difference of its own energy, at B3.11d's geometry.
+///
+/// This is the rung's end-to-end statement, on the largest molecule the crate solves with a real basis: nine
+/// components of `∂E/∂R` against nine difference quotients of the same energy, with no frozen density and no
+/// reconstruction in between. It is the gate that would catch a wrong gradient in `gradient` rather than in a helper,
+/// and it is where the numbers printed below come from.
+///
+/// `h = 2e-4` bohr: the truncation error is `~1e-9` Ha/bohr and the SCF's own convergence is `1e-11` Ha, so the
+/// quotient is good to `~1e-7`. The tolerance is `1e-6` Ha/bohr on components of order `1e-1` — and the gradient here
+/// matches to `4e-9`, which is the number to look at when this gate fails: a missing term in this algebra is worth
+/// `1e-1`, not `1e-8`.
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn water_has_a_gradient_and_it_is_the_difference_quotient_of_its_energy() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let text = std::fs::read_to_string(format!("{dir}/sto-3g.json")).expect("sto-3g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &text,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+
+    let nuclei = water();
+    let build = |nuclei: &[([f64; 3], f64); 3]| {
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &oxygen);
+        append(&mut functions, nuclei[1].0, &hydrogen);
+        append(&mut functions, nuclei[2].0, &hydrogen);
+        functions
+    };
+    let functions = build(&nuclei);
+
+    let mut analytic = [[0.0; 3]; 3];
+    let solution = gradient(&functions, &nuclei, 10, 200, &mut analytic);
+    assert!(
+        solution.stationarity < 1e-8,
+        "water's reference is not stationary: {}",
+        solution.stationarity
+    );
+
+    let step = 2e-4;
+    let mut line = String::new();
+    for nucleus in 0..3 {
+        for axis in 0..3 {
+            let mut plus = nuclei;
+            plus[nucleus].0[axis] += step;
+            let mut minus = nuclei;
+            minus[nucleus].0[axis] -= step;
+            let quotient = (solve(&build(&plus), &plus, 10, 200).energy
+                - solve(&build(&minus), &minus, 10, 200).energy)
+                / (2.0 * step);
+            line.push_str(&format!(
+                "[{nucleus}][{axis}] {:.9} analytic, {quotient:.9} by difference\n",
+                analytic[nucleus][axis]
+            ));
+            assert!(
+                fabs(analytic[nucleus][axis] - quotient) < 1e-6,
+                "[{nucleus}][{axis}] = {} analytic, {quotient} by difference\n{line}",
+                analytic[nucleus][axis]
+            );
+        }
+    }
+    // The sum rule: translating the molecule rigidly cannot change the energy, so the three vectors add to zero.
+    // Nothing about a per-nucleus difference quotient sees this, and it is the check that the derivative is attached
+    // to the right centre.
+    for axis in 0..3 {
+        let total = analytic[0][axis] + analytic[1][axis] + analytic[2][axis];
+        assert!(
+            fabs(total) < 1e-10,
+            "the {axis} component sums to {total}, not zero"
+        );
+    }
+    // And the molecule's own symmetry: it is planar and mirror-symmetric in `x`, so the hydrogens' forces are mirror
+    // images, oxygen's has no `x`, and nothing at all points out of the plane. What is *not* claimed is that oxygen
+    // is force-free: B3.11d's geometry is not the minimum, which is exactly why this gradient has content.
+    assert!(
+        fabs(analytic[0][0]) < 1e-10 && fabs(analytic[0][2]) < 1e-10,
+        "oxygen is pushed sideways: {} {}",
+        analytic[0][0],
+        analytic[0][2]
+    );
+    assert!(
+        fabs(analytic[1][0] + analytic[2][0]) < 1e-10
+            && fabs(analytic[1][1] - analytic[2][1]) < 1e-10,
+        "the hydrogens' forces are not mirror images"
+    );
+    assert!(
+        fabs(analytic[1][2]) < 1e-10 && fabs(analytic[2][2]) < 1e-10,
+        "a force out of the plane: {} {}",
+        analytic[1][2],
+        analytic[2][2]
+    );
+    assert!(
+        fabs(analytic[0][1]) > 1e-3,
+        "oxygen is force-free, so this geometry would prove nothing: {}",
+        analytic[0][1]
+    );
+    print!(
+        "water at 95.72 pm / 104.45°, STO-3G, {} functions, {} iterations, E = {:.9}\n{line}",
+        functions.len(),
+        solution.iterations,
+        solution.energy
+    );
 }

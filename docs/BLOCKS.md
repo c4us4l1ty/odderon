@@ -1329,6 +1329,56 @@ means ingesting the published `HF` energies for these two bases as battery rows,
 number — is what this rung still needs. A number recited from memory into a document is exactly what
 `CLASSES.md` and the battery gate exist to prevent.
 
+**And the force, which is the fourth of water's targets.** `contraction::gradient` returns `∂E/∂R` for every nucleus
+from the reference `solve` converges, and hands that reference back so a caller can refuse an unconverged one. Five
+terms, and the last of them is why this took two attempts:
+
+| term | what it is |
+|---|---|
+| the basis derivative, one electron | `2 Σ_{p∈A,q} P_pq ∂h_pq`, where `∂` is the *shift identity* — `∂/∂A_x` takes a function's Hermite index down one and up one, `−(N_a/N_{a−1})g_{a−1x} + 2α(N_a/N_{a+1})g_{a+1x}`, with `N_a/N_{a−1} = 2√α/√(2i−1)` and `N_a/N_{a+1} = √(2i+1)/(2√α)`. No new integral: the same `overlap`, `kinetic`, `nuclear` and `eri` at neighbouring indices |
+| the basis derivative, two electrons | the same again, twice: `(∂p q|r s)` with the Coulomb weight and `(∂p r|q s)` — the ket's indices arrive **swapped** — with `−½` |
+| the Hellmann–Feynman term | `Σ_pq P_pq ∂_C V_pq` at `C = R_A`. Moving a nucleus moves the point the charge cloud is attracted to, which is a *different* integral from moving a function, and it is the one a gradient written from the energy expression alone is missing. `∂/∂C = −∂/∂P` on the same `Series`, so it is a sibling of `nuclear` in `potential.rs` rather than new machinery |
+| the Pulay term | `−Tr(W Ṡ)`, `W_pq = 2 Σ_i ε_i C_pi C_qi` |
+| the nuclear repulsion | `−Z_A Z_B (R_A − R_B)/|R_A − R_B|³`, sign and all |
+
+The first version had the first, second and fifth. Gating it against a difference quotient of the energy *at a fixed
+density* caught the missing Hellmann–Feynman term at once — that quotient sees every term but the last. It then
+passed that gate and was still **0.31 Ha/bohr wrong on water**, where the whole oxygen force is 0.06: because the
+frozen-density quotient *cannot* see the Pulay term. Its premise is that the density does not respond, and in a
+moving basis it does. Differentiating `CᵀSC = 1` gives `2 C_iᵀ S Ċ_i = −C_iᵀ Ṡ C_i`, and with `F C_i = ε_i S C_i`
+the orbital response `Σ_pq F_pq dP_pq` becomes exactly `−Tr(W Ṡ)` — not zero, and here five times the answer. So the
+gate is a difference quotient of **`solve`'s own energy** with the functions moved to wherever the nuclei went, which
+is the only oracle that sees all five terms, and it is what the earlier "the density response cancels" was worth.
+
+| gate | what it proves |
+|---|---|
+| a difference quotient | every component of `∂E/∂R` against a central difference of `solve`'s energy at `h = 5e−4` bohr, on three molecules: an `s`-only pair, an `sp` centre, and an off-axis `sp` so no component is zero for a symmetry reason. **1e−6** Ha/bohr on gradients of order 1e−1 |
+| water | nine components on the exchange basis at B3.11d's geometry, the analytic gradient against the same quotient: agreement to **5e−9** Ha/bohr |
+| the sum rule | a rigid translation cannot change the energy, so the vectors sum to zero — **1e−15** on water, `1e−10` on the toy three-centre case. This is the gate that sees a derivative that is right in magnitude and credited to the wrong nucleus, which no per-centre quotient can |
+| a rotation | the gradient vector at each nucleus rotates with the geometry, component for component, to **1e−10**; the derivative is taken along `x`, `y`, `z` separately, so nothing in the algebra guarantees it |
+| an atom | a lone nucleus feels nothing, to **1e−12** — where a sign error in the repulsion term lands |
+| a symmetric molecule | two nuclei, equal and opposite forces along the bond, outward rather than inward, with no perpendicular component |
+| the shift identity alone | `derivative_terms` against a difference quotient of `overlap` for an `s`, a `p` and a contracted `s`: the one relation the rest of the file is bookkeeping around |
+| the operator alone | `nuclear_centre_derivative` against a difference quotient of `nuclear`, for `s`/`s`, `p`/`p` and `d`/`s` — the `d` because the operator term is the one place the gradient meets the shell that has no basis file |
+
+On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
+iterations, `E = −74.962 949 874 Ha` — is:
+
+| nucleus | `x` | `y` | `z` |
+|---|---|---|---|
+| O | 0.000 000 000 | −0.062 253 045 | 0.000 000 000 |
+| H₁ | −0.024 359 998 | +0.031 126 522 | 0.000 000 000 |
+| H₂ | +0.024 359 998 | +0.031 126 522 | 0.000 000 000 |
+
+Oxygen is pulled along the C₂ axis, the hydrogens' sideways components are mirror images, nothing points out of the
+plane, and the three vectors sum to zero. That geometry is not the minimum — the search finds 98.93 pm / 100.02° —
+so these are forces with content rather than symmetry tidiness. Printed, not pinned: a gradient is a battery row the
+day an external number for one exists, and none of these is cited from anywhere but this tree.
+
+What it does not do: there is no gradient for the MP2 correlation energy, and `minimise` still brackets rather than
+follows a gradient. Switching the search now would move water's minima and every number pinned beside them, and a
+one-molecule geometry does not need the derivative the painter's landscape will.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

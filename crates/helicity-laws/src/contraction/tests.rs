@@ -22,7 +22,7 @@
 
 use core::fmt::Write as _;
 
-use helicity_dmath::{fabs, is_finite};
+use helicity_dmath::{fabs, fmax, is_finite, sin_cos};
 
 use super::*;
 use crate::basis::{basis_cartesian, Basis};
@@ -691,4 +691,301 @@ fn a_curved_valley_is_found_too() {
         at[0]
     );
     assert!(value < 1e-12, "value {}", value);
+}
+
+/// The functions a set of sites builds, the nuclei, and how many functions there are.
+type Molecule = ([Function; MAX_FUNCTIONS], [([f64; 3], f64); 3], usize);
+
+/// A molecule built from the test document: `(z, position, charge)` triples, in the order given.
+///
+/// A gradient needs a geometry it can move, which is why this helper exists separately from `place`, whose whole job
+/// is one element at the origin.
+fn molecule(sites: &[(u8, [f64; 3], f64)]) -> Molecule {
+    let mut functions = room();
+    let mut nuclei = [([0.0; 3], 0.0); 3];
+    let mut written = 0;
+    for (index, &(z, position, charge)) in sites.iter().enumerate() {
+        nuclei[index] = (position, charge);
+        let mut here = room();
+        let count = placement(position, &element(z), &mut here).expect("room for an element");
+        functions[written..written + count].copy_from_slice(&here[..count]);
+        written += count;
+    }
+    (functions, nuclei, written)
+}
+
+/// Every component of `∂E/∂R` against a central difference of the energy `solve` reports.
+///
+/// This is the rung's gate, and the choice of oracle is the point of it. The *obvious* oracle — hold the density
+/// fixed and differentiate the energy functional — cannot see the term that took this file longest to find. A
+/// converged reference's orbitals are stationary at fixed geometry, but the basis they are expanded in moves with the
+/// nuclei, and differentiating `CᵀSC = 1` turns that into a surface term `−Tr(W Ṡ)`, `W_pq = 2 Σ_i ε_i C_pi C_qi`,
+/// with no counterpart in a frozen-density quotient. At water's geometry that term is `0.31 Ha/bohr` where the whole
+/// oxygen force is `0.06`: freezing the density would have certified a gradient that is wrong by five times the
+/// answer. So the quotient here is of `solve`'s own energy, with the functions moved to where the nuclei went, and
+/// nothing is held fixed.
+///
+/// `h = 5e-4` bohr leaves the truncation error near `1e-7` and the SCF's own convergence is `1e-11`, so the quotient
+/// is good to `~1e-8`; the tolerance asks for `1e-6` Ha/bohr on gradients of order `1e-1`. The gate is there to catch
+/// a *wrong* derivative — this algebra is wrong by percent, or by a dropped term the size of the whole answer, never
+/// by parts per million.
+fn gradient_against_difference_quotient(sites: &[(u8, [f64; 3], f64)], electrons: usize) {
+    let (functions, nuclei, count) = molecule(sites);
+    gradient_against_difference_quotient_for(
+        &functions[..count],
+        &nuclei[..sites.len()],
+        electrons,
+    );
+}
+
+/// The same gate for a molecule handed over as functions and nuclei.
+fn gradient_against_difference_quotient_for(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+) {
+    let mut analytic = [[0.0; 3]; 3];
+    let solution = gradient(functions, nuclei, electrons, 200, &mut analytic);
+    assert!(
+        solution.stationarity < 1e-8,
+        "the reference is not stationary: {}",
+        solution.stationarity
+    );
+
+    let step = 5e-4;
+    let mut largest = 0.0;
+    for nucleus in 0..nuclei.len() {
+        for axis in 0..3 {
+            let mut plus = nuclei.to_vec();
+            plus[nucleus].0[axis] += step;
+            let mut minus = nuclei.to_vec();
+            minus[nucleus].0[axis] -= step;
+            let (above, below) = (
+                shifted_molecule(functions, &plus),
+                shifted_molecule(functions, &minus),
+            );
+            let quotient = (solve(&above[..functions.len()], &plus, electrons, 200).energy
+                - solve(&below[..functions.len()], &minus, electrons, 200).energy)
+                / (2.0 * step);
+            assert!(
+                fabs(analytic[nucleus][axis] - quotient) < 1e-6,
+                "∂E/∂R[{nucleus}][{axis}] = {} analytic, {quotient} by difference",
+                analytic[nucleus][axis]
+            );
+            largest = fmax(largest, fabs(quotient));
+        }
+    }
+    // And it is not a table of zeros agreeing with a table of zeros.
+    assert!(largest > 1e-2, "every component of the gradient vanished");
+}
+
+/// Six components against a difference quotient, on molecules whose second centre carries an `sp` shell — so the
+/// derivative of a `p` function, the one with a minus term in the shift identity, is inside the sum.
+#[test]
+fn the_analytic_gradient_is_the_difference_quotient() {
+    gradient_against_difference_quotient(
+        &[(3u8, [0.0, 0.0, 0.0], 2.0), (5, [0.0, 0.0, 1.4], 1.0)],
+        4,
+    );
+    gradient_against_difference_quotient(
+        &[(3u8, [0.0, 0.0, 0.0], 1.0), (3, [0.0, 0.0, 1.4], 1.0)],
+        2,
+    );
+    // Off axis, so that no component is zero for a symmetry reason and a derivative taken along the wrong axis shows.
+    gradient_against_difference_quotient(
+        &[(3u8, [0.1, -0.2, 0.3], 2.0), (5, [1.1, 0.9, -0.4], 1.0)],
+        4,
+    );
+}
+
+/// A symmetric molecule: equal and opposite forces, along the bond, pushing the nuclei apart.
+#[test]
+fn a_symmetric_molecule_feels_equal_and_opposite_forces_along_its_bond() {
+    let (functions, nuclei, count) =
+        molecule(&[(3u8, [0.0, 0.0, 0.0], 1.0), (3, [0.0, 0.0, 1.4], 1.0)]);
+    let mut analytic = [[0.0; 3]; 3];
+    gradient(&functions[..count], &nuclei[..2], 2, 200, &mut analytic);
+    for axis in 0..3 {
+        assert!(
+            fabs(analytic[0][axis] + analytic[1][axis]) < 1e-12,
+            "axis {axis}: {} and {} do not cancel",
+            analytic[0][axis],
+            analytic[1][axis]
+        );
+    }
+    assert!(
+        fabs(analytic[0][0]) < 1e-12 && fabs(analytic[0][1]) < 1e-12,
+        "a force perpendicular to the bond: {} {}",
+        analytic[0][0],
+        analytic[0][1]
+    );
+    assert!(
+        analytic[0][2] < 0.0 && analytic[1][2] > 0.0,
+        "the force points inward: {} {}",
+        analytic[0][2],
+        analytic[1][2]
+    );
+}
+
+#[test]
+fn a_rigid_translation_moves_no_energy_so_the_gradients_sum_to_zero() {
+    // The strongest cheap statement in the file: translating every nucleus rigidly cannot change the energy, so the
+    // three components of the gradient must cancel exactly. It catches a derivative that is right in magnitude and
+    // attached to the wrong centre — the failure mode a per-centre difference quotient cannot see.
+    let sites = [
+        (5u8, [0.0, 0.0, 0.0], 2.0),
+        (3, [0.0, 0.0, 1.4], 1.0),
+        (3, [0.9, 0.2, -0.4], 1.0),
+    ];
+    let (functions, nuclei, count) = molecule(&sites);
+    let mut analytic = [[0.0; 3]; 3];
+    gradient(&functions[..count], &nuclei[..3], 6, 80, &mut analytic);
+    for axis in 0..3 {
+        let total = analytic[0][axis] + analytic[1][axis] + analytic[2][axis];
+        assert!(
+            fabs(total) < 1e-10,
+            "the {axis} component sums to {total}, not zero"
+        );
+    }
+    // And it is not a set of zeros: at least one nucleus is being pulled somewhere.
+    let mut largest = 0.0;
+    for row in analytic.iter().take(3) {
+        for &value in row.iter() {
+            largest = fmax(largest, fabs(value));
+        }
+    }
+    assert!(largest > 1e-2, "every gradient component vanished");
+}
+
+#[test]
+fn a_gradient_rotates_with_the_molecule() {
+    // A rotation is a different view of the same physics: the gradient vector at each nucleus must rotate with the
+    // geometry, component for component. Nothing about the algebra guarantees this — the derivative is taken along
+    // `x`, `y` and `z` separately — so it is a check on the whole chain including the normalisation ratios.
+    let sites = [(3u8, [0.0, 0.0, 0.0], 2.0), (5, [1.1, 0.3, 0.0], 1.0)];
+    let (functions, nuclei, count) = molecule(&sites);
+    let mut before = [[0.0; 3]; 3];
+    gradient(&functions[..count], &nuclei[..2], 4, 80, &mut before);
+
+    let (cosine, sine) = sin_cos(0.7);
+    let rotate = |v: [f64; 3]| {
+        [
+            cosine * v[0] - sine * v[1],
+            sine * v[0] + cosine * v[1],
+            v[2],
+        ]
+    };
+    let rotated_sites = [(3u8, rotate(sites[0].1), 2.0), (5, rotate(sites[1].1), 1.0)];
+    let (functions, nuclei, count) = molecule(&rotated_sites);
+    let mut after = [[0.0; 3]; 3];
+    gradient(&functions[..count], &nuclei[..2], 4, 80, &mut after);
+
+    for nucleus in 0..2 {
+        let expected = rotate(before[nucleus]);
+        for (axis, want) in expected.iter().enumerate() {
+            assert!(
+                fabs(after[nucleus][axis] - want) < 1e-10,
+                "nucleus {nucleus} axis {axis}: {} against {}",
+                after[nucleus][axis],
+                want
+            );
+        }
+    }
+}
+
+#[test]
+fn an_atom_has_no_gradient() {
+    // One nucleus, and nothing to be attracted to: every component must be zero. It is the case where a sign error
+    // in the nuclear-repulsion term would show up as a non-zero force on a lone atom.
+    let (functions, nuclei, count) = molecule(&[(5u8, [0.1, -0.2, 0.3], 8.0)]);
+    let mut analytic = [[0.0; 3]; 1];
+    gradient(&functions[..count], &nuclei[..1], 2, 80, &mut analytic);
+    for axis in 0..3 {
+        assert!(
+            fabs(analytic[0][axis]) < 1e-12,
+            "an atom is pulled by {} on axis {axis}",
+            analytic[0][axis]
+        );
+    }
+}
+
+/// The same functions, moved to sit on `nuclei` — what a geometry step means for a gradient.
+fn shifted_molecule(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+) -> [Function; MAX_FUNCTIONS] {
+    let mut moved = room();
+    for (index, function) in functions.iter().enumerate() {
+        let centre = function.centre();
+        let mut best = f64::INFINITY;
+        let mut delta = [0.0; 3];
+        for &(position, _) in nuclei {
+            let mut squared = 0.0;
+            for axis in 0..3 {
+                let d = centre[axis] - position[axis];
+                squared += d * d;
+            }
+            if squared < best {
+                best = squared;
+                delta = [
+                    position[0] - centre[0],
+                    position[1] - centre[1],
+                    position[2] - centre[2],
+                ];
+            }
+        }
+        moved[index] = shift(function, delta);
+    }
+    moved
+}
+
+/// The shift identity, on its own: `∂_A g` built from Hermite neighbours against a difference quotient of the same
+/// overlap.
+///
+/// Everything else in the gradient is bookkeeping around this one relation — `∂/∂A_x` taking a function's Hermite
+/// index down by one and up by one, with the normalisation ratios `2√α/√(2i−1)` and `2α·√(2i+1)/(2√α)`. A wrong
+/// ratio is a constant factor on a force, which a per-centre difference quotient reports as a plausible number, so it
+/// is gated here at the smallest size the algebra comes in: one function moving, the other held still.
+#[test]
+fn the_shift_identity_moves_a_function_the_way_a_difference_quotient_does() {
+    let partners = [
+        Function::new(&[Primitive::s(O, 0.9)], &[1.0]),
+        Function::new(&[Primitive::p(O, 0.7, 1)], &[1.0]),
+        Function::new(&[Primitive::s(O, 2.0), Primitive::s(O, 0.6)], &[0.5, 0.8]),
+    ];
+    let still = Function::new(&[Primitive::s([0.4, 0.2, -0.1], 1.1)], &[1.0]);
+    let contraction_overlap = |a: &Function, b: &Function| {
+        let mut total = 0.0;
+        for i in 0..a.count() {
+            for j in 0..b.count() {
+                total +=
+                    a.coefficient(i) * b.coefficient(j) * overlap(a.primitive(i), b.primitive(j));
+            }
+        }
+        total
+    };
+    for moving in partners {
+        for axis in 0..3 {
+            let step = 1e-6;
+            let mut ahead = [0.0; 3];
+            ahead[axis] = step;
+            let mut behind = [0.0; 3];
+            behind[axis] = -step;
+            let quotient = (contraction_overlap(&shift(&moving, ahead), &still)
+                - contraction_overlap(&shift(&moving, behind), &still))
+                / (2.0 * step);
+            let (terms, count) = derivative_terms(&moving, axis);
+            let mut analytic = 0.0;
+            for &(coefficient, shifted) in terms.iter().take(count) {
+                for j in 0..still.count() {
+                    analytic +=
+                        coefficient * still.coefficient(j) * overlap(&shifted, still.primitive(j));
+                }
+            }
+            assert!(
+                fabs(analytic - quotient) < 1e-8,
+                "axis {axis}: {analytic} analytic, {quotient} by difference"
+            );
+        }
+    }
 }

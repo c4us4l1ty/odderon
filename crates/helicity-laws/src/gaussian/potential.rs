@@ -47,6 +47,58 @@ pub fn nuclear(a: &Primitive, b: &Primitive, charge: f64, c: [f64; 3]) -> f64 {
     -charge * a.norm() * b.norm() * k * total
 }
 
+/// `∂/∂C_axis` of [`nuclear`]: the derivative with respect to the *nucleus*, not to the pair.
+///
+/// This is the other half of a nuclear gradient and the one that is easy to leave out. `∂/∂A` moves the charge cloud;
+/// `∂/∂C` moves the point it is attracted to, and the two are different integrals. Forgetting this one is not a
+/// rounding error — it is the Hellmann–Feynman force on the nucleus, which is the largest term for a contracted
+/// basis and is exactly zero for the basis-derivative part at a symmetric geometry.
+///
+/// It costs one more differentiation of the same [`Series`], because `C` enters only through `W = P − C` and
+/// `∂/∂C = −∂/∂P`. That identity is the whole implementation, and it is the reason no new recurrence was written
+/// for it.
+#[allow(clippy::needless_range_loop)] // the indices are Hermite indices into arrays built here
+pub fn nuclear_centre_derivative(
+    a: &Primitive,
+    b: &Primitive,
+    charge: f64,
+    c: [f64; 3],
+    axis: usize,
+) -> f64 {
+    let (p, gamma, k) = product(a, b);
+    let w = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+    let t = gamma * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    let (ex, nx) = axis_hermite(a, b, &p, gamma, 0);
+    let (ey, ny) = axis_hermite(a, b, &p, gamma, 1);
+    let (ez, nz) = axis_hermite(a, b, &p, gamma, 2);
+    let mut total = 0.0;
+    for tx in 0..nx {
+        for ty in 0..ny {
+            for tz in 0..nz {
+                let coefficient = ex[tx] * ey[ty] * ez[tz];
+                if coefficient == 0.0 {
+                    continue;
+                }
+                let mut series = Series::seed(2.0 * PI / gamma);
+                for _ in 0..tx {
+                    series = series.differentiate(0, gamma);
+                }
+                for _ in 0..ty {
+                    series = series.differentiate(1, gamma);
+                }
+                for _ in 0..tz {
+                    series = series.differentiate(2, gamma);
+                }
+                // `∂/∂C_axis = −∂/∂P_axis`, and the two minus signs (this one and the one in `nuclear`'s leading
+                // −charge) cancel, which is why the charge comes out positive here.
+                let differentiated = series.differentiate(axis, gamma);
+                total += coefficient * differentiated.evaluate(w, t);
+            }
+        }
+    }
+    charge * a.norm() * b.norm() * k * total
+}
+
 /// The per-axis convolution `c[n] = Σ_τ E_a[n−τ]·(−1)^τ·E_b[τ]`, which is what the two-electron integral needs
 /// because `∂/∂Q = −∂/∂P` and the ket's Hermite index therefore arrives with a sign.
 #[allow(clippy::needless_range_loop)] // `n` is an exponent of the convolution, not an iterator position
