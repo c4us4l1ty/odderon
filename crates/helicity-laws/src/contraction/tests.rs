@@ -1237,3 +1237,48 @@ fn a_scan_stops_rather_than_clipping_a_refused_point() {
         out[1]
     );
 }
+
+#[test]
+fn a_curvature_comes_out_as_the_matrix_the_surface_has() {
+    // A quadratic's second difference of a *gradient* is exact, so this is not a tolerance question: the surface's
+    // matrix is `[[2, 1.2], [1.2, 2]]` everywhere and the instrument has to say so. The off-diagonal is the element
+    // that exercises the symmetrisation — it is computed twice, from each axis, and averaged.
+    let surface = |p: [f64; 2]| {
+        let (u, v) = (p[0] - 0.1, p[1] - 0.2);
+        (
+            u * u + v * v + 1.2 * u * v,
+            [2.0 * u + 1.2 * v, 2.0 * v + 1.2 * u],
+        )
+    };
+    let matrix = curvature(surface, [0.4, -0.9], 1e-3);
+    assert!(fabs(matrix[0][0] - 2.0) < 1e-9, "H00 = {}", matrix[0][0]);
+    assert!(fabs(matrix[1][1] - 2.0) < 1e-9, "H11 = {}", matrix[1][1]);
+    assert!(fabs(matrix[0][1] - 1.2) < 1e-9, "H01 = {}", matrix[0][1]);
+    assert!(matrix[0][1] == matrix[1][0], "the matrix is not symmetric");
+}
+
+#[test]
+fn a_curvature_tells_a_hill_from_a_trough_and_from_a_ridge() {
+    // Sylvester's criterion, and the degenerate case with it: a surface flat in one coordinate has a zero
+    // eigenvalue, which is a determinant of zero rather than a small number, and a hill has negative curvature with a
+    // positive determinant. An instrument that reported magnitudes would pass the first test and fail these.
+    let hill = |p: [f64; 2]| {
+        let (u, v) = (p[0] - 0.4, p[1] + 0.2);
+        (-(u * u + v * v), [-2.0 * u, -2.0 * v])
+    };
+    let down = curvature(hill, [0.0, 0.0], 1e-3);
+    assert!(down[0][0] < 0.0 && down[1][1] < 0.0, "{down:?}");
+    assert!(
+        down[0][0] * down[1][1] - down[0][1] * down[1][0] > 0.0,
+        "{down:?}"
+    );
+
+    let ridge = |p: [f64; 2]| ((p[0] - 0.5) * (p[0] - 0.5), [2.0 * (p[0] - 0.5), 0.0]);
+    let flat = curvature(ridge, [0.0, 0.7], 1e-3);
+    assert!(fabs(flat[0][0] - 2.0) < 1e-9, "H00 = {}", flat[0][0]);
+    assert!(
+        fabs(flat[0][0] * flat[1][1] - flat[0][1] * flat[1][0]) < 1e-12,
+        "the ridge's determinant is {}",
+        flat[0][0] * flat[1][1] - flat[0][1] * flat[1][0]
+    );
+}

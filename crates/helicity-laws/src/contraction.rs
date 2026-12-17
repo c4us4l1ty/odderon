@@ -1104,6 +1104,46 @@ fn descend(
     Some((at, here))
 }
 
+/// The curvature matrix `∂²E/∂q_i∂q_j` at a point, from central differences of the analytic gradient.
+///
+/// The second derivative of a surface that has a first derivative is cheaper and cleaner through the derivative than
+/// through the value: four evaluations here against the five a second difference of energies needs, and the step can
+/// be an order larger because the difference is taken of a quantity that is itself accurate to `1e−9` rather than of
+/// energies that differ by the curvature term. The off-diagonal element is computed twice — once from each axis — and
+/// the two are averaged, which is the only sense in which a finite-difference matrix is symmetric; the halved
+/// difference between them is what the gates use to say the step is small enough.
+///
+/// This is the instrument a frequency needs: a mass-weighted curvature matrix is the harmonic problem, and the search
+/// that learned its anisotropy from steps can now be told it.
+///
+/// # Panics
+///
+/// If `step` is not positive.
+pub fn curvature(
+    mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
+    at: [f64; 2],
+    step: f64,
+) -> [[f64; 2]; 2] {
+    assert!(step > 0.0, "a step of {step} is not a step");
+    let mut matrix = [[0.0; 2]; 2];
+    for axis in 0..2 {
+        let mut high = at;
+        high[axis] += step;
+        let mut low = at;
+        low[axis] -= step;
+        let (_, forward) = value(high);
+        let (_, backward) = value(low);
+        matrix[axis][axis] = (forward[axis] - backward[axis]) / (2.0 * step);
+        let off = (forward[1 - axis] - backward[1 - axis]) / (2.0 * step);
+        // The other axis will produce its own estimate of the same element; keeping half of each here and adding the
+        // sibling's half below makes the matrix symmetric by construction, which is what an eigenvalue needs.
+        matrix[axis][1 - axis] = 0.5 * off;
+    }
+    matrix[0][1] += matrix[1][0];
+    matrix[1][0] = matrix[0][1];
+    matrix
+}
+
 /// A relaxed scan: at each of the caller's values of `axis`, relax the *other* coordinate to its minimum.
 ///
 /// Each point starts from the geometry the previous one relaxed to, and the first from `start`. That is what makes a
