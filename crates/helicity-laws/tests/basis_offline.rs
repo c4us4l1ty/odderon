@@ -15,7 +15,7 @@
 //! What is pinned here is a fingerprint of the *parse*, not the parse's input: the counts a basis's name implies,
 //! and two sums a reader that misplaced a decimal point cannot reproduce.
 
-use helicity_dmath::{fabs, PI};
+use helicity_dmath::{fabs, sqrt, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
     curvature, curvature_cartesian, dipole, dipole_in_field, gradient, minimise,
@@ -23,7 +23,8 @@ use helicity_laws::contraction::{
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
-use helicity_units::constants::{ALPHA_INV, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
+use helicity_units::constants::{ALPHA_INV, ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
+use helicity_units::isotope::{H1, H2, O16, O18};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -1508,4 +1509,114 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
             "vibration {index} is {value:.3e} against a stiffest {stiffest:.3e}"
         );
     }
+
+    // ---- and the numbers, now that a mass table exists ------------------------------------------------
+    //
+    // Everything above is the *shape* of the spectrum and needed no isotopes. This is the other half: the same
+    // Hessian, mass-weighted by AME2020's atomic masses, turned into wavenumbers by two CODATA constants this
+    // crate already carries. The conversion is `√(λ · u/m_e) × E_h/(hc)`, and the second factor is checked against
+    // the 219 474.631 363 604 that the saddle's row printed before this table existed — a conversion is exactly the
+    // place a 2π or a factor of 100 goes missing.
+    let alpha = 1.0 / ALPHA_INV.value();
+    let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+    assert!(
+        fabs(hartree_in_cm - 219_474.631_363_604) < 1e-3,
+        "a hartree is {hartree_in_cm} cm⁻¹"
+    );
+    // λ is in Ha/(bohr² u), and a hartree of frequency needs `Ha/(bohr² m_e)`: so ω² = λ·(m_e/u), the atomic mass
+    // unit measured in electron masses and nothing else. Inverted, the whole column comes out 1 823 times too big,
+    // which is the size of the error that a conversion written "by dimensional analysis" makes. A negative
+    // eigenvalue stays negative here: an imaginary frequency prints as one instead of as a magnitude.
+    let wavenumbers = |weighted: &[f64; 9]| {
+        let mut lines = [0.0; 3];
+        for (index, line) in lines.iter_mut().enumerate() {
+            let square = weighted[6 + index] * M_E.value() / ATOMIC_MASS_UNIT.value();
+            *line = if square < 0.0 {
+                -sqrt(-square)
+            } else {
+                sqrt(square)
+            } * hartree_in_cm;
+        }
+        lines
+    };
+
+    let cases = [
+        ([O16.value(), H1.value(), H1.value()], "H₂¹⁶O"),
+        ([O16.value(), H2.value(), H2.value()], "D₂¹⁶O"),
+        ([O18.value(), H1.value(), H1.value()], "H₂¹⁸O"),
+    ];
+    let mut lines = [[0.0; 3]; 3];
+    for (index, (masses, name)) in cases.iter().enumerate() {
+        let mut weighted = [0.0; 9];
+        assert_eq!(modes(&hessian, masses, &mut weighted), 9);
+        lines[index] = wavenumbers(&weighted);
+        let zero_point =
+            0.5 * (lines[index][0] + lines[index][1] + lines[index][2]) / hartree_in_cm;
+        println!(
+            "        {name}: {:.2}, {:.2}, {:.2} cm⁻¹ — zero point {:.6} Ha",
+            lines[index][0], lines[index][1], lines[index][2], zero_point
+        );
+        // The six rigid directions survive the weighting: `M^{-1/2} H M^{-1/2}` has the same kernel as `H` up to a
+        // congruence, so a sixth *vibration* appearing here would be a weighting that mixed a translation into a
+        // mode. This is the one assertion that ties the mass table to the geometry rather than to itself.
+        for (slot, &value) in weighted[..6].iter().enumerate() {
+            assert!(
+                fabs(value) < 1e-5 * stiffest,
+                "{name}: eigenvalue {slot} is {value:.3e} once the masses are in"
+            );
+        }
+        // The trace identity, which is exact for any masses and is not the eigensolver talking to itself: the sum
+        // of the eigenvalues of `M^{-1/2} H M^{-1/2}` is the sum of `H`'s diagonal divided by the masses, and the
+        // two sides reach that number by different routes — one through a Jacobi sweep of nine numbers, one through
+        // three diagonal entries and a division.
+        let mut trace = 0.0;
+        for (atom, mass) in masses.iter().enumerate() {
+            for component in 0..3 {
+                trace += hessian[atom][component][atom][component] / mass;
+            }
+        }
+        let spectrum_sum: f64 = weighted.iter().sum();
+        assert!(
+            fabs(spectrum_sum / trace - 1.0) < 1e-10,
+            "{name}: the spectrum sums to {spectrum_sum:.12e} against the trace {trace:.12e}"
+        );
+        // Three vibrations, all real, all positive: this molecule is at a minimum and these are the modes it
+        // oscillates in. Nothing below pins them — the eight gates of this file that are not this one pin everything
+        // they are made of.
+        for (slot, line) in lines[index].iter().enumerate() {
+            assert!(
+                *line > 100.0 && *line < 6_000.0,
+                "{name}: mode {slot} is {line:.2} cm⁻¹"
+            );
+        }
+    }
+
+    // The isotope shifts, which are the one thing a mass table buys that a single molecule cannot. Heavy hydrogen
+    // moves every mode by about `1/√2`, because all three of water's vibrations are dominated by hydrogen motion;
+    // heavy oxygen moves them by a fraction of a per cent, because the oxygen barely moves in any of them. Both are
+    // *inequalities around the size of the shift* and not around a published frequency — this tree has no HF/STO-3G
+    // harmonic frequency to grade against, and a bracket written for itself would be the answer key it is trying to
+    // earn. So the numbers are printed and the ratios are what is gated.
+    for mode in 0..3 {
+        let deuterium = lines[1][mode] / lines[0][mode];
+        assert!(
+            (0.70..0.77).contains(&deuterium),
+            "mode {mode}: D₂O/H₂O is {deuterium:.4}"
+        );
+        let oxygen = lines[2][mode] / lines[0][mode];
+        assert!(
+            (0.995..1.0).contains(&oxygen),
+            "mode {mode}: H₂¹⁸O/H₂¹⁶O is {oxygen:.6}"
+        );
+    }
+    println!(
+        "        D/H {:.4}, {:.4}, {:.4}; ¹⁸O/¹⁶O {:.5}, {:.5}, {:.5} — all three modes are hydrogen motion, \
+         and the spread is how much oxygen moves in each",
+        lines[1][0] / lines[0][0],
+        lines[1][1] / lines[0][1],
+        lines[1][2] / lines[0][2],
+        lines[2][0] / lines[0][0],
+        lines[2][1] / lines[0][1],
+        lines[2][2] / lines[0][2]
+    );
 }
