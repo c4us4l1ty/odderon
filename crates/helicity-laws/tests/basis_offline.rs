@@ -18,7 +18,7 @@
 use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
-    dipole, gradient, minimise, minimise_by_gradient, placement, scan, solve, Function,
+    curvature, dipole, gradient, minimise, minimise_by_gradient, placement, scan, solve, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
@@ -354,14 +354,14 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         // second difference is the honest instrument while no analytic gradient exists. `h = 2 pm` and `h = 2°`
         // are inside the quadratic regime and far outside the noise: the SCF loop's last-bit settling is `~1e-13`
         // Ha and the curvature term is `~1e-4`, nine orders up.
-        let curvature = |dp: f64, dd: f64| {
+        let second_difference = |dp: f64, dd: f64| {
             let h = 2.0;
             let plus = water_energy(&oxygen, &hydrogen, pm + h * dp, degrees + h * dd);
             let minus = water_energy(&oxygen, &hydrogen, pm - h * dp, degrees - h * dd);
             (plus + minus - 2.0 * here) / (h * h)
         };
-        let stretch = curvature(1.0, 0.0);
-        let bend = curvature(0.0, 1.0);
+        let stretch = second_difference(1.0, 0.0);
+        let bend = second_difference(0.0, 1.0);
         assert!(
             stretch > 0.0,
             "{name}: the stretch curvature is {stretch:e} Ha/pm², not a minimum"
@@ -527,6 +527,33 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
                 followed_force[1]
             );
         }
+        // The curvature from the force, against the curvature from the energies above. Two instruments, one surface:
+        // the energies were differenced twice and know nothing of the derivative, this differentiates once more and
+        // knows nothing of the second difference. The step is the same 2 pm / 2° for that reason.
+        let matrix = curvature(|p| slope(p[0], p[1]), [pm, degrees], 2.0);
+        let determinant = matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0];
+        println!(
+            "        from the force: {:+.4e} Ha/pm², {:+.4e} Ha/(pm·deg), {:+.4e} Ha/deg² — against the \
+             energies' {stretch:.4e} and {bend:.4e}",
+            matrix[0][0], matrix[0][1], matrix[1][1]
+        );
+        assert!(
+            fabs(matrix[0][0] - stretch) / stretch < 0.01,
+            "{name}: the force's stretch curvature {} against the energies' {stretch:.4e}",
+            matrix[0][0]
+        );
+        assert!(
+            fabs(matrix[1][1] - bend) / bend < 0.01,
+            "{name}: the force's bend curvature {} against the energies' {bend:.4e}",
+            matrix[1][1]
+        );
+        // Sylvester: positive diagonal and a positive determinant. The determinant is also what carries the coupling —
+        // on a surface where the two coordinates did not interact it would be the product of the diagonals exactly.
+        assert!(
+            matrix[0][0] > 0.0 && determinant > 0.0,
+            "{name}: the force's matrix is not positive definite at a minimum"
+        );
+
         // And a scan, which is the fourth route to the same angle: hold the bend at each of several values, relax the
         // stretch at every one, and fit the curve. Each point is a full relaxation seeded from the last, so this is a
         // curve of *relaxed* geometries — not the frozen-bend slice whose curvature the second differences gave — and
@@ -597,6 +624,20 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             assert!(
                 relaxed_bend < bend,
                 "{name}: the relaxed bend {relaxed_bend:.3e} is not softer than the frozen {bend:.3e}"
+            );
+            // And the *amount* of softening is the force matrix's own off-diagonal: `κ_θθ − κ_rθ²/κ_rr`. Three
+            // instruments, three routes — the scan measured 8.9e−5 from energies along a relaxed path, the energies
+            // measured the frozen 9.045e−5, the force measured both the curvature and the coupling — and the
+            // prediction has to land on the scan's number, not merely on its side.
+            let predicted = matrix[1][1] - matrix[0][1] * matrix[1][0] / matrix[0][0];
+            println!(
+                "        the force predicts a relaxed bend of {predicted:.3e} Ha/deg²; the scan measured \
+                 {relaxed_bend:.3e} (frozen {bend:.3e}, coupling {:+.2e})",
+                matrix[0][1]
+            );
+            assert!(
+                fabs(predicted - relaxed_bend) / relaxed_bend < 0.05,
+                "{name}: the force predicts {predicted:.3e}, the scan measured {relaxed_bend:.3e}"
             );
         }
         println!(

@@ -1365,6 +1365,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | the operator alone | `nuclear_centre_derivative` against a difference quotient of `nuclear`, for `s`/`s`, `p`/`p` and `d`/`s` — the `d` because the operator term is the one place the gradient meets the shell that has no basis file |
 | the minimum found by following the force | the same surface searched by a method that only follows the gradient — BFGS from the geometry the descent was measured at, 95.72 pm / 104.45°, bracket `[[70,130],[80,150]]`, stopping at 0.01 — arrives at **98.94 pm / 100.03°** on STO-3G and **94.96 pm / 111.55°** on 6-31G in **seven** gradient evaluations each, inside the 0.15 the bracketing search itself stops at, and leaves **3.6e−9** and **2.0e−9** Ha/pm behind (1.9e−9 and 1.4e−9 Ha/deg): three orders below the 4.5e−6 the bracketing search leaves, because a search that can see the slope stops where the slope is zero. One instrument differentiates and never searches, one searches and never differentiates, one does both, and all three put the minimum in the same tenth of a picometre |
 | a relaxed scan, from energies alone | the bend held at 92…104° in 2° steps with the stretch relaxed at each — every point seeded from the last, and the scanned coordinate never moving, asserted to the bit — and the curve's minimum found by a three-point parabola is **100.04°**, against the free searches' **100.02°**, at 98.94 pm and −74.965 901 Ha against 98.93 pm. The relaxed bend is **8.91e−5 Ha/deg²** against the frozen slice's **9.045e−5**: letting the stretch follow the bend can only soften a curvature, by `κ_rθ²/κ_rr`, and the sign of that difference is a gate on both second differences rather than a remark |
+| the curvature, from the force | `contraction::curvature` differences the analytic gradient instead of the energy: **4.4641e−4** and **9.0446e−5** against the energies' **4.4597e−4** and **9.0447e−5** Ha per unit² (0.1 %), **4.1971e−4 / 5.3527e−5** against **4.1907e−4 / 5.3539e−5** on 6-31G, with a positive determinant at both minima. And the off-diagonal, **2.49e−5 Ha/(pm·deg)**, is not a decoration: `κ_θθ − κ_rθ²/κ_rr` predicts a relaxed bend of **8.906e−5** where the scan above *measured* **8.908e−5** — three instruments, three routes to one number, to 0.02 % |
 | the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
@@ -1387,6 +1388,14 @@ written testable without one, so it is a genuinely independent instrument: it br
 out — not zero, and not a number chosen to pass, but the `curvature × tolerance` the search's own stopping rule
 predicts, with the sign of a spring in both directions. A wrong gradient sign, a factor of two in the exchange term
 or a misplaced Pulay term would all put a force of order 1e−1 there instead.
+
+The curvature row is the one that closes the loop the scan opened. A second derivative is the derivative of a
+derivative, so it can be reached from either end: twice through energies, or once through the force. Both are in the
+table above and they agree to a tenth of a percent — and the number that neither of them alone could produce, the
+*softening* of the bend when the stretch is allowed to follow, comes out of the force matrix's off-diagonal to two
+parts in ten thousand of what the scan measured. That is what a second derivative is worth: it turns two searches
+into one surface, and it is the ingredient a frequency needs, since a mass-weighted curvature matrix is the harmonic
+problem.
 
 The row before those is the fourth route to the same angle, and the one that makes the geometry a *curve* rather than
 a point: seven full relaxations along the bend, each solving a one-dimensional problem from the previous answer, and
