@@ -14,6 +14,16 @@
 //!
 //! What is pinned here is a fingerprint of the *parse*, not the parse's input: the counts a basis's name implies,
 //! and two sums a reader that misplaced a decimal point cannot reproduce.
+//!
+//! **And since 2026-12-18, the numbers themselves.** Five per basis from a program that shares no code with this
+//! one — PySCF 2.15.1, all-electron Cartesian RHF/MP2, the same exchange files, this test's geometry — plus the
+//! geometry PySCF's optimiser finds and the three wavenumbers of each of the three isotopologues. Until then every
+//! energy in this file was the tree's own output and the docs said so; now the residues to another program run from
+//! **8×10⁻¹⁰** on the correlation energy to **1.3×10⁻⁷ D** on STO-3G's dipole — seven digits or better in every
+//! quantity — and the tolerances are 10 to 400 times those residues rather than a promise of bit equality.
+//! Two things that were printed because nothing could grade them — the 7 % that STO-3G misses the measured
+//! 1.8546 D by, and the ~2170/4140/4391 cm⁻¹ spectrum — become statements about the *basis* rather than about
+//! this tree, which is the difference that a second program buys.
 
 use helicity_dmath::{fabs, sqrt, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
@@ -255,8 +265,13 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
     // The function counts are what the basis *names* mean: STO-3G's oxygen is `1s 2s 2pₓ 2p_y 2p_z` — five — and
     // 6-31G's is nine; hydrogen is one function and two. Water is therefore seven and thirteen.
     //
-    // No energy is pinned below, and that is deliberate: the number this basis is held against is PySCF's, in the
-    // battery, and inventing a second one here would be a test that agrees with itself.
+    // Three numbers per basis are pinned below, and all three are **PySCF 2.15.1's**, not this tree's: the same
+    // oracle `mp2`'s atom gates quote, run on 2026-12-18 at this exact geometry with `cart=True` (the Pople
+    // convention `basis` reads), a 1e−12 SCF tolerance, and the same exchange files this test loads. The name to
+    // put in a row's `dataset` field, by `matter.rs`'s convention, is `pyscf-water-sto-3g` or `pyscf-water-6-31g`
+    // at revision `2.15.1`. A number this tree also produced would be a test agreeing with itself; what is quoted
+    // here was produced by a program that shares no code with it, which is the only kind of agreement that can
+    // find an error.
     for (name, text, want) in [
         ("sto-3g", &sto, (5usize, 1usize)),
         ("6-31g", &split, (9, 2)),
@@ -289,6 +304,14 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             );
         }
 
+        // PySCF 2.15.1's three numbers for this basis, at this geometry: `(E_RHF, E₂, |μ|)` in (Ha, Ha, D). The
+        // geometry is `water()`'s — O–H 95.72 pm, H–O–H 104.45° — so a change to that function invalidates the
+        // row rather than quietly regrading it.
+        let (pyscf_hf, pyscf_e2, pyscf_dipole) = match name {
+            "sto-3g" => (-74.962_949_849_429, -0.035_502_827_379, 1.726_253_575),
+            _ => (-75.983_970_590_002, -0.128_800_145_307, 2.631_294_441),
+        };
+
         // Ten electrons, five occupied orbitals, and a loop that has to converge: the reference is stationary and
         // its density idempotent, which is what says the contracted integrals are a basis and not a near miss.
         let solution = solve(&functions, &nuclei, 10, 200);
@@ -308,14 +331,28 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             solution.stationarity
         );
         assert_eq!(solution.occupied, 5, "{name}");
+        // The energy, held to 1e−8 relative — 7.5×10⁻⁷ Ha at this depth. The two programs are solving the same
+        // matrices with different linear algebra and different convergence paths, so the gate is not a promise of
+        // bit equality; what it is not is a chemical tolerance. A mis-transcribed exponent, a wrong contraction
+        // coefficient or a lost exchange term moves this number by far more than 1e−7, and the measured residue
+        // below says how far from the gate the two programs actually are.
+        println!(
+            "        {name}: E(RHF) = {:.12} Ha, PySCF {pyscf_hf:.12}, residue {:.2e}",
+            solution.energy,
+            fabs(solution.energy - pyscf_hf)
+        );
+        assert!(
+            fabs(solution.energy - pyscf_hf) < 1e-8 * fabs(pyscf_hf),
+            "{name}: E(RHF) = {:.12} Ha against PySCF's {pyscf_hf:.12}",
+            solution.energy
+        );
         assert!(
             solution.iterations > 1,
             "{name}: {} iterations",
             solution.iterations
         );
-        // And the correlation on top of it, which is the number this rung exists for. It is printed and pinned by
-        // nothing: the row that grades it is PySCF's, and until that number is in the tree this line is the tree's
-        // own output and no more.
+        // And the correlation on top of it, which is the number this rung exists for: the difference between this
+        // tree's integrals and PySCF's, in the quantity that uses every one of them twice.
         let mp2 = helicity_laws::mp2::contracted_correlation(&functions, &nuclei, 10, 200);
         assert!(
             mp2.e2.is_finite() && mp2.e2 < 0.0,
@@ -328,11 +365,25 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             "{name}"
         );
         assert_eq!(mp2.e_hf.to_bits(), solution.energy.to_bits(), "{name}");
+        // The correlation against PySCF's, at 1e−6 relative: 3.6×10⁻⁸ Ha for STO-3G and 1.3×10⁻⁷ for 6-31G. This
+        // is the tightest relative gate in the file and the one that means the most — E₂ is a sum over every
+        // occupied–virtual pair of a transformed integral divided by a gap, so a single wrong element anywhere in
+        // the tensor lands here, and nowhere else so loudly.
+        println!(
+            "        {name}: E₂ = {:.12} Ha, PySCF {pyscf_e2:.12}, residue {:.2e}",
+            mp2.e2,
+            fabs(mp2.e2 - pyscf_e2)
+        );
+        assert!(
+            fabs(mp2.e2 - pyscf_e2) < 1e-6 * fabs(pyscf_e2),
+            "{name}: E₂ = {:.12} Ha against PySCF's {pyscf_e2:.12}",
+            mp2.e2
+        );
 
         // The dipole, and one thing about it that is checkable without any external number: the two hydrogens sit
         // symmetrically about the `y` axis, so the `x` and `z` components are zero by symmetry of the density, and
-        // the moment lies along the C₂ axis. Magnitudes are printed, not pinned — the row that grades them needs
-        // the published number converted out of debye, and that conversion is not in this crate.
+        // the moment lies along the C₂ axis. The magnitude is then pinned against PySCF's, in debye, with the
+        // conversion written beside it because the kernel has no units table to put it in.
         let dipole = dipole(&functions, &nuclei, 10, 200);
         for axis in [0, 2] {
             assert!(
@@ -358,6 +409,21 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             dipole.moment[1] < 0.0,
             "{name}: the moment points the wrong way: {:?}",
             dipole.moment
+        );
+        // And the magnitude against PySCF's debye, at 1e−5 D: the measured residues are 1.3×10⁻⁷ D (STO-3G) and
+        // 2.4×10⁻⁸ D (6-31G), so the gate is a hundred to four hundred times the gap between the two programs and
+        // still three orders below the 7 % this basis misses B3's measured 1.8546 D by. That comparison is the
+        // point of pinning it: a number that disagrees with an experiment is only informative once it agrees with
+        // a program, because only then is the residue the basis's error rather than the tree's.
+        println!(
+            "        {name}: |μ| = {:.9} D, PySCF {pyscf_dipole:.9}, residue {:.2e}",
+            dipole.magnitude() * DEBYE_PER_AU,
+            fabs(dipole.magnitude() * DEBYE_PER_AU - pyscf_dipole)
+        );
+        assert!(
+            fabs(dipole.magnitude() * DEBYE_PER_AU - pyscf_dipole) < 1e-5,
+            "{name}: |μ| = {:.9} D against PySCF's {pyscf_dipole:.9}",
+            dipole.magnitude() * DEBYE_PER_AU
         );
         println!(
             "{name}: {} functions, E(RHF) = {:.9} Ha in {} iterations, E₂ = {:.9} Ha, total {:.9} Ha, {} amplitudes",
@@ -429,6 +495,27 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         );
         println!(
             "        geometry: {pm:.2} pm, {degrees:.2}°, {here:.9} Ha — against the measured 95.72 pm and 104.45°"
+        );
+        // PySCF 2.15.1 with geomeTRIC 1.1.1, from the same measured starting point on the same surface: the
+        // optimum this search is trying to find, found by a different instrument — analytic gradients and a
+        // trust-region step instead of a bracketed comparison of energies. The gate is 5e−2 pm and 5e−2°, which
+        // is what two independent optimisers agreeing about a stationary point is worth: the residue is a few
+        // thousandths of a picometre, and a fiftieth is loose enough for the stopping rule and tight enough that
+        // a geometry that stopped at the wrong point — an Å for a bohr, or the measured 95.72 accepted as the
+        // answer — cannot pass it.
+        let (pyscf_pm, pyscf_degrees) = match name {
+            "sto-3g" => (98.9452, 100.0191),
+            _ => (94.9628, 111.5471),
+        };
+        println!(
+            "        geometry: PySCF/geomeTRIC finds {pyscf_pm:.4} pm, {pyscf_degrees:.4}° (residues {:.4} pm, \
+             {:.4}°)",
+            fabs(pm - pyscf_pm),
+            fabs(degrees - pyscf_degrees)
+        );
+        assert!(
+            fabs(pm - pyscf_pm) < 5e-2 && fabs(degrees - pyscf_degrees) < 5e-2,
+            "{name}: {pm:.4} pm / {degrees:.4}° against PySCF's {pyscf_pm:.4} / {pyscf_degrees:.4}"
         );
         println!(
             "        curvature: {stretch:.3e} Ha/pm² (stretch), {bend:.3e} Ha/deg² (bend), both positive; \
@@ -1403,6 +1490,27 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
         "        relaxed from 98.93 pm / 100.02° to {:.4} pm / {:.4}°, E = {energy:.12} Ha",
         relaxed[0], relaxed[1]
     );
+    // And the same optimum from outside: PySCF 2.15.1 + geomeTRIC 1.1.1 on its analytic gradient, which finds
+    // 98.9452 pm / 100.0191° at −74.965 901 186 377 Ha. Two optimisers, one from a bracketed descent on this
+    // tree's gradient and one from a trust-region method on another program's, agree to 0.004 pm and 0.008°;
+    // the gate is 5e−2 of each, and the energy is held at 1e−6 Ha, which is 30 times the residue.
+    println!(
+        "        PySCF/geomeTRIC: 98.9452 pm / 100.0191°, -74.965901186377 Ha (residues {:.4} pm, {:.4}°, \
+         {:.2e} Ha)",
+        fabs(relaxed[0] - 98.9452),
+        fabs(relaxed[1] - 100.0191),
+        fabs(energy + 74.965_901_186_377)
+    );
+    assert!(
+        fabs(relaxed[0] - 98.9452) < 5e-2 && fabs(relaxed[1] - 100.0191) < 5e-2,
+        "the minimum is at {:.4} pm / {:.4}° against PySCF's 98.9452 / 100.0191",
+        relaxed[0],
+        relaxed[1]
+    );
+    assert!(
+        fabs(energy - (-74.965_901_186_377)) < 1e-6,
+        "E at the minimum is {energy:.12} Ha against PySCF's -74.965901186377"
+    );
 
     let nuclei = water_at(relaxed[0], relaxed[1]);
     let mut positions = [[0.0; 3]; 3];
@@ -1540,6 +1648,20 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
         lines
     };
 
+    // PySCF 2.15.1's three wavenumbers per isotopologue, at **this test's own minimum** (98.9409 pm / 100.0269°)
+    // and **handed this crate's masses**: `thermo.harmonic_analysis(mol, mf.Hessian().kernel(), mass=[…])`, an
+    // analytic Hessian and a 1e−13 SCF. Handing them over is the whole point, and it is the one place where the
+    // isotope table earns its keep in a number rather than in a lookup: PySCF's *default* is
+    // `atom_mass_list(isotope_avg=True)` — the average atomic weights, 1.00794 and 15.9994 — and with those the
+    // same Hessian gives 2169.8507 / 4139.6390 / 4390.6770 cm⁻¹, a 0.9 cm⁻¹ disagreement that is a *convention*
+    // and not an error. The gate below is 5e−2 cm⁻¹, twenty times tighter than that difference, so a regression to
+    // average weights would fail it by an order of magnitude.
+    let pyscf = [
+        [2170.0453, 4140.0054, 4391.0705],
+        [1584.8284, 2990.8414, 3211.1899],
+        [2161.5248, 4130.3457, 4374.1976],
+    ];
+    let pyscf_zero_point = [0.024_378_948, 0.017_739_772, 0.024_299_091];
     let cases = [
         ([O16.value(), H1.value(), H1.value()], "H₂¹⁶O"),
         ([O16.value(), H2.value(), H2.value()], "D₂¹⁶O"),
@@ -1555,6 +1677,20 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
         println!(
             "        {name}: {:.2}, {:.2}, {:.2} cm⁻¹ — zero point {:.6} Ha",
             lines[index][0], lines[index][1], lines[index][2], zero_point
+        );
+        // The three numbers against PySCF's, mode by mode, and the zero point as their sum over two.
+        for mode in 0..3 {
+            assert!(
+                fabs(lines[index][mode] - pyscf[index][mode]) < 5e-2,
+                "{name}: mode {mode} at {:.4} cm⁻¹ against PySCF's {:.4}",
+                lines[index][mode],
+                pyscf[index][mode]
+            );
+        }
+        assert!(
+            fabs(zero_point - pyscf_zero_point[index]) < 1e-6,
+            "{name}: zero point {zero_point:.9} Ha against PySCF's {:.9}",
+            pyscf_zero_point[index]
         );
         // The six rigid directions survive the weighting: `M^{-1/2} H M^{-1/2}` has the same kernel as `H` up to a
         // congruence, so a sixth *vibration* appearing here would be a weighting that mixed a translation into a

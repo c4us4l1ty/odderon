@@ -1205,16 +1205,20 @@ Seven gates, none of which quotes a published number, because there is not yet o
 **And the real basis sets reach the solver.** The offline test now places water in both exchange files: STO-3G
 gives **7** functions (oxygen 5, hydrogen 1 each) and 6-31G gives **13** (9 and 2), every function normalised, and
 the ten-electron closed-shell loop converges on both — 71 and 78 iterations to a stationary, idempotent reference,
-at **−74.962 949 874 Ha** and **−75.983 970 583 Ha**. Those two energies are printed by the test and pinned by
-nothing: they are this tree's own output, and **no file in this repository yet says whether they are right**.
+at **−74.962 949 874 Ha** and **−75.983 970 583 Ha**. Those two energies were printed by the test and pinned by
+nothing until 2026-12-18 — they were this tree's own output, and **no file in this repository said whether they
+were right**. Now one does: PySCF 2.15.1, all-electron Cartesian RHF at the same geometry on the same exchange
+files, gives **−74.962 949 849 429** and **−75.983 970 590 002 Ha**, and the residues are **2.4×10⁻⁸** and
+**7×10⁻⁹ Ha** — 3×10⁻¹⁰ and 9×10⁻¹¹ relative.
 
 **And MP2 runs on the contracted basis.** `mp2::contracted_correlation` takes the same functions and the same
 Roothaan loop, and the correlation sum below it is the one that was already there — it does not know whether a
 primitive or a contraction produced the tensor. The gate is the first one again: an uncontracted basis through it
 is `gaussian_correlation` to the last bit, `E₂`, `E_HF` and the total. On water with the real bases it prints
 **−0.035 502 828 Ha** (STO-3G, 100 amplitudes) and **−0.128 800 140 Ha** (6-31G, 1 600), totals −74.998 452 702
-and −76.112 770 723 Ha — and those are this tree's own output as well, **pinned by nothing**: the row that grades
-them is PySCF's, and it is the last thing B3.11e needs.
+and −76.112 770 723 Ha. Those were pinned by nothing either, and now are: PySCF's correlation is
+**−0.035 502 827 379** and **−0.128 800 145 307 Ha**, residues **8×10⁻¹⁰** and **5×10⁻⁹ Ha** — the tightest
+agreement in the file, on the quantity that touches every transformed integral exactly once.
 **B3.11a's ceiling moved from `p` to `d`, and the ceiling was real in two places.** `basis::MAX_COLUMNS` was 2, so
 `sp` was the widest shell the reader would take; `contraction` emitted three components for anything angular, which
 is `p` and only `p`. What changed is small and what it exposed is not.
@@ -1290,11 +1294,13 @@ published number:
 
 On water it prints **−0.679 e·a₀** (STO-3G, 1.726 D) and **−1.035 e·a₀** (6-31G, 2.631 D) along the C₂ axis, the
 perpendicular components zero to 1e−12 by the hydrogens' own symmetry and the sign pointing from the oxygen end
-to the hydrogen end, which is the convention the physics uses. B3's declared target is 1.8546 D, so STO-3G is 7 %
-low and 6-31G is 42 % high. Printed, not pinned — the row that grades them wants the same PySCF numbers the
-correlation row does, and until those arrive these are this tree's output and nothing more. The momentum is in
-`e·a₀` on purpose: a kernel with no units table has no business quoting a debye, so the conversion lives in the
-test that prints one, beside the constant that makes it.
+to the hydrogen end, which is the convention the physics uses. B3's declared target is 1.8546 D — the measured
+moment — so STO-3G is 7 % low and 6-31G is 42 % high, and since 2026-12-18 those are statements about the *basis*:
+PySCF 2.15.1 at the same geometry and basis says **1.726 253 575 D** and **2.631 294 441 D** against this tree's
+1.726 254 and 2.631 295, residues **1.3×10⁻⁷** and **2.4×10⁻⁸ D**. The 7 % is the same in both programs to seven
+digits, which is what makes it the basis's error rather than this tree's — before the pin, a 7 % disagreement with
+an experiment could have been either. The momentum is in `e·a₀` on purpose: a kernel with no units table has no
+business quoting a debye, so the conversion lives in the test that prints one, beside the constant that makes it.
 
 **And the geometry, which is the third of water's targets.** `contraction::minimise` is a bracketed
 golden-section search per coordinate, swept until neither coordinate moves — the smallest thing that finds a
@@ -1373,7 +1379,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | the correlated minimum | `minimise` on the **MP2** total — a bracketed search needs no derivative, only a number per point, and MP2 supplies one — moves the geometry off the reference's: **101.35 pm / 97.27°** from 98.93 / 100.02° (STO-3G) and **97.46 / 109.28°** from 94.94 / 111.56° (6-31G), at −75.006 136 327 and −76.114 211 927 Ha. The bond lengthens by **+2.42** and **+2.52 pm**, the angle closes by **−2.75** and **−2.28°**. The gate is not the size but the *agreement*: two bases whose reference geometries differ by 4 pm and 11° put the correlated bond within half a picometre of each other, which makes the shift the correlation treatment's rather than the basis's |
 | the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
 | the harmonic problem | `contraction::modes` is the mass-weighted Hessian's spectrum, `H̃_ia,jb = H_ia,jb/√(m_i m_j)`, eigenvalues ascending and a negative one left negative. Gated where a molecule is not needed: the diatomic's closed form `ω² = k/μ` from three sides — the written-down Hessian (**1e−12** relative, five zeros below `1e−14` of it), the same bond with one mass doubled (the ratio is `μ/μ'` to **1e−12**, which a weighting by `1/(m_i m_j)` would miss by its square), and the same spring turned along `(1,1,1)/√3` so every block is populated and the index order cannot be right by accident. On water at its own minimum — relaxed by `minimise_by_gradient` to **98.9409 pm / 100.0269°**, `E = −74.965 901 217 299 Ha` — the 9×9 Cartesian matrix gives three translations at `2.6e−13, −7.8e−13, 9.4e−14`, three rotations at `+2.9e−7, +8.8e−8, −4.0e−7`, and the nine eigenvalues as **six below a ten-millionth** of the stiffest (`−4.0e−7, −5.5e−10, −7.8e−13, +3.9e−11, +8.8e−8, +2.9e−7`) and **three** at `2.700982e−1`, `1.158099`, `1.488683 Ha/bohr²`. The gate is `< 1e−5 × 1.4887` for all six, and what it costs to skip the relaxation is measured in the same row: at the reference geometry, a hundredth of a picometre away, the rotations read **7.6e−4**. Unit masses: this row is the spectrum's *shape*, which is geometry, and the wave numbers are the next row's |
-| the isotope table, and the column it unblocks | `helicity-units::isotope` is five nuclides — ¹H, ²H, ¹⁶O, ¹⁷O, ¹⁸O — as `Measured` values tagged `ame2020` / `2020`, the **atomic** mass of the neutral atom in u with the published parentheses read as sigma (`(300)` on twelve decimals is 3.0e−10). A table rather than a constant, because CODATA fixes a dozen numbers to 1e−10 and an evaluated compilation carries one number per nuclide with its own revision. Its own gate is against a *different* table and closed form: `¹H = m_p + m_e − Ry` to **3e−11 u**, with `Ry = ½α²(m_e/u)` — 1.4608e−8 u — computed from α alone, so the sign and the size of the electron's binding are both checked; and the chain of nucleon steps is strictly decreasing (`1.0062767, 1.0042171, 1.0000279 u`) because a bound neutron is lighter than a free one and the deuteron's 2.22 MeV is less than ¹⁷O's 4.1 MeV is less than ¹⁸O's 8.7. The compositions come from the same rows and average back to the standard atomic weights the file prints in its fourth column — 1.00794(7) and 15.9994(3) — which is the only check that can see a digit move in an *oxygen* mass, and each element's fractions close on 100 %. With the table, `modes` on the same Hessian gives water's three modes in cm⁻¹: **H₂¹⁶O 2170.04 / 4140.00 / 4391.07**, **D₂¹⁶O 1584.83 / 2990.84 / 3211.19**, **H₂¹⁸O 2161.52 / 4130.34 / 4374.19**, zero-point energies **0.024379 / 0.017740 / 0.024299 Ha**. Gated by three things that need no frequency table: the **trace identity** `Σλ = Σ_i H_ii/m_i` to **1e−10** on all three isotopologues (nine eigenvalues from a Jacobi sweep against three diagonal entries and a division), the six rigid directions surviving the weighting (`< 1e−5 × 1.4887` once the masses are in), and the isotope ratios inside their physical bands — D/H **0.7224–0.7313**, ¹⁸O/¹⁶O **0.99607–0.99767** — which is `1/√2` for motion that belongs to the hydrogens and a fraction of a per cent for motion that does not. The assignment is the internal curvature's: the symmetric stretch is the softer of the two (4.4645e−4 against 4.9024e−4 Ha/pm², the three-coordinate row above), so 4140 is a₁ and 4391 is b₂. The frequencies are **printed, not pinned** — this tree has ingested no HF/STO-3G harmonic frequency, and the conversion is only checked against the 219 474.631 363 604 cm⁻¹ per hartree that the saddle's row already prints |
+| the isotope table, and the column it unblocks | `helicity-units::isotope` is five nuclides — ¹H, ²H, ¹⁶O, ¹⁷O, ¹⁸O — as `Measured` values tagged `ame2020` / `2020`, the **atomic** mass of the neutral atom in u with the published parentheses read as sigma (`(300)` on twelve decimals is 3.0e−10). A table rather than a constant, because CODATA fixes a dozen numbers to 1e−10 and an evaluated compilation carries one number per nuclide with its own revision. Its own gate is against a *different* table and closed form: `¹H = m_p + m_e − Ry` to **3e−11 u**, with `Ry = ½α²(m_e/u)` — 1.4608e−8 u — computed from α alone, so the sign and the size of the electron's binding are both checked; and the chain of nucleon steps is strictly decreasing (`1.0062767, 1.0042171, 1.0000279 u`) because a bound neutron is lighter than a free one and the deuteron's 2.22 MeV is less than ¹⁷O's 4.1 MeV is less than ¹⁸O's 8.7. The compositions come from the same rows and average back to the standard atomic weights the file prints in its fourth column — 1.00794(7) and 15.9994(3) — which is the only check that can see a digit move in an *oxygen* mass, and each element's fractions close on 100 %. With the table, `modes` on the same Hessian gives water's three modes in cm⁻¹: **H₂¹⁶O 2170.04 / 4140.00 / 4391.07**, **D₂¹⁶O 1584.83 / 2990.84 / 3211.19**, **H₂¹⁸O 2161.52 / 4130.34 / 4374.19**, zero-point energies **0.024379 / 0.017740 / 0.024299 Ha**. Gated by three things that need no frequency table: the **trace identity** `Σλ = Σ_i H_ii/m_i` to **1e−10** on all three isotopologues (nine eigenvalues from a Jacobi sweep against three diagonal entries and a division), the six rigid directions surviving the weighting (`< 1e−5 × 1.4887` once the masses are in), and the isotope ratios inside their physical bands — D/H **0.7224–0.7313**, ¹⁸O/¹⁶O **0.99607–0.99767** — which is `1/√2` for motion that belongs to the hydrogens and a fraction of a per cent for motion that does not. The assignment is the internal curvature's: the symmetric stretch is the softer of the two (4.4645e−4 against 4.9024e−4 Ha/pm², the three-coordinate row above), so 4140 is a₁ and 4391 is b₂. The frequencies are **pinned to PySCF 2.15.1** — handed this crate's masses at this tree's own minimum, `thermo.harmonic_analysis` agrees to **0.005 cm⁻¹** on all nine, a gate of 5e−2 — and the one convention that had to be got right is the masses: PySCF's default averages the atomic weights and would be **0.9 cm⁻¹** off in every mode |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
 iterations, `E = −74.962 949 874 Ha` — is:
@@ -1515,12 +1521,24 @@ shift itself: D/H lands in 0.722–0.731, which is `1/√2` for motion that belo
 not a guess either: the symmetric stretch is the softer of the two by the three-coordinate row above (4.4645e−4 against
 4.9024e−4 Ha/pm²), so 4140 is a₁ and 4391 is b₂.
 
-The frequencies themselves are **printed, not pinned**, and the conversion is the only part with a number behind it:
-219 474.631 363 604 cm⁻¹ per hartree, which the saddle's row already carried. Stated plainly, because it is the honest
-edge of this rung: HF/STO-3G harmonic frequencies for water exist in the literature and none of them has been ingested
-here, so what is graded is the arithmetic that turns a Hessian and a mass table into a spectrum — the closed forms, the
-null space, the trace, and the isotope shift's size — and the three numbers per isotopologue are what a reader may
-compare to whatever reference they trust, including one this project will ingest when the fidelity matrix needs it.
+**And then the frequencies were pinned, by a program and not a paper.** PySCF 2.15.1, handed *this crate's* masses —
+`thermo.harmonic_analysis(mol, mf.Hessian().kernel(), mass=[…])`, analytic Hessian, 1e−13 SCF, at this tree's own
+minimum — gives **2170.0453 / 4140.0054 / 4391.0705**, **1584.8284 / 2990.8414 / 3211.1899** and **2161.5248 /
+4130.3457 / 4374.1976 cm⁻¹**, zero points **0.024 378 948 / 0.017 739 772 / 0.024 299 091 Ha**. The nine residues are
+**0.005 cm⁻¹ or less**, and the gate is 5×10⁻²: ten times the residue and still twenty times tighter than a
+convention this rung had to get right. Handing the masses over is the whole exercise, because PySCF's default is
+`atom_mass_list(isotope_avg=True)` — the **average atomic weights**, 1.00794 and 15.9994 — and with those the same
+Hessian prints 2169.8507 / 4139.6390 / 4390.6770, a 0.9 cm⁻¹ difference that is a convention and not an error. So the
+isotope table that arrived for a different reason is what makes this column checkable at all: a tree that had used
+the standard atomic weights, which is the obvious thing to reach for, would have been 0.9 cm⁻¹ wrong in every mode and
+would have agreed with no one.
+
+The conversion is still the arithmetic with a number behind it — 219 474.631 363 604 cm⁻¹ per hartree, which the
+saddle's row already carried — and what the gate now covers is *both* halves: the arithmetic that turns a Hessian and
+a mass table into a spectrum (closed forms, null space, the trace to 1e−10, the isotope shift's size) and the three
+numbers per isotopologue against a program that shares no code with this one. What it still does not cover is
+**anharmonicity**, which neither program computes here: these are harmonic frequencies of a harmonic surface, and
+water's measured fundamentals are a few per cent away from them for reasons this rung does not model.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
