@@ -408,6 +408,16 @@ pub fn ecliptic_obliquity_rad() -> f64 {
         .expect("obliquity at J2000 is a finite constant")
 }
 
+/// Excess speed relative to the local orbit, and its square. In a patched-conic
+/// interpretation these are the endpoint's v∞ and C3; no local gravity well is modelled here.
+#[derive(Clone, Copy, Debug)]
+pub struct WindowExcess {
+    /// Magnitude of the relative velocity, km/s.
+    pub v_inf_km_s: f64,
+    /// Squared excess speed, km²/s².
+    pub c3_km2_s2: f64,
+}
+
 /// Lowest-cost supported transfer at one grid coordinate.
 #[derive(Clone, Copy, Debug)]
 pub struct WindowPoint {
@@ -417,6 +427,10 @@ pub struct WindowPoint {
     pub tof_s: f64,
     /// Sum of both impulses, km/s.
     pub dv_km_s: f64,
+    /// Excess relative to the departure orbit.
+    pub departure: WindowExcess,
+    /// Excess relative to the arrival orbit.
+    pub arrival: WindowExcess,
     /// Complete revolutions before interception.
     pub revolutions: u32,
     /// Lambert branch selected at this coordinate.
@@ -426,12 +440,14 @@ pub struct WindowPoint {
 /// Result of a departure-window scan, borrowing the caller's row-major grid.
 #[derive(Debug)]
 pub struct Window<'a> {
-    /// Lowest-cost point; ties retain the first point in scan order.
+    /// Lowest-cost point; ties use the canonical ordering of [`best_window_point`].
     pub best: WindowPoint,
     /// Number of requested grid coordinates, including unsolved cells.
     pub evaluated: usize,
     /// Departure-major, time-of-flight-minor grid. `None` marks an unsolved coordinate.
     pub grid: &'a [Option<WindowPoint>],
+    /// Order-independent fingerprint of all cells, including unsolved ones.
+    pub table_hash: u64,
 }
 
 /// Why a departure-window scan could not be completed.
@@ -508,7 +524,6 @@ pub fn departure_window<'a>(
             r[0] + (r[1] - r[0]) * (i as f64 / (steps - 1) as f64)
         }
     };
-    let mut best: Option<WindowPoint> = None;
     for (i, row) in grid.chunks_exact_mut(steps).enumerate() {
         let departure_s = sample(departure_range_s, i);
         let start = window_propagate(&dep, departure_s - epoch_s, mu)?;
@@ -516,17 +531,68 @@ pub fn departure_window<'a>(
             let tof_s = sample(tof_range, j);
             let end = window_propagate(&arr, departure_s - epoch_s + tof_s, mu)?;
             *cell = window_cell(start, end, h1, departure_s, tof_s, mu)?;
-            if let Some(point) = *cell {
-                if best.is_none_or(|b| point.dv_km_s < b.dv_km_s) {
-                    best = Some(point);
-                }
-            }
         }
     }
     Ok(Window {
-        best: best.ok_or(WindowError::NoSolution)?,
+        best: best_window_point(grid).ok_or(WindowError::NoSolution)?,
         evaluated: count,
         grid,
+        table_hash: window_table_hash(grid),
+    })
+}
+
+fn window_branch_key(branch: crate::lambert::Branch) -> u8 {
+    match branch {
+        crate::lambert::Branch::Left => 0,
+        crate::lambert::Branch::Right => 1,
+    }
+}
+
+fn window_point_cmp(a: &WindowPoint, b: &WindowPoint) -> core::cmp::Ordering {
+    a.dv_km_s
+        .total_cmp(&b.dv_km_s)
+        .then_with(|| a.departure_s.total_cmp(&b.departure_s))
+        .then_with(|| a.tof_s.total_cmp(&b.tof_s))
+        .then_with(|| a.revolutions.cmp(&b.revolutions))
+        .then_with(|| window_branch_key(a.branch).cmp(&window_branch_key(b.branch)))
+        .then_with(|| a.departure.v_inf_km_s.total_cmp(&b.departure.v_inf_km_s))
+        .then_with(|| a.arrival.v_inf_km_s.total_cmp(&b.arrival.v_inf_km_s))
+        .then_with(|| a.departure.c3_km2_s2.total_cmp(&b.departure.c3_km2_s2))
+        .then_with(|| a.arrival.c3_km2_s2.total_cmp(&b.arrival.c3_km2_s2))
+}
+
+/// Select the least-cost solved cell, breaking ties by epoch, flight time, revolution count,
+/// branch (left first), then endpoint excesses. Traversal order does not enter the comparison.
+pub fn best_window_point(grid: &[Option<WindowPoint>]) -> Option<WindowPoint> {
+    grid.iter().flatten().copied().min_by(window_point_cmp)
+}
+
+/// Fingerprint the multiset of grid cells, independent of their traversal order.
+///
+/// Each solved cell carries its coordinates. Unsolved cells contribute their count, not their
+/// locations. This is a determinism diagnostic, not a cryptographic hash.
+pub fn window_table_hash(grid: &[Option<WindowPoint>]) -> u64 {
+    grid.iter().fold(0u64, |sum, cell| {
+        let mut hash = hash::OFFSET;
+        if let Some(p) = cell {
+            for word in [
+                p.departure_s.to_bits(),
+                p.tof_s.to_bits(),
+                p.dv_km_s.to_bits(),
+                u64::from(p.revolutions),
+                u64::from(window_branch_key(p.branch)),
+                p.departure.v_inf_km_s.to_bits(),
+                p.departure.c3_km2_s2.to_bits(),
+                p.arrival.v_inf_km_s.to_bits(),
+                p.arrival.c3_km2_s2.to_bits(),
+            ] {
+                for byte in word.to_le_bytes() {
+                    hash::mix(&mut hash, u64::from(byte));
+                }
+            }
+        }
+        // Addition is commutative without cancelling duplicate cells as XOR would.
+        sum.wrapping_add(hash)
     })
 }
 
@@ -595,9 +661,11 @@ fn window_cell(
                 break;
             }
             if let Ok(mut t) = lambert_rev(start.r, end.r, tof_s, mu, n, branch) {
-                // At exactly opposite radii Lambert selects an arbitrary plane. Rotate its
-                // transverse component into the departure plane; the radial speed is unchanged.
-                if start.r.cross(end.r).norm() == 0.0 && start.r.dot(end.r) < 0.0 {
+                // Antipodal radii propagated through trig/arithmetic can differ by roundoff.
+                // Only in that band rotate Lambert’s arbitrary plane into the departure plane.
+                if start.r.unit().cross(end.r.unit()).norm() <= 32.0 * f64::EPSILON
+                    && start.r.dot(end.r) < 0.0
+                {
                     let align = |r: crate::Vec3, v: crate::Vec3| {
                         let u = r.unit();
                         u * v.dot(u) + normal.cross(u) * u.cross(v).norm()
@@ -615,15 +683,31 @@ fn window_cell(
                 {
                     continue;
                 }
-                let dv_km_s = (t.v1 - start.v).norm() + (t.v2 - end.v).norm();
-                if is_finite(dv_km_s) && best.is_none_or(|b| dv_km_s < b.dv_km_s) {
-                    best = Some(WindowPoint {
-                        departure_s,
-                        tof_s,
-                        dv_km_s,
-                        revolutions: n,
-                        branch,
-                    });
+                let excess = |relative: crate::Vec3| {
+                    let v_inf_km_s = relative.norm();
+                    WindowExcess {
+                        v_inf_km_s,
+                        c3_km2_s2: v_inf_km_s * v_inf_km_s,
+                    }
+                };
+                let departure = excess(t.v1 - start.v);
+                let arrival = excess(t.v2 - end.v);
+                let dv_km_s = departure.v_inf_km_s + arrival.v_inf_km_s;
+                let candidate = WindowPoint {
+                    departure_s,
+                    tof_s,
+                    dv_km_s,
+                    departure,
+                    arrival,
+                    revolutions: n,
+                    branch,
+                };
+                if [dv_km_s, departure.c3_km2_s2, arrival.c3_km2_s2]
+                    .into_iter()
+                    .all(is_finite)
+                    && best.is_none_or(|b| window_point_cmp(&candidate, &b).is_lt())
+                {
+                    best = Some(candidate);
                 }
             }
         }
