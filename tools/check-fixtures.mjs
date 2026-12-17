@@ -22,7 +22,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,10 @@ function check_dir(dir) {
     // `MANIFEST.json` is skipped by name: it is the file that gives everything beside it its provenance, so
     // asking it for a sidecar of its own would be asking the citation to cite itself.
     if (name === README || name === MANIFEST || name.endsWith(SIDECAR)) continue;
+    // A directory is structure, not a fixture. `data/` holds subdirectories of local,
+    // non-redistributable inputs whose READMEs document their bytes; asking a directory for a
+    // `.sha256` would fail this gate for the wrong reason.
+    if (!statSync(join(dir, name)).isFile()) continue;
     const sidecar = `${name}${SIDECAR}`;
     const where = relative(ROOT, join(dir, name));
     if (!sidecars.has(sidecar)) {
@@ -113,9 +117,11 @@ if (process.argv.includes("--selftest")) {
   const digest = hash_of(join(dir, "real.dat"));
   write(`real.dat${SIDECAR}`, `${digest}  real.dat\n`);
   write(README, "provenance\n");
+  mkdirSync(join(dir, "data")); // a directory is structure, not a fixture needing a sidecar
 
   let all = true;
   all = expect("a correct sidecar", () => check_dir(dir), false) && all;
+  all = expect("a subdirectory", () => check_dir(dir), false) && all;
   write("real.dat", "the bytez\n");
   all = expect("a changed byte", () => check_dir(dir), true) && all;
   write("real.dat", "the bytes\n");

@@ -297,6 +297,14 @@ jobs:
         # Proves the check can fail, on a directory built for it: a changed byte, a missing sidecar, a stale one.
         if: always()
         run: node tools/check-fixtures.mjs --selftest
+      # The data seam keeps non-redistributable inputs out of git: .gitignore stops `git add -A`, this
+      # stops `git add -f`. Only the READMEs that carry provenance for the local bytes may be tracked.
+      - name: data seam
+        if: always()
+        run: node tools/check-data-seam.mjs
+      - name: data seam self-test
+        if: always()
+        run: node tools/check-data-seam.mjs --selftest
       # rustfmt reflows code to 100 columns and cannot touch a comment or a string literal, which is exactly
       # where the long lines come from: the worst was a 197-character `note:` and most were doc comments. Two
       # files' worth of exception is recorded in the tool, with the date it ends.

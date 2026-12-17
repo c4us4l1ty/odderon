@@ -22,3 +22,12 @@ npm-debug.log*
 # scratch harnesses: measurement scaffolding, not gates. They stay on disk for the next
 # investigation and out of the tree, because a tool nobody maintains is a claim nobody checks.
 /tools/.*.mjs
+
+# non-redistributable data, held in the workspace but never committed.
+# docs/DATA-LICENSING.md §3.1/§6/§7: these bytes arrive through a seam (HELICITY_BASIS_DIR,
+# NuclideSource); the workspace snapshot keeps them across a sandbox recreate, git must not.
+# The tracked READMEs say exactly what to drop back in and how to verify it.
+/data/basis/*
+!/data/basis/README.md
+/data/ame2020/*
+!/data/ame2020/README.md

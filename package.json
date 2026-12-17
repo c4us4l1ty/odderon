@@ -18,7 +18,8 @@
     "capture:page": "node tools/capture-page.mjs",
     "start": "node tools/serve.mjs",
     "check:classes": "node tools/check-classes.mjs && node tools/check-classes-selftest.mjs",
-    "check:rows": "node tools/check-row-count.mjs && node tools/check-row-count.mjs --selftest"
+    "check:rows": "node tools/check-row-count.mjs && node tools/check-row-count.mjs --selftest",
+    "check:data-seam": "node tools/check-data-seam.mjs && node tools/check-data-seam.mjs --selftest"
   },
   "devDependencies": {
     "@sparticuz/chromium": "131.0.0",
