@@ -26,6 +26,12 @@
 //! 1.8546 D by, and the ~2170/4140/4391 cm⁻¹ spectrum — become statements about the *basis* rather than about
 //! this tree, which is the difference that a second program buys.
 //!
+//! **And 6-31G has its own column**, which it did not have before: the split basis' minimum is 94.9631 pm / 111.5454°,
+//! and everything about its spectrum is computed *there* — its 81-element Hessian pinned to PySCF's analytic one at
+//! that geometry to **4.9e−7 Ha/bohr²**, its nine wavenumbers to **2.6e−3 cm⁻¹**, its three zero points to
+//! **3.5e−10 Ha**. A frequency is a property of the point it is taken at, so borrowing STO-3G's geometry would have
+//! made the comparison an assertion about the search rather than about the basis.
+//!
 //! **Since 2026-12-19, the curvatures too**, which were the last family here graded only by instruments inside the
 //! tree: the 9×9 Cartesian Hessian at water's relaxed minimum against PySCF's *analytic* Hessian (81 elements,
 //! worst **1.4×10⁻⁶ Ha/bohr²**, which is the difference stencil's truncation and not a disagreement — PySCF's own
@@ -1950,4 +1956,248 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
         lines[2][1] / lines[0][1],
         lines[2][2] / lines[0][2]
     );
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn water_in_a_split_basis_has_its_own_modes() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let split = std::fs::read_to_string(format!("{dir}/6-31g.json")).expect("6-31g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &split,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+    assert_eq!(
+        (oxygen.functions(), hydrogen.functions()),
+        (9, 2),
+        "6-31G's oxygen is nine functions and its hydrogen two"
+    );
+
+    // The same search the STO-3G minimum came from, on the same gradient, starting from the bracketed answer the
+    // exchange test found — but this section is about what the *split* basis says its modes are, which needs its own
+    // minimum, because a harmonic frequency is a property of the point it is taken at.
+    let slope = water_slope(&oxygen, &hydrogen);
+    let (relaxed, energy) = minimise_by_gradient(
+        |p| slope(p[0], p[1]),
+        [94.94, 111.56],
+        [[90.0, 100.0], [100.0, 125.0]],
+        1e-10,
+    )
+    .expect("the bracketed minimum is inside the box");
+    println!(
+        "        6-31g relaxed to {:.6} pm / {:.6}°, E = {energy:.12} Ha",
+        relaxed[0], relaxed[1]
+    );
+    // And the point is checked from outside before anything is measured at it, because a spectrum is a property of
+    // the geometry it is taken at: PySCF 2.15.1 + geomeTRIC 1.1.1 find 94.9628 pm / 111.5471° here, and PySCF's own
+    // energy *at this test's geometry* is −75.985 359 176 382 Ha. Both gates are the ones the STO-3G minimum above
+    // uses — 5e−2 pm/° and 1e−6 Ha — so a regression in the search is not absorbed by the frequencies' tolerance.
+    println!(
+        "        6-31g: PySCF/geomeTRIC 94.9628 pm / 111.5471° (residues {:.4} pm, {:.4}°); E at this point \
+         −75.985 359 176 382 Ha, residue {:.1e}",
+        fabs(relaxed[0] - 94.9628),
+        fabs(relaxed[1] - 111.5471),
+        fabs(energy + 75.985_359_176_382)
+    );
+    assert!(
+        fabs(relaxed[0] - 94.9628) < 5e-2 && fabs(relaxed[1] - 111.5471) < 5e-2,
+        "the 6-31g minimum is at {:.4} pm / {:.4}° against PySCF's 94.9628 / 111.5471",
+        relaxed[0],
+        relaxed[1]
+    );
+    assert!(
+        fabs(energy + 75.985_359_176_382) < 1e-6,
+        "E at the 6-31g minimum is {energy:.12} Ha against PySCF's -75.985359176382"
+    );
+
+    let nuclei = water_at(relaxed[0], relaxed[1]);
+    let mut positions = [[0.0; 3]; 3];
+    for (index, (centre, _)) in nuclei.iter().enumerate() {
+        positions[index] = *centre;
+    }
+    let cartesian_slope = |p: &[[f64; 3]; 3]| {
+        let mut functions = Vec::new();
+        append(&mut functions, p[0], &oxygen);
+        append(&mut functions, p[1], &hydrogen);
+        append(&mut functions, p[2], &hydrogen);
+        let here = [(p[0], 8.0), (p[1], 1.0), (p[2], 1.0)];
+        let mut slope = [[0.0; 3]; 3];
+        gradient(&functions, &here, 10, 200, &mut slope);
+        slope
+    };
+    let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
+    curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+
+    let stiffest = (0..3)
+        .flat_map(|first| (0..3).map(move |component| (first, component)))
+        .map(|(first, component)| fabs(hessian[first][component][first][component]))
+        .fold(0.0, f64::max);
+    println!("        6-31g hessian: stiffest diagonal {stiffest:.6e} Ha/bohr²");
+
+    // The 81 elements against PySCF's analytic Hessian at this geometry, the same way the STO-3G matrix is pinned
+    // above and for the same reason: `curvature_cartesian` is a central difference of an analytic gradient at
+    // h = 1e−3 bohr, whose own truncation floor was measured at 5.4e−7 Ha/bohr², so the gate is 5e−6. A split
+    // valence basis has twelve more functions than the minimal one and the same 9×9 shape; what it does *not* have
+    // is any reason for its curvature to be graded by a different instrument than STO-3G's.
+    #[rustfmt::skip]
+    const PYSCF_SPLIT_HESSIAN: [[f64; 9]; 9] = [
+        [
+            0.8250330725, 0.0000000000, 0.0000000000, -0.4125165362, 0.2806335223,
+            -0.0000000000, -0.4125165362, -0.2806335223, -0.0000000000,
+        ],
+        [
+            0.0000000000, 0.4390322651, 0.0000000000, 0.2053839418, -0.2195161325,
+            0.0000000000, -0.2053839418, -0.2195161325, -0.0000000000,
+        ],
+        [
+            0.0000000000, 0.0000000000, 0.0000000007, -0.0000000000, 0.0000000000,
+            -0.0000000003, -0.0000000000, -0.0000000000, -0.0000000003,
+        ],
+        [
+            -0.4125165362, 0.2053839418, -0.0000000000, 0.4435717134, -0.2430087320,
+            0.0000000000, -0.0310551772, 0.0376247907, -0.0000000000,
+        ],
+        [
+            0.2806335223, -0.2195161325, 0.0000000000, -0.2430087316, 0.2052150561,
+            -0.0000000000, -0.0376247901, 0.0143010764, -0.0000000000,
+        ],
+        [
+            -0.0000000000, 0.0000000000, -0.0000000003, 0.0000000000, -0.0000000000,
+            0.0000000001, -0.0000000000, 0.0000000000, 0.0000000002,
+        ],
+        [
+            -0.4125165362, -0.2053839418, -0.0000000000, -0.0310551772, -0.0376247901,
+            -0.0000000000, 0.4435717134, 0.2430087320, 0.0000000000,
+        ],
+        [
+            -0.2806335223, -0.2195161325, -0.0000000000, 0.0376247907, 0.0143010764,
+            0.0000000000, 0.2430087316, 0.2052150561, 0.0000000000,
+        ],
+        [
+            -0.0000000000, -0.0000000000, -0.0000000003, -0.0000000000, -0.0000000000,
+            0.0000000002, 0.0000000000, 0.0000000000, 0.0000000001,
+        ],
+    ];
+    let mut worst_element = 0.0f64;
+    let mut worst_at = (0usize, 0usize);
+    for first in 0..3 {
+        for axis in 0..3 {
+            for second in 0..3 {
+                for other in 0..3 {
+                    let residue = fabs(
+                        hessian[first][axis][second][other]
+                            - PYSCF_SPLIT_HESSIAN[3 * first + axis][3 * second + other],
+                    );
+                    if residue > worst_element {
+                        worst_element = residue;
+                        worst_at = (3 * first + axis, 3 * second + other);
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "        6-31g hessian: worst residue against PySCF {worst_element:.2e} Ha/bohr² at ({}, {})",
+        worst_at.0, worst_at.1
+    );
+    assert!(
+        worst_element < 5e-6,
+        "the 6-31g hessian is {worst_element:.2e} Ha/bohr² from PySCF's at {worst_at:?}"
+    );
+
+    let alpha = 1.0 / ALPHA_INV.value();
+    let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+    let wavenumbers = |weighted: &[f64; 9]| {
+        let mut lines = [0.0; 3];
+        for (index, line) in lines.iter_mut().enumerate() {
+            let square = weighted[6 + index] * M_E.value() / ATOMIC_MASS_UNIT.value();
+            *line = if square < 0.0 {
+                -sqrt(-square)
+            } else {
+                sqrt(square)
+            } * hartree_in_cm;
+        }
+        lines
+    };
+    let cases = [
+        ([O16.value(), H1.value(), H1.value()], "H₂¹⁶O"),
+        ([O16.value(), H2.value(), H2.value()], "D₂¹⁶O"),
+        ([O18.value(), H1.value(), H1.value()], "H₂¹⁸O"),
+    ];
+    // PySCF 2.15.1's spectrum for this basis, at **this geometry** and handed this crate's AME2020 masses:
+    // `thermo.harmonic_analysis` on its analytic Hessian, which returns `freq_wavenumber` already in cm⁻¹ and whose
+    // zero point here is `½Σν̃ / 219 474.63`. The gate is the STO-3G block's 5e−2 cm⁻¹; the residues are 2.6e−3 and
+    // smaller, so the gate is doing what it did above — covering the second decimal of a 4000 cm⁻¹ number while
+    // still failing by an order of magnitude if the mass convention slips to average weights.
+    let pyscf = [
+        [1737.0090, 3988.5022, 4145.4333],
+        [1276.1847, 2864.2063, 3046.2917],
+        [1729.0428, 3981.8333, 4127.0865],
+    ];
+    let pyscf_zero_point = [0.022_487_666, 0.016_372_468, 0.022_412_528];
+    let mut lines = [[0.0; 3]; 3];
+    for (index, (masses, name)) in cases.iter().enumerate() {
+        let mut weighted = [0.0; 9];
+        assert_eq!(modes(&hessian, masses, &mut weighted), 9);
+        lines[index] = wavenumbers(&weighted);
+        let zero_point =
+            0.5 * (lines[index][0] + lines[index][1] + lines[index][2]) / hartree_in_cm;
+        println!(
+            "        6-31g {name}: {:.4}, {:.4}, {:.4} cm⁻¹ — zero point {:.9} Ha (PySCF {:.4}, {:.4}, \
+             {:.4} — residues {:.1e}, {:.1e}, {:.1e}, {:.1e} Ha)",
+            lines[index][0],
+            lines[index][1],
+            lines[index][2],
+            zero_point,
+            pyscf[index][0],
+            pyscf[index][1],
+            pyscf[index][2],
+            fabs(lines[index][0] - pyscf[index][0]),
+            fabs(lines[index][1] - pyscf[index][1]),
+            fabs(lines[index][2] - pyscf[index][2]),
+            fabs(zero_point - pyscf_zero_point[index])
+        );
+        for mode in 0..3 {
+            assert!(
+                fabs(lines[index][mode] - pyscf[index][mode]) < 5e-2,
+                "6-31g {name}: mode {mode} at {:.4} cm⁻¹ against PySCF's {:.4}",
+                lines[index][mode],
+                pyscf[index][mode]
+            );
+        }
+        assert!(
+            fabs(zero_point - pyscf_zero_point[index]) < 1e-6,
+            "6-31g {name}: zero point {zero_point:.9} Ha against PySCF's {:.9}",
+            pyscf_zero_point[index]
+        );
+        for (slot, &value) in weighted[..6].iter().enumerate() {
+            assert!(
+                fabs(value) < 1e-5 * stiffest,
+                "6-31g {name}: eigenvalue {slot} is {value:.3e}, a rigid direction rather than a mode"
+            );
+        }
+        let mut trace = 0.0;
+        for (atom, mass) in masses.iter().enumerate() {
+            for component in 0..3 {
+                trace += hessian[atom][component][atom][component] / mass;
+            }
+        }
+        let spectrum_sum: f64 = weighted.iter().sum();
+        assert!(
+            fabs(spectrum_sum / trace - 1.0) < 1e-10,
+            "6-31g {name}: the spectrum sums to {spectrum_sum:.12e} against the trace {trace:.12e}"
+        );
+    }
+    let mut worst = 0.0f64;
+    for (first, axis, second, other) in (0..3).flat_map(|first| {
+        (0..3).flat_map(move |axis| {
+            (0..3).flat_map(move |second| (0..3).map(move |other| (first, axis, second, other)))
+        })
+    }) {
+        worst = f64::max(worst, fabs(hessian[first][axis][second][other]));
+    }
+    println!("        6-31g hessian: largest magnitude element {worst:.6e} Ha/bohr²");
 }
