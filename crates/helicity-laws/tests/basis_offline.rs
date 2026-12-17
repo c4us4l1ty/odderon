@@ -25,6 +25,17 @@
 //! Two things that were printed because nothing could grade them — the 7 % that STO-3G misses the measured
 //! 1.8546 D by, and the ~2170/4140/4391 cm⁻¹ spectrum — become statements about the *basis* rather than about
 //! this tree, which is the difference that a second program buys.
+//!
+//! **Since 2026-12-19, the curvatures too**, which were the last family here graded only by instruments inside the
+//! tree: the 9×9 Cartesian Hessian at water's relaxed minimum against PySCF's *analytic* Hessian (81 elements,
+//! worst **1.4×10⁻⁶ Ha/bohr²**, which is the difference stencil's truncation and not a disagreement — PySCF's own
+//! difference of its analytic gradient at the same step is 5.4×10⁻⁷ from its analytic second derivative), the two
+//! internal second differences at both bases' minima against PySCF's same-step same-point differences
+//! (**3×10⁻⁸** worst, on numbers of 4×10⁻⁴), and the linear barrier — **1.134 205e−1** relaxed and
+//! **1.212 994e−1** frozen, with the stretch tightening to **93.2613 pm** — against PySCF's energies at the same
+//! three geometries, to **2×10⁻⁹ Ha**. The internal projections that remain (the six rigid directions, the
+//! force-basis curvature's 0.1 %) are kept because they grade the *instrument*, and are now read beside an outside
+//! number rather than instead of one.
 
 use helicity_dmath::{fabs, sqrt, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
@@ -476,6 +487,24 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         };
         let stretch = second_difference(1.0, 0.0);
         let bend = second_difference(0.0, 1.0);
+        // Against PySCF 2.15.1 at the same geometry and the same step (h = 2 pm, 2°): the second difference of
+        // PySCF's energies at `(pm ± 2, degrees)` and `(pm, degrees ± 2)` around its own energy at `(pm, degrees)`.
+        // Same instrument, same h, different program — so the residue is the surface, not the stencil. 1e−7 Ha/pm²
+        // is 2×10⁻⁴ of the value; a wrong step or a dropped factor of two would be four orders up.
+        let (pyscf_stretch, pyscf_bend) = match name {
+            "sto-3g" => (4.459_996e-4, 9.045_088e-5),
+            _ => (4.190_868e-4, 5.353_844e-5),
+        };
+        println!(
+            "        {name}: curvatures {stretch:.6e} and {bend:.6e} against PySCF's {pyscf_stretch:.6e} and \
+             {pyscf_bend:.6e}, residues {:.1e} and {:.1e}",
+            fabs(stretch - pyscf_stretch),
+            fabs(bend - pyscf_bend)
+        );
+        assert!(
+            fabs(stretch - pyscf_stretch) < 1e-7 && fabs(bend - pyscf_bend) < 1e-7,
+            "{name}: curvatures {stretch:.6e} and {bend:.6e} against PySCF's {pyscf_stretch:.6e} and {pyscf_bend:.6e}"
+        );
         assert!(
             stretch > 0.0,
             "{name}: the stretch curvature is {stretch:e} Ha/pm², not a minimum"
@@ -1121,6 +1150,37 @@ fn the_bend_turns_over_and_the_curvature_says_which_side_of_it_we_are_on() {
         barrier * per_wavenumber,
         path[5][0]
     );
+    // And the three numbers against PySCF 2.15.1 at the same geometry: the relaxed linear point (its O–H length
+    // found by a golden-section search on PySCF's energies at 180°, 93.2613 pm and −74.852 480 649 825 Ha), the
+    // frozen slice at this tree's own minimum length, and the barrier each implies above the minimum. The gate on
+    // the energies is 1e−7 Ha, on a barrier of 0.11; the relaxed length is held at 1e−2 pm, which is `scan`'s
+    // resolution rather than the surface's.
+    let pyscf_relaxed = -74.852_480_649_825;
+    let pyscf_frozen = -74.844_601_772_392;
+    let pyscf_minimum = -74.965_901_161_678;
+    println!(
+        "        barrier: PySCF gives {:.6e} (relaxed) and {:.6e} (frozen) Ha from a minimum of {pyscf_minimum:.12}; \
+         residues {:.1e} and {:.1e}",
+        pyscf_relaxed - pyscf_minimum,
+        pyscf_frozen - pyscf_minimum,
+        fabs(barrier - (pyscf_relaxed - pyscf_minimum)),
+        fabs(frozen - (pyscf_frozen - pyscf_minimum))
+    );
+    assert!(
+        fabs(barrier - (pyscf_relaxed - pyscf_minimum)) < 1e-7,
+        "the relaxed barrier is {barrier:.6e} against PySCF's {:.6e}",
+        pyscf_relaxed - pyscf_minimum
+    );
+    assert!(
+        fabs(frozen - (pyscf_frozen - pyscf_minimum)) < 1e-7,
+        "the frozen barrier is {frozen:.6e} against PySCF's {:.6e}",
+        pyscf_frozen - pyscf_minimum
+    );
+    assert!(
+        fabs(path[5][0] - 93.2613) < 1e-2,
+        "the linear molecule relaxes to {:.4} pm against PySCF's 93.2613",
+        path[5][0]
+    );
     println!(
         "        curvature: the bend is {:+.3e} Ha/deg² at the minimum and {:+.3e} at linearity; the stretch \
          {:+.3e} and {:+.3e}",
@@ -1586,6 +1646,84 @@ fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
     };
     let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
     curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+
+    // The whole matrix against PySCF 2.15.1's analytic Hessian at this geometry: 81 numbers with no projection
+    // convention between them, which is why this is the pin and the internal projections are not. This tree's is a
+    // central difference of its own analytic gradient at h = 1e−3 bohr — an exact-Hessian instrument to O(h²) — and
+    // PySCF's is the analytic second derivative with the CPHF response terms. Rows and columns are `[atom][axis]`,
+    // the same order PySCF writes after `transpose(0, 2, 1, 3)`, and the matrix is symmetric to 5×10⁻¹⁶ in both.
+    #[rustfmt::skip]
+    const PYSCF_HESSIAN: [[f64; 9]; 9] = [
+        [
+            0.8039522070, -0.0000000000, 0.0000000000, -0.4019761035, 0.3371374085,
+            -0.0000000000, -0.4019761035, -0.3371374085, 0.0000000000,
+        ],
+        [
+            -0.0000000000, 0.6349003276, -0.0000000000, 0.2163125110, -0.3174501638,
+            0.0000000000, -0.2163125110, -0.3174501638, -0.0000000000,
+        ],
+        [
+            0.0000000000, -0.0000000000, -0.0000004267, -0.0000000000, 0.0000000000,
+            0.0000002133, 0.0000000000, -0.0000000000, 0.0000002133,
+        ],
+        [
+            -0.4019761035, 0.2163125110, -0.0000000000, 0.4389122920, -0.2767249597,
+            0.0000000000, -0.0369361885, 0.0604124488, -0.0000000000,
+        ],
+        [
+            0.3371374085, -0.3174501638, 0.0000000000, -0.2767249597, 0.3001035110,
+            -0.0000000000, -0.0604124488, 0.0173466528, 0.0000000000,
+        ],
+        [
+            -0.0000000000, 0.0000000000, 0.0000002133, 0.0000000000, -0.0000000000,
+            -0.0000001960, 0.0000000000, -0.0000000000, -0.0000000174,
+        ],
+        [
+            -0.4019761035, -0.2163125110, 0.0000000000, -0.0369361885, -0.0604124488,
+            0.0000000000, 0.4389122920, 0.2767249597, -0.0000000000,
+        ],
+        [
+            -0.3371374085, -0.3174501638, -0.0000000000, 0.0604124488, 0.0173466528,
+            -0.0000000000, 0.2767249597, 0.3001035110, 0.0000000000,
+        ],
+        [
+            0.0000000000, -0.0000000000, 0.0000002133, -0.0000000000, 0.0000000000,
+            -0.0000000174, -0.0000000000, 0.0000000000, -0.0000001960,
+        ],
+    ];
+    let mut worst = 0.0f64;
+    let mut worst_at = (0usize, 0usize);
+    for first in 0..3 {
+        for axis in 0..3 {
+            for second in 0..3 {
+                for other in 0..3 {
+                    let residue = fabs(
+                        hessian[first][axis][second][other]
+                            - PYSCF_HESSIAN[3 * first + axis][3 * second + other],
+                    );
+                    if residue > worst {
+                        worst = residue;
+                        worst_at = (3 * first + axis, 3 * second + other);
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "        hessian: worst residue against PySCF {worst:.2e} Ha/bohr² at ({}, {})",
+        worst_at.0, worst_at.1
+    );
+    // The gate is 5e−6, and the residue it covers is a *truncation*, measured rather than assumed: PySCF's own
+    // central difference of its analytic gradient, at this h, is 5.4×10⁻⁷ Ha/bohr² away from PySCF's analytic
+    // Hessian, and 1.7×10⁻⁶ at h = 2×10⁻³ — so the stencil's own floor at h = 1e−3 is half a micro-hartree per
+    // bohr², and this tree's 1.4×10⁻⁶ is that floor plus its SCF's settling. A gate at 1e−6 would be grading the
+    // step size. What 5e−6 still catches is anything structural: an element on the wrong atom, a missing response
+    // term (the Pulay contribution alone is ~0.3 Ha/bohr² here), a sign.
+    assert!(
+        worst < 5e-6,
+        "the cartesian hessian is {worst:.2e} Ha/bohr² from PySCF's at {:?}",
+        worst_at
+    );
 
     // The six rigid motions, as vectors on the nine coordinates: three translations, and three rotations about the
     // centroid — the centroid rather than the centre of mass because no mass table is involved in writing a
