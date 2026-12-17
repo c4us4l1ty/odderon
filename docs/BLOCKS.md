@@ -1584,6 +1584,16 @@ water's measured fundamentals are a few per cent away from them for reasons this
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
 Fixes: F5, F2.
+Offline water optics: at 25 °C, using the rounded measured density 0.997 g/cm³ and sodium D-line index 1.333
+([NBS J. Res. 19, p. 347](https://nvlpubs.nist.gov/nistpubs/jres/19/jresv19n3p347_A1b.pdf), consulted 2026-12-15),
+Lorentz–Lorenz gives dimensionless indices **1.085262022 / 1.145801717** for STO-3G / 6-31G. PySCF 2.15.1
+at the same geometry (98.93 pm, 100.02°) gives mean static polarizabilities **2.703832616 / 4.563921976 a.u.**
+and indices **1.085262017 / 1.145801721**, within **5.32e−9** of the tree (gate **3e−8**). An independent Python
+SI conversion agrees within **5.62e−12** (gate **1e−10**). The measured index would require **9.940632370 a.u.**
+in this model. Adding only diffuse functions in the PySCF 6-31++G diagnostic raises the mean to **5.934817305 a.u.**
+and the index to **1.191635173**: missing diffuse response explains part of the gap, not all of it. The finite-field
+calculation is static and isolated-molecule RHF; it does not model optical dispersion or liquid-phase interactions.
+
 Decides it on: H₂ at 74.14 pm and 435.99 kJ·mol⁻¹ (a 298 K atomization enthalpy, not `D_e` — see B3.5); water 104.45°, 1.8546 D, O–H 95.72 pm; ice at 0.9167 g·cm⁻³
 floating on water whose density peaks at 3.98 °C; benzene C–C 139.7 pm; NaCl lattice energy −787 kJ·mol⁻¹;
 ionisation energies H 13.598 / He 24.587 / Ne 21.565 / Cs 3.894 eV; Cl electron affinity 3.613 eV; **gold's
