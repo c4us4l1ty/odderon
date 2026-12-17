@@ -1325,3 +1325,109 @@ fn a_chain_of_springs_has_the_matrix_its_algebra_has_and_a_translation_in_it() {
         "a translation costs {quadratic} Ha/bohr²"
     );
 }
+
+#[test]
+fn three_coordinates_find_the_minimum_two_of_them_cannot_describe() {
+    // The point of the refactor: the same search, with three numbers instead of two, on a surface whose answer is
+    // closed form. `u = x − 1`, `v = y + 2`, `w = z − 0.5`, and the cross terms are chosen so the minimum is still
+    // at `u = v = w = 0` — a coupled surface whose *answer* needs no solver, which is what makes it an oracle rather
+    // than a second implementation.
+    let surface = |p: [f64; 3]| {
+        let (u, v, w) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
+        u * u + v * v + w * w + 0.5 * u * v + 0.3 * v * w
+    };
+    let slope = |p: [f64; 3]| {
+        let (u, v, w) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
+        [
+            2.0 * u + 0.5 * v,
+            2.0 * v + 0.5 * u + 0.3 * w,
+            2.0 * w + 0.3 * v,
+        ]
+    };
+    let bracket = [[-3.0, 3.0]; 3];
+    let (by_descent, _) = minimise(surface, [-1.0, 1.0, 2.0], bracket, 1e-10).unwrap();
+    let (by_force, _) =
+        minimise_by_gradient(|p| (surface(p), slope(p)), [-1.0, 1.0, 2.0], bracket, 1e-10).unwrap();
+    for (axis, expected) in [(0, 1.0), (1, -2.0), (2, 0.5)] {
+        assert!(
+            fabs(by_descent[axis] - expected) < 1e-8,
+            "coordinate {axis} by descent: {} against {expected}",
+            by_descent[axis]
+        );
+        assert!(
+            fabs(by_force[axis] - expected) < 1e-8,
+            "coordinate {axis} by force: {} against {expected}",
+            by_force[axis]
+        );
+    }
+}
+
+#[test]
+fn a_curvature_of_three_coordinates_is_the_matrix_they_have() {
+    // The same surface, whose Hessian is `[[2, 0.5, 0], [0.5, 2, 0.3], [0, 0.3, 2]]` everywhere. The off-diagonals
+    // are the elements that exercise the symmetrisation in `N` dimensions — each is computed from both of its axes
+    // and averaged — and the zero is the one that must stay zero rather than becoming a small number.
+    let slope = |p: [f64; 3]| {
+        let (u, v, w) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
+        [
+            2.0 * u + 0.5 * v,
+            2.0 * v + 0.5 * u + 0.3 * w,
+            2.0 * w + 0.3 * v,
+        ]
+    };
+    let matrix = curvature(
+        |p| {
+            let (u, v, w) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
+            (u * u + v * v + w * w + 0.5 * u * v + 0.3 * v * w, slope(p))
+        },
+        [0.4, -0.9, 1.3],
+        1e-3,
+    );
+    let expected = [[2.0, 0.5, 0.0], [0.5, 2.0, 0.3], [0.0, 0.3, 2.0]];
+    for (row, line) in expected.iter().enumerate() {
+        for (column, &want) in line.iter().enumerate() {
+            assert!(
+                fabs(matrix[row][column] - want) < 1e-9,
+                "H[{row}][{column}] = {} against {want}",
+                matrix[row][column]
+            );
+        }
+    }
+    // Symmetric by construction, which is a statement about the code rather than about the surface: that is why it is
+    // compared bit for bit.
+    for row in 0..3 {
+        for column in 0..3 {
+            assert_eq!(matrix[row][column].to_bits(), matrix[column][row].to_bits());
+        }
+    }
+}
+
+#[test]
+fn a_scan_holds_one_coordinate_of_three() {
+    // The held coordinate is the third, which is the case a two-coordinate scan could not express at all.
+    let surface = |p: [f64; 3]| {
+        let (u, v, w) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
+        (u * u + v * v + w * w, [2.0 * u, 2.0 * v, 2.0 * w])
+    };
+    let along = [-1.0, 0.0, 1.0, 2.0];
+    let mut out = [[0.0; 3]; 4];
+    let relaxed = scan(
+        surface,
+        [0.0, 0.0, 0.0],
+        [[-3.0, 3.0]; 3],
+        1e-10,
+        2,
+        &along,
+        &mut out,
+    );
+    assert_eq!(relaxed, along.len());
+    for (point, &held) in out.iter().zip(&along) {
+        assert!(
+            point[2] == held,
+            "the held coordinate moved to {}",
+            point[2]
+        );
+        assert!(fabs(point[0] - 1.0) < 1e-9, "x = {}", point[0]);
+        assert!(fabs(point[1] + 2.0) < 1e-9, "y = {}", point[1]);
+    }
+}
