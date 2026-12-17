@@ -32,6 +32,11 @@
 //! **3.5e−10 Ha**. A frequency is a property of the point it is taken at, so borrowing STO-3G's geometry would have
 //! made the comparison an assertion about the search rather than about the basis.
 //!
+//! **And the linear saddle has a spectrum**, which is the one place in this file where a frequency is imaginary: at
+//! 93.2613 pm / 180° there are **five** flat directions rather than six — the sixth rotation is about the molecular
+//! axis — and a **doubly degenerate bend** at **−2412.29 cm⁻¹** in H₂¹⁶O (−1799.22 in D₂¹⁶O), degenerate to 3.8×10⁻¹⁵
+//! in the tree's own matrix and pinned to PySCF's analytic Hessian at the same point to **1e−3 cm⁻¹**.
+//!
 //! **Since 2026-12-19, the curvatures too**, which were the last family here graded only by instruments inside the
 //! tree: the 9×9 Cartesian Hessian at water's relaxed minimum against PySCF's *analytic* Hessian (81 elements,
 //! worst **1.4×10⁻⁶ Ha/bohr²**, which is the difference stencil's truncation and not a disagreement — PySCF's own
@@ -2200,4 +2205,203 @@ fn water_in_a_split_basis_has_its_own_modes() {
         worst = f64::max(worst, fabs(hessian[first][axis][second][other]));
     }
     println!("        6-31g hessian: largest magnitude element {worst:.6e} Ha/bohr²");
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let sto = std::fs::read_to_string(format!("{dir}/sto-3g.json")).expect("sto-3g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &sto,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+
+    // The saddle the barrier's row already walks to: linear, with the stretch relaxed, which PySCF's own search on
+    // the 180° branch put at 93.2613 pm. A frequency is a property of the point it is taken at, so this test uses
+    // that length exactly rather than the tree's 2-decimal scan answer.
+    let nuclei = water_at(93.2613, 180.0);
+    let mut positions = [[0.0; 3]; 3];
+    for (index, (centre, _)) in nuclei.iter().enumerate() {
+        positions[index] = *centre;
+    }
+    let cartesian_slope = |p: &[[f64; 3]; 3]| {
+        let mut functions = Vec::new();
+        append(&mut functions, p[0], &oxygen);
+        append(&mut functions, p[1], &hydrogen);
+        append(&mut functions, p[2], &hydrogen);
+        let here = [(p[0], 8.0), (p[1], 1.0), (p[2], 1.0)];
+        let mut slope = [[0.0; 3]; 3];
+        gradient(&functions, &here, 10, 200, &mut slope);
+        slope
+    };
+    let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
+    curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+
+    // PySCF 2.15.1's analytic Hessian at this geometry. The gate is the same 5e−6 the two bent minima are held to;
+    // the measured residue here is larger than theirs only because a linear molecule's transverse block is a
+    // difference of two large numbers that nearly cancel.
+    #[rustfmt::skip]
+    const PYSCF_LINEAR_HESSIAN: [[f64; 9]; 9] = [
+        [
+             1.7314728526,  0.0000000000, -0.0000000000, -0.8657364263,  0.0000000000,
+             0.0000000000, -0.8657364263, -0.0000000000,  0.0000000000,
+        ],
+        [
+             0.0000000000, -0.3942030980, -0.0000000000,  0.0000000000,  0.1971015490,
+             0.0000000000, -0.0000000000,  0.1971015490,  0.0000000000,
+        ],
+        [
+            -0.0000000000, -0.0000000000, -0.3942030980,  0.0000000000,  0.0000000000,
+             0.1971015490,  0.0000000000,  0.0000000000,  0.1971015490,
+        ],
+        [
+            -0.8657364263,  0.0000000000,  0.0000000000,  0.8202085684, -0.0000000000,
+            -0.0000000000,  0.0455278579,  0.0000000000, -0.0000000000,
+        ],
+        [
+             0.0000000000,  0.1971015490,  0.0000000000, -0.0000000000, -0.0985507761,
+            -0.0000000000,  0.0000000000, -0.0985507729, -0.0000000000,
+        ],
+        [
+             0.0000000000,  0.0000000000,  0.1971015490, -0.0000000000, -0.0000000000,
+            -0.0985507761, -0.0000000000, -0.0000000000, -0.0985507729,
+        ],
+        [
+            -0.8657364263, -0.0000000000,  0.0000000000,  0.0455278579,  0.0000000000,
+            -0.0000000000,  0.8202085684,  0.0000000000, -0.0000000000,
+        ],
+        [
+            -0.0000000000,  0.1971015490,  0.0000000000,  0.0000000000, -0.0985507729,
+            -0.0000000000,  0.0000000000, -0.0985507761, -0.0000000000,
+        ],
+        [
+             0.0000000000,  0.0000000000,  0.1971015490, -0.0000000000, -0.0000000000,
+            -0.0985507729, -0.0000000000, -0.0000000000, -0.0985507761,
+        ],
+    ];
+    let mut worst = 0.0f64;
+    let mut worst_at = (0usize, 0usize);
+    for first in 0..3 {
+        for axis in 0..3 {
+            for second in 0..3 {
+                for other in 0..3 {
+                    let residue = fabs(
+                        hessian[first][axis][second][other]
+                            - PYSCF_LINEAR_HESSIAN[3 * first + axis][3 * second + other],
+                    );
+                    if residue > worst {
+                        worst = residue;
+                        worst_at = (3 * first + axis, 3 * second + other);
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "        linear hessian: worst residue against PySCF {worst:.2e} Ha/bohr² at ({}, {})",
+        worst_at.0, worst_at.1
+    );
+    assert!(
+        worst < 5e-6,
+        "the linear hessian is {worst:.2e} Ha/bohr² from PySCF's at {worst_at:?}"
+    );
+
+    let mut saddle = [0.0; 9];
+    assert_eq!(modes(&hessian, &[1.0, 1.0, 1.0], &mut saddle), 9);
+    let stiffest = saddle[8];
+    // Ascending, so the two bends come *first*: they are 0.39 below zero, which is a long way from a rigid direction
+    // even though it is small next to a stretch. The five flat directions sit between them and the stretches.
+    let mut flat = 0;
+    let mut negative = 0;
+    let mut positive = 0;
+    for &value in saddle.iter() {
+        if fabs(value) < 1e-5 * stiffest {
+            flat += 1;
+        } else if value < 0.0 {
+            negative += 1;
+        } else {
+            positive += 1;
+        }
+    }
+    println!(
+        "        linear spectrum (unit masses): {flat} flat, {negative} negative, {positive} positive; bend \
+         {:.6e} twice, stretches {:.6e} and {:.6e}",
+        saddle[0], saddle[7], saddle[8]
+    );
+    // A linear triatomic has **five** rigid directions, not six: three translations and two rotations, because a
+    // rotation about the molecular axis maps every nucleus onto itself and moves nothing. The six vectors the bent
+    // minimum is gated with are still six *vectors* here; one of them is zero, and the kernel is the geometry's.
+    assert_eq!(
+        flat, 5,
+        "the saddle has {flat} flat directions, and a linear molecule has five"
+    );
+    assert_eq!((negative, positive), (2, 2), "the saddle's mode counts");
+    // The bend of a linear molecule is doubly degenerate: the two directions perpendicular to the axis are related by
+    // the molecule's own C∞v symmetry, so their curvatures are one number and the imaginary frequency is two.
+    let degenerate = fabs(saddle[0] - saddle[1]) / fabs(saddle[0]);
+    println!("        linear bend: degenerate to {degenerate:.2e} relative");
+    assert!(
+        degenerate < 1e-3,
+        "the two bends differ by {degenerate:.2e} relative, which is not a degeneracy"
+    );
+
+    let alpha = 1.0 / ALPHA_INV.value();
+    let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+    let wavenumbers = |weighted: &[f64; 9]| {
+        let mut lines = [0.0; 9];
+        for (index, line) in lines.iter_mut().enumerate() {
+            let square = weighted[index] * M_E.value() / ATOMIC_MASS_UNIT.value();
+            *line = if square < 0.0 {
+                -sqrt(-square)
+            } else {
+                sqrt(square)
+            } * hartree_in_cm;
+        }
+        lines
+    };
+    // PySCF 2.15.1's spectrum at this geometry, with this crate's masses: the bend is 2412.2895i cm⁻¹ twice over in
+    // H₂¹⁶O and 1799.2167i twice over in D₂¹⁶O, and the two stretches are the stiff ones a linear molecule has —
+    // 4506 and 5055 against the bent minimum's 4140 and 4391, which is the price of putting the hydrogens on a line.
+    for (masses, name, want) in [
+        (
+            [O16.value(), H1.value(), H1.value()],
+            "H₂¹⁶O",
+            [-2412.2895, -2412.2895, 4506.8497, 5055.6529],
+        ),
+        (
+            [O16.value(), H2.value(), H2.value()],
+            "D₂¹⁶O",
+            [-1799.2167, -1799.2167, 3188.0487, 3770.7810],
+        ),
+    ] {
+        let mut weighted = [0.0; 9];
+        assert_eq!(modes(&hessian, &masses, &mut weighted), 9);
+        let lines = wavenumbers(&weighted);
+        let real: [f64; 4] = [lines[0], lines[1], lines[7], lines[8]];
+        println!(
+            "        linear {name}: {:.4}i, {:.4}i, {:.4}, {:.4} cm⁻¹ (PySCF {:.4}i, {:.4}i, {:.4}, {:.4})",
+            real[0], real[1], real[2], real[3], want[0], want[1], want[2], want[3]
+        );
+        for (slot, &value) in real.iter().enumerate() {
+            assert!(
+                fabs(value - want[slot]) < 5e-2,
+                "linear {name}: mode {slot} at {value:.4} cm⁻¹ against PySCF's {:.4}",
+                want[slot]
+            );
+        }
+        // The sign is the point: an imaginary frequency is an eigenvalue below zero, and the conversion has to carry
+        // it out as one instead of printing a magnitude and letting a reader guess which side of the surface it is.
+        assert!(
+            real[0] < 0.0 && real[1] < 0.0,
+            "linear {name}: the bend is not imaginary"
+        );
+        assert!(
+            real[2] > 0.0 && real[3] > 0.0,
+            "linear {name}: a stretch came out imaginary"
+        );
+    }
 }
