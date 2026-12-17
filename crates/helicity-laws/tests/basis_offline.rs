@@ -338,6 +338,20 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
         // Ten electrons, five occupied orbitals, and a loop that has to converge: the reference is stationary and
         // its density idempotent, which is what says the contracted integrals are a basis and not a near miss.
         let solution = solve(&functions, &nuclei, 10, 200);
+        // The extrapolation's number, gated where it means something: this is the molecule that motivated it, and it
+        // is watched from outside the loop rather than inside it. Plain 0.5 mixing takes 71 iterations here on STO-3G
+        // and 78 on 6-31G; the Pulay loop takes 12 and 18, and either number drifting back over thirty means the
+        // extrapolation has stopped firing and every gradient in this file is paying four times the wall clock.
+        let ceiling = if name == "sto-3g" { 20 } else { 30 };
+        println!(
+            "        {name}: converged in {} iterations (ceiling {ceiling})",
+            solution.iterations
+        );
+        assert!(
+            solution.iterations < ceiling,
+            "{name}: {} iterations, which is plain mixing rather than extrapolation",
+            solution.iterations
+        );
         assert!(
             solution.energy.is_finite() && solution.energy < 0.0,
             "{name}: {}",

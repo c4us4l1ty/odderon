@@ -1052,7 +1052,23 @@ Like B3.11a this rung moves no physics number. The first row a Gaussian basis ca
 re-derived, so the spheroidal and the Gaussian engines share exactly the part that has no chemistry in it. There is
 no DIIS and no claim of scale: plain 0.5 density mixing from a zero density, and every gated system below converges
 in under sixty iterations, which is stated because a solver needing a good guess makes convergence part of the
-physics.
+physics. (The extrapolation arrived in a later rung and the numbers below are its: see **the loop's length**.)
+
+**The loop's length, and what it is worth.** Pulay's extrapolation over six Fock matrices and their stationarity
+residuals — the coefficients that make `Σ c_i e_i` shortest subject to `Σ c_i = 1`, applied to the Fock matrices and
+not the densities — takes water from **71 to 12** iterations in STO-3G and from **78 to 18** in 6-31G, with the two
+energies unchanged to every printed digit (−74.965 901 217 299 and −75.985 359 169 263 Ha). Three things about it are
+measured rather than assumed. The first guess had to become the core Hamiltonian, because a zero density has a zero
+error vector and an extrapolation cannot start from nothing. Convergence had to gain a second condition —
+`max|F P S − S P F| < 1e−9` beside the density threshold — because an extrapolated step can leave a density that moved
+less than the threshold while the residual is still large; the first version of this loop reported He at −2.7499 Ha
+in two iterations for exactly that, which is the kind of failure a loop reports as success. And helium's
+sixteen-function atom does **not** improve at all, **48 iterations either way**, because a one-orbital density makes
+the stored error vectors nearly collinear and the small system nearly singular — so the win is a molecule's, and it
+is gated on the molecule (twelve and eighteen, ceilings 20 and 30) rather than on the atom, where the gate only
+catches a regression. What it does not buy is visible in the same file: a gradient costs about **twenty-five** solves,
+so the offline suite's wall clock is unchanged at ~650 s and the next performance rung is integral reuse, not a
+faster SCF.
 
 **The three atoms whose limits are published and reachable with `s` functions alone.** The basis is hand-built and
 even-tempered, `α_i = a·b^i` — no basis-set data, therefore no licence question at this rung. What is left over is
@@ -1217,7 +1233,8 @@ Seven gates, none of which quotes a published number, because there is not yet o
 
 **And the real basis sets reach the solver.** The offline test now places water in both exchange files: STO-3G
 gives **7** functions (oxygen 5, hydrogen 1 each) and 6-31G gives **13** (9 and 2), every function normalised, and
-the ten-electron closed-shell loop converges on both — 71 and 78 iterations to a stationary, idempotent reference,
+the ten-electron closed-shell loop converges on both — **12 and 18** iterations to a stationary, idempotent reference
+(71 and 78 before the extrapolation),
 at **−74.962 949 874 Ha** and **−75.983 970 583 Ha**. Those two energies were printed by the test and pinned by
 nothing until 2026-12-18 — they were this tree's own output, and **no file in this repository said whether they
 were right**. Now one does: PySCF 2.15.1, all-electron Cartesian RHF at the same geometry on the same exchange
@@ -1398,7 +1415,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | the harmonic problem | `contraction::modes` is the mass-weighted Hessian's spectrum, `H̃_ia,jb = H_ia,jb/√(m_i m_j)`, eigenvalues ascending and a negative one left negative. Gated where a molecule is not needed: the diatomic's closed form `ω² = k/μ` from three sides — the written-down Hessian (**1e−12** relative, five zeros below `1e−14` of it), the same bond with one mass doubled (the ratio is `μ/μ'` to **1e−12**, which a weighting by `1/(m_i m_j)` would miss by its square), and the same spring turned along `(1,1,1)/√3` so every block is populated and the index order cannot be right by accident. On water at its own minimum — relaxed by `minimise_by_gradient` to **98.9409 pm / 100.0269°**, `E = −74.965 901 217 299 Ha` — the 9×9 Cartesian matrix gives three translations at `2.6e−13, −7.8e−13, 9.4e−14`, three rotations at `+2.9e−7, +8.8e−8, −4.0e−7`, and the nine eigenvalues as **six below a ten-millionth** of the stiffest (`−4.0e−7, −5.5e−10, −7.8e−13, +3.9e−11, +8.8e−8, +2.9e−7`) and **three** at `2.700982e−1`, `1.158099`, `1.488683 Ha/bohr²`. The gate is `< 1e−5 × 1.4887` for all six, and what it costs to skip the relaxation is measured in the same row: at the reference geometry, a hundredth of a picometre away, the rotations read **7.6e−4**. Unit masses: this row is the spectrum's *shape*, which is geometry, and the wave numbers are the next row's |
 | the isotope table, and the column it unblocks | `helicity-units::isotope` is five nuclides — ¹H, ²H, ¹⁶O, ¹⁷O, ¹⁸O — as `Measured` values tagged `ame2020` / `2020`, the **atomic** mass of the neutral atom in u with the published parentheses read as sigma (`(300)` on twelve decimals is 3.0e−10). A table rather than a constant, because CODATA fixes a dozen numbers to 1e−10 and an evaluated compilation carries one number per nuclide with its own revision. Its own gate is against a *different* table and closed form: `¹H = m_p + m_e − Ry` to **3e−11 u**, with `Ry = ½α²(m_e/u)` — 1.4608e−8 u — computed from α alone, so the sign and the size of the electron's binding are both checked; and the chain of nucleon steps is strictly decreasing (`1.0062767, 1.0042171, 1.0000279 u`) because a bound neutron is lighter than a free one and the deuteron's 2.22 MeV is less than ¹⁷O's 4.1 MeV is less than ¹⁸O's 8.7. The compositions come from the same rows and average back to the standard atomic weights the file prints in its fourth column — 1.00794(7) and 15.9994(3) — which is the only check that can see a digit move in an *oxygen* mass, and each element's fractions close on 100 %. With the table, `modes` on the same Hessian gives water's three modes in cm⁻¹: **H₂¹⁶O 2170.04 / 4140.00 / 4391.07**, **D₂¹⁶O 1584.83 / 2990.84 / 3211.19**, **H₂¹⁸O 2161.52 / 4130.34 / 4374.19**, zero-point energies **0.024379 / 0.017740 / 0.024299 Ha**. Gated by three things that need no frequency table: the **trace identity** `Σλ = Σ_i H_ii/m_i` to **1e−10** on all three isotopologues (nine eigenvalues from a Jacobi sweep against three diagonal entries and a division), the six rigid directions surviving the weighting (`< 1e−5 × 1.4887` once the masses are in), and the isotope ratios inside their physical bands — D/H **0.7224–0.7313**, ¹⁸O/¹⁶O **0.99607–0.99767** — which is `1/√2` for motion that belongs to the hydrogens and a fraction of a per cent for motion that does not. The assignment is the internal curvature's: the symmetric stretch is the softer of the two (4.4645e−4 against 4.9024e−4 Ha/pm², the three-coordinate row above), so 4140 is a₁ and 4391 is b₂. The frequencies are **pinned to PySCF 2.15.1** — handed this crate's masses at this tree's own minimum, `thermo.harmonic_analysis` agrees to **0.005 cm⁻¹** on all nine, a gate of 5e−2 — and the one convention that had to be got right is the masses: PySCF's default averages the atomic weights and would be **0.9 cm⁻¹** off in every mode |
 
-On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
+On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 12
 iterations, `E = −74.962 949 874 Ha` — is:
 
 | nucleus | `x` | `y` | `z` |
