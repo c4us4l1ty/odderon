@@ -19,7 +19,7 @@ use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
     curvature, curvature_cartesian, dipole, dipole_in_field, gradient, minimise,
-    minimise_by_gradient, placement, scan, solve, solve_in_field, Function,
+    minimise_by_gradient, modes, placement, scan, solve, solve_in_field, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
@@ -1354,4 +1354,158 @@ fn correlation_lengthens_the_bonds() {
         bend[0],
         bend[1]
     );
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn water_has_three_modes_and_six_rigid_directions_at_its_minimum() {
+    // The harmonic problem, on the one molecule this file has: a mass-weighted Cartesian curvature *is* a normal-mode
+    // analysis, and its answer has two halves that need different things.
+    //
+    // The **shape** of the spectrum — six zeros and three vibrations — is a statement about the geometry, and it
+    // needs no masses at all. At a stationary point every rigid motion is a null vector exactly, so a spectrum with a
+    // fourth nonzero eigenvalue is a geometry that was never converged; and the difference between "almost" and
+    // "exactly" is the whole row: at the reference geometry, a hundredth of a picometre away, the rotations read
+    // `7.6e−4 Ha/bohr²` and here they read `2.9e−7`. Both are read against a softest vibration of `2.7e−1`: the
+    // unconverged geometry's spurious rotation is three parts in a thousand of a real mode, and the converged one's
+    // is one part in a million.
+    //
+    // The **numbers**, `cm⁻¹`, are the other half and they need the isotope masses: `√(λ · u/m_e) × 219 474.631…`,
+    // with `u` and `m_e` both already in `helicity-units` and neither of them the mass of a nucleus. So this file
+    // prints the spectrum in the units the kernel returns — `Ha/bohr²` with every mass one, which is the bare Hessian
+    // — and the wave numbers wait for the table that supplies the isotopes rather than being invented from a rounded
+    // number typed in here.
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let text = std::fs::read_to_string(format!("{dir}/sto-3g.json")).expect("sto-3g.json");
+    let source = Files {
+        dataset: "bse-offline-gate",
+        revision: "2018-06-19",
+        text: &text,
+    };
+    let oxygen = read(&source, 8).expect("oxygen").basis;
+    let hydrogen = read(&source, 1).expect("hydrogen").basis;
+    let slope = water_slope(&oxygen, &hydrogen);
+
+    // Relax first. The reference geometry is a hundredth of a picometre from the minimum, which is nothing to an
+    // energy and everything to a rotation: a rigid rotation sweeps each nucleus along the gradient, so the curvature
+    // in that direction is `|∂E/∂R|/R` and not zero until the gradient is. A handful of gradient evaluations buy
+    // the difference between `7.6e−4` and `2.9e−7`, and the gap between the second of those and a zero is the
+    // relaxation's stopping point rather than the Hessian's.
+    let (relaxed, energy) = minimise_by_gradient(
+        |p| slope(p[0], p[1]),
+        [98.93, 100.02],
+        [[95.0, 105.0], [90.0, 115.0]],
+        1e-10,
+    )
+    .expect("the reference geometry is inside the bracket");
+    println!(
+        "        relaxed from 98.93 pm / 100.02° to {:.4} pm / {:.4}°, E = {energy:.12} Ha",
+        relaxed[0], relaxed[1]
+    );
+
+    let nuclei = water_at(relaxed[0], relaxed[1]);
+    let mut positions = [[0.0; 3]; 3];
+    for (index, (centre, _)) in nuclei.iter().enumerate() {
+        positions[index] = *centre;
+    }
+    let cartesian_slope = |p: &[[f64; 3]; 3]| {
+        let mut functions = Vec::new();
+        append(&mut functions, p[0], &oxygen);
+        append(&mut functions, p[1], &hydrogen);
+        append(&mut functions, p[2], &hydrogen);
+        let here = [(p[0], 8.0), (p[1], 1.0), (p[2], 1.0)];
+        let mut slope = [[0.0; 3]; 3];
+        gradient(&functions, &here, 10, 200, &mut slope);
+        slope
+    };
+    let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
+    curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+
+    // The six rigid motions, as vectors on the nine coordinates: three translations, and three rotations about the
+    // centroid — the centroid rather than the centre of mass because no mass table is involved in writing a
+    // direction down, and any rotation vector is a rotation vector.
+    let mut centroid = [0.0; 3];
+    for centre in &positions {
+        for (axis, value) in centroid.iter_mut().enumerate() {
+            *value += centre[axis] / 3.0;
+        }
+    }
+    let mut rigid = [[[0.0; 3]; 3]; 6];
+    for axis in 0..3 {
+        for atom in 0..3 {
+            rigid[axis][atom][axis] = 1.0;
+        }
+        // `e_axis × (R − centroid)`, which is the displacement a small rotation about that axis gives each nucleus.
+        for (atom, centre) in positions.iter().enumerate() {
+            let arm = [
+                centre[0] - centroid[0],
+                centre[1] - centroid[1],
+                centre[2] - centroid[2],
+            ];
+            rigid[3 + axis][atom][(axis + 1) % 3] = -arm[(axis + 2) % 3];
+            rigid[3 + axis][atom][(axis + 2) % 3] = arm[(axis + 1) % 3];
+        }
+    }
+    let quadratic = |motion: &[[f64; 3]; 3]| {
+        let mut total = 0.0;
+        for (first, line) in motion.iter().enumerate() {
+            for (component, &value) in line.iter().enumerate() {
+                for (second, other_line) in motion.iter().enumerate() {
+                    for (other, &other_value) in other_line.iter().enumerate() {
+                        total += value * hessian[first][component][second][other] * other_value;
+                    }
+                }
+            }
+        }
+        total
+    };
+    let norm = |motion: &[[f64; 3]; 3]| {
+        let mut total = 0.0;
+        for line in motion {
+            for value in line {
+                total += value * value;
+            }
+        }
+        total
+    };
+    let stiffest = (0..3)
+        .flat_map(|first| (0..3).map(move |component| (first, component)))
+        .map(|(first, component)| fabs(hessian[first][component][first][component]))
+        .fold(0.0, f64::max);
+    let mut worst = 0.0;
+    for (index, motion) in rigid.iter().enumerate() {
+        let quotient = quadratic(motion) / norm(motion);
+        worst = f64::max(worst, fabs(quotient));
+        let kind = if index < 3 { "translation" } else { "rotation" };
+        println!("        {kind} {index}: tᵀHt / tᵀt = {quotient:+.3e} Ha/bohr²");
+    }
+
+    // The spectrum. Unit masses, because a zero mass would divide and no isotope table is being claimed here: with
+    // every mass one the weighted matrix *is* the Hessian, and its six smallest eigenvalues are the six rigid
+    // directions above, measured a second way — by an eigensolver that knows nothing about geometry.
+    let mut spectrum = [0.0; 9];
+    assert_eq!(modes(&hessian, &[1.0, 1.0, 1.0], &mut spectrum), 9);
+    for (index, &value) in spectrum.iter().enumerate() {
+        println!("        λ{index} = {value:+.6e} Ha/bohr² (unit masses)");
+    }
+    // `1e-5` against a stiffest 1.49: the measured worst is 2.9e-7, five orders below the softest vibration, and the
+    // gap the gate leaves is for the relaxation's stopping point rather than for the Hessian. A cancellation in a
+    // derivative that was a per cent out would land three decades above this, and a geometry left where the reference
+    // was (a hundredth of a picometre out) lands at 7.6e-4, four decades above it.
+    assert!(
+        worst < 1e-5 * stiffest,
+        "a rigid motion costs {worst:.3e} against a stiffest {stiffest:.3e}"
+    );
+    for (index, &value) in spectrum[..6].iter().enumerate() {
+        assert!(
+            fabs(value) < 1e-5 * stiffest,
+            "eigenvalue {index} is {value:.3e}, which is a mode rather than a rigid direction"
+        );
+    }
+    for (index, &value) in spectrum[6..].iter().enumerate() {
+        assert!(
+            value > 1e-2 * stiffest,
+            "vibration {index} is {value:.3e} against a stiffest {stiffest:.3e}"
+        );
+    }
 }
