@@ -1537,6 +1537,18 @@ isotope table that arrived for a different reason is what makes this column chec
 the standard atomic weights, which is the obvious thing to reach for, would have been 0.9 cm⁻¹ wrong in every mode and
 would have agreed with no one.
 
+**The split basis has its own column, re-derived rather than borrowed.** 6-31G's minimum is somewhere else —
+**94.9631 pm / 111.5454°** at −75.985 359 169 Ha, which PySCF's geomeTRIC run puts 0.0003 pm and 0.0017° away and
+whose energy at this test's own point it reproduces to **7.1e−9** — so the Hessian, the modes and the wavenumbers are
+recomputed there, and pinned there. All 81 elements of that Cartesian matrix sit **4.9e−7 Ha/bohr²** from PySCF's
+analytic Hessian (gate 5e−6, and a third of STO-3G's residue at its own minimum), and the column is **H₂¹⁶O
+1737.01 / 3988.50 / 4145.43 cm⁻¹**, **D₂¹⁶O 1276.18 / 2864.21 / 3046.29**, **H₂¹⁸O 1729.04 / 3981.83 / 4127.09**,
+zero points **0.022 488 / 0.016 373 / 0.022 413 Ha** — nine wavenumbers inside **2.6×10⁻³ cm⁻¹** (gate 5e−2) and
+three zero points inside **3.5×10⁻¹⁰ Ha** (gate 1e−6). The number that moved is the one worth reading: the bend goes
+from 2170 to **1737 cm⁻¹** between the bases while the two stretches move 3 % (4140 → 3988, 4391 → 4145), so the
+twelve extra functions buy the bend — and the tree can now say which of its two answers is the basis's fault, because
+both are pinned at their own geometries rather than one being borrowed from the other.
+
 The conversion is still the arithmetic with a number behind it — 219 474.631 363 604 cm⁻¹ per hartree, which the
 saddle's row already carried — and what the gate now covers is *both* halves: the arithmetic that turns a Hessian and
 a mass table into a spectrum (closed forms, null space, the trace to 1e−10, the isotope shift's size) and the three
