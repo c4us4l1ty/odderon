@@ -81,6 +81,18 @@ grep can honestly make. The rest of the compliance argument lives in the seam it
 (`DATA-LICENSING.md` §3.3): gated data arrives through a trait the player implements, and the shipped
 binary has no implementation of it.
 
+**The six masses in the kernel are not this record, and both statements are true.**
+`helicity-units::isotope` carries ¹H, ²H, ¹⁶⁻¹⁸O and the neutron, and each one's `dataset` reads `ame2020` —
+while this record is `GATED` with `kernel_const_expressible: false`. The field is what distinguishes them: what
+may not be compiled in is the **evaluation** — the file AMDC distributes, under the terms of the site that
+distributes it, and the database right that attaches to extracting a substantial part of a table
+(`DATA-LICENSING.md` §6.2, rules 3 and 6) — not the fact that an atom of hydrogen weighs 1.0078 u. What the
+kernel carries is a public-domain third party's *rounded restatement* of six rows (`periodictable` 2.0.1, its
+bytes held against a SHA-256 before any digit was typed), cited to AME2020 because that is where the digits come
+from, and six rows are not a substantial part of three thousand. A tree that ingests the file itself does it
+through `NuclideSource`, out of git, exactly as ENDF's fixtures arrive — which is what the name check above is
+protecting while that seam has, so far, one backend, and that backend is in a test.
+
 ### R3 — The parts that must exist are named
 
 A build that satisfies every prohibition by containing nothing is not a pass, it is a missing feature. So
