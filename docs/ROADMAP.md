@@ -130,7 +130,15 @@ r_e                                                     73.0 │ 74.14 pm  (98.5
 against itself: `gaussian_lattice_direct` and `gaussian_lattice_reciprocal` are the two sides of Poisson summation,
 agreeing to **3.4e−16 … 1.5e−15 relative** across four exponent/offset pairs (gate 1e−13), with a whole-cell shift
 moving the reciprocal sum by **exactly 0.0** and the eight-image direct sum by **1.6e−16**, while a two-image direct
-sum moves by **1.7e−2** — a truncated lattice sum is not a slow one but a wrong one, and the test prints the size |
+sum moves by **1.7e−2** — a truncated lattice sum is not a slow one but a wrong one, and the test prints the size. **And the three lattice sums
+a Fock matrix is built from:** `lattice_overlap` and `lattice_kinetic` over a contracted cell, agreeing with closed
+forms (the Poisson identity at `μ = α/2`, and the derivative's `μ(3 − 2μR²)` through an independent path) to **1e−13**,
+translation-invariant to **1e−13**, with Gaussian tails measured shell by shell — and `lattice_potential`, whose tail
+is `1/R` and therefore reaches its limit at `1/n`: a tight cloud at rock salt's cation gives the environment potential
+**+3.495 126 38** at six image shells and **+3.495 128 78** at ten against `M/d = 3.495 129 189 3`, residues
+**2.8e−6** and **4.1e−7**, for **74 000 integrals per matrix element**. That table is the argument for the screened
+kernel — `∫ erfc(α|r−C|)/|r−C| · g_a g_b` — which is the next rung, gated by its `α → 0` limit returning
+`lattice_potential` |
 
 Against B3's own `Decides it on` list — H₂, water's angle/dipole/bond length, ice's density, benzene's C–C,
 NaCl's lattice energy, H/He/Ne/Cs ionisation, Cl's electron affinity, gold's interband edge, mercury's melting

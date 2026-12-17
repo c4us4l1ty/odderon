@@ -1650,6 +1650,36 @@ and the eight-image direct sum by **1.6×10⁻¹⁶**, while a two-image direct 
 **1.7×10⁻²**. That last number is the one worth keeping: a truncated lattice sum is not a slow lattice sum, it is a
 wrong one, and the test prints the size of the wrongness rather than warning about it in a comment.
 
+**And the three lattice sums a periodic Fock matrix is built from, two of them already numbers.** `lattice_overlap`
+and `lattice_kinetic` sum a contracted pair against every image of the cell, and both have closed forms that share no
+arithmetic with the integral layer: for normalised `s` functions `⟨g|g_R⟩ = e^{−μR²}` with `μ = α/2`, the product
+theorem's `(π/p)^{3/2}` having been absorbed by the two normalisation constants, so the image sum *is* the Poisson
+identity at `μ` with nothing left over — and at three exponents it agrees with the tree's own integrals to **1e−13
+relative**, in the overlap and again in the kinetic, where the derivative's `μ(3 − 2μR²)` has to come out of a
+different code path. The kinetic gate is absolute rather than relative for a reason worth recording: at `α = 0.7` the
+home term is 1.05 and the images cancel it to 2.3e−5, so a relative bound there would be a bound on four digits of
+cancellation instead of on the derivative. A whole cell of shift moves every element by less than **1e−13**, and the
+image tails are Gaussian — measured, since each extra shell multiplies the increment by about `e^{−μa²}`.
+
+The third is the one that costs. `V` sums the attraction of a pair to every nucleus in every cell, and a Gaussian's
+potential is not confined: it falls off as `1/R`, so its tail is reached at `1/n` in the cutoff where the other two
+are reached geometrically. It *does* converge, and the gate is a number nobody in this tree computed:
+
+| cutoff (image shells) | environment term at a cation | `M/d = 3.495 129 189 3` | residue |
+|---|---|---|---|
+| 6 | +3.495 126 38 | | 2.8e−6 |
+| 10 | +3.495 128 78 | | 4.1e−7 |
+
+with the cloud's own ion subtracted analytically (`−2√(2ζ/π)` for a normalised `s` function) and the sign an electron
+has at a cation — **positive**, because a cation's neighbours are anions and an electron there is repelled, which is
+the sort of thing a sign error in a potential is very good at hiding. Two facts are in that table. The integral layer
+reaches a twelve-digit published constant through a path that has nothing to do with `ewald`'s — that is the
+cross-check the periodic rung needed. And it does so at a price: ten shells is a cube of `21³` cells with eight
+nuclei each, **74 000 integral evaluations for a single matrix element**, against a twelve-digit overlap at six.
+Splitting `1/r` the way `ewald` splits it — `erfc(αr)/r` in real space, the complement in Fourier space — is the next
+rung, and the integral it needs is `∫ erfc(α|r−C|)/|r−C| · g_a g_b`, the same `Series` as the nuclear attraction with
+an incomplete-gamma step at the front, gated by its own `α → 0` limit returning the function above.
+
 What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
 machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
 integrals — the lattice-summed two-electron integrals at `k = 0` — and NaCl's lattice energy needs the same before
