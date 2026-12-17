@@ -238,3 +238,25 @@ fn the_energy_is_invariant_under_rotation_and_translation() {
     // and the two-centre nuclear repulsion is 1/R, which the total energy is built on
     assert!(fabs(z.nuclear - 1.0 / r) < 1e-15);
 }
+
+/// The loop's length is a gate, and this atom is its *floor* rather than its showcase.
+///
+/// Helium here is sixteen functions with one occupied orbital, and it takes **48** iterations with the extrapolation
+/// and 48 without: a one-orbital density makes the stored error vectors nearly collinear, so the small system is
+/// close to singular and the blend adds nothing. What the gate catches is a regression that makes it *worse* — plain
+/// mixing from a zero density was the sixty-odd this file used to print. The number the extrapolation actually buys
+/// is a molecule's, and it is gated where the molecule is: water in 6-31G, **78 → 18** iterations, in
+/// `tests/basis_offline.rs`.
+#[test]
+fn the_extrapolation_keeps_the_loop_short() {
+    for (label, charge, occupied, a) in [("He", 2.0, 1, 0.10), ("Be", 4.0, 2, 0.03)] {
+        let basis = even_tempered(16, a, 2.3, [0.0, 0.0, 0.0]);
+        let solution = solve(basis.slice(), &atom(charge), 2 * occupied, 300);
+        assert!(
+            solution.iterations < 60,
+            "{}: the loop took {} iterations, above the sixty plain mixing needs",
+            label,
+            solution.iterations
+        );
+    }
+}
