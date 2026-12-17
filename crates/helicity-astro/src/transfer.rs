@@ -407,3 +407,226 @@ pub fn ecliptic_obliquity_rad() -> f64 {
         .obliquity_at(0.0)
         .expect("obliquity at J2000 is a finite constant")
 }
+
+/// Lowest-cost supported transfer at one grid coordinate.
+#[derive(Clone, Copy, Debug)]
+pub struct WindowPoint {
+    /// Absolute departure epoch, seconds.
+    pub departure_s: f64,
+    /// Flight time, seconds.
+    pub tof_s: f64,
+    /// Sum of both impulses, km/s.
+    pub dv_km_s: f64,
+    /// Complete revolutions before interception.
+    pub revolutions: u32,
+    /// Lambert branch selected at this coordinate.
+    pub branch: crate::lambert::Branch,
+}
+
+/// Result of a departure-window scan, borrowing the caller's row-major grid.
+#[derive(Debug)]
+pub struct Window<'a> {
+    /// Lowest-cost point; ties retain the first point in scan order.
+    pub best: WindowPoint,
+    /// Number of requested grid coordinates, including unsolved cells.
+    pub evaluated: usize,
+    /// Departure-major, time-of-flight-minor grid. `None` marks an unsolved coordinate.
+    pub grid: &'a [Option<WindowPoint>],
+}
+
+/// Why a departure-window scan could not be completed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowError {
+    /// Elements do not describe a finite elliptic orbit.
+    InvalidOrbit,
+    /// The orbital angular momenta do not lie on the same axis.
+    NotCoplanar,
+    /// Nonpositive or nonfinite gravitational parameter.
+    InvalidMu,
+    /// Invalid epoch or empty, reversed, nonfinite or nonpositive flight-time range.
+    InvalidRange,
+    /// At least two samples are required on each axis.
+    InvalidSteps,
+    /// The caller's buffer does not hold the grid.
+    GridCapacity,
+    /// A grid point admits more revolutions than the search budget allows.
+    RevolutionCapacity,
+    /// An orbit could not be propagated to a requested epoch.
+    Propagation,
+    /// No grid point contained a verified transfer.
+    NoSolution,
+}
+
+/// Scan inclusive departure-epoch and flight-time ranges, using `steps` samples on each axis.
+///
+/// Full [`crate::Elements`] supply the orientation and phase at `epoch_s`; the apsis-only
+/// [`OrbitalElements`] used by [`transfer_plan`] cannot specify either. Positions, velocities and
+/// μ use km, km/s and km³/s² throughout. The caller owns storage so the kernel does not allocate.
+/// The search uses the short-way orientation and both supported branches through eight revolutions;
+/// if a further revolution is feasible it refuses rather than claiming a truncated optimum.
+/// Entries written before an error are not a complete scan.
+#[allow(clippy::too_many_arguments)]
+pub fn departure_window<'a>(
+    departure: &crate::Elements,
+    arrival: &crate::Elements,
+    mu: f64,
+    epoch_s: f64,
+    tof_range: [f64; 2],
+    departure_range_s: [f64; 2],
+    steps: usize,
+    grid: &'a mut [Option<WindowPoint>],
+) -> Result<Window<'a>, WindowError> {
+    if !is_finite(mu) || mu <= 0.0 {
+        return Err(WindowError::InvalidMu);
+    }
+    let valid_range =
+        |r: [f64; 2]| r.into_iter().all(is_finite) && r[0] < r[1] && is_finite(r[1] - r[0]);
+    if !is_finite(epoch_s)
+        || tof_range[0] <= 0.0
+        || !valid_range(tof_range)
+        || !valid_range(departure_range_s)
+    {
+        return Err(WindowError::InvalidRange);
+    }
+    if steps < 2 {
+        return Err(WindowError::InvalidSteps);
+    }
+    let count = steps.checked_mul(steps).ok_or(WindowError::GridCapacity)?;
+    let grid = grid.get_mut(..count).ok_or(WindowError::GridCapacity)?;
+    let dep = window_initial_state(departure, mu)?;
+    let arr = window_initial_state(arrival, mu)?;
+    let h1 = dep.r.cross(dep.v).unit();
+    let h2 = arr.r.cross(arr.v).unit();
+    // Inclination alone cannot establish coplanarity: the node fixes the plane too.
+    if h1.cross(h2).norm() > 1e-10 {
+        return Err(WindowError::NotCoplanar);
+    }
+    let sample = |r: [f64; 2], i: usize| {
+        if i == steps - 1 {
+            r[1]
+        } else {
+            r[0] + (r[1] - r[0]) * (i as f64 / (steps - 1) as f64)
+        }
+    };
+    let mut best: Option<WindowPoint> = None;
+    for (i, row) in grid.chunks_exact_mut(steps).enumerate() {
+        let departure_s = sample(departure_range_s, i);
+        let start = window_propagate(&dep, departure_s - epoch_s, mu)?;
+        for (j, cell) in row.iter_mut().enumerate() {
+            let tof_s = sample(tof_range, j);
+            let end = window_propagate(&arr, departure_s - epoch_s + tof_s, mu)?;
+            *cell = window_cell(start, end, h1, departure_s, tof_s, mu)?;
+            if let Some(point) = *cell {
+                if best.is_none_or(|b| point.dv_km_s < b.dv_km_s) {
+                    best = Some(point);
+                }
+            }
+        }
+    }
+    Ok(Window {
+        best: best.ok_or(WindowError::NoSolution)?,
+        evaluated: count,
+        grid,
+    })
+}
+
+fn window_initial_state(elements: &crate::Elements, mu: f64) -> Result<crate::State, WindowError> {
+    let crate::Elements {
+        p,
+        e,
+        i,
+        raan,
+        argp,
+        nu,
+        ..
+    } = *elements;
+    if ![p, e, i, raan, argp, nu].into_iter().all(is_finite)
+        || p <= 0.0
+        || !(0.0..1.0).contains(&e)
+        || !(0.0..=helicity_dmath::PI).contains(&i)
+    {
+        return Err(WindowError::InvalidOrbit);
+    }
+    let s = elements.to_state(mu);
+    let h = s.r.cross(s.v).norm();
+    if !is_finite(h) || h <= 0.0 {
+        return Err(WindowError::InvalidOrbit);
+    }
+    Ok(s)
+}
+
+fn window_propagate(state: &crate::State, dt: f64, mu: f64) -> Result<crate::State, WindowError> {
+    if !is_finite(dt) {
+        return Err(WindowError::InvalidRange);
+    }
+    if dt == 0.0 {
+        return Ok(*state);
+    }
+    let p = crate::propagate(state, dt, mu);
+    if p.unconverged || p.overflowed || !is_finite(p.state.r.norm()) || !is_finite(p.state.v.norm())
+    {
+        return Err(WindowError::Propagation);
+    }
+    Ok(p.state)
+}
+
+fn window_cell(
+    start: crate::State,
+    end: crate::State,
+    normal: crate::Vec3,
+    departure_s: f64,
+    tof_s: f64,
+    mu: f64,
+) -> Result<Option<WindowPoint>, WindowError> {
+    use crate::lambert::{lambert_minimum_time, lambert_rev, Branch, LAMBERT_SOLUTION_CAPACITY};
+    let mut best: Option<WindowPoint> = None;
+    for n in 0.. {
+        if n > 0 {
+            match lambert_minimum_time(start.r, end.r, mu, n) {
+                Ok(tmin) if tmin <= tof_s => (),
+                _ => break,
+            }
+            if n as usize > (LAMBERT_SOLUTION_CAPACITY - 1) / 2 {
+                return Err(WindowError::RevolutionCapacity);
+            }
+        }
+        for branch in [Branch::Left, Branch::Right] {
+            if n == 0 && branch == Branch::Right {
+                break;
+            }
+            if let Ok(mut t) = lambert_rev(start.r, end.r, tof_s, mu, n, branch) {
+                // At exactly opposite radii Lambert selects an arbitrary plane. Rotate its
+                // transverse component into the departure plane; the radial speed is unchanged.
+                if start.r.cross(end.r).norm() == 0.0 && start.r.dot(end.r) < 0.0 {
+                    let align = |r: crate::Vec3, v: crate::Vec3| {
+                        let u = r.unit();
+                        u * v.dot(u) + normal.cross(u) * u.cross(v).norm()
+                    };
+                    t.v1 = align(start.r, t.v1);
+                    t.v2 = align(end.r, t.v2);
+                }
+                // The legacy zero-rev shortcut can report a small residual near 180° even
+                // when the endpoint is missed. Do not turn that into an attractive grid cell.
+                let p = crate::propagate(&crate::State::new(start.r, t.v1), tof_s, mu);
+                if p.unconverged
+                    || p.overflowed
+                    || !((p.state.r - end.r).norm() < 1e-8 * end.r.norm()
+                        && (p.state.v - t.v2).norm() < 1e-8 * t.v2.norm())
+                {
+                    continue;
+                }
+                let dv_km_s = (t.v1 - start.v).norm() + (t.v2 - end.v).norm();
+                if is_finite(dv_km_s) && best.is_none_or(|b| dv_km_s < b.dv_km_s) {
+                    best = Some(WindowPoint {
+                        departure_s,
+                        tof_s,
+                        dv_km_s,
+                        revolutions: n,
+                        branch,
+                    });
+                }
+            }
+        }
+    }
+    Ok(best)
+}

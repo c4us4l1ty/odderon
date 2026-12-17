@@ -178,6 +178,17 @@ check("multi-rev API and independent timing and propagation gates exist", async 
   }
 });
 
+check("departure-window planner uses the multi-rev API and has independent gates", async () => {
+  const src = liveRust(await read("crates/helicity-astro/src/transfer.rs"));
+  const tests = liveRust(await read("crates/helicity-astro/tests/window.rs"));
+  if (!src.includes("pub fn departure_window") || !src.includes("lambert_rev(")) {
+    throw new Error("missing public departure-window scan or Lambert call");
+  }
+  for (const name of ["refinement_approaches_hohmann_from_above", "long_flight_grid_selects_a_multi_rev_branch"]) {
+    if (!tests.includes(`fn ${name}(`)) throw new Error(`missing ${name} test`);
+  }
+});
+
 // --- runner --------------------------------------------------------------------------------
 
 let failures = 0;
