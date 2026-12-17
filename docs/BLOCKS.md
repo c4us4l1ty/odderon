@@ -778,6 +778,19 @@ costs three solves — that is why it is the one row in the table that is not a 
 deliberately absent: it needs a Hessian, and quoting `D_e` against the 435.99 kJ/mol atomisation enthalpy is the
 comparison B3.5 exists to stop.
 
+**Offline thermochemistry (not an additional battery row).** The contracted 6-31G RHF and MP2 minima are
+1.379424 and 1.393713 bohr. Against PySCF 2.15.1 in the same basis at those geometries, the atomic ROHF reference
+is −0.498232910729 Ha (residue 1.53e−9 Ha, gate 5e−9 Ha); the molecular totals differ by at most 3.60e−9 Ha
+(gate 1.5e−8 Ha). RHF / MP2 give `D_e` 342.265402 / 387.720738 kJ/mol, harmonic ZPE 0.010584771 / 0.010328242 Ha,
+`D_0` 0.119777236 / 0.137346788 Ha, and ΔH(298 K) **318.191654 / 364.320507 kJ/mol**. Maximum absolute residues
+are 1.43e−6 kJ/mol, 5.13e−10 Ha, 1.54e−10 Ha, and 4.04e−7 kJ/mol, respectively (gates 8e−6 kJ/mol, 3e−9 Ha,
+6e−9 Ha and 2e−5 kJ/mol). The thermal terms in kJ/mol are atomic translation +7.433130, molecular translation
+−3.716565, rotation −2.477710, vibration smaller than 2e−8 in magnitude, and ideal-gas Δ(pV) +2.477710.
+The MP2 result is still 71.669493 kJ/mol below 435.99 kJ/mol. A PySCF full-CI diagnostic, reoptimised in the same
+basis and run through the same harmonic model, gives 385.157233 kJ/mol: omitted correlation recovers 20.836727
+kJ/mol but leaves 50.832767 kJ/mol. That points to basis incompleteness as the larger remaining error, not the
+thermal correction; the residual is not an independent measurement of the basis error alone.
+
 The same commit made the footer honest. `summarise()` iterated `battery::ROWS` — the 17 metrology rows — while
 `examples/battery-report.rs` counted the block rows by hand, so no single number described the whole table and B9's
 one fraction had no definition anywhere in the code. There are two row types (`battery::Row` carries `Class` and

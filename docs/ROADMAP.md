@@ -167,6 +167,12 @@ sets, without which a correlation energy "per basis" has nothing to be measured 
 | 9 | M5: the room returns — as a reading | needs 7 (light) and B3 (materials) |
 | 10 | M6: the closure table published | the number the project exists to make meaningful |
 
+Offline H₂ thermochemistry: on 6-31G, RHF / MP2 give `D_e` 342.265402 / 387.720738 kJ/mol, ZPE
+0.010584771 / 0.010328242 Ha, `D_0` 0.119777236 / 0.137346788 Ha and ΔH(298 K) 318.191654 / 364.320507 kJ/mol.
+PySCF 2.15.1 same-geometry residues are at most 1.43e−6 kJ/mol, 5.13e−10 Ha, 1.54e−10 Ha and 4.04e−7 kJ/mol
+(gates 8e−6 kJ/mol, 3e−9 Ha, 6e−9 Ha and 2e−5 kJ/mol). The experimental target, 435.99 kJ/mol, is an enthalpy,
+not `D_e`; same-basis full CI at 385.157233 kJ/mol leaves most of the MP2 gap in place. No battery row was added.
+
 ---
 
 ## 7. Three places this repository's own documents disagree with the tree
