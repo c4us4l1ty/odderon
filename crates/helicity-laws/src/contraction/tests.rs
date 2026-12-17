@@ -1282,3 +1282,46 @@ fn a_curvature_tells_a_hill_from_a_trough_and_from_a_ridge() {
         flat[0][0] * flat[1][1] - flat[0][1] * flat[1][0]
     );
 }
+
+#[test]
+fn a_chain_of_springs_has_the_matrix_its_algebra_has_and_a_translation_in_it() {
+    // Three nuclei on a line, two harmonic bonds, and the Hessian is written down by hand from the gradient below: it
+    // is a quadratic, so a central difference of a gradient is exact up to the rounding of a difference of two
+    // numbers of order `step · k` — nine orders below the matrix. The null direction is the point — displacing the
+    // whole chain cannot change the energy — and it is the property the molecule's gate leans on.
+    let stiffness = 3.0;
+    let rest = 1.0;
+    let slope = |p: &[[f64; 3]; 3]| {
+        let (first, second, third) = (p[0][0], p[1][0], p[2][0]);
+        let (u, v) = (second - first - rest, third - second - rest);
+        [
+            [-stiffness * u, 0.0, 0.0],
+            [stiffness * u - stiffness * v, 0.0, 0.0],
+            [stiffness * v, 0.0, 0.0],
+        ]
+    };
+    let at = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+    let mut matrix = [[[[0.0; 3]; 3]; 3]; 3];
+    curvature_cartesian(slope, &at, 1e-3, &mut matrix);
+    let expected = [[3.0, -3.0, 0.0], [-3.0, 6.0, -3.0], [0.0, -3.0, 3.0]];
+    for (row, line) in expected.iter().enumerate() {
+        for (column, &want) in line.iter().enumerate() {
+            assert!(
+                fabs(matrix[row][0][column][0] - want) < 1e-9,
+                "H[{row}][{column}] = {} against {want}",
+                matrix[row][0][column][0]
+            );
+        }
+    }
+    // The uniform translation, in the only component that is not flat.
+    let mut quadratic = 0.0;
+    for line in &matrix {
+        for displacement in line {
+            quadratic += displacement[0][0];
+        }
+    }
+    assert!(
+        fabs(quadratic) < 1e-9,
+        "a translation costs {quadratic} Ha/bohr²"
+    );
+}
