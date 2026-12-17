@@ -83,7 +83,7 @@ mod series;
 
 pub use boys::boys;
 pub use one_electron::{dipole, kinetic, overlap};
-pub use potential::{eri, nuclear};
+pub use potential::{eri, nuclear, nuclear_centre_derivative};
 pub use product::hermite;
 
 /// The largest angular momentum any single Cartesian axis may carry. `6` covers `f` functions with room to spare,

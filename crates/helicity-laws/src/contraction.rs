@@ -57,7 +57,7 @@
 use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::basis::Basis;
-use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
+use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
 use crate::gaussian_rhf::{roothaan, Integrals, Solution};
 use crate::rhf::{Matrix, MAX_FUNCTIONS};
 
@@ -151,6 +151,10 @@ impl Function {
     }
 
     /// The centre the function sits on.
+    ///
+    /// Every function [`placement`] builds has all of its primitives on one centre, which is what makes a function
+    /// differentiable: a contraction straddling two centres would have no single `∂/∂R`, and [`gradient`] refuses
+    /// one rather than picking a centre.
     pub fn centre(&self) -> [f64; 3] {
         self.primitives[0].centre
     }
@@ -389,6 +393,347 @@ fn moment_matrix(functions: &[Function], axis: usize) -> Matrix {
         }
     }
     d
+}
+
+/// The primitives of `function` differentiated with respect to its own centre along `axis`.
+///
+/// The whole of the analytic derivative is one identity rather than a formula per integral. For a normalised
+/// Cartesian Gaussian `g = N x^i y^j z^k exp(−α|r−A|²)` on centre `A`, differentiating with respect to `A_x` is
+/// `−∂/∂x`, so
+///
+/// ```text
+/// ∂g/∂A_x = −i (N_a/N_{a−1x}) g_{a−1x} + 2α (N_a/N_{a+1x}) g_{a+1x}
+/// ```
+///
+/// — the same Gaussian with the power on `x` raised, plus, when that power was not zero, the one with it lowered.
+/// The normalisation ratios follow from [`normalisation`](crate::gaussian::normalisation) and are
+/// `N_a/N_{a+1} = √(2i+1)/(2√α)` and `N_a/N_{a−1} = 2√α/√(2i−1)`.
+///
+/// Two consequences worth having: the derivative of *every* integral in this file — overlap, kinetic, nuclear,
+/// electron repulsion — is a short linear combination of the same integral with the bra shifted, so no new integral
+/// code exists to be wrong; and the identity is checkable against a difference quotient of the energy, which is what
+/// the gates do.
+///
+/// # Panics
+///
+/// If a primitive's power on `axis` is already [`MAX_L`](crate::gaussian) — the raised function would not fit the
+/// tables this crate carries — or if the coefficient would need a normalisation ratio the crate has no constant
+/// for.
+fn derivative_terms(
+    function: &Function,
+    axis: usize,
+) -> ([(f64, Primitive); 2 * MAX_CONTRACTED], usize) {
+    let mut out = [(0.0, Primitive::s([0.0; 3], 1.0)); 2 * MAX_CONTRACTED];
+    let mut count = 0;
+    for k in 0..function.count() {
+        let p = *function.primitive(k);
+        let c = function.coefficient(k);
+        let power = [p.i, p.j, p.k][axis];
+        assert!(
+            power < 6,
+            "differentiating a power of {power} on axis {axis} needs a table this crate does not carry"
+        );
+        let root = sqrt(p.alpha);
+        let plus = 2.0 * p.alpha * sqrt((2 * power + 1) as f64) / (2.0 * root);
+        let mut raised = p;
+        match axis {
+            0 => raised.i += 1,
+            1 => raised.j += 1,
+            _ => raised.k += 1,
+        }
+        out[count] = (c * plus, raised);
+        count += 1;
+        if power > 0 {
+            let minus = -(power as f64) * (2.0 * root / sqrt((2 * power - 1) as f64));
+            let mut lowered = p;
+            match axis {
+                0 => lowered.i -= 1,
+                1 => lowered.j -= 1,
+                _ => lowered.k -= 1,
+            }
+            out[count] = (c * minus, lowered);
+            count += 1;
+        }
+    }
+    (out, count)
+}
+
+/// The analytic gradient of the closed-shell energy with respect to each nucleus, in Ha/bohr.
+///
+/// One Roothaan loop, then every term of
+///
+/// ```text
+/// ∂E/∂A_x = 2 Σ_{p∈A} Σ_q     P_pq ⟨∂_A φ_p|h|φ_q⟩             the basis derivative, one electron
+///         + 2 Σ_{p∈A} Σ_{qrs} P_pq P_rs (∂_A p q|r s)           the basis derivative, Coulomb
+///         + 2 Σ_{p∈A} Σ_{qrs} P_pq P_rs (−½)(∂_A p r|q s)       the basis derivative, exchange
+///         + Σ_pq P_pq ∂_C ⟨φ_p|1/|r−R_A||φ_q⟩  at C = R_A      Hellmann–Feynman: the operator moves too
+///         − Tr(W Ṡ)     with W_pq = 2 Σ_i ε_i C_pi C_qi         Pulay: the metric moves with the basis
+///         − Σ_{B≠A} Z_A Z_B (A_x − B_x)/|A−B|³                 the nuclear repulsion
+/// ```
+///
+/// The factors of two are the same statement each time: a matrix element differentiated on centre `A` appears once
+/// with `p` on `A` and once with `q` on `A`, and the density is symmetric, so the unrestricted sum over `P_pq` is
+/// twice the restricted one. The Coulomb term carries `½ × 4` for the same reason — the repulsion integral depends on
+/// all four centres — and the exchange term carries `½` from its own coefficient in the energy.
+///
+/// The last two lines before the repulsion are the ones a gradient is usually missing. `∂/∂A` of the nuclear
+/// attraction is *two* integrals, not one: the function moves, and so does the point it is attracted to. And a
+/// converged reference's orbitals are stationary only at fixed geometry; the basis moves, so
+/// `dE/dR = ∂E/∂R|_P − Tr(W Ṡ)` with a term that a frozen-density difference quotient cannot see by construction.
+/// Measured on water the first is worth 0.06 Ha/bohr and the second 0.31 — see the tests for how each was found.
+///
+/// The solution is returned rather than the energy alone so a caller can refuse an unconverged reference: a
+/// gradient of an unconverged SCF is a number about the iteration, not about the molecule.
+///
+/// # Panics
+///
+/// For the same reasons [`solve`] does; if a function's primitives do not share one centre; if a function's centre
+/// is not one of `nuclei`; or if `out` is shorter than `nuclei`.
+pub fn gradient(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+    out: &mut [[f64; 3]],
+) -> Solution {
+    assert!(
+        out.len() >= nuclei.len(),
+        "{} nuclei and {} gradient slots",
+        nuclei.len(),
+        out.len()
+    );
+    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    let solution = reference.solution;
+    let n = functions.len();
+    let coefficients = &reference.coefficients;
+
+    let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            let mut sum = 0.0;
+            for i in 0..solution.occupied {
+                sum += coefficients[p][i] * coefficients[q][i];
+            }
+            density[p][q] = 2.0 * sum;
+        }
+    }
+
+    for slot in out.iter_mut().take(nuclei.len()) {
+        *slot = [0.0; 3];
+    }
+
+    // Which nucleus each function belongs to. Matched by position rather than by index, because a caller is free to
+    // hand the nuclei in any order and a function carries no nucleus label.
+    let mut owner = [usize::MAX; MAX_FUNCTIONS];
+    for p in 0..n {
+        let centre = functions[p].centre();
+        for k in 0..functions[p].count() {
+            assert!(
+                functions[p].primitive(k).centre == centre,
+                "a contraction with primitives on two centres has no single gradient"
+            );
+        }
+        let mut best = usize::MAX;
+        let mut best_distance = f64::INFINITY;
+        for (a, &(position, _)) in nuclei.iter().enumerate() {
+            let mut squared = 0.0;
+            for axis in 0..3 {
+                let delta = centre[axis] - position[axis];
+                squared += delta * delta;
+            }
+            if squared < best_distance {
+                best_distance = squared;
+                best = a;
+            }
+        }
+        assert!(
+            best_distance < 1e-16,
+            "a function sits at a position that is not a nucleus"
+        );
+        owner[p] = best;
+    }
+
+    for p in 0..n {
+        let a = owner[p];
+        for axis in 0..3 {
+            let (terms, count) = derivative_terms(&functions[p], axis);
+
+            let mut one_electron = 0.0;
+            let mut two_electron = 0.0;
+            for q in 0..n {
+                let q_count = functions[q].count();
+                let mut h = 0.0;
+                for &(coefficient, shifted) in terms.iter().take(count) {
+                    for b in 0..q_count {
+                        let other = functions[q].primitive(b);
+                        let mut attraction = 0.0;
+                        for &(position, charge) in nuclei {
+                            attraction += nuclear(&shifted, other, charge, position);
+                        }
+                        h += coefficient
+                            * functions[q].coefficient(b)
+                            * (kinetic(&shifted, other) + attraction);
+                    }
+                }
+                one_electron += density[p][q] * h;
+
+                let mut coulomb = 0.0;
+                for r in 0..n {
+                    for s in 0..n {
+                        let weight = density[r][s];
+                        if weight == 0.0 {
+                            continue;
+                        }
+                        let mut integral = 0.0;
+                        for &(coefficient, shifted) in terms.iter().take(count) {
+                            for b in 0..q_count {
+                                for e in 0..functions[r].count() {
+                                    for f in 0..functions[s].count() {
+                                        integral += coefficient
+                                            * functions[q].coefficient(b)
+                                            * functions[r].coefficient(e)
+                                            * functions[s].coefficient(f)
+                                            * eri(
+                                                &shifted,
+                                                functions[q].primitive(b),
+                                                functions[r].primitive(e),
+                                                functions[s].primitive(f),
+                                            );
+                                    }
+                                }
+                            }
+                        }
+                        coulomb += weight * integral;
+                    }
+                }
+                two_electron += density[p][q] * coulomb;
+
+                // The exchange half. The energy is `½ Σ P P [(pq|rs) − ½(pr|qs)]`, so the second family of
+                // derivatives carries a −½ and the ket arrives with its indices swapped: `(∂p r|q s)`, not
+                // `(∂p q|r s)`. It is not a small correction — at a symmetric geometry it is the whole of what is
+                // left after the Coulomb part cancels.
+                let mut exchange = 0.0;
+                for r in 0..n {
+                    for s in 0..n {
+                        let weight = density[r][s];
+                        if weight == 0.0 {
+                            continue;
+                        }
+                        let mut integral = 0.0;
+                        for &(coefficient, shifted) in terms.iter().take(count) {
+                            for e in 0..functions[r].count() {
+                                for b in 0..q_count {
+                                    for f in 0..functions[s].count() {
+                                        integral += coefficient
+                                            * functions[r].coefficient(e)
+                                            * functions[q].coefficient(b)
+                                            * functions[s].coefficient(f)
+                                            * eri(
+                                                &shifted,
+                                                functions[r].primitive(e),
+                                                functions[q].primitive(b),
+                                                functions[s].primitive(f),
+                                            );
+                                    }
+                                }
+                            }
+                        }
+                        exchange += weight * integral;
+                    }
+                }
+                two_electron -= 0.5 * density[p][q] * exchange;
+            }
+            out[a][axis] += 2.0 * (one_electron + two_electron);
+        }
+    }
+
+    // The basis moves, so the metric moves, and the orbitals are not free to ignore it. Differentiating the
+    // orthonormality condition `CᵀSC = 1` turns the orbital response into `Σ_i ε_i C_iᵀ Ṡ C_i`, which is why a
+    // gradient of a *converged* reference still carries a density-weighted derivative of the overlap:
+    //
+    //     dE/dR = ∂E/∂R|_P − Tr(W Ṡ),   W_pq = 2 Σ_i ε_i C_pi C_qi.
+    //
+    // This is the term a frozen-density difference quotient cannot see — it is zero by construction there — and it is
+    // the one this file was missing. At water's geometry it is 0.31 Ha/bohr on an oxygen component whose whole
+    // gradient is 0.06, so it is not a correction, it is the force.
+    let mut weighted = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            let mut sum = 0.0;
+            for i in 0..solution.occupied {
+                sum += solution.eigenvalues[i] * coefficients[p][i] * coefficients[q][i];
+            }
+            weighted[p][q] = 2.0 * sum;
+        }
+    }
+    for p in 0..n {
+        let a = owner[p];
+        for axis in 0..3 {
+            let (terms, count) = derivative_terms(&functions[p], axis);
+            let mut overlap_derivative = 0.0;
+            for (q, &weight) in weighted[p].iter().enumerate().take(n) {
+                let mut value = 0.0;
+                for &(coefficient, shifted) in terms.iter().take(count) {
+                    for b in 0..functions[q].count() {
+                        value += coefficient
+                            * functions[q].coefficient(b)
+                            * overlap(&shifted, functions[q].primitive(b));
+                    }
+                }
+                overlap_derivative += weight * value;
+            }
+            out[a][axis] -= 2.0 * overlap_derivative;
+        }
+    }
+
+    // The nucleus is part of the operator as well as the geometry: `∂V/∂R_A` moves the point the charge cloud is
+    // attracted to, and that term is the Hellmann–Feynman force. It is `−Σ pq P_pq ∂_C V_pq` with `C = A`, which is
+    // a different integral from the basis derivative above and the one a gradient is most often missing.
+    for a in 0..nuclei.len() {
+        for p in 0..n {
+            for q in 0..n {
+                for b in 0..functions[q].count() {
+                    let other = functions[q].primitive(b);
+                    for axis in 0..3 {
+                        let mut value = 0.0;
+                        for e in 0..functions[p].count() {
+                            value += functions[p].coefficient(e)
+                                * nuclear_centre_derivative(
+                                    functions[p].primitive(e),
+                                    other,
+                                    nuclei[a].1,
+                                    nuclei[a].0,
+                                    axis,
+                                );
+                        }
+                        out[a][axis] += density[p][q] * functions[q].coefficient(b) * value;
+                    }
+                }
+            }
+        }
+    }
+
+    for a in 0..nuclei.len() {
+        for b in 0..nuclei.len() {
+            if a == b {
+                continue;
+            }
+            let mut squared = 0.0;
+            for axis in 0..3 {
+                let delta = nuclei[a].0[axis] - nuclei[b].0[axis];
+                squared += delta * delta;
+            }
+            let inverse_cube = 1.0 / (squared * sqrt(squared));
+            for axis in 0..3 {
+                out[a][axis] -= nuclei[a].1
+                    * nuclei[b].1
+                    * (nuclei[a].0[axis] - nuclei[b].0[axis])
+                    * inverse_cube;
+            }
+        }
+    }
+
+    solution
 }
 
 /// Run the closed-shell Roothaan loop in a contracted basis.

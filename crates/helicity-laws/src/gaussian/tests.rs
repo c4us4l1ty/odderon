@@ -720,6 +720,46 @@ fn the_angular_nuclear_attraction_of_a_d_matches_its_quadrature() {
     }
 }
 
+/// `∂/∂C` of the nuclear attraction against a difference quotient of it, for `s`, `p` and mixed pairs.
+///
+/// The Hellmann–Feynman term in a nuclear gradient is exactly this derivative, and it is the one a gradient is most
+/// often missing: `∂/∂A` moves the charge cloud and `∂/∂C` moves the point it is attracted to, and only the second
+/// survives at a symmetric geometry. Gated here rather than only through an energy, so that a sign error shows up in
+/// one line instead of inside a molecule.
+#[test]
+fn the_nuclear_centre_derivative_is_the_difference_quotient() {
+    let pairs = [
+        (
+            Primitive::s([0.1, -0.2, 0.3], 0.9),
+            Primitive::s([0.2, -0.1, 0.6], 0.5),
+        ),
+        (
+            Primitive::p([0.1, -0.2, 0.3], 0.9, 0),
+            Primitive::p([0.2, -0.1, 0.6], 0.5, 2),
+        ),
+        (
+            Primitive::component([0.1, -0.2, 0.3], 0.9, 2, 3),
+            Primitive::s([0.2, -0.1, 0.6], 0.5),
+        ),
+    ];
+    let c = [0.2, 0.1, -0.3];
+    for (a, b) in pairs {
+        for axis in 0..3 {
+            let h = 1e-6;
+            let mut plus = c;
+            plus[axis] += h;
+            let mut minus = c;
+            minus[axis] -= h;
+            let quotient = (nuclear(&a, &b, 1.0, plus) - nuclear(&a, &b, 1.0, minus)) / (2.0 * h);
+            let analytic = nuclear_centre_derivative(&a, &b, 1.0, c, axis);
+            assert!(
+                fabs(analytic - quotient) < 1e-6 * fmax(1.0, fabs(quotient)),
+                "axis {axis}: {analytic} analytic, {quotient} by difference"
+            );
+        }
+    }
+}
+
 /// The two-electron integral at `s`: the closed form `2π^{5/2}/(γρ√(γ+ρ)) K K N⁴ F₀(T)`, which pins the
 /// constant, the reduced exponent and the normalisation in one number. `0.6125558832824876` is what four
 /// primitives on four centres give.
