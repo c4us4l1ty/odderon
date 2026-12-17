@@ -1549,6 +1549,17 @@ from 2170 to **1737 cm⁻¹** between the bases while the two stretches move 3 %
 twelve extra functions buy the bend — and the tree can now say which of its two answers is the basis's fault, because
 both are pinned at their own geometries rather than one being borrowed from the other.
 
+**And the saddle has a spectrum, which is where a sign becomes measurable.** At the relaxed linear geometry —
+93.2613 pm, 180° — the same normal-mode machinery returns something the bent minimum cannot: **five** flat directions
+instead of six, because the sixth rotation is about the molecular axis and moves every nucleus onto itself, and then
+one **doubly degenerate imaginary bend**. The tree's own matrix gives the degeneracy to 3.8×10⁻¹⁵ relative — the two
+transverse blocks are equal by the molecule's C∞v symmetry, so nothing has to be arranged — and the imaginary
+wavenumbers are **−2412.29 cm⁻¹ twice** in H₂¹⁶O and **−1799.22 twice** in D₂¹⁶O, pinned to PySCF 2.15.1's analytic
+Hessian at the same point to **1×10⁻³ cm⁻¹** (gate 5e−2), with its 81 elements held to **2.8×10⁻⁶ Ha/bohr²**. The two
+stretches stiffen on the way to linearity — **4506.85 and 5055.66** against the minimum's 4140.00 and 4391.07 — which
+is the same trade the barrier's row already priced in energy: the hydrogens pay for being put on a line, and the mode
+that would carry them off it comes out imaginary rather than merely soft.
+
 The conversion is still the arithmetic with a number behind it — 219 474.631 363 604 cm⁻¹ per hartree, which the
 saddle's row already carried — and what the gate now covers is *both* halves: the arithmetic that turns a Hessian and
 a mass table into a spectrum (closed forms, null space, the trace to 1e−10, the isotope shift's size) and the three
