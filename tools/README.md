@@ -49,6 +49,7 @@ were removed: it listed six tools that no longer exist and a job that no longer 
 | `check-row-count.mjs` + `-selftest` | the battery's row count, counted from the `ROWS` arrays and compared against the five documents that state it | `class certification lint` |
 | `check-width.mjs` + `--selftest` | no line over 120 columns in the kernel — the lines rustfmt cannot reflow, which are the ones that grow | `class certification lint` |
 | `check-fixtures.mjs` + `--selftest` | every test vector's bytes against its `sha256sum`-format sidecar, so "this is the section the source file had" is a check | `class certification lint` |
+| `check-data-seam.mjs` + `--selftest` | only provenance READMEs may be tracked under `data/`; the non-redistributable bytes stay ignored (a gate, not just a `.gitignore`, which `git add -f` would bypass) | `class certification lint` |
 | `determinism.mjs` | native↔wasm agreement on the golden hash | step inside `build (wasm32)` |
 | `check-lambert.mjs` | the Lambert solver against its independent anchors | local (`node tools/check-lambert.mjs`) |
 | `check-static-path.mjs` | the path resolver: no traversal out of `web/` or `dist/` | local (`npm run check:paths`) |
