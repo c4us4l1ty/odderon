@@ -952,10 +952,24 @@ pub fn minimise(
 ///
 /// If `range` is reversed on either axis.
 pub fn minimise_by_gradient(
+    value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
+    start: [f64; 2],
+    range: [[f64; 2]; 2],
+    tolerance: f64,
+) -> Option<([f64; 2], f64)> {
+    descend(value, start, range, tolerance, [false, false])
+}
+
+/// The same descent with coordinates `held`: their step component is zero at every iteration, so they stay exactly
+/// where the caller put them and only the others are relaxed. Zeroing the *step* rather than trusting the gradient to
+/// be zero is the point — the inverse Hessian can couple a held coordinate to a free one, and a relaxed scan that
+/// drifts in the coordinate it is scanning is a scan of nothing.
+fn descend(
     mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
     start: [f64; 2],
     range: [[f64; 2]; 2],
     tolerance: f64,
+    held: [bool; 2],
 ) -> Option<([f64; 2], f64)> {
     for (axis, [low, high]) in range.iter().copied().enumerate() {
         assert!(
@@ -964,7 +978,15 @@ pub fn minimise_by_gradient(
         );
     }
     let mut at = start;
+    let mask = |g: &mut [f64; 2]| {
+        for (axis, held) in held.iter().enumerate() {
+            if *held {
+                g[axis] = 0.0;
+            }
+        }
+    };
     let (mut here, mut gradient) = value(at);
+    mask(&mut gradient);
     // The first inverse Hessian is a diagonal estimate from a difference of the gradient, and that is not a
     // convenience: the identity is a statement about units, and the caller's parameters have them. Water's surface
     // has a curvature of 4.5e−4 Ha/pm², so a first step of `−g` is four orders of magnitude too short and the
@@ -973,6 +995,9 @@ pub fn minimise_by_gradient(
     // uninformative answer rather than a wrong one.
     let mut inverse = [[1.0, 0.0], [0.0, 1.0]];
     for (axis, [low, high]) in range.iter().copied().enumerate() {
+        if held[axis] {
+            continue;
+        }
         let probe = fmax(1e-3 * (high - low), tolerance);
         let mut away = at;
         away[axis] += probe;
@@ -990,6 +1015,11 @@ pub fn minimise_by_gradient(
         let mut step = [0.0; 2];
         for row in 0..2 {
             step[row] = -(inverse[row][0] * gradient[0] + inverse[row][1] * gradient[1]);
+        }
+        for (axis, held) in held.iter().enumerate() {
+            if *held {
+                step[axis] = 0.0;
+            }
         }
         let slope = gradient[0] * step[0] + gradient[1] * step[1];
         if slope >= 0.0 {
@@ -1019,7 +1049,8 @@ pub fn minimise_by_gradient(
             }
             t *= 0.5;
         }
-        let (next, value_next, gradient_next) = accepted?;
+        let (next, value_next, mut gradient_next) = accepted?;
+        mask(&mut gradient_next);
         let movement = [next[0] - at[0], next[1] - at[1]];
         let change = [
             gradient_next[0] - gradient[0],
@@ -1071,6 +1102,54 @@ pub fn minimise_by_gradient(
         }
     }
     Some((at, here))
+}
+
+/// A relaxed scan: at each of the caller's values of `axis`, relax the *other* coordinate to its minimum.
+///
+/// Each point starts from the geometry the previous one relaxed to, and the first from `start`. That is what makes a
+/// scan a curve rather than a series of unrelated minimisations — and what makes it cheap, since a neighbouring
+/// geometry is already near the answer — and it is also what makes the caller responsible for the order of `values`:
+/// a scan that walks out of order walks uphill.
+///
+/// Caller-owned, no allocation: `out` receives one relaxed geometry per value, in order. Returns how many points
+/// relaxed. A point that refuses — the bracketing edge, a step that will not lower the value, a slope pointing
+/// uphill — stops the scan there and leaves the rest of `out` as the caller had it, so a scan that could not finish
+/// reads as short rather than as a curve with a clipped point in it. The values must sit strictly inside the bracket
+/// on `axis`, which is the caller's assumption and is checked by the same edge rule.
+///
+/// # Panics
+///
+/// If `axis` is not `0` or `1`, if `out` is not the length of `values`, or if `range` is reversed on either axis.
+pub fn scan(
+    mut value: impl FnMut([f64; 2]) -> (f64, [f64; 2]),
+    start: [f64; 2],
+    range: [[f64; 2]; 2],
+    tolerance: f64,
+    axis: usize,
+    values: &[f64],
+    out: &mut [[f64; 2]],
+) -> usize {
+    assert!(axis < 2, "axis {axis} is not one of two");
+    assert_eq!(
+        out.len(),
+        values.len(),
+        "{} slots for {} values",
+        out.len(),
+        values.len()
+    );
+    let held = [axis == 0, axis == 1];
+    let mut at = start;
+    let mut relaxed = 0;
+    for (slot, &along) in out.iter_mut().zip(values) {
+        at[axis] = along;
+        let Some((geometry, _)) = descend(&mut value, at, range, tolerance, held) else {
+            break;
+        };
+        *slot = geometry;
+        at = geometry;
+        relaxed += 1;
+    }
+    relaxed
 }
 
 #[cfg(test)]

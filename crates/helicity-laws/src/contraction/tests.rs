@@ -1139,3 +1139,101 @@ fn a_coordinate_the_surface_does_not_depend_on_is_left_where_it_was() {
     assert!(fabs(at[0] - 0.5) < 1e-9, "x = {}", at[0]);
     assert!(at[1] == 0.7, "y moved to {}", at[1]);
 }
+
+#[test]
+fn a_scan_walks_the_line_the_algebra_names() {
+    // The strongest thing a constrained search can be checked against: on a coupled quadratic the whole relaxed path
+    // is closed form. `∂/∂x = 2u + 1.2v` with `u = x − 0.1`, `v = y − 0.2`, so the minimum in `y` at a held `x` sits
+    // at `v = −0.6u` — every point of the scan, not just the end of it.
+    let surface = |p: [f64; 2]| {
+        let (u, v) = (p[0] - 0.1, p[1] - 0.2);
+        (
+            u * u + v * v + 1.2 * u * v,
+            [2.0 * u + 1.2 * v, 2.0 * v + 1.2 * u],
+        )
+    };
+    let along = [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
+    let mut out = [[0.0; 2]; 9];
+    let relaxed = scan(
+        surface,
+        [0.0, 0.0],
+        [[-3.0, 3.0], [-3.0, 3.0]],
+        1e-12,
+        0,
+        &along,
+        &mut out,
+    );
+    assert_eq!(relaxed, along.len(), "{relaxed} of {} relaxed", along.len());
+    for (point, &held) in out.iter().zip(&along) {
+        assert!(
+            point[0] == held,
+            "the scanned coordinate moved to {}",
+            point[0]
+        );
+        let expected = 0.2 - 0.6 * (held - 0.1);
+        assert!(
+            fabs(point[1] - expected) < 1e-8,
+            "at x = {held} the relaxed y is {} against the algebra's {expected}",
+            point[1]
+        );
+    }
+}
+
+#[test]
+fn a_scan_through_the_free_minimum_arrives_at_it() {
+    // The scan held at the free search's own coordinate has to relax to the free search's other coordinate — the
+    // consistency that makes a scan a curve through the same surface rather than a second, differently-tuned search.
+    let surface = |p: [f64; 2]| {
+        let (u, v) = (p[0] - 0.1, p[1] - 0.2);
+        (
+            u * u + v * v + 1.2 * u * v,
+            [2.0 * u + 1.2 * v, 2.0 * v + 1.2 * u],
+        )
+    };
+    let bracket = [[-3.0, 3.0], [-3.0, 3.0]];
+    let (free, free_energy) = minimise_by_gradient(surface, [-1.0, 1.0], bracket, 1e-12).unwrap();
+    let mut out = [[0.0; 2]; 1];
+    assert_eq!(
+        scan(surface, [0.0, 0.0], bracket, 1e-12, 0, &[free[0]], &mut out),
+        1
+    );
+    assert!(
+        fabs(out[0][1] - free[1]) < 1e-9,
+        "y = {} against {}",
+        out[0][1],
+        free[1]
+    );
+    let (energy_at_scan, _) = surface(out[0]);
+    assert!(
+        fabs(energy_at_scan - free_energy) < 1e-12,
+        "{energy_at_scan} against {free_energy}"
+    );
+}
+
+#[test]
+fn a_scan_stops_rather_than_clipping_a_refused_point() {
+    // A value sitting on the bracket edge is the refusal one relaxation would make, and a scan reports it by being
+    // short: the remaining slots keep the caller's own contents, so a clipped point cannot be mistaken for a relaxed
+    // one. The sentinel here is a geometry the surface could never produce.
+    let surface = |p: [f64; 2]| {
+        let (x, y) = (p[0] - 0.1, p[1] - 0.2);
+        (x * x + y * y, [2.0 * x, 2.0 * y])
+    };
+    let mut out = [[9.0; 2]; 2];
+    let relaxed = scan(
+        surface,
+        [0.0, 0.0],
+        [[-3.0, 3.0], [-3.0, 3.0]],
+        1e-2,
+        0,
+        &[0.5, 3.0],
+        &mut out,
+    );
+    assert_eq!(relaxed, 1, "the scan did not stop at the edge");
+    assert!(out[0][0] == 0.5, "the first point moved to {}", out[0][0]);
+    assert!(
+        out[1] == [9.0; 2],
+        "the refused slot was written: {:?}",
+        out[1]
+    );
+}
