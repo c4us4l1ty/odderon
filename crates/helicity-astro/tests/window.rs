@@ -107,11 +107,17 @@ fn long_flight_grid_selects_a_multi_rev_branch() {
     assert!(scan.best.revolutions > 0);
 }
 
-fn bits(p: WindowPoint) -> (u64, u64, u64, u32, helicity_astro::lambert::Branch) {
+fn bits(p: WindowPoint) -> ([u64; 7], u32, helicity_astro::lambert::Branch) {
     (
-        p.departure_s.to_bits(),
-        p.tof_s.to_bits(),
-        p.dv_km_s.to_bits(),
+        [
+            p.departure_s.to_bits(),
+            p.tof_s.to_bits(),
+            p.dv_km_s.to_bits(),
+            p.departure.v_inf_km_s.to_bits(),
+            p.departure.c3_km2_s2.to_bits(),
+            p.arrival.v_inf_km_s.to_bits(),
+            p.arrival.c3_km2_s2.to_bits(),
+        ],
         p.revolutions,
         p.branch,
     )
@@ -287,4 +293,166 @@ fn revolution_budget_refuses_a_truncated_optimum() {
     let error = result.unwrap_err();
     println!("printed, not pinned: long-flight budget refusal={error:?}");
     assert_eq!(error, WindowError::RevolutionCapacity);
+}
+
+#[test]
+fn endpoint_excesses_match_apsidal_energy_and_momentum() {
+    // A half ellipse has zero radial velocity at both ends. Equating the two
+    // endpoint energies gives h² = 2μr1r2/(r1+r2), independently of Lambert.
+    let a = (A + B) / 2.0;
+    let tof = std::f64::consts::PI * (a * a * a / MU).sqrt();
+    let phase = std::f64::consts::PI - tof * (MU / (B * B * B)).sqrt();
+    let h = (2.0 * MU * A * B / (A + B)).sqrt();
+    let mut grid = [None; 4];
+    let scan = departure_window(
+        &orbit(A, 0.0),
+        &orbit(B, phase),
+        MU,
+        0.0,
+        [tof, tof + 1.0],
+        [0.0, 1.0],
+        2,
+        &mut grid,
+    )
+    .unwrap();
+    let point = scan.grid[0].unwrap();
+    assert_eq!(point.revolutions, 0);
+    for (label, r, excess) in [
+        ("departure", A, point.departure),
+        ("arrival", B, point.arrival),
+    ] {
+        let expected = (h / r - (MU / r).sqrt()).abs();
+        let c3 = expected * expected;
+        println!(
+            "printed, not pinned: {label} v∞={} vs {expected}, C3={} vs {c3}",
+            excess.v_inf_km_s, excess.c3_km2_s2
+        );
+        assert!((excess.v_inf_km_s - expected).abs() < 1e-12);
+        assert!((excess.c3_km2_s2 - c3).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn permuting_cells_preserves_the_canonical_winner_and_hash() {
+    use helicity_astro::transfer::{best_window_point, window_table_hash};
+    let (dep, arr, opening, time, _) = geometry();
+    let mut grid = [None; 81];
+    let scan = departure_window(
+        &dep,
+        &arr,
+        MU,
+        0.0,
+        [time - 81.0, time + 79.0],
+        [opening - 101.0, opening + 99.0],
+        9,
+        &mut grid,
+    )
+    .unwrap();
+    let expected = scan.best;
+    let hash = scan.table_hash;
+    grid.reverse();
+    grid.rotate_left(13);
+    let permuted = best_window_point(&grid).unwrap();
+    assert_eq!(bits(permuted), bits(expected));
+    assert_eq!(window_table_hash(&grid), hash);
+    // Force an exact cost tie. A first-encountered reducer would choose the later point.
+    let later = WindowPoint {
+        departure_s: expected.departure_s + 1.0,
+        ..expected
+    };
+    let tied = [Some(later), None, Some(expected)];
+    assert_eq!(bits(best_window_point(&tied).unwrap()), bits(expected));
+    assert!(grid.iter().flatten().all(|p| p.dv_km_s >= expected.dv_km_s));
+    let altered = WindowPoint {
+        arrival: helicity_astro::transfer::WindowExcess {
+            c3_km2_s2: expected.arrival.c3_km2_s2 + 1.0,
+            ..expected.arrival
+        },
+        ..expected
+    };
+    assert_ne!(
+        window_table_hash(&[Some(expected)]),
+        window_table_hash(&[Some(altered)])
+    );
+    println!("printed, not pinned: permuted table hash={hash:016x}, canonical best={expected:?}");
+}
+
+#[test]
+fn quadratic_grid_fit_predicts_unseen_refinement() {
+    let (dep, arr, opening, time, hohmann) = geometry();
+    // Odd refinement keeps the optimum at the same subcell phase instead of
+    // fitting a mixture of changing offsets and truncation order.
+    let measure = |intervals: usize| {
+        let steps = intervals + 1;
+        let mut grid = vec![None; steps * steps];
+        let scan = departure_window(
+            &dep,
+            &arr,
+            MU,
+            0.0,
+            [time - 90.0, time + 70.0],
+            [opening - 90.0, opening + 70.0],
+            steps,
+            &mut grid,
+        )
+        .unwrap();
+        let excess = scan.best.dv_km_s - hohmann;
+        assert!(excess > 0.0);
+        println!("printed, not pinned: intervals={intervals}, excess={excess:e}");
+        ((160.0 / intervals as f64).ln(), excess.ln())
+    };
+    let fit = [measure(8), measure(24), measure(72)];
+    let x_mean = fit.iter().map(|p| p.0).sum::<f64>() / 3.0;
+    let y_mean = fit.iter().map(|p| p.1).sum::<f64>() / 3.0;
+    let slope = fit
+        .iter()
+        .map(|(x, y)| (x - x_mean) * (y - y_mean))
+        .sum::<f64>()
+        / fit.iter().map(|(x, _)| (x - x_mean).powi(2)).sum::<f64>();
+    let prediction = (y_mean + slope * ((160.0_f64 / 216.0).ln() - x_mean)).exp();
+    let actual = measure(216).1.exp();
+    println!(
+        "printed, not pinned: fitted order={slope}, predicted={prediction:e}, actual={actual:e}"
+    );
+    assert!((slope - 2.0).abs() < 0.2);
+    assert!((actual / prediction - 1.0).abs() < 0.05);
+}
+
+#[test]
+fn eccentric_arc_excesses_include_the_arrival_radial_component() {
+    // Fix the departure at periapsis to specify the conic: radii and angle alone
+    // do not determine a unique Lambert orbit. The arrival angle is short of apoapsis.
+    let nu = std::f64::consts::PI - 0.01;
+    let e = (B - A) / (A - B * nu.cos());
+    let p = A * (1.0 + e);
+    let a = p / (1.0 - e * e);
+    let anomaly = ((1.0 - e * e).sqrt() * nu.sin()).atan2(e + nu.cos());
+    let tof = (anomaly - e * anomaly.sin() + 2.0 * std::f64::consts::TAU) * (a * a * a / MU).sqrt();
+    let phase = nu - tof * (MU / (B * B * B)).sqrt();
+    let mut grid = [None; 4];
+    let scan = departure_window(
+        &orbit(A, 0.0),
+        &orbit(B, phase),
+        MU,
+        0.0,
+        [tof, tof + 1.0],
+        [0.0, 1.0],
+        2,
+        &mut grid,
+    )
+    .unwrap();
+    let point = scan.grid[0].unwrap();
+    assert_eq!(point.revolutions, 2);
+    let h = (MU * p).sqrt();
+    for (r, angle, excess) in [(A, 0.0, point.departure), (B, nu, point.arrival)] {
+        let radial = MU / h * e * angle.sin();
+        let tangential = h / r - (MU / r).sqrt();
+        let expected = radial.hypot(tangential);
+        println!(
+            "printed, not pinned: conic r={r}, radial={radial}, v∞={} vs {expected}",
+            excess.v_inf_km_s
+        );
+        assert!((excess.v_inf_km_s - expected).abs() < 1e-12);
+        assert!((excess.c3_km2_s2 - expected * expected).abs() < 1e-12);
+    }
 }
