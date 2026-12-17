@@ -15,7 +15,7 @@
 //! What is pinned here is a fingerprint of the *parse*, not the parse's input: the counts a basis's name implies,
 //! and two sums a reader that misplaced a decimal point cannot reproduce.
 
-use helicity_dmath::fabs;
+use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{dipole, gradient, minimise, placement, solve, Function};
 use helicity_laws::gaussian::Primitive;
@@ -150,6 +150,9 @@ impl BasisSource for Files<'_> {
     }
 }
 
+/// CODATA 2018: the picometre and the bohr.
+const PM_PER_BOHR: f64 = 52.917_721_054_4;
+
 /// Water's geometry as B3.11d pinned it: O–H 95.72 pm, H–O–H 104.45°.
 ///
 /// O at the origin, both hydrogens in the `xy` plane. The orientation is this file's business: the solve is
@@ -160,8 +163,6 @@ fn water() -> [([f64; 3], f64); 3] {
 
 /// Water at any O–H length in pm and any H–O–H angle in degrees, which is what a geometry search needs.
 fn water_at(pm: f64, degrees: f64) -> [([f64; 3], f64); 3] {
-    /// CODATA 2018.
-    const PM_PER_BOHR: f64 = 52.917_721_054_4;
     let r = pm / PM_PER_BOHR;
     let half = 0.5 * degrees.to_radians();
     [
@@ -384,6 +385,104 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
             "        curvature: {stretch:.3e} Ha/pm² (stretch), {bend:.3e} Ha/deg² (bend), both positive; \
              180° is {:.3e} Ha above 170°",
             linear - near_linear
+        );
+
+        // And now the two halves of this rung are asked to agree about a point neither chose alone. `minimise` never
+        // differentiates — it brackets and compares energies — while `gradient` differentiates and knows nothing of
+        // the search. At the geometry the search returned, the force along each of water's two internal coordinates
+        // must be zero, and "zero" has a size here: a search that stops when a coordinate moves less than `TOLERANCE`
+        // can leave the force at `curvature × TOLERANCE`, which is 6.7e−5 Ha/pm and 1.4e−5 Ha/deg for STO-3G. That
+        // is the quantity to check, not a round number picked to pass.
+        const TOLERANCE: f64 = 0.15;
+        // The force along water's two internal coordinates — `−∂E/∂r` in Ha/pm, `−∂E/∂θ` in Ha/deg — read off the
+        // nuclear gradient by the chain rule, because an internal coordinate is a direction in three vector
+        // components.
+        let direction = |pm: f64, degrees: f64| -> [f64; 2] {
+            let nuclei = water_at(pm, degrees);
+            let mut functions = Vec::new();
+            append(&mut functions, nuclei[0].0, &oxygen);
+            append(&mut functions, nuclei[1].0, &hydrogen);
+            append(&mut functions, nuclei[2].0, &hydrogen);
+            let mut force = [[0.0; 3]; 3];
+            gradient(&functions, &nuclei, 10, 200, &mut force);
+            let half = 0.5 * degrees.to_radians();
+            let (sine, cosine) = (half.sin(), half.cos());
+            let r = pm / PM_PER_BOHR;
+            let radians_per_degree = PI / 180.0;
+            // ∂R/∂pm for the two hydrogens, and the same for the angle; oxygen sits at the origin and does not move.
+            let stretch = (force[1][0] * sine
+                - force[1][1] * cosine
+                - force[2][0] * sine
+                - force[2][1] * cosine)
+                / PM_PER_BOHR;
+            let bend = 0.5
+                * radians_per_degree
+                * r
+                * (force[1][0] * cosine + force[1][1] * sine - force[2][0] * cosine
+                    + force[2][1] * sine);
+            [-stretch, -bend]
+        };
+
+        let here_force = direction(pm, degrees);
+        let mut step_force = [[0.0; 2]; 4];
+        for (index, (dp, dd)) in [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)]
+            .into_iter()
+            .enumerate()
+        {
+            step_force[index] = direction(pm + dp, degrees + dd);
+        }
+        // Half a step either side the force is large and *restoring*: stretched, it pulls back in (negative along
+        // +r), compressed, it pushes out (positive) — a spring, and the sign of that is not something a symmetric
+        // formula can get right by accident. So the two half-steps have opposite signs, a root of the force lies
+        // between them, and the geometry the search returned lies inside that bracket with a force twenty to fifty
+        // times smaller than either end. That is the two halves of this rung agreeing about a point neither chose.
+        assert!(
+            step_force[0][0] < 0.0 && step_force[1][0] > 0.0,
+            "{name}: the stretch force does not restore: {} half a pm out, {} half a pm in",
+            step_force[0][0],
+            step_force[1][0]
+        );
+        assert!(
+            step_force[2][1] < 0.0 && step_force[3][1] > 0.0,
+            "{name}: the bend force does not restore: {} half a degree wide, {} half a degree narrow",
+            step_force[2][1],
+            step_force[3][1]
+        );
+        assert!(
+            fabs(here_force[0]) < fabs(step_force[0][0])
+                && fabs(here_force[0]) < fabs(step_force[1][0])
+                && fabs(here_force[1]) < fabs(step_force[2][1])
+                && fabs(here_force[1]) < fabs(step_force[3][1]),
+            "{name}: the returned geometry is not nearer a root than its neighbours: {} and {} here, \
+             {} .. {} half a step away",
+            here_force[0],
+            here_force[1],
+            step_force[0][0],
+            step_force[2][1]
+        );
+        // And the size of what is left is the size the stopping rule predicts, not zero and not arbitrary: a search
+        // that leaves a coordinate within `TOLERANCE` can leave a force up to `curvature × TOLERANCE` there.
+        assert!(
+            fabs(here_force[0]) < stretch * TOLERANCE,
+            "{name}: the residual stretch force {} Ha/pm is more than the {} a {TOLERANCE} pm search can leave",
+            here_force[0],
+            stretch * TOLERANCE
+        );
+        assert!(
+            fabs(here_force[1]) < bend * TOLERANCE,
+            "{name}: the residual bend force {} Ha/deg is more than the {} a {TOLERANCE}° search can leave",
+            here_force[1],
+            bend * TOLERANCE
+        );
+        println!(
+            "        force: {:.3e} Ha/pm and {:.3e} Ha/deg at the found geometry, against {:.3e} and {:.3e} \
+             that a {TOLERANCE} search can leave; half a step away they are {:.3e} and {:.3e}",
+            here_force[0],
+            here_force[1],
+            stretch * TOLERANCE,
+            bend * TOLERANCE,
+            step_force[0][0],
+            step_force[2][1]
         );
     }
 }
