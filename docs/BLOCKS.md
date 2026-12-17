@@ -1364,6 +1364,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | the shift identity alone | `derivative_terms` against a difference quotient of `overlap` for an `s`, a `p` and a contracted `s`: the one relation the rest of the file is bookkeeping around |
 | the operator alone | `nuclear_centre_derivative` against a difference quotient of `nuclear`, for `s`/`s`, `p`/`p` and `d`/`s` — the `d` because the operator term is the one place the gradient meets the shell that has no basis file |
 | the minimum found by following the force | the same surface searched by a method that only follows the gradient — BFGS from the geometry the descent was measured at, 95.72 pm / 104.45°, bracket `[[70,130],[80,150]]`, stopping at 0.01 — arrives at **98.94 pm / 100.03°** on STO-3G and **94.96 pm / 111.55°** on 6-31G in **seven** gradient evaluations each, inside the 0.15 the bracketing search itself stops at, and leaves **3.6e−9** and **2.0e−9** Ha/pm behind (1.9e−9 and 1.4e−9 Ha/deg): three orders below the 4.5e−6 the bracketing search leaves, because a search that can see the slope stops where the slope is zero. One instrument differentiates and never searches, one searches and never differentiates, one does both, and all three put the minimum in the same tenth of a picometre |
+| a relaxed scan, from energies alone | the bend held at 92…104° in 2° steps with the stretch relaxed at each — every point seeded from the last, and the scanned coordinate never moving, asserted to the bit — and the curve's minimum found by a three-point parabola is **100.04°**, against the free searches' **100.02°**, at 98.94 pm and −74.965 901 Ha against 98.93 pm. The relaxed bend is **8.91e−5 Ha/deg²** against the frozen slice's **9.045e−5**: letting the stretch follow the bend can only soften a curvature, by `κ_rθ²/κ_rr`, and the sign of that difference is a gate on both second differences rather than a remark |
 | the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
@@ -1386,6 +1387,12 @@ written testable without one, so it is a genuinely independent instrument: it br
 out — not zero, and not a number chosen to pass, but the `curvature × tolerance` the search's own stopping rule
 predicts, with the sign of a spring in both directions. A wrong gradient sign, a factor of two in the exchange term
 or a misplaced Pulay term would all put a force of order 1e−1 there instead.
+
+The row before those is the fourth route to the same angle, and the one that makes the geometry a *curve* rather than
+a point: seven full relaxations along the bend, each solving a one-dimensional problem from the previous answer, and
+a parabola through the three lowest energies puts the minimum at 100.04° where the free searches said 100.02°. That
+is a scan the painter's landscape will need — a reaction coordinate is exactly this, held and relaxed — so the
+machinery arrived with a molecule's answer attached to it rather than as an API looking for a use.
 
 And the second of them is what makes the first more than a curiosity. A force that is small where a search puts its
 minimum is evidence; a *search* that follows that force from the under-optimised geometry and lands within two

@@ -18,7 +18,7 @@
 use helicity_dmath::{fabs, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
-    dipole, gradient, minimise, minimise_by_gradient, placement, solve, Function,
+    dipole, gradient, minimise, minimise_by_gradient, placement, scan, solve, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
@@ -525,6 +525,78 @@ fn the_exchange_bases_become_functions_and_the_solver_takes_them() {
                 counted.get(),
                 followed_force[0],
                 followed_force[1]
+            );
+        }
+        // And a scan, which is the fourth route to the same angle: hold the bend at each of several values, relax the
+        // stretch at every one, and fit the curve. Each point is a full relaxation seeded from the last, so this is a
+        // curve of *relaxed* geometries — not the frozen-bend slice whose curvature the second differences gave — and
+        // its minimum has to land where the two free searches landed, from energies alone.
+        if name == "sto-3g" {
+            let angles = [92.0, 94.0, 96.0, 98.0, 100.0, 102.0, 104.0];
+            let mut relaxed = [[0.0; 2]; 7];
+            let count = scan(
+                |p| slope(p[0], p[1]),
+                [pm, angles[0]],
+                [[70.0, 130.0], [80.0, 150.0]],
+                0.01,
+                1,
+                &angles,
+                &mut relaxed,
+            );
+            assert_eq!(
+                count,
+                angles.len(),
+                "{name}: the scan stopped after {count}"
+            );
+            let mut energies = [0.0; 7];
+            for (index, geometry) in relaxed.iter().enumerate() {
+                assert!(
+                    fabs(geometry[1] - angles[index]) < 1e-12,
+                    "{name}: the scanned angle moved to {}",
+                    geometry[1]
+                );
+                energies[index] = slope(geometry[0], geometry[1]).0;
+            }
+            let mut best = 0;
+            for index in 1..7 {
+                if energies[index] < energies[best] {
+                    best = index;
+                }
+            }
+            let step = angles[1] - angles[0];
+            let fitted = angles[best]
+                + 0.5 * step * (energies[best - 1] - energies[best + 1])
+                    / (energies[best - 1] - 2.0 * energies[best] + energies[best + 1]);
+            // The stretch is nearly linear in the angle across the minimum, so fitting *it* with a parabola divides
+            // by a second difference of order the tolerance: the scan's own best point is the honest number.
+            let relaxed_bend =
+                (energies[best - 1] - 2.0 * energies[best] + energies[best + 1]) / (step * step);
+            for (index, geometry) in relaxed.iter().enumerate() {
+                println!(
+                    "        scan: {:.1}° -> {:.2} pm, {:.9} Ha",
+                    angles[index], geometry[0], energies[index]
+                );
+            }
+            println!(
+                "        scan: minimum at {fitted:.2}° / {:.2} pm, {:.9} Ha (the free search found \
+                 {degrees:.2}° / {pm:.2} pm); relaxed bend {relaxed_bend:.3e} Ha/deg² against the frozen {bend:.3e}",
+                relaxed[best][0], energies[best]
+            );
+            assert!(
+                fabs(fitted - degrees) < 0.5,
+                "{name}: the scan's minimum is at {fitted:.2}°, the free search's at {degrees:.2}°"
+            );
+            assert!(
+                fabs(relaxed[best][0] - pm) < TOLERANCE,
+                "{name}: the scan's best point is {:.2} pm, the free search's {pm:.2} pm",
+                relaxed[best][0]
+            );
+            // Relaxation can only soften a curvature: with the bend frozen the curve is `E(θ, r(θ))` constrained, and
+            // letting `r` follow subtracts `κ_rθ²/κ_rr` from it. A sign error in either second difference breaks this
+            // inequality, which is why it is asserted rather than printed as a curiosity.
+            assert!(
+                relaxed_bend < bend,
+                "{name}: the relaxed bend {relaxed_bend:.3e} is not softer than the frozen {bend:.3e}"
             );
         }
         println!(
