@@ -71,7 +71,11 @@ log. After that the gate is live and a single differing bit fails the build.
 An intentional algorithm change means updating `golden.txt` **and** noting it here, in the same commit.
 An unintentional one is a bug with a number attached.
 
-**Current state: armed.** The committed value is `0xde40c5c2bd62aadb` (it was `0xfb98c19011ef498d` before
+**Current state: armed.** The committed value is **`0xd61216696e45d805`**, since `erfc` joined the fingerprint —
+the one change here that was *not* a re-bootstrap: `erfc` is a new function (the Ewald sum's short-ranged part) and
+folding it into `golden_hash()` is what makes the hash a claim about it, so the value was updated from the test's own
+printed output in the same commit that added the function, exactly as the paragraph below requires. Before that it was
+`0xde40c5c2bd62aadb` (it was `0xfb98c19011ef498d` before
 `exp` gained its split-constant reduction and `cosh`, `sinh`, `acos`, `asin` joined the fingerprint — a
 deliberate change, so the value was re-bootstrapped by deleting the file and letting CI measure it, rather
 than by hand-editing a number). It has been reproduced on two

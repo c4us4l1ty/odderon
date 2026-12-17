@@ -1597,6 +1597,49 @@ numbers per isotopologue against a program that shares no code with this one. Wh
 **anharmonicity**, which neither program computes here: these are harmonic frequencies of a harmonic surface, and
 water's measured fundamentals are a few per cent away from them for reasons this rung does not model.
 
+**B3.12, first slice — the cell, and the constants that grade it.** Everything above is a molecule in vacuum, and
+the next rung of B3's own list is not: ice at 0.9167 g·cm⁻³, and NaCl's −787 kJ·mol⁻¹, are properties of an infinite
+lattice. The arithmetic that makes them computable is one identity from 1921, and it has a trap in it that no amount
+of care in the integrals can avoid.
+
+A lattice of point charges **has no convergent Coulomb sum.** Count the ions inside a sphere and the number grows like
+the surface while each contributes `1/r`, so the total depends on the order of summation — and a code that sums a
+finite cluster gets a number that looks converged and is wrong by the shape of the cluster. Ewald's answer is to add
+and subtract a Gaussian cloud at every site, which splits the impossible sum into a short-ranged real part, an
+exponentially convergent Fourier part, and a constant self term:
+
+```text
+E = ½ Σ_n Σ_ij q_i q_j erfc(α r_nij)/r_nij  +  (2π/V) Σ_{G≠0} e^{−G²/4α²}/G² |Σ_j q_j e^{iG·r_j}|²  −  (α/√π) Σ_i q_i²
+```
+
+`α` is arbitrary, and that is the whole test design: changing it moves work between the two sums and must not move
+the total. So `helicity_laws::periodic::ewald` takes it as an argument, returns the three pieces separately rather
+than a number, and is graded four ways.
+
+The first thing it needed was a function this kernel did not have: the complementary error function, which is what
+"short-ranged" means. `helicity_dmath::erfc` is two branches — the alternating series below `x = 1.2` and a modified
+Lentz continued fraction above — because neither works where the other does: measured against `math.erfc`, the series
+is at 5.3×10⁻¹⁶ relative at `x = 1.0` and 6.0×10⁻¹⁰ at `x = 2.0`, while the fraction is at 1.4×10⁻¹⁵ from 1.0 upward.
+The crossover is the point where the better branch changes hands, and it is held by three tests: a fourteen-point
+table straddling it on both signs (2×10⁻¹⁵), the two branches compared **at the same argument** — the first version of
+that test compared `1.2 − 10⁻¹²` with `1.2 + 10⁻¹²`, which measures the function's slope and fails for a reason that has
+nothing to do with either branch — and complementarity, `erfc(−x) = 2 − erfc(x)`. It also joined the determinism
+fingerprint, which is why the golden hash moved, and that move is recorded in `DETERMINISM.md` §1.4.
+
+| gate | what it proves |
+|---|---|
+| the three Madelung constants | **rock salt 1.747 564 594 633** — residue **1.86×10⁻¹³** against the published twelve digits, gate 10⁻¹² relative — **caesium chloride 1.762 674 773 076** against 1.762 674 8 and **zincblende 1.638 055 053 388** against 1.638 055 0, residues 2.69×10⁻⁸ and 5.34×10⁻⁸, gates 10⁻⁷. Three structures with coordination 6, 8 and 4, one and four formula units per cell, and both interpenetrating and not, so agreement cannot come from one lattice matching by luck |
+| the split does not matter | four `α` from 4 to 9, each with cutoffs chosen so both tails are under 10⁻³⁰ in the term that carries them, agree to **10⁻¹⁰ relative** — and the real and reciprocal parts separately move by more than **0.1 Ha** between them, so the agreement is between two sums that are not the same sum. A missing self term or a wrong `2π/V` fails this while possibly passing the table |
+| the side is not baked in | the same lattice in a cell three times as large, with `α` scaled with it, gives the same Madelung constant to **10⁻¹²** relative — the gate for a unit that leaked into a prefactor |
+| a charged cell is **refused** | `EwaldError::Charged { total }` carrying the charge it saw, because the conditionally convergent sum of a non-neutral cell depends on the shape of the region it is counted in, and the background term that would hide that is a convention nobody here has argued for. `Empty`, `Split` and `NoImages` are typed the same way |
+
+What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
+machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
+integrals — the lattice-summed two-electron integrals at `k = 0` — and NaCl's lattice energy needs the same before
+the −787 kJ·mol⁻¹ row can be anything but a point-charge estimate with an ion-size assumption buried in it. The next
+slice is that; this one is the arithmetic it will be checked against, and the reason it is worth landing separately
+is that a lattice sum with a missing self term produces a plausible number for every structure at once.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

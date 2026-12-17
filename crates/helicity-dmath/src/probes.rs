@@ -6,6 +6,7 @@
 
 use super::atan::{atan, atan2};
 use super::consts::{FRAC_PI_2, FRAC_PI_4, PI, SQRT_2};
+use super::erfc::erfc;
 use super::exp::exp;
 use super::hyper::{cosh, sinh};
 use super::inverse::{acos, asin, clamp_unit};
@@ -91,6 +92,7 @@ pub fn golden_hash() -> u64 {
         h = mix(h, sqrt(fabs(x)));
         h = mix(h, cosh(x * 0.1));
         h = mix(h, sinh(x * 0.1));
+        h = mix(h, erfc(x * 0.1));
         h = mix(h, acos(clamp_unit(x * 1e-3)));
         h = mix(h, asin(clamp_unit(x * 1e-3)));
         i += 1;
