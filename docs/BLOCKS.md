@@ -1360,6 +1360,7 @@ is the only oracle that sees all five terms, and it is what the earlier "the den
 | a symmetric molecule | two nuclei, equal and opposite forces along the bond, outward rather than inward, with no perpendicular component |
 | the shift identity alone | `derivative_terms` against a difference quotient of `overlap` for an `s`, a `p` and a contracted `s`: the one relation the rest of the file is bookkeeping around |
 | the operator alone | `nuclear_centre_derivative` against a difference quotient of `nuclear`, for `s`/`s`, `p`/`p` and `d`/`s` — the `d` because the operator term is the one place the gradient meets the shell that has no basis file |
+| the minimum found without a derivative | at the geometry `minimise` returns — a search that brackets and compares energies and never differentiates — the analytic force along each of water's two internal coordinates is **4.46e−6 Ha/pm and 6.25e−7 Ha/deg** (STO-3G) and **9.08e−6 and 1.78e−7** (6-31G): 15× to 65× below the `curvature × tolerance` a 0.15-unit search is allowed to leave, and 30–50× below the same force half a step away, where it *restores* in both directions. Two machines that share no code agreeing about where a stationary point is |
 
 On water at B3.11d's geometry the gradient — `Ha/bohr`, computed on the exchange basis with 7 functions, 71
 iterations, `E = −74.962 949 874 Ha` — is:
@@ -1374,6 +1375,13 @@ Oxygen is pulled along the C₂ axis, the hydrogens' sideways components are mir
 plane, and the three vectors sum to zero. That geometry is not the minimum — the search finds 98.93 pm / 100.02° —
 so these are forces with content rather than symmetry tidiness. Printed, not pinned: a gradient is a battery row the
 day an external number for one exists, and none of these is cited from anywhere but this tree.
+
+The last row of that table is the one worth the words. `minimise` predates the gradient by two rungs and was
+written testable without one, so it is a genuinely independent instrument: it bracketed water's surface to
+98.93 pm / 100.02° by comparing energies, and the force that had never been computed at that point is 4.5e−6 Ha/pm
+out — not zero, and not a number chosen to pass, but the `curvature × tolerance` the search's own stopping rule
+predicts, with the sign of a spring in both directions. A wrong gradient sign, a factor of two in the exchange term
+or a misplaced Pulay term would all put a force of order 1e−1 there instead.
 
 What it does not do: there is no gradient for the MP2 correlation energy, and `minimise` still brackets rather than
 follows a gradient. Switching the search now would move water's minima and every number pinned beside them, and a
