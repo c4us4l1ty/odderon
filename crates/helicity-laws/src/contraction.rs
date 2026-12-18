@@ -672,14 +672,25 @@ fn gradient_impl(
     out: &mut [[f64; 3]],
     cache: Option<&mut GradientCache>,
 ) -> Solution {
+    let integrals = assemble_with_screen(functions, nuclei, true, cache).0;
+    gradient_from_integrals(functions, nuclei, electrons, iterations, out, &integrals)
+}
+
+fn gradient_from_integrals(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+    out: &mut [[f64; 3]],
+    integrals: &Integrals,
+) -> Solution {
     assert!(
         out.len() >= nuclei.len(),
         "{} nuclei and {} gradient slots",
         nuclei.len(),
         out.len()
     );
-    let integrals = assemble_with_screen(functions, nuclei, true, cache).0;
-    let reference = roothaan(&integrals, electrons, iterations);
+    let reference = roothaan(integrals, electrons, iterations);
     let solution = reference.solution;
     let n = functions.len();
     let coefficients = &reference.coefficients;
@@ -1834,5 +1845,188 @@ mod performance_baseline {
             results.push((name, gradient, optimisation));
         }
         panic!("integral rebuild baseline (S,T,V,ERI,SCF): {results:?}; first BFGS bin is setup");
+    }
+}
+
+#[cfg(test)]
+mod integral_audit {
+    extern crate std;
+
+    use super::{
+        assemble_with_screen, gradient_from_integrals, placement, Function, GradientCache,
+        Integrals, Primitive, MAX_FUNCTIONS,
+    };
+    use crate::basis::{read, Basis, BasisSource};
+    use crate::nuclear::Licenced;
+
+    pub(super) struct OfflineBasis(std::string::String);
+
+    impl Licenced for OfflineBasis {
+        fn redistributable(&self) -> bool {
+            false
+        }
+    }
+
+    impl BasisSource for OfflineBasis {
+        fn dataset(&self) -> &'static str {
+            "bse-offline-gate"
+        }
+        fn revision(&self) -> &'static str {
+            "2018-06-19"
+        }
+        fn text(&self) -> &str {
+            &self.0
+        }
+    }
+
+    pub(super) fn load(name: &str) -> (Basis, Basis) {
+        let dir = std::env::var("HELICITY_BASIS_DIR").expect("set HELICITY_BASIS_DIR");
+        let path = std::format!("{dir}/{name}.json");
+        let source = OfflineBasis(std::fs::read_to_string(path).expect("verified local basis"));
+        (
+            read(&source, 8).expect("oxygen").basis,
+            read(&source, 1).expect("hydrogen").basis,
+        )
+    }
+
+    pub(super) fn place(
+        nuclei: &[([f64; 3], f64)],
+        oxygen: &Basis,
+        hydrogen: &Basis,
+    ) -> std::vec::Vec<Function> {
+        let seed = Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]);
+        let mut functions = std::vec::Vec::new();
+        for &(centre, charge) in nuclei {
+            let mut room = [seed; MAX_FUNCTIONS];
+            let basis = if charge == 8.0 { oxygen } else { hydrogen };
+            let n = placement(centre, basis, &mut room).expect("place basis");
+            functions.extend_from_slice(&room[..n]);
+        }
+        functions
+    }
+
+    pub(super) fn water(displacement: f64) -> [([f64; 3], f64); 3] {
+        let r = 95.72 / 52.917_721_054_4;
+        let (sin, cos) = helicity_dmath::sin_cos(104.45 * core::f64::consts::PI / 360.0);
+        [
+            ([0.0; 3], 8.0),
+            ([r * sin + displacement, -r * cos, 0.0], 1.0),
+            ([-r * sin, -r * cos, 0.0], 1.0),
+        ]
+    }
+
+    fn compare<const N: usize>(case: &str, quantity: &str, values: [&[[f64; N]]; 3]) {
+        let [dense, screened, cached] = values;
+        // Hashes summarize the large matrices in the printed table. Every entry
+        // is compared directly below; a hash collision cannot hide a mismatch.
+        let hash = |rows: &[[f64; N]]| {
+            rows.iter()
+                .flatten()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |h, x| {
+                    (h ^ x.to_bits()).wrapping_mul(0x100_0000_01b3)
+                })
+        };
+        assert_eq!(dense.len(), screened.len());
+        assert_eq!(dense.len(), cached.len());
+        for ((i, a), (b, c)) in dense.iter().enumerate().zip(screened.iter().zip(cached)) {
+            for (j, ((x, y), z)) in a.iter().zip(b).zip(c).enumerate() {
+                let (d, s, c) = (x.to_bits(), y.to_bits(), z.to_bits());
+                assert!(
+                    x.is_finite() && d == s && d == c,
+                    "{case} {quantity}[{i}][{j}]: dense={d:016x} screened={s:016x} cached={c:016x}"
+                );
+            }
+        }
+        std::println!(
+            "| {case} {quantity} ({} entries, hash) | {:016x} | {:016x} | {:016x} | equal |",
+            dense.len() * N,
+            hash(dense),
+            hash(screened),
+            hash(cached)
+        );
+    }
+
+    fn matrices(case: &str, [a, b, c]: [&Integrals; 3]) {
+        compare(case, "S", [&a.s, &b.s, &c.s]);
+        compare(case, "T", [&a.t, &b.t, &c.t]);
+        compare(case, "V", [&a.v, &b.v, &c.v]);
+        compare(case, "ERI", [&a.eri, &b.eri, &c.eri]);
+    }
+
+    #[test]
+    #[ignore = "requires local BSE basis files; set HELICITY_BASIS_DIR"]
+    fn three_way_integral_gradient_bits() {
+        std::println!("cargo test -q -p helicity-laws --lib three_way_integral_gradient_bits -- --ignored --nocapture");
+        std::println!("| number | dense | screened | cached | verdict |");
+        std::println!("| --- | --- | --- | --- | --- |");
+        for name in ["sto-3g", "6-31g"] {
+            let (oxygen, hydrogen) = load(name);
+            let mut water_cache = GradientCache::default();
+            let mut hydrogen_cache = GradientCache::default();
+            let h2 = [([0.0; 3], 1.0), ([0.0, 0.0, 1.4], 1.0)];
+            for (label, nuclei, nelec, cache) in [
+                ("water", &water(0.0)[..], 10, &mut water_cache),
+                ("H2", &h2[..], 2, &mut hydrogen_cache),
+            ] {
+                for displacement in [0.0, 0.001, 0.001] {
+                    let mut nuclei = nuclei.to_vec();
+                    nuclei[1].0[0] += displacement;
+                    let functions = place(&nuclei, &oxygen, &hydrogen);
+                    let case = std::format!("{name} {label} dx={displacement} bohr");
+                    let (dense, dense_skips) =
+                        assemble_with_screen(&functions, &nuclei, false, None);
+                    let (screened, skipped) = assemble_with_screen(&functions, &nuclei, true, None);
+                    let (cached, cache_skips) =
+                        assemble_with_screen(&functions, &nuclei, true, Some(cache));
+                    assert_eq!(dense_skips, 0);
+                    assert_eq!(skipped, cache_skips);
+                    if nelec == 10 {
+                        assert!(skipped > 0);
+                    }
+                    if displacement > 0.0 {
+                        assert!(cache.hits[0] > 0);
+                    }
+                    let variants = [&dense, &screened, &cached];
+                    matrices(&case, variants);
+                    let mut forces = [[[0.0; 3]; 3]; 3];
+                    let mut energy = [0; 3];
+                    for (i, integrals) in variants.into_iter().enumerate() {
+                        let solution = gradient_from_integrals(
+                            &functions,
+                            &nuclei,
+                            nelec,
+                            200,
+                            &mut forces[i],
+                            integrals,
+                        );
+                        assert!(
+                            solution.stationarity < 1e-9,
+                            "{case}: SCF residual {}",
+                            solution.stationarity
+                        );
+                        energy[i] = solution.energy.to_bits();
+                    }
+                    assert_eq!(energy, [energy[0]; 3], "{case}: total energy bits");
+                    std::println!(
+                        "| {case} E (Ha bits) | {:016x} | {:016x} | {:016x} | equal |",
+                        energy[0],
+                        energy[1],
+                        energy[2]
+                    );
+                    for i in 0..nuclei.len() {
+                        for j in 0..3 {
+                            let [a, b, c] = forces.map(|g| g[i][j].to_bits());
+                            assert!(
+                                a == b && a == c,
+                                "{case}: gradient[{i}][{j}] {a:016x} {b:016x} {c:016x}"
+                            );
+                            std::println!(
+                                "| {case} dE[{i}][{j}] (Ha/bohr bits) | {a:016x} | {b:016x} | {c:016x} | equal |"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
