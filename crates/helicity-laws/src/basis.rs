@@ -234,8 +234,10 @@ impl Basis {
 pub enum BasisError {
     /// The document is not JSON this reader understands, at the byte offset it stopped believing it.
     Syntax(usize),
-    /// A string value that is not a number, at the offset of the string's opening quote.
+    /// A number that is malformed or has an unrepresentable mantissa, at the offset where it starts.
     NotANumber(usize),
+    /// A number whose exponent is malformed or cannot be represented, at the offset where the number starts.
+    BadNumberExponent(usize),
     /// An exponent that is not positive and finite: a Gaussian with a zero width is not a function.
     BadExponent(usize),
     /// A shell whose `coefficients` has a different length from its `angular_momentum`.
@@ -277,7 +279,12 @@ impl fmt::Display for BasisError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BasisError::Syntax(at) => write!(f, "not JSON this reader understands, at byte {at}"),
-            BasisError::NotANumber(at) => write!(f, "the string at byte {at} is not a number"),
+            BasisError::NotANumber(at) => {
+                write!(f, "the number at byte {at} is malformed or has a bad mantissa")
+            }
+            BasisError::BadNumberExponent(at) => {
+                write!(f, "the number at byte {at} has a bad exponent")
+            }
             BasisError::BadExponent(k) => write!(f, "exponent {k} is not positive and finite"),
             BasisError::ColumnsDisagree {
                 coefficients,
@@ -296,8 +303,9 @@ impl fmt::Display for BasisError {
             BasisError::Angular(l) => write!(f, "angular momentum {l} is above d"),
             BasisError::Harmonic(column) => write!(
                 f,
-                "column {column} is a d shell, and schema 0.1 does not say whether that is six Cartesian \
-                 functions or five pure ones: `basis` refuses it, `basis_cartesian` states the convention"
+                "column {column} is a d shell, and schema 0.1 does not say whether that is \
+                 six Cartesian functions or five pure ones: `basis` refuses it, \
+                 `basis_cartesian` states the convention"
             ),
             BasisError::NotGto => write!(f, "function_type is not \"gto\""),
             BasisError::Schema(v) => write!(f, "schema version {v} is not 0.1"),
@@ -671,14 +679,14 @@ impl<'a> Scanner<'a> {
         if self.at == start {
             return Err(BasisError::NotANumber(start));
         }
-        parse_number(&self.text[start..self.at]).ok_or(BasisError::NotANumber(start))
+        parse_number(&self.text[start..self.at], start)
     }
 
     /// Read a number written as a *string*, which is how this schema writes every exponent and coefficient.
     fn number_string(&mut self) -> Result<f64, BasisError> {
         let start = self.at;
         let text = self.string()?;
-        parse_number(text).ok_or(BasisError::NotANumber(start))
+        parse_number(text, start)
     }
 
     /// Step over one value of any kind, so a member this reader does not need cannot stop it.
@@ -716,11 +724,16 @@ impl<'a> Scanner<'a> {
     }
 }
 
+/// Largest exponent magnitude this reader will attempt. This is a work bound, not a guarantee that every value
+/// at that magnitude is representable: the scaling below checks the resulting `f64` as well.
+const MAX_NUMERIC_EXPONENT: u32 = 400;
+
 /// `"−1.2345E−03"`, `"1.0000000"`, `"3"` — the three shapes this schema writes.
 ///
 /// The exponent is applied by repeated multiplication by ten, the way `nuclear::endf` does it, so the bits do not
-/// depend on a platform's `pow`.
-fn parse_number(text: &str) -> Option<f64> {
+/// depend on a platform's `pow`. `offset` is the byte offset at which the caller found the number; it is attached
+/// to every refusal so a bad exponent can be distinguished from a bad mantissa.
+fn parse_number(text: &str, offset: usize) -> Result<f64, BasisError> {
     let bytes = text.as_bytes();
     let mut at = 0;
     let mut sign = 1.0;
@@ -752,47 +765,70 @@ fn parse_number(text: &str) -> Option<f64> {
             at += 1;
         }
     }
-    if digits == 0 {
-        return None;
+    if digits == 0 || !is_finite(mantissa) {
+        return Err(BasisError::NotANumber(offset));
     }
     let mut value = mantissa;
     for _ in 0..decimals {
         value /= 10.0;
     }
-    let mut exponent = 0i32;
+    // A nonzero mantissa that has already underflowed is a bad mantissa, not an exponent to repair.
+    if value == 0.0 && mantissa != 0.0 {
+        return Err(BasisError::NotANumber(offset));
+    }
+    let mut exponent = 0u32;
+    let mut negative = false;
+    let mut has_exponent = false;
     if at < bytes.len() && (bytes[at] == b'e' || bytes[at] == b'E') {
+        has_exponent = true;
         at += 1;
-        let mut negative = false;
         if at < bytes.len() && (bytes[at] == b'+' || bytes[at] == b'-') {
             negative = bytes[at] == b'-';
             at += 1;
         }
-        let mut magnitude = 0i32;
+        let mut magnitude = 0u32;
         let mut exponent_digits = 0;
         while at < bytes.len() && bytes[at].is_ascii_digit() {
-            magnitude = magnitude * 10 + (bytes[at] - b'0') as i32;
+            let digit = (bytes[at] - b'0') as u32;
+            // Check the accumulation itself: a long exponent must never wrap an integer, in either profile.
+            magnitude = magnitude
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(digit))
+                .ok_or(BasisError::BadNumberExponent(offset))?;
+            if magnitude > MAX_NUMERIC_EXPONENT {
+                return Err(BasisError::BadNumberExponent(offset));
+            }
             exponent_digits += 1;
             at += 1;
         }
         if exponent_digits == 0 {
-            return None;
+            return Err(BasisError::BadNumberExponent(offset));
         }
-        exponent = if negative { -magnitude } else { magnitude };
+        exponent = magnitude;
     }
     if at != bytes.len() {
-        return None;
+        if has_exponent {
+            return Err(BasisError::BadNumberExponent(offset));
+        }
+        return Err(BasisError::NotANumber(offset));
     }
-    // The magnitude by hand rather than `.abs()`: this is a kernel file, and R1 keeps host float methods out of
-    // one for the reason the whole `dmath` crate exists.
-    let magnitude = if exponent < 0 { -exponent } else { exponent };
-    for _ in 0..magnitude {
-        if exponent > 0 {
-            value *= 10.0;
-        } else {
+    if !has_exponent {
+        return Ok(sign * value);
+    }
+    // Keep the sign separate from the magnitude. In particular, no negation can see `i32::MIN`.
+    for _ in 0..exponent {
+        if negative {
             value /= 10.0;
+        } else {
+            value *= 10.0;
         }
     }
-    Some(sign * value)
+    let value = sign * value;
+    // Infinity and a nonzero value rounded to zero are both refusals, never a saturated coefficient.
+    if !is_finite(value) || (value == 0.0 && mantissa != 0.0) {
+        return Err(BasisError::BadNumberExponent(offset));
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
