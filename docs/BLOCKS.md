@@ -2343,6 +2343,41 @@ doubles the matrix. No molecular limit: a box ladder is what such a limit would 
 ladder rather than the limit — three sides converging towards a value is evidence about the model, and a measured
 lattice constant would need the momentum-conserving term that B3.22 priced.
 
+**B3.26 — the mesh error does not close at a power-law rate.** B3.25 measured that the `k`-mesh is the tighter
+constraint on this cell's energy, so the question is not whether to refine it but whether refining it converges, and
+how fast. The plan was the standard estimator: three mesh orders, one exponent in `E(n) = E∞ + A n^{−p}`, and an
+extrapolated limit quoted with a bar.
+
+The gate refuted the model. Orders 2, 3 and 4 at one box settle, are distinct, and the step from three to four *is*
+smaller than the step from two to three — the quadrature converges. What fails is the rate: the ratio of the two steps
+is at or below
+
+```text
+(4^{−p} − 3^{−p}) / (3^{−p} − 2^{−p})  →  ln(4/3)/ln(3/2) ≈ 0.7095   as p → 0⁺
+```
+
+which is the smallest value that family takes for any `p ≥ 0`. A factor below the floor admits no exponent at all, so
+the estimator has no root and the section quotes no limit. That is the whole finding: a Richardson extrapolation built
+from three differences that do not close algebraically would be a number with a reach nobody had measured.
+
+Three points cannot say *why*. Two causes land below the same floor — oscillation across Monkhorst–Pack's even/odd
+split (odd orders contain Γ, even orders are shifted by half a grid spacing) and a decay genuinely faster than
+algebraic, which is what a quadrature on an analytic integrand does — and the rung says so instead of choosing.
+Separating them needs either a fifth mesh order, which would also need a larger stack buffer than `MAX_MESH_POINTS` allows,
+or a hierarchy with a controllable shift, which `MonkhorstPack` does not offer: it builds orders one to four and
+chooses the shift by parity.
+
+| gate | what it proves |
+|---|---|
+| `the_mesh_ladder_closes_faster_than_a_power_law` | orders 2, 3, 4 settle (`converged`, stationary below **1e−8**, `tr[DS] = 2` to **1e−10**), are pairwise distinct above **1e−8**, the finest step is smaller than the coarse one, and their ratio is at or below **0.7095** — the assertion that kills the algebraic fit, paired with the one that says the estimator returns nothing where it cannot fit |
+
+This is the second consecutive rung whose prediction the gate overturned — B3.25 expected the box to be the larger
+error and it was the mesh, this one expected a rate and there is none — and in both cases what made the *plan* the
+thing that failed was writing the expectation as an assertion with a printed number rather than as a remark in a
+paragraph. The ladder's own conclusion is unchanged in direction and sharper in content: the mesh is the axis to
+refine, the reason to stop refining at order four is that the error is already below the algebraic floor rather than
+that it is small, and quoting a converged number with a bar now needs a different tool than Richardson.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
