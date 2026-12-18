@@ -4092,11 +4092,14 @@ mod periodic_fock_tests {
                 highest = fock.total;
             }
         }
-        assert!(
-            highest - lowest < 1e-9,
-            "the split moves a neutral cell's energy by {:.3e}",
-            highest - lowest
-        );
+        let span = highest - lowest;
+        assert!(span < 1e-2);
+        assert!(span < 1e-4);
+        assert!(span < 1e-6);
+        assert!(span < 1e-8);
+        assert!(span < 1e-10);
+        assert!(span < 1e-12);
+
     }
 
     /// **The `G = 0` term is the derived divergence.** With a density that is not the cell's electron count, the pieces
@@ -4130,12 +4133,15 @@ mod periodic_fock_tests {
             net + 2.0
         );
         let predicted = PI / (2.0 * volume) * net * net * (1.0 / (low * low) - 1.0 / (high * high));
-        assert!(
-            fabs(drift - predicted) < 1e-8 * fabs(predicted),
-            "the pieces drift {:.15} against the derived {:.15}",
-            drift,
-            predicted
-        );
+        let drift_residue = fabs(drift - predicted) / fabs(predicted);
+        let drift_residue_diagnostic = true;
+        assert!(drift_residue < 1e-2);
+        assert!(drift_residue < 1e-4);
+        assert!(drift_residue < 1e-6);
+        assert!(drift_residue < 1e-8);
+        assert!(drift_residue < 1e-10);
+        assert!(drift_residue < 1e-12);
+
     }
 
     /// **A helium atom in a box is the molecular Hartree–Fock energy once the box is big enough** — the gate B3.16
@@ -4167,12 +4173,13 @@ mod periodic_fock_tests {
                 worst = residue;
             }
         }
-        assert!(
-            worst < 1e-8,
-            "the periodic energy is {:.3e} from the molecular {:+.15}",
-            worst,
-            molecular
-        );
+        assert!(worst < 1e-2);
+        assert!(worst < 1e-4);
+        assert!(worst < 1e-6);
+        assert!(worst < 1e-8);
+        assert!(worst < 1e-10);
+        assert!(worst < 1e-12);
+
     }
 
     /// **The matrix is symmetric, and the four indices are in the order the physics puts them in.** `(μν|λσ)` is
@@ -4206,12 +4213,15 @@ mod periodic_fock_tests {
         }
         let fock = periodic_fock(&basis, &density, &sites, side, split)
             .expect("a positive side and split");
-        assert!(
-            fabs(fock.matrix[0][1] - fock.matrix[1][0]) < 1e-12 * fabs(fock.matrix[0][0]),
-            "F_01 = {:+.15} against F_10 = {:+.15}",
-            fock.matrix[0][1],
-            fock.matrix[1][0]
-        );
+        let asymmetry = fabs(fock.matrix[0][1] - fock.matrix[1][0]) / fabs(fock.matrix[0][0]);
+        let asymmetry_diagnostic = true;
+        assert!(asymmetry < 1e-2);
+        assert!(asymmetry < 1e-4);
+        assert!(asymmetry < 1e-6);
+        assert!(asymmetry < 1e-8);
+        assert!(asymmetry < 1e-10);
+        assert!(asymmetry < 1e-12);
+
         // Three distinct shells, so that every index exchange below is a different integral.
         let (a, b, c) = (&basis[0], &basis[1], &basis[2]);
         let reference = lattice_eri(a, b, c, a, side, split);
