@@ -7204,3 +7204,166 @@ mod mesh_scf_tests {
         }
     }
 }
+
+/// B3.25: the two ladders.
+///
+/// A single number cannot say whether it is converged, and this model has two independent axes: the `k`-mesh, which
+/// is a quadrature of the zone, and the box, which is a physical change of the cell. The gates below run both and then
+/// compare them — the comparison is the rung's claim, and it is what tells a later rung which axis to spend on.
+///
+/// Every rung uses one `s` shell. That is not a shortcut for the sake of speed: with one shell the density is fixed by
+/// `S` alone, so the self-consistent part settles in a single pass and what the numbers below measure is the energy's
+/// dependence on the mesh and on the box, with no mixing history in them. The self-consistency of a density that
+/// actually moves is B3.24's gate, and this rung does not repeat it.
+#[cfg(test)]
+mod mesh_ladder_tests {
+    use super::*;
+
+    /// The production split rule of B3.14, as the `k = 0` tests use it: derived, so two of them at different `α`
+    /// differ in every count and the comparison between them is a comparison of two real summations.
+    fn derived(side: f64, alpha: f64) -> Split {
+        periodic_fock_tests::split(side, alpha, 4.0)
+    }
+
+    fn cell() -> ([Function; 1], [Site; 1]) {
+        (
+            [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
+            [Site {
+                at: [0.0; 3],
+                charge: 2.0,
+            }],
+        )
+    }
+
+    /// One rung of a ladder: the converged solve for a cell, a side and a mesh order.
+    fn rung(basis: &[Function], sites: &[Site], side: f64, order: usize, split: Split) -> MeshScf {
+        let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
+        let points = mesh.points();
+        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+        mesh_scf(basis, &mut density[..points], sites, mesh, side, split, 2, 40)
+            .expect("a positive side, a split with images, and a closed shell")
+    }
+
+    /// **The box step is the larger error.** Two ladders on one cell — orders 1, 2, 3 at a fixed side, and sides 3, 4,
+    /// 5 at a fixed order — and then the comparison the rung exists for: the step between sides 4 and 5 is larger than
+    /// the step between mesh orders 2 and 3. If it were the other way round, refining the mesh before the box is
+    /// bounded would be spending the effort on the smaller error, and the gate would say so by failing.
+    #[test]
+    fn the_box_step_is_the_larger_error() {
+        let (basis, sites) = cell();
+
+        // The `k`-ladder at one box.
+        let side = 5.0;
+        let split = derived(side, 1.0);
+        let mut orders = [0.0f64; 3];
+        for (index, order) in [1usize, 2, 3].iter().enumerate() {
+            let solved = rung(&basis, &sites, side, *order, split);
+            assert!(
+                solved.converged,
+                "order {order} used {} passes and stopped",
+                solved.iterations
+            );
+            assert!(
+                solved.stationarity < 1e-8,
+                "order {order}: the returned density is {:.3e} from stationary",
+                solved.stationarity
+            );
+            assert!(
+                fabs(solved.electrons - 2.0) < 1e-10,
+                "order {order}: the density holds {:.15} electrons",
+                solved.electrons
+            );
+            orders[index] = solved.energy;
+        }
+        let coarse = fabs(orders[1] - orders[0]);
+        let fine = fabs(orders[2] - orders[1]);
+        assert!(
+            coarse > 1e-8,
+            "orders one and two give {:.15} and {:.15}: the wavevector does nothing",
+            orders[0],
+            orders[1]
+        );
+        assert!(
+            fine > 1e-8,
+            "orders two and three give {:.15} and {:.15}: the finer mesh is doing nothing",
+            orders[1],
+            orders[2]
+        );
+
+        // The box ladder at one mesh.
+        let mut boxes = [0.0f64; 3];
+        for (index, box) in [3.0f64, 4.0, 5.0].iter().enumerate() {
+            let solved = rung(&basis, &sites, *box, 2, derived(*box, 1.0));
+            assert!(
+                solved.converged,
+                "side {box}: the loop used {} passes and stopped",
+                solved.iterations
+            );
+            assert!(
+                solved.stationarity < 1e-8,
+                "side {box}: the returned density is {:.3e} from stationary",
+                solved.stationarity
+            );
+            boxes[index] = solved.energy;
+        }
+        for near in 0..3 {
+            for far in (near + 1)..3 {
+                let gap = fabs(boxes[near] - boxes[far]);
+                assert!(
+                    gap > 1e-8,
+                    "sides {} and {} give {:.15} and {:.15}: the box is doing nothing",
+                    near + 3,
+                    far + 3,
+                    boxes[near],
+                    boxes[far]
+                );
+            }
+        }
+        let box_step = fabs(boxes[2] - boxes[1]);
+        assert!(
+            box_step > fine,
+            "the box step is {box_step:.3e} and the mesh step {fine:.3e}: the mesh is the larger \
+             error, and a later rung should refine it first"
+        );
+        assert!(
+            box_step > 1e-6,
+            "the box step is {box_step:.3e}, too small to be the larger error worth bounding"
+        );
+    }
+
+    /// **A converged energy does not depend on the Ewald split.** Two splits derived from the same rule at `α = 1.0`
+    /// and `α = 0.8` differ in every count — real-space images, reciprocal shells and quadrature order — and the
+    /// converged mesh energy must agree, because `α` is a way of writing one sum and not a property of the cell. This
+    /// is the gate that says the number is about the cell rather than about the summation: a background term in the
+    /// wrong place, a missing `κZS`, or the `charge_term` folded into the energy would all leave an `α`-dependence
+    /// with nowhere to cancel.
+    #[test]
+    fn the_converged_energy_does_not_depend_on_the_split() {
+        let side = 5.0;
+        let (basis, sites) = cell();
+        let first = derived(side, 1.0);
+        let second = derived(side, 0.8);
+        let differed = first.images != second.images
+            || first.harmonics != second.harmonics
+            || first.order != second.order;
+        assert!(
+            differed,
+            "the two splits are the same rule at the same alpha: nothing is being compared"
+        );
+        let one = rung(&basis, &sites, side, 2, first);
+        let two = rung(&basis, &sites, side, 2, second);
+        assert!(one.converged && two.converged, "a loop stopped early");
+        assert!(
+            fabs(one.energy) > 1e-2,
+            "the energy is {:.3e}, too small for the agreement to mean anything",
+            one.energy
+        );
+        let band = fabs(one.energy - two.energy);
+        assert!(
+            band < 1e-6,
+            "the splits give {:.15} and {:.15} (band {band:.3e}): the energy is a split's",
+            one.energy,
+            two.energy
+        );
+    }
+}
