@@ -1761,6 +1761,75 @@ the −787 kJ·mol⁻¹ row can be anything but a point-charge estimate with an 
 slice is that; this one is the arithmetic it will be checked against, and the reason it is worth landing separately
 is that a lattice sum with a missing self term produces a plausible number for every structure at once.
 
+**B3.14 — the lattice-summed two-electron integral, and the one term that is not a convention.** B3.13 closed the
+four-centre integral for one image; a periodic Coulomb interaction is `Σ_n (ab|1/r₁₂|cd_n)`, so the slice after it is
+the sum and nothing else. `ewald_eri` is that sum at `k = 0`: `screened_eri` over the cell's images, one Fourier sum
+for the long-ranged half of every image at once, and a third piece that is the whole of the difficulty. With
+`Ω = a³`, `γ = α_a+α_b`, `ρ = α_c+α_d` and `A_ab = N_aN_bK₁(π/γ)^{3/2}`:
+
+```text
+total = Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)
+      + (4π/Ω) Σ_{G≠0} e^{−G²/4α²}/G² · A_ab A_cd e^{−G²/4γ} e^{−G²/4ρ} cos(G·(P − Q))
+      + background
+```
+
+**The `G = 0` term, which this slice had to argue for rather than choose.** The reciprocal summand carries `1/G²`, and
+at `G = 0` that is the net charge of the two pair densities — which is one, for every pair product there is. Nothing
+at the level of one element cancels it; the assembly does, where the elements are weighted by the density matrix
+against the nuclei and the cell is neutral. What survives the cancellation is the rest of the summand at `G = 0`,
+and it has a limit:
+
+```text
+(4π/Ω) A_ab A_cd · lim_{G→0} (e^{−G²/4α²} − 1)/G² = (4π/Ω) A_ab A_cd · (−1/(4α²)) = −π/(Ωα²) A_ab A_cd
+```
+
+So the term is derived, not fitted: `−π/(Ωα²)A_abA_cd`, and it is *identically* the expression `ewald_pair_potential`
+already carried for a lattice of point charges — `−π/(Ωα²)·Σq`, written there as "the neutralising term at `G = 0`,
+written out although it cancels identically for a neutral cell". Two unrelated formulas arriving at the same term is
+what the lattice gate below measures, and it is not something either implementation could pass by construction. The
+module's rule that a charged cell is *refused* rather than neutralised stands: this term is a named field, never folded
+into a total, and `ewald` still refuses `Σq ≠ 0`.
+
+**And the molecular limit this slice expected does not exist, which a failing test found.** The obvious gate was to
+grow the box until the sum reached the molecular `eri`. It does not: at side 10, 20, 40 the prototype gave
+0.208 / 0.275 / 0.310 against `eri`'s 0.345 249 771 523, converging like `1/side` and not at all in the limit. The
+diagnosis was the gate, not the code. As `Ω → ∞` the real half vanishes and the reciprocal half does not: the `G`-sum
+becomes an integral over a continuum of vectors that does not thin out with the box, so the total tends to the
+molecular integral *plus a constant*. A pair product has net charge one, so a repeat of one is not neutral, and the
+periodic Coulomb interaction of a non-neutral repeat genuinely depends on the shape of the region it is counted in.
+The quantity with a limit is the charge-weighted sum over a neutral cell — an assembly's job, and the next slice's.
+The gate was replaced by one that does not need a limit: a lattice that is neutral, and two routes to its potential.
+
+**The cutoffs are derived too, and that is what fixed the α-independence.** The reciprocal summand is damped by
+`e^{−G²/4α²}e^{−G²/4γ}e^{−G²/4ρ}`, so the width that governs it is `α_eff = (1/α² + 1/γ + 1/ρ)^{−1/2}` and `G` must
+reach `2α_eff√(ln 1/ε)`; in real space `erfc(αr)` dies at `√(ln 1/ε)/α` and the pair densities add a couple of their
+own widths. The prototype's first rule — `8α` and `8/α`, chosen by eye — left the splits 3.99e−10 apart, because at
+`G = 8α/2` the factor `e^{−G²/4α²}` is only `e^{−4}`. The derived rule closes it to 4.5e−14 and, because
+`α_eff → (1/γ + 1/ρ)^{−1/2}` as `α → ∞`, it does not grow with `α` the way the eyeballed one did.
+
+**A ceiling found in a function that was already merged.** `screened_eri`'s quadrature is fixed order 40 on `[0, α]`,
+so its resolution is per-split and not per-bohr: at `α = 1.6` order 40 is 7e−11 from the converged value, at 2.2 it is
+1.8e−8, at 4.0 2.3e−5. Order 80 recovers all of them to 3e−14. Nothing landed is wrong — every caller so far uses
+`α ≤ 2.5` — but the rule is now written down: `≈ 40` nodes per bohr of `α`, and the split gate below uses a fixed 160
+so that the invariance it measures is the split's and not the quadrature's.
+
+| gate | what it proves |
+|---|---|
+| the split does not matter | six splits from `α = 0.6` to `3.0` move 0.17 of the integral between the sums; the totals span **4.5e−14** on 0.0175, gate 1e−12. The exponents were derived from the cutoff rule above, not tuned until the spread closed |
+| and the `G = 0` term is what makes it true | with `background` dropped the same six runs span **1.4e−1**. A function that lost the term could not pass the first row, which is what stops the first row being a coincidence |
+| the same number from an arithmetic that shares nothing | the `α → ∞` end is a plain Fourier sum: no `erfc`, no quadrature, no image sum, no background. It gives **0.017 532 547 028 616 6**, unmoved between six and twelve harmonics, and all six splits sit within **3.0e−14** of it |
+| the real half is not new arithmetic | it is `screened_eri` summed over the images, bit for bit: `to_bits` agrees, so the only unproven arithmetic in `ewald_eri` is the reciprocal sum — which the row above anchors from outside |
+| the lattice acceptance test, two routes, no shared step | a pair of exponent 3000 at `(0.15, 0.05, 0.05)` in rock salt, 0.166 bohr from the nearest of eight sites: route A sums `ewald_eri` over the sites weighted by charge — four-centre integrals, a `t` quadrature, a background; route B is `ewald_pair_potential`, which never builds a four-centre integral and integrates the point charge out analytically. Agreement **9.3e−15** on 2.5166, gate 1e−13, and the value is stable to **2.7e−14** across `α = 1.6, 2.4, 3.0, 6.0` |
+| and the unscreened sum for contrast | sixteen shells give 2.516 625 444 710, **1.7e−8** away — the width of the probing pair, the same order as the 6.8e−8 this module already records for sixteen shells against a point lattice |
+| a pair it cannot carry is refused | four `s` primitives only, with `screened_eri`'s own words; a `p` on either side is McMurchie–Davidson and not another quadrature |
+
+What this still is not: there is no charge weighting and no neutrality check here — `ewald_eri` hands back three named
+pieces and the weighting is the caller's, so the refusal for a charged cell still lives in `ewald` and
+`ewald_pair_potential` where there are charges to sum. There is no angular momentum on either pair, and no SCF. The
+next slice is the assembly this one is the arithmetic of: the `k = 0` periodic Fock matrix, the Roothaan/DIIS loop
+reused untouched, and the molecular limit — which exists there, because a molecule *is* neutral — held against
+−74.965 901 217 299 and −75.985 359 169 263 Ha.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

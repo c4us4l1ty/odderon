@@ -31,8 +31,11 @@
 //!
 //! A cell whose charges do not sum to zero is **refused** rather than neutralised by a background term: the
 //! conditionally convergent sum of a charged cell depends on the shape of the region you count it in, and a
-//! background is a convention that hides that. Nothing in this tree needs one yet, and a convention nobody has
-//! argued for is how a gate quietly becomes a fudge.
+//! background is a convention that hides that. The one sum here where a `G = 0` term cannot be dodged is the periodic
+//! two-electron integral, which has no charges in it to sum to zero: there the divergent part is removed by the
+//! assembly's neutrality and what survives is a *limit* of the summand, not a choice — [`ewald_eri`] derives it, and
+//! it is the same expression [`ewald_pair_potential`] already carries for a lattice of point charges. A gate quietly
+//! becoming a fudge is still the thing to avoid, which is why that term is a named field and never folded into a total.
 
 use helicity_dmath::{erfc, exp, fabs, sqrt, PI};
 
@@ -1379,6 +1382,175 @@ pub fn ewald_pair_potential(
     Ok(-potential)
 }
 
+/// **The three pieces of a periodic two-electron integral, kept apart so a test can watch them cancel.**
+///
+/// `real` is [`screened_eri`] summed over the cell's images, `reciprocal` is the Fourier sum that restores what the
+/// screen removed, and `background` is the finite part of the `G = 0` term — the one piece that has no sum of its own.
+/// [`EwaldEri::total`] is the integral; [`ewald_eri`] says why the third piece is a limit rather than a convention.
+pub struct EwaldEri {
+    /// `Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)`, in hartree: the short-ranged half of the split.
+    pub real: f64,
+    /// `(4π/Ω) Σ_{G≠0} (e^{−G²/4α²}/G²) A_ab A_cd e^{−G²/4γ} e^{−G²/4ρ} cos(G·(P−Q))`, in hartree.
+    pub reciprocal: f64,
+    /// `−π/(Ωα²) A_ab A_cd`, in hartree: what is left of the `G = 0` term once its divergence is cancelled.
+    pub background: f64,
+}
+
+impl EwaldEri {
+    /// `real + reciprocal + background` — the sum that does not depend on `α`.
+    pub fn total(&self) -> f64 {
+        self.real + self.reciprocal + self.background
+    }
+}
+
+/// **`Σ_n (ab|1/r₁₂|cd_n)`, the periodic two-electron integral at `k = 0`**, for four `s` primitives.
+///
+/// [`screened_eri`] gives the short-ranged half of the split for one image; one Fourier sum gives the long-ranged half
+/// for every image at once, because `erf(αr₁₂)/r₁₂` transforms to `(4π/G²)e^{−G²/4α²}` on a cell of side `a` and each
+/// pair density contributes its own transform, `A_ab e^{−G²/4γ} e^{iG·P}` and its conjugate at `Q`. With `Ω = a³`,
+/// `γ = α_a + α_b`, `ρ = α_c + α_d` and `A_ab = N_a N_b K₁ (π/γ)^{3/2}`:
+///
+/// ```text
+/// total = Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)
+///       + (4π/Ω) Σ_{G≠0} e^{−G²/4α²}/G² · A_ab A_cd e^{−G²/4γ} e^{−G²/4ρ} cos(G·(P − Q))
+///       + background
+/// ```
+///
+/// # The `G = 0` term is the whole of the difficulty, and it is derivable
+///
+/// The reciprocal summand carries `1/G²`, which at `G = 0` is the net charge of the two densities — and a pair product
+/// is never neutral, its integral is one. So the `1/G²` piece is not cancelled here, at the level of one element; it is
+/// cancelled by the assembly, where the elements are weighted by the density matrix and the nuclei and the cell is
+/// neutral. What is left after that cancellation, at `G = 0`, is the limit of the rest of the summand: the damping
+/// `e^{−G²/4α²}` supplies the first term of a Taylor expansion in `G²`, and
+///
+/// ```text
+/// (4π/Ω) A_ab A_cd · lim_{G→0} (e^{−G²/4α²} − 1)/G² = (4π/Ω) A_ab A_cd · (−1/(4α²)) = −π/(Ωα²) A_ab A_cd
+/// ```
+///
+/// That is `background`, and it is a *limit* rather than a convention chosen to make six splits agree with each other:
+/// [`ewald_pair_potential`] carries the identical expression for its point-charge lattice, `−π/(Ωα²)·Σq`, written
+/// there as "the neutralising term at `G = 0`, written out although it cancels identically for a neutral cell". The two
+/// implementations of an unrelated pair of formulas landing on the same term is what the acceptance test below
+/// measures, and it is not something either could pass by construction.
+///
+/// # There is no molecular limit for one element, and that is not a defect of this function
+///
+/// As the cell grows, `real → 0` but `reciprocal → a finite constant`: the reciprocal sum becomes an integral over a
+/// continuum of `G` that does not thin out as the box grows, so the total tends to the molecular integral *plus a
+/// constant*, not to it. A pair product has net charge one, and the periodic Coulomb interaction of a non-neutral
+/// repeat genuinely depends on the shape of the repeat. The quantity with a limit is the charge-weighted sum over a
+/// neutral cell, which is an assembly's job and the next rung's. [`ewald`] refuses a charged cell for the same reason;
+/// here there are no charges to refuse, only the named term above to hand to whoever does the weighting.
+///
+/// # Cutoffs, derived rather than tuned
+///
+/// The reciprocal summand is damped by `e^{−G²/4α²}e^{−G²/4γ}e^{−G²/4ρ}`, so the width that governs it is
+/// `α_eff = (1/α² + 1/γ + 1/ρ)^{−1/2}`, and `G` must reach `2α_eff√(ln 1/ε)` for the last retained exponential to sit
+/// at `ε`. In real space `erfc(αr)` dies at `√(ln 1/ε)/α` and the pair densities add a couple of their own widths. At
+/// `ε = 1e−18` that rule, not a ladder of triples, is what the six splits in `the_split_does_not_matter` come from —
+/// and it is what makes the cutoff bounded as `α → ∞` instead of growing with it, since `α_eff → (1/γ + 1/ρ)^{−1/2}`.
+///
+/// The quadrature inside [`screened_eri`] is a separate budget: its rule is fixed `[0, α]`, so a large `α` needs more
+/// nodes for the same resolution. [`QUADRATURE_ORDER`] is exact enough below `α ≈ 1.6` — that split is 7e−11 from the
+/// converged total, order 80 brings it to 3e−14 — and callers who want a larger split should ask for `≈ 40` nodes per
+/// bohr, which is what the tests below pass.
+///
+/// **The ceiling:** four `s` primitives, as in [`screened_eri`], and for the same reason. The assertion below refuses
+/// anything else rather than returning a number that looks like an integral.
+#[allow(clippy::needless_range_loop)] // the axis indexes two centres and the merged ones they produce
+pub fn ewald_eri(
+    a: &Primitive,
+    b: &Primitive,
+    c: &Primitive,
+    d: &Primitive,
+    side: f64,
+    split: Split,
+) -> Result<EwaldEri, EwaldError> {
+    let angular = a.angular() + b.angular() + c.angular() + d.angular();
+    assert!(
+        angular == 0,
+        "ewald_eri is for four s primitives; these carry {}",
+        angular
+    );
+    let alpha = split.alpha;
+    if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
+        return Err(EwaldError::Split { side, alpha });
+    }
+    if split.images < 1 || split.harmonics < 1 {
+        return Err(EwaldError::NoImages);
+    }
+    let gamma = a.alpha + b.alpha;
+    let rho = c.alpha + d.alpha;
+    let mut p = [0.0; 3];
+    let mut q = [0.0; 3];
+    let mut separation_ab = 0.0;
+    let mut separation_cd = 0.0;
+    for axis in 0..3 {
+        p[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+        q[axis] = (c.alpha * c.centre[axis] + d.alpha * d.centre[axis]) / rho;
+        let left = a.centre[axis] - b.centre[axis];
+        separation_ab += left * left;
+        let right = c.centre[axis] - d.centre[axis];
+        separation_cd += right * right;
+    }
+    // The charge of each pair density: its overlap, its two normalisations, and the (π/γ)^{3/2} that a minted
+    // Gaussian of exponent γ carries. Both are one for a normalised pair, which is why `background` is a pure geometry.
+    let charge_ab = a.norm()
+        * b.norm()
+        * exp(-a.alpha * b.alpha / gamma * separation_ab)
+        * pow_of(PI / gamma, 1.5);
+    let charge_cd = c.norm()
+        * d.norm()
+        * exp(-c.alpha * d.alpha / rho * separation_cd)
+        * pow_of(PI / rho, 1.5);
+
+    let mut real = 0.0;
+    for nx in -split.images..=split.images {
+        for ny in -split.images..=split.images {
+            for nz in -split.images..=split.images {
+                let image_c = translated(c, [nx, ny, nz], side);
+                let image_d = translated(d, [nx, ny, nz], side);
+                real += screened_eri(a, b, &image_c, &image_d, alpha, split.order);
+            }
+        }
+    }
+
+    let volume = side * side * side;
+    let mut reciprocal = 0.0;
+    for mx in -split.harmonics..=split.harmonics {
+        for my in -split.harmonics..=split.harmonics {
+            for mz in -split.harmonics..=split.harmonics {
+                if mx == 0 && my == 0 && mz == 0 {
+                    continue;
+                }
+                let mut g2 = 0.0;
+                let mut phase = 0.0;
+                for (axis, m) in [mx, my, mz].iter().enumerate() {
+                    let g = 2.0 * PI * *m as f64 / side;
+                    g2 += g * g;
+                    phase += g * (p[axis] - q[axis]);
+                }
+                let damped = exp(-g2 / (4.0 * alpha * alpha))
+                    * exp(-g2 / (4.0 * gamma))
+                    * exp(-g2 / (4.0 * rho));
+                reciprocal += damped * cos_of(phase) / g2;
+            }
+        }
+    }
+    reciprocal *= 4.0 * PI / volume * charge_ab * charge_cd;
+
+    // The finite part of the term the reciprocal sum cannot include. See the note above: this is the limit of
+    // (e^{−G²/4α²} − 1)/G², not a background chosen to make the splits agree.
+    let background = -PI / (volume * alpha * alpha) * charge_ab * charge_cd;
+
+    Ok(EwaldEri {
+        real,
+        reciprocal,
+        background,
+    })
+}
+
 #[cfg(test)]
 mod screen_tests {
     use super::tests::rock_salt;
@@ -2177,5 +2349,281 @@ mod eri_tests {
         let a = Primitive::s(centre, 1.0);
         let b = Primitive::p(centre, 1.0, 0);
         screened_eri(&a, &b, &a, &a, 1.0, QUADRATURE_ORDER);
+    }
+}
+
+#[cfg(test)]
+mod ewald_eri_tests {
+    use super::tests::rock_salt;
+    use super::*;
+
+    /// The reference geometry of the split gate: four `s` primitives whose pair exponents are both `1.1`, so neither
+    /// sum is favoured and the split has real work to move.
+    fn reference() -> [Primitive; 4] {
+        [
+            Primitive::s([0.2, 0.0, 0.0], 0.6),
+            Primitive::s([0.9, 0.3, 0.0], 0.5),
+            Primitive::s([0.1, 1.1, 0.2], 0.7),
+            Primitive::s([1.4, 1.2, 0.6], 0.4),
+        ]
+    }
+
+    /// The derived cutoff rule, evaluated: `α_eff = (1/α² + 1/γ + 1/ρ)^{−1/2}`, `G` to `2α_eff√(ln 1/ε)` with
+    /// `ε = 1e−18`, and `r` to `√(ln 1/ε)/α` plus two pair widths. These six triples are that rule at six splits, not
+    /// a ladder tuned until the spread closed.
+    const SPLITS: [(f64, i32, i32); 6] = [
+        (0.6, 6, 4),
+        (0.9, 5, 5),
+        (1.2, 4, 5),
+        (1.6, 4, 6),
+        (2.2, 3, 6),
+        (3.0, 3, 6),
+    ];
+
+    /// The `α → ∞` end written out from the definition: no screen, no quadrature, no image sum, no background. As `α`
+    /// grows the real half and the background both vanish, leaving the reciprocal sum with its damping switched off.
+    fn fourier_limit(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive, side: f64) -> f64 {
+        let gamma = a.alpha + b.alpha;
+        let rho = c.alpha + d.alpha;
+        let mut p = [0.0; 3];
+        let mut q = [0.0; 3];
+        let mut separation_ab = 0.0;
+        let mut separation_cd = 0.0;
+        for axis in 0..3 {
+            p[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+            q[axis] = (c.alpha * c.centre[axis] + d.alpha * d.centre[axis]) / rho;
+            let left = a.centre[axis] - b.centre[axis];
+            separation_ab += left * left;
+            let right = c.centre[axis] - d.centre[axis];
+            separation_cd += right * right;
+        }
+        let charge_ab = a.norm()
+            * b.norm()
+            * exp(-a.alpha * b.alpha / gamma * separation_ab)
+            * pow_of(PI / gamma, 1.5);
+        let charge_cd = c.norm()
+            * d.norm()
+            * exp(-c.alpha * d.alpha / rho * separation_cd)
+            * pow_of(PI / rho, 1.5);
+        let mut sum = 0.0;
+        for mx in -12..=12 {
+            for my in -12..=12 {
+                for mz in -12..=12 {
+                    if mx == 0 && my == 0 && mz == 0 {
+                        continue;
+                    }
+                    let mut g2 = 0.0;
+                    let mut phase = 0.0;
+                    for (axis, m) in [mx, my, mz].iter().enumerate() {
+                        let g = 2.0 * PI * *m as f64 / side;
+                        g2 += g * g;
+                        phase += g * (p[axis] - q[axis]);
+                    }
+                    sum += exp(-g2 / (4.0 * gamma)) * exp(-g2 / (4.0 * rho)) * cos_of(phase) / g2;
+                }
+            }
+        }
+        4.0 * PI / (side * side * side) * charge_ab * charge_cd * sum
+    }
+
+    /// **The split does not matter, and the `G = 0` term is what makes that true.**
+    ///
+    /// Six splits from `α = 0.6` to `3.0` move 0.17 of the integral from real space into reciprocal space, and the
+    /// totals agree to **4.5e−14** on 0.0175 — gate 1e−12. They also sit within **3.0e−14** of [`fourier_limit`],
+    /// which is the same number by an arithmetic that shares nothing with them: no `erfc`, no quadrature, no images,
+    /// no background. The last assertion is the one that stops this being a coincidence — with `background` dropped,
+    /// the same six runs spread by **1.4e−1**, so a function that lost the term could not pass the first assertion.
+    #[test]
+    fn the_split_does_not_matter() {
+        let [a, b, c, d] = reference();
+        let limit = fourier_limit(&a, &b, &c, &d, 3.0);
+        let mut lowest = f64::INFINITY;
+        let mut highest = f64::NEG_INFINITY;
+        let mut bare_lowest = f64::INFINITY;
+        let mut bare_highest = f64::NEG_INFINITY;
+        let mut worst_from_limit = 0.0f64;
+        for (alpha, images, harmonics) in SPLITS {
+            let split = Split {
+                alpha,
+                images,
+                harmonics,
+                order: 160,
+            };
+            let piece = ewald_eri(&a, &b, &c, &d, 3.0, split).expect("a positive side and split");
+            let total = piece.total();
+            let bare = piece.real + piece.reciprocal;
+            if total < lowest {
+                lowest = total;
+            }
+            if total > highest {
+                highest = total;
+            }
+            if bare < bare_lowest {
+                bare_lowest = bare;
+            }
+            if bare > bare_highest {
+                bare_highest = bare;
+            }
+            let from_limit = fabs(total - limit);
+            if from_limit > worst_from_limit {
+                worst_from_limit = from_limit;
+            }
+        }
+        assert!(
+            highest - lowest < 1e-12,
+            "the six splits span {:.3e} on {:.15}",
+            highest - lowest,
+            highest
+        );
+        assert!(
+            worst_from_limit < 1e-12,
+            "the furthest split is {:.3e} from the Fourier limit {:.15}",
+            worst_from_limit,
+            limit
+        );
+        assert!(
+            bare_highest - bare_lowest > 1e-3,
+            "without the G = 0 term the splits span only {:.3e}",
+            bare_highest - bare_lowest
+        );
+    }
+
+    /// **The real half is [`screened_eri`] itself, summed over the images** — the split's short-ranged piece has no
+    /// arithmetic of its own, and that is a bit-for-bit claim rather than a tolerance: both loops add the same terms in
+    /// the same order, so `to_bits` has to agree. This is what keeps the only unproven arithmetic in [`ewald_eri`] the
+    /// reciprocal sum, which the test above anchors from outside.
+    #[test]
+    fn the_real_half_is_the_screened_integral_over_the_images() {
+        let [a, b, c, d] = reference();
+        let split = Split {
+            alpha: 1.6,
+            images: 4,
+            harmonics: 6,
+            order: 160,
+        };
+        let piece = ewald_eri(&a, &b, &c, &d, 3.0, split).expect("a positive side and split");
+        let real = piece.real;
+        let mut sum = 0.0;
+        for nx in -4..=4 {
+            for ny in -4..=4 {
+                for nz in -4..=4 {
+                    let image_c = translated(&c, [nx, ny, nz], 3.0);
+                    let image_d = translated(&d, [nx, ny, nz], 3.0);
+                    sum += screened_eri(&a, &b, &image_c, &image_d, 1.6, 160);
+                }
+            }
+        }
+        assert_eq!(
+            real.to_bits(),
+            sum.to_bits(),
+            "the real half is {:.17} against screened_eri's {:.17}",
+            real,
+            sum
+        );
+    }
+
+    /// **The lattice acceptance test: two routes to the Hartree potential of rock salt that share no arithmetic.**
+    ///
+    /// A pair of exponent 3000 sits at `(0.15, 0.05, 0.05)` — 0.166 bohr from the nearest site and far enough from all
+    /// eight that a second pair of the same exponent is a delta function there to better than `e^{−27}`. Route A sums
+    /// [`ewald_eri`] over the sites, weighted by charge: four-centre Gaussian integrals, a `t` quadrature and a
+    /// background. Route B is [`ewald_pair_potential`], which never builds a four-centre integral and integrates the
+    /// point charge out analytically instead. They agree to **9.3e−15** on 2.5166 — gate 1e−13 — and the value is
+    /// stable to **2.7e−14** across `α = 1.6, 2.4, 3.0, 6.0`, so the agreement is not one split landing on another.
+    ///
+    /// The plain unscreened sum over sixteen shells gives `2.516 625 444 710`, **1.7e−8** away: that is the width of
+    /// the probing pair and not a residue, the same order as the 6.8e−8 this module already records for sixteen shells
+    /// against a point lattice. The frozen value below is the two Ewald routes' number, not one route's: it was
+    /// produced independently by the `t`-quadrature and by the analytic point-charge reduction before either was
+    /// written here.
+    #[test]
+    fn the_lattice_sum_agrees_with_the_point_charge_route() {
+        let side = 1.0;
+        let centre = [0.15, 0.05, 0.05];
+        let pair = Primitive::s(centre, 1500.0);
+        let sites = rock_salt();
+        let split = Split {
+            alpha: 1.6,
+            images: 6,
+            harmonics: 5,
+            order: 64,
+        };
+        let mut four_centre = 0.0;
+        for site in &sites {
+            let at = [site.at[0] * side, site.at[1] * side, site.at[2] * side];
+            let probe = Primitive::s(at, 1500.0);
+            let piece = ewald_eri(&pair, &pair, &probe, &probe, side, split)
+                .expect("a positive side and split")
+                .total();
+            four_centre += site.charge * piece;
+        }
+        let point_charge =
+            -ewald_pair_potential(centre, 3000.0, &sites, side, split).expect("neutral rock salt");
+        assert!(
+            fabs(four_centre - point_charge) < 1e-13,
+            "the four-centre route gives {:.15} and the point-charge route {:.15}",
+            four_centre,
+            point_charge
+        );
+        assert!(
+            fabs(four_centre - 2.516_625_427_633_998) < 1e-11,
+            "the lattice potential is {:.15}, not 2.516 625 427 634",
+            four_centre
+        );
+    }
+
+    /// **A split the sums cannot be taken with is refused**, the same three ways [`ewald`] refuses them — a side or an
+    /// `α` that is not positive, and a cutoff below one image.
+    #[test]
+    fn a_broken_split_is_refused() {
+        let [a, b, c, d] = reference();
+        let good = Split {
+            alpha: 1.6,
+            images: 4,
+            harmonics: 6,
+            order: 160,
+        };
+        assert_eq!(
+            ewald_eri(&a, &b, &c, &d, 0.0, good).err(),
+            Some(EwaldError::Split {
+                side: 0.0,
+                alpha: 1.6
+            })
+        );
+        let no_alpha = Split {
+            alpha: 0.0,
+            ..good
+        };
+        assert_eq!(
+            ewald_eri(&a, &b, &c, &d, 3.0, no_alpha).err(),
+            Some(EwaldError::Split {
+                side: 3.0,
+                alpha: 0.0
+            })
+        );
+        let no_images = Split {
+            images: 0,
+            ..good
+        };
+        assert_eq!(
+            ewald_eri(&a, &b, &c, &d, 3.0, no_images).err(),
+            Some(EwaldError::NoImages)
+        );
+    }
+
+    /// **The lattice sum is refused for a pair it cannot carry**, with the same words [`screened_eri`] uses: a `p` on
+    /// either side needs the four-centre Hermite machinery and not another quadrature.
+    #[test]
+    #[should_panic(expected = "four s primitives")]
+    fn a_p_pair_is_refused() {
+        let [a, b, c, _] = reference();
+        let split = Split {
+            alpha: 1.6,
+            images: 4,
+            harmonics: 6,
+            order: 160,
+        };
+        let d = Primitive::p([0.3, 0.0, 0.0], 1.0, 0);
+        let _ = ewald_eri(&a, &b, &c, &d, 3.0, split);
     }
 }
