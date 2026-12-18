@@ -274,6 +274,57 @@ pub fn lattice_four_shells(
     Ok(sum)
 }
 
+/// One exchange term with the cells summed in: what the source pair `(nu, sigma)`, weighted by `density`, contributes
+/// to the exchange matrix element `(mu, lambda)` when the destination point is `destination` and the source is
+/// `source`.
+///
+/// The two wavevectors enter where B3.22's derivation puts them: `k₂` and `k₄` are the source's wavevector, because
+/// the second orbital of each pair is the source's, and the interaction vector is the **pair sum** — `K = k₁ + k₂` —
+/// not the difference. `pair_sum` selects that; with it false the interaction is `destination − source`, which is what
+/// the home-cell loop has always passed. Both are here so that the difference is a number a gate reports rather than a
+/// decision this file makes silently: nothing internal to this ladder says which of the two the mesh solve should have
+/// been using, and §B3.31 says so.
+///
+/// The `−½` and the contraction are [`crate::periodic::home_cell_exchange`]'s, including the background's: at `Γ` the
+/// phases are one, the interaction is zero, and this returns that loop's term to the last bit.
+#[allow(clippy::too_many_arguments)] // four shells, a density, a side, a split and the two points
+pub fn exchange_term(
+    mu: &Function,
+    nu: &Function,
+    lambda: &Function,
+    sigma: &Function,
+    density: (f64, f64),
+    side: f64,
+    split: Split,
+    offsets: i32,
+    source: [f64; 3],
+    destination: [f64; 3],
+    pair_sum: bool,
+) -> Result<(f64, f64), EwaldError> {
+    let total = if pair_sum {
+        [
+            destination[0] + source[0],
+            destination[1] + source[1],
+            destination[2] + source[2],
+        ]
+    } else {
+        [
+            destination[0] - source[0],
+            destination[1] - source[1],
+            destination[2] - source[2],
+        ]
+    };
+    let value = lattice_four_shells(
+        mu, nu, lambda, sigma, side, split, offsets, source, source, total,
+    )?;
+    let whole = (
+        value.real.0 + value.reciprocal.0 + value.background.0,
+        value.real.1 + value.reciprocal.1 + value.background.1,
+    );
+    let term = times(density, whole);
+    Ok((-0.5 * term.0, -0.5 * term.1))
+}
+
 /// `(a + ib)(c + id)`.
 fn times(left: (f64, f64), right: (f64, f64)) -> (f64, f64) {
     (
@@ -419,6 +470,105 @@ mod lattice_four_tests {
             wrapped.background.0,
             wrapped.background.1,
             home.background
+        );
+    }
+
+    /// **At `Γ` the exact exchange term is the home-cell loop's term, and the two conventions coincide.** This is the
+    /// anchor for everything the phases do later: with every wavevector zero the phases are one, the interaction
+    /// vector is zero, and [`exchange_term`] must return one term of [`crate::periodic::home_cell_exchange`]'s
+    /// contraction to the last bit — the same `−½`, the same complex product, the background included. It is the same
+    /// statement B3.24's one-point gates make about the whole assembly, one term at a time, and it is what makes the
+    /// non-`Γ` numbers below differences of a known object rather than differences of two guesses.
+    #[test]
+    fn the_exchange_term_is_the_home_cell_term_at_gamma() {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        let a = two_primitive_shell([0.0, 0.0, 0.0]);
+        let b = two_primitive_shell([1.1, 0.0, 0.0]);
+        let c = two_primitive_shell([0.0, 0.9, 0.0]);
+        let d = two_primitive_shell([0.5, 0.5, 0.5]);
+        let rho = (0.7, -0.35);
+        let zero = [0.0; 3];
+        let summed = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, true)
+            .expect("the pair sum");
+        let differenced = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, false)
+            .expect("the difference");
+        // The home-cell loop's own term, from the kernel it contracts.
+        let home = home_cell_pair_kernel(&a, &b, &c, &d, side, split, zero).expect("the kernel");
+        let whole = (
+            home.real.0 + home.reciprocal.0 + home.background,
+            home.real.1 + home.reciprocal.1,
+        );
+        let want = (
+            -0.5 * (rho.0 * whole.0 - rho.1 * whole.1),
+            -0.5 * (rho.0 * whole.1 + rho.1 * whole.0),
+        );
+        assert!(
+            fabs(want.0) + fabs(want.1) > 1e-6,
+            "the term is {:.3e}, too small for an equality to mean anything",
+            fabs(want.0) + fabs(want.1)
+        );
+        assert!(
+            summed.0 == want.0 && summed.1 == want.1,
+            "the pair sum at Γ is ({:+.17},{:+.17}) against ({:+.17},{:+.17})",
+            summed.0,
+            summed.1,
+            want.0,
+            want.1
+        );
+        assert!(
+            differenced.0 == summed.0 && differenced.1 == summed.1,
+            "at Γ the two conventions are ({:+.17},{:+.17}) and ({:+.17},{:+.17})",
+            summed.0,
+            summed.1,
+            differenced.0,
+            differenced.1
+        );
+    }
+
+    /// **Away from `Γ` the two conventions are different numbers, and the cells move them by a third.** The first
+    /// part is the measurement issue #352 asked for: both interaction vectors computed through the same wrapper, at the
+    /// same points, and both reported. Nothing here chooses between them — the ladder has no internal reference at a
+    /// non-zero wavevector, since every gate that anchors the construction is at `Γ` — so the gate asserts only that
+    /// they differ, above **1e−6**, and that the cells move each of them, above **1e−8**. The second part is the rung's
+    /// other finding: the difference between the conventions and the difference the cells make are the same order of
+    /// magnitude at this cell's parameters, which is why the next rung cannot separate the two by measuring an
+    /// energy once.
+    #[test]
+    fn the_two_conventions_differ_away_from_gamma() {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        // One primitive per shell: the offset shell is 729 integrals per primitive combination, and the contraction
+        // is what the gates above covered.
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([1.1, 0.0, 0.0]);
+        let c = shell([0.0, 0.9, 0.0]);
+        let d = shell([0.5, 0.5, 0.5]);
+        let rho = (0.7, -0.35);
+        let source = [0.3, 0.0, 0.0];
+        let destination = [0.0, 0.3, 0.0];
+        let summed = exchange_term(&a, &b, &c, &d, rho, side, split, 0, source, destination, true)
+            .expect("the pair sum");
+        let differenced =
+            exchange_term(&a, &b, &c, &d, rho, side, split, 0, source, destination, false)
+                .expect("the difference");
+        let gap = fabs(summed.0 - differenced.0) + fabs(summed.1 - differenced.1);
+        assert!(
+            fabs(summed.0) + fabs(summed.1) > 1e-6,
+            "the term is {:.3e}: there is nothing for the two conventions to disagree about",
+            fabs(summed.0) + fabs(summed.1)
+        );
+        assert!(
+            gap > 1e-6,
+            "the two interaction vectors give the same term to {gap:.3e}"
+        );
+        let cells = exchange_term(&a, &b, &c, &d, rho, side, split, 1, source, destination, true)
+            .expect("the pair sum with one shell of cells");
+        let moved = fabs(cells.0 - summed.0) + fabs(cells.1 - summed.1);
+        assert!(
+            moved > 1e-8,
+            "the cells move the term by {moved:.3e}: the home-cell model would already be exact"
         );
     }
 
