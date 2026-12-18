@@ -1680,6 +1680,28 @@ Splitting `1/r` the way `ewald` splits it — `erfc(αr)/r` in real space, the c
 rung, and the integral it needs is `∫ erfc(α|r−C|)/|r−C| · g_a g_b`, the same `Series` as the nuclear attraction with
 an incomplete-gamma step at the front, gated by its own `α → 0` limit returning the function above.
 
+**And the screen, which is what turns sixteen image shells into three.** `screened_pair` is the short-ranged half of
+the split for a *Gaussian pair density* rather than a point: the unscreened integral is `erf(√γ β)/β`, not `1/β`,
+and what the screen removes comes from `erf(αr)/r = (2/√π)∫_0^α e^{−r²t²}dt`, which collapses the three-dimensional
+integral to one over `t`. `ewald_pair_potential` then puts the two halves together: the screened kernel in real space
+and the same structure factors in reciprocal space, damped by the density's own transform `e^{−G²/4γ}` as well as the
+split's — one of the two exponentials is supplied by the basis rather than the cutoff, which is why a diffuse pair
+converges here when a point lattice does not.
+
+| gate | what it proves |
+|---|---|
+| the rule is exact on polynomials | Gauss–Legendre at 24 nodes integrates all **47** degrees it promises, residues at the last bit (gate 1e−14), and the nodes are symmetric. This replaces a table: a transposed weight fails it, and there is no external data to be wrong |
+| the order is measured | against an order-120 rule at the order the module uses (**40**): 1e−15 or better on four parameter sets inside the Ewald range, **5.4e−13** on a deliberately hard one (`α = 2.5`, `γ = 0.3`, `β = 3.0`), gate 1e−11 — and at twelve points that hard case is **7.3e−3** away, so the order is doing work rather than decorating a converged result |
+| the split does not matter | `α` from 0.9 to 2.2, two densities (`γ = 20`, `γ = 120`): the same lattice potential to a spread of **4.8e−14** and **6.0e−14** on numbers of order 1.6 and 8.9. A missing `(γ/π)^{3/2}` — the factor that *was* missing in the first derivation, and is 3.4 at `γ = 1.4` — moves these in the first four places |
+| the cutoff is converged at three shells | three image shells and six agree to **1.9e−13**, where the unscreened sum was 2.8e−6 from its limit at ten and still 6.8e−8 from it at sixteen. What the screen buys is not a better number but the same number at a cutoff that stops growing |
+| and it is the same number | the screened value sits **2.8e−6** from the unscreened six-shell sum — which is that sum's own truncation, already measured against `M/d` |
+| and its reach is a comparison of lengths | at `α = 12` a core-tight cloud at `β = 0.5` keeps **1.1e−8** of its unscreened potential while a valence-shell cloud keeps **3.4e−3** — because the second is wider (0.85 bohr) than the screening length (0.083) and its tail reaches in to where `erfc` has not bitten. A screen does not screen a cloud that is fatter than it is |
+
+**The ceiling, stated rather than implied:** this is a two-centre integral. A `p` or `d` pair is a product with
+polynomial factors and needs the three-centre Hermite expansion and its own recursion, so the function takes exponents
+and a distance rather than functions and cannot be called on one. That is the next rung, and it is the only place the
+periodic ladder touches machinery this tree has not built.
+
 What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
 machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
 integrals — the lattice-summed two-electron integrals at `k = 0` — and NaCl's lattice energy needs the same before

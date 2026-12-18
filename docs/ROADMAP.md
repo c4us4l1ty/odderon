@@ -137,8 +137,14 @@ translation-invariant to **1e−13**, with Gaussian tails measured shell by shel
 is `1/R` and therefore reaches its limit at `1/n`: a tight cloud at rock salt's cation gives the environment potential
 **+3.495 126 38** at six image shells and **+3.495 128 78** at ten against `M/d = 3.495 129 189 3`, residues
 **2.8e−6** and **4.1e−7**, for **74 000 integrals per matrix element**. That table is the argument for the screened
-kernel — `∫ erfc(α|r−C|)/|r−C| · g_a g_b` — which is the next rung, gated by its `α → 0` limit returning
-`lattice_potential` |
+kernel — `∫ erfc(α|r−C|)/|r−C| · g_a g_b` — which has now landed for **s pairs**: `screened_pair` evaluates `∫ erfc(α|r−C|)/|r−C|·G_γ,P` through
+`erf(x)/x = (2/√π)∫_0^α e^{−x²t²}dt` and a Gauss–Legendre rule with **no table** — 24 nodes integrate all 47 promised
+degrees to the last bit (gate 1e−14), and at the module's 40 the residue against an order-120 rule is 1e−15 inside the
+Ewald range and **5.4e−13** on a deliberately hard set, against 12 points being 7.3e−3 away. `ewald_pair_potential`
+then gives the same lattice potential for `α` from 0.9 to 2.2 to a spread of **4.8e−14** and **6.0e−14** on two
+densities, converged at **three** image shells to **1.9e−13** where the unscreened sum needed ten for 2.8e−6 and
+sixteen for 6.8e−8, and agreeing with that unscreened sum to 2.8e−6 — its own truncation. The ceiling is stated in the
+doc rather than implied: two-centre only, because a `p` or `d` pair needs the three-centre Hermite machinery |
 
 Against B3's own `Decides it on` list — H₂, water's angle/dipole/bond length, ice's density, benzene's C–C,
 NaCl's lattice energy, H/He/Ne/Cs ionisation, Cl's electron affinity, gold's interband edge, mercury's melting
