@@ -1729,9 +1729,30 @@ the residue being 1e−14 measured only that both were written correctly. Writin
 transcribing the Rust by hand and finding that it disagreed with the prototype — the two implementations were now
 *different* implementations, which is the only arrangement in which agreement is evidence.
 
-What this still is not: there is no basis here and no SCF, and no lattice in the moment — `screened_moment` is two
-centres, so the lattice sum over images and the periodic Fock matrix are still the next slice. What it is, is the
-integral that slice was blocked on.
+**And the two-electron half, which is the one that costs.** A periodic Coulomb interaction is `Σ_n (ab|1/r₁₂|cd_n)`,
+and that sum converges like the point lattice's did — so it takes the same split, and the real-space term is the
+*screened* four-centre integral. It needs no new special function: with `erf(αr)/r = (2/√π)∫_0^α e^{−r²t²}dt` the
+six-dimensional integral collapses to one over `t`, and the two inner Gaussian integrations close. For pair
+exponents `γ = α_a+α_b`, `ρ = α_c+α_d`, merged centres `P`, `Q`, `R = |P−Q|` and `σ² = ρt²/(ρ+t²)`:
+
+```text
+∫∫ e^{−γ|r₁−P|²} e^{−ρ|r₂−Q|²} e^{−t²|r₁−r₂|²} = (π/(ρ+t²))^{3/2} (π/(γ+σ²))^{3/2} e^{−γσ²R²/(γ+σ²)}
+```
+
+so `screened_eri` is `(ab|1/r₁₂|cd) − N_aN_bN_cN_dK₁K₂(2/√π)∫_0^α` of that, with the unscreened half left to `eri`,
+which is exact. There is no Boys function in the screened half at all — the `t` quadrature replaces it.
+
+| gate | what it proves |
+|---|---|
+| three routes to one number | each reference value was produced by three computations that share no arithmetic: the `t`-integral; a 3-D Gauss–Hermite over `r₁` against `screened_pair`, which eliminates the second centre analytically (48 nodes an axis, stable from 16 to 24); and a 1-D bipolar reduction with the inner integral closed — no `screened_pair`, no `t`, no cubature. They agree to **5.5e−15 … 3.0e−14** on three geometries, and the tree is held to 1e−11. This is the arrangement the previous slice's wrong table taught: a gate is only a gate when it does not share its questionable step |
+| the four indices permute as the physics says | `(ab\|cd) = (cd\|ab)` swaps `γ` and `ρ` across the quadrature, and `(ba\|dc)` reverses both expansions: residues **9.6e−16, 4.3e−15, 5.1e−14**, gate 1e−12 |
+| the order is measured here too | order 40 against a twelve-times-finer 120: **9.6e−16, 3.0e−14, 5.1e−14**, gate 1e−11. The `t` integrand of a four-centre integral is narrower than the 3-D one it replaces, so a coarse order would show here first |
+| what the screen swallows | at `α = 8` a tight pair keeps **1.067e−4** of its unscreened integral and a diffuse one keeps **6.363e−3** — the same comparison of lengths as the `s`-pair gate, one dimension up — and the kept fraction falls at every step in `α` from 1 to 8 |
+| a pair it cannot carry is refused | four `s` primitives only. A `p` or `d` puts a polynomial on each side of `r₁₂`, which is McMurchie–Davidson and not another quadrature; the assertion names the angular momentum it saw |
+
+What this still is not: there is no basis here and no SCF, and no lattice — `screened_moment` and `screened_eri` are
+two- and four-centre objects, so the image sum, the reciprocal half and the periodic Fock matrix are still the next
+slice. What they are is both halves of the integral that slice is made of, each gated on a number it did not compute.
 
 What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
 machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
