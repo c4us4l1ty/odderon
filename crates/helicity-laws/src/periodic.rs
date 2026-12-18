@@ -6193,6 +6193,112 @@ mod mesh_geometry_tests {
         );
     }
 
+    /// Mirror a density through the mesh's inversion: `out[mirror(q)] = points[q]`, where `mirror(q)` is the point
+    /// with `−k_q`. `mesh_weights_and_inversion` asserts that pairing for every order, so this is a permutation and not
+    /// an approximation.
+    fn turned(points: &[HomeCellMatrix], mesh: MonkhorstPack) -> [HomeCellMatrix; 8] {
+        let mut out = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+        for (q, point) in points.iter().enumerate() {
+            out[mesh.points() - 1 - q] = *point;
+        }
+        out
+    }
+
+    /// **The exchange's transfer is a gauge choice, and every gate in this ladder is blind to it.** B3.22's derivation
+    /// writes the exact object as `Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, K)` with `K = k₁ + k₂`;
+    /// the home-cell model is the single term `a = d = 0` and keeps `K`. With the phases dropped there is nothing left
+    /// to fix `K`, and the exchange passes `destination − source`. Whether that is the same object as `k + k'` is
+    /// decided by the phases — which the model drops.
+    ///
+    /// On a mesh whose points are closed under inversion, summing `destination − source` against a density `D` is the
+    /// same arithmetic as summing it against `D` composed with the inversion: the second is the first with `q` renamed.
+    /// So the two conventions differ exactly when the density is not inversion-symmetric. This gate measures that, and
+    /// it is why nothing above has ever seen the question: the one-point gates have every transfer zero, the mesh gates
+    /// use densities that are inversion-symmetric to the last bit, and B3.23's complex bands are the first numbers in
+    /// the tree that are not.
+    ///
+    /// The first assertion is the blindness, at **1e−12**, on a density that is the *same real matrix at every point*
+    /// — the case three rungs of gates have run on. The second is the size of what blindness costs, on a complex
+    /// density that is not symmetric under the inversion, asserted above **1e−6** and reported as a number. Neither
+    /// says which convention is right: that needs the phases, and the phases are the term this model drops.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in one matrix
+    #[test]
+    fn the_transfer_convention_is_a_gauge_choice() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 1,
+            harmonics: 2,
+            order: 8,
+        };
+        let basis = pair_basis();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let destination = 1;
+
+        let symmetric = [real_density(); 8];
+        let mirrored = turned(&symmetric, mesh);
+        let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, side, split)
+            .expect("the straight sum");
+        let through = home_cell_exchange(&basis, &mirrored, mesh, destination, side, split)
+            .expect("the mirrored sum");
+        let mut size = 0.0;
+        let mut blind = 0.0;
+        for i in 0..2 {
+            for j in 0..2 {
+                let here = straight.regular[i][j];
+                let there = through.regular[i][j];
+                let step = fabs(here.0 - there.0) + fabs(here.1 - there.1);
+                if step > blind {
+                    blind = step;
+                }
+                let magnitude = fabs(here.0) + fabs(here.1);
+                if magnitude > size {
+                    size = magnitude;
+                }
+            }
+        }
+        assert!(
+            size > 1e-6,
+            "the exchange is {size:.3e}, too small for the comparison to mean anything"
+        );
+        assert!(
+            blind < 1e-12,
+            "an inversion-symmetric density tells the two conventions apart by {blind:.3e}, \
+             which it must not: they are the same sum renamed"
+        );
+
+        // Complex, Hermitian, and different at each point: `D(−k) = D(k)` fails, so the rename is not a symmetry.
+        let mut twisted = [hermitian_density(); 8];
+        for (q, point) in twisted.iter_mut().enumerate() {
+            let weight = 1.0 + 0.4 * q as f64;
+            for row in point.iter_mut().take(2) {
+                for entry in row.iter_mut().take(2) {
+                    *entry = (entry.0 * weight, entry.1 * weight);
+                }
+            }
+        }
+        let mirror = turned(&twisted, mesh);
+        let straight = home_cell_exchange(&basis, &twisted, mesh, destination, side, split)
+            .expect("the straight sum");
+        let through = home_cell_exchange(&basis, &mirror, mesh, destination, side, split)
+            .expect("the mirrored sum");
+        let mut apart = 0.0;
+        for i in 0..2 {
+            for j in 0..2 {
+                let step = fabs(straight.regular[i][j].0 - through.regular[i][j].0)
+                    + fabs(straight.regular[i][j].1 - through.regular[i][j].1);
+                if step > apart {
+                    apart = step;
+                }
+            }
+        }
+        assert!(
+            apart > 1e-6,
+            "a complex density that is not inversion-symmetric moves the two conventions by \
+             {apart:.3e}: then the transfer is carrying the phases and not standing in for them"
+        );
+    }
+
     /// **A mesh the density does not match is refused, not reported as nothing to do.** The four cases a caller can
     /// get wrong are a density of the wrong length, a destination outside the mesh, a side that disagrees with the
     /// mesh's scale, and — the one that used to panic — any of them reaching a kernel with an index out of range.

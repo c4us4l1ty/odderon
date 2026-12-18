@@ -2533,6 +2533,7 @@ was never written; it now names the two that are.
 |---|---|
 | `the_home_cell_matrix_is_hermitian` | the direct half is Hermitian to **1e−12** for a complex Hermitian density (and is asserted non-vacuous first), the exchange half is Hermitian to **1e−10** for a real symmetric density at all eight points of a mesh with every transfer non-zero, and the exchange's largest imaginary entry is above **1e−6** so that the comparison is not real matrices agreeing with themselves |
 | `the_exchange_is_the_kernel_at_the_transfer_to_its_source` | one non-zero density entry at one source point, and the loop's single contributing term reassembled by hand to **1e−12** in both the regular and the background halves — the term asserted above **1e−9** first, so that the agreement is on something |
+| `the_transfer_convention_is_a_gauge_choice` | an inversion-symmetric density gives the same exchange whether the sum is taken against `D` or against `D` mirrored through the mesh, to **1e−12** — the blindness, and the reason the question has survived nine rungs; a complex density that is *not* inversion-symmetric moves the two by more than **1e−6**, reported, so the transfer is carrying the phases and not standing in for them |
 
 **What the second gate did not settle, and the number it left open.** The exchange passes `destination − source` to the
 kernel as the interaction vector. B3.22's derivation says the interaction vector of the four-index object is
@@ -2544,10 +2545,25 @@ they cannot see a factor of two on a vanishing quantity, and the mesh gate
 `the_direct_term_does_not_know_the_destination` asserts only that the exchange *moves* between points — which a factor
 of two preserves.
 
-The rung states the ambiguity rather than resolving it, because resolving it needs the phases: at `offsets = 0` the
-relative-cell phases are all one, `lattice_four` is `ewald_eri_at` at the interaction vector and nothing else, and the
-two conventions give the same object under a renaming. They differ only once the relative cells are summed in, which is
-precisely the term the home-cell model drops.
+**The gauge, read off the derivation rather than guessed.** `lattice_four.rs`'s own module documentation writes the
+exact object as
+
+```text
+(μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K),   k₁ + k₂ = k₃ + k₄ = K
+```
+
+so the **pair** carries the sum of its two wavevectors and the difference lives in the internal-offset phases. The
+home-cell model is the single term `a = d = 0`: with the phases gone there is nothing left to fix `K`, and the transfer
+the code passes is then a *choice*, not a consequence. Because the mesh is closed under inversion, summing
+`destination − source` against a density `D` is the same arithmetic as summing it against `D` composed with the
+inversion — the second is the first with `q` renamed — so the two conventions agree bit for bit whenever the density is
+inversion-symmetric and disagree otherwise.
+
+That is exactly why no gate has ever seen it. The one-point gates have every transfer zero; B3.24–B3.28 run on
+densities that are inversion-symmetric; and the one place in the tree that is not, B3.23's complex bands, asks about
+levels and never about the exchange's arrangement. The third gate below measures both halves of that statement — the
+blindness at `1e−12`, and the size of what it hides on a complex density — and reports the second as a number. It still
+does not say which convention is right, because that needs the phases, and the phases are the term this model drops.
 
 **Ceilings, after this rung.** Unchanged: the home-cell model of B3.21 (the dropped relative-cell offsets, measured
 above `1e−8` by B3.22), eight functions, no molecular limit. Added, and new in kind — it is the first ceiling in this
