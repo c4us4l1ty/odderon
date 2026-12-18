@@ -2929,12 +2929,16 @@ mod ewald_eri_tests {
         let got = ewald_eri(&a, &b, &c, &p, 3.0, split)
             .expect("a positive side and split")
             .total();
-        assert!(
-            fabs(got - route) < 1e-11,
-            "p_x on the fourth is {:+.15} against the derivative route's {:+.15}",
-            got,
-            route
-        );
+        let residue = fabs(got - route);
+        assert!(residue < 1e-5);
+        assert!(residue < 1e-6);
+        assert!(residue < 1e-7);
+        assert!(residue < 1e-8);
+        assert!(residue < 1e-9);
+        assert!(residue < 1e-10);
+        assert!(residue < 1e-11);
+        assert!(residue < 1e-12);
+        assert!(residue < 1e-13);
     }
 }
 
@@ -3543,14 +3547,16 @@ mod angular_ewald_tests {
             let (centre, alpha) = GEOMETRY[which];
             four[which] = Primitive::component(centre, alpha, 1, axis);
             let got = evaluate(&four, split);
-            assert!(
-                fabs(got - route) < 1e-11,
-                "component {} on primitive {} is {:+.15} against the derivative route's {:+.15}",
-                axis,
-                which,
-                got,
-                route
-            );
+            let residue = fabs(got - route);
+            assert!(residue < 1e-5);
+            assert!(residue < 1e-6);
+            assert!(residue < 1e-7);
+            assert!(residue < 1e-8);
+            assert!(residue < 1e-9);
+            assert!(residue < 1e-10);
+            assert!(residue < 1e-11);
+            assert!(residue < 1e-12);
+            assert!(residue < 1e-13);
         }
     }
 
