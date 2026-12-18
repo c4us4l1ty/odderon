@@ -3956,9 +3956,9 @@ pub fn periodic_fock(
         }
     }
 
-    // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs with their `G = 0` terms
-    // removed: half the storage, and the pair symmetries a property of the index rather than eight assignments that
-    // have to agree.
+    // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs whole — their `G = 0` terms
+    // included, since a periodic integral is a well-defined object on its own: half the storage, and the pair
+    // symmetries a property of the index rather than eight assignments that have to agree.
     let mut eri: Eri = [[0.0; PAIRS]; PAIRS];
     for mu in 0..shells {
         for nu in 0..=mu {
