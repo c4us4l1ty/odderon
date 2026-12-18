@@ -61,18 +61,18 @@ use crate::rhf::{
 
 /// Linear mixing of successive densities, used only until there is enough history to extrapolate. Stiff enough for
 /// the gated atoms from a zero density.
-const MIX: f64 = 0.5;
+pub(crate) const MIX: f64 = 0.5;
 
 /// How many Fock matrices and error vectors Pulay's extrapolation keeps. Six is the usual depth: enough to resolve a
 /// four-dimensional near-degeneracy without letting a stale direction from a bad early iterate vote.
-const DIIS_DEPTH: usize = 6;
+pub(crate) const DIIS_DEPTH: usize = 6;
 
 /// Density change below which the loop is called converged; the energies at this threshold are stable to 1e−12.
-const CONVERGED: f64 = 1e-11;
+pub(crate) const CONVERGED: f64 = 1e-11;
 
 /// Stationarity `max|F P S − S P F|` the loop must also reach. With plain mixing a settled density implies it; with
 /// extrapolation it does not, so it is a second condition rather than a consequence.
-const STATIONARY: f64 = 1e-9;
+pub(crate) const STATIONARY: f64 = 1e-9;
 
 /// A converged closed-shell solution, with everything the gates look at.
 pub struct Solution {
@@ -104,7 +104,7 @@ pub struct Solution {
 /// is `F P S = S P F`. Writing the simpler one gives a number of order 0.3 for a converged calculation, which is
 /// how this file discovered the difference.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
-fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
+pub(crate) fn stationarity(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> f64 {
     let mut worst = 0.0;
     for i in 0..n {
         for j in 0..n {
@@ -250,7 +250,7 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
 /// of order 0.3 at a perfect fixed point here, because `P` is not idempotent until it is multiplied by `S`. Using
 /// the wrong one makes every error vector large and dominated by `S` rather than by the iteration.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
-fn residual(f: &Matrix, p: &Matrix, s: &Matrix, n: usize) -> Matrix {
+pub(crate) fn residual(f: &Matrix, p: &Matrix, s: &Matrix, n: usize) -> Matrix {
     let mut fps = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut spf = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..n {
@@ -282,7 +282,7 @@ fn residual(f: &Matrix, p: &Matrix, s: &Matrix, n: usize) -> Matrix {
 /// a blend that leans on a direction with a negative weight of ten is a symptom, and the loop is better off
 /// taking the damped step it would have taken without any of this.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
-fn extrapolate(
+pub(crate) fn extrapolate(
     focks: &[Matrix; DIIS_DEPTH],
     errors: &[Matrix; DIIS_DEPTH],
     history: usize,

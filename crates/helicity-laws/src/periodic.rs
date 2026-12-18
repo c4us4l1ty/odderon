@@ -41,7 +41,12 @@ use helicity_dmath::{erfc, exp, fabs, sqrt, PI};
 
 use crate::contraction::Function;
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
-use crate::rhf::{fock, pair_index, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS};
+use crate::gaussian_rhf::{
+    extrapolate, residual, stationarity, CONVERGED, DIIS_DEPTH, MIX, STATIONARY,
+};
+use crate::rhf::{
+    fock, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
+};
 
 /// A point charge in a cell, in fractional coordinates of the cell's cubic side.
 pub struct Site {
@@ -86,6 +91,12 @@ pub enum EwaldError {
     Basis {
         /// The number of shells that was asked for.
         shells: usize,
+    },
+    /// A closed-shell occupation that no density can hold: an odd electron count, or more orbitals than the basis
+    /// has functions.
+    Occupation {
+        /// The electron count that was asked for.
+        electrons: usize,
     },
 }
 
@@ -4031,6 +4042,204 @@ pub fn periodic_fock(
     })
 }
 
+/// The converged `k = 0` solution: what the Roothaan loop leaves behind, with every number the gates look at.
+pub struct PeriodicScf {
+    /// The cell's Hartree–Fock energy per cell, `PeriodicFock::total` at the converged density, in hartree.
+    pub energy: f64,
+    /// `D_μν` over the home cell.
+    pub density: Matrix,
+    /// `F_μν` at the converged density.
+    pub matrix: Matrix,
+    /// `S_μν` over the home cell.
+    pub overlap: Matrix,
+    /// What the four `G = 0` terms come to at this density, in hartree: the `k = 0` price, reported and never folded
+    /// into [`PeriodicScf::energy`].
+    pub charge_term: f64,
+    /// Orbital energies, ascending. `k = 0` only, so these are the band edges of one point and not a band structure.
+    pub eigenvalues: [f64; MAX_FUNCTIONS],
+    /// The orbitals themselves, as the columns of the generalised eigenproblem: `S`-orthonormal, so
+    /// `c_μi S_μν c_νj = δ_ij`. A rotation between two of them is the density direction the energy is stationary
+    /// along, which is Brillouin's theorem and the only direction it is stationary along.
+    pub vectors: Matrix,
+    /// Occupied orbitals, `N_e/2`.
+    pub occupied: usize,
+    /// `N_e = tr[D S]` measured from the converged density.
+    pub electrons: f64,
+    /// Iterations actually used.
+    pub iterations: u32,
+    /// `max |D S D − 2D|`: zero for a closed-shell density.
+    pub idempotency: f64,
+    /// `max |F D S − S D F|`: zero at a stationary point.
+    pub stationarity: f64,
+    /// Whether both thresholds were reached before the iteration count ran out.
+    pub converged: bool,
+}
+
+/// **Solve the `k = 0` Hartree–Fock equations of a cell**, from the core Hamiltonian and a zero density.
+///
+/// # Errors
+///
+/// Whatever [`periodic_fock`] refuses, and [`EwaldError::Occupation`] for an electron count no closed-shell density
+/// can hold.
+pub fn periodic_scf(
+    basis: &[Function],
+    sites: &[Site],
+    side: f64,
+    split: Split,
+    electrons: usize,
+    iterations: usize,
+) -> Result<PeriodicScf, EwaldError> {
+    let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    periodic_scf_from(basis, sites, side, split, electrons, iterations, &zero)
+}
+
+/// The same loop from a density the caller chooses.
+///
+/// The guess is a gate and not a convenience: a self-consistent solution is a fixed point, and the cheapest statement
+/// that a loop found one rather than stopped is that it finds the same one from everywhere. The zero density is what
+/// [`periodic_scf`] passes.
+///
+/// # Errors
+///
+/// As [`periodic_scf`].
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
+pub fn periodic_scf_from(
+    basis: &[Function],
+    sites: &[Site],
+    side: f64,
+    split: Split,
+    electrons: usize,
+    iterations: usize,
+    guess: &Matrix,
+) -> Result<PeriodicScf, EwaldError> {
+    let shells = basis.len();
+    let occupied = electrons / 2;
+    if electrons % 2 != 0 || occupied < 1 || occupied > shells {
+        return Err(EwaldError::Occupation { electrons });
+    }
+
+    // The core guess: the Fock matrix at zero density is `T + V` plus the attraction's `G = 0` term, which is where
+    // the molecular loop starts as well and for the same reason — a zero density has a zero error vector, and Pulay's
+    // extrapolation cannot start from a direction that is identically nothing. It also carries `S`, which the loop
+    // needs and which no density changes.
+    let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let core = periodic_fock(basis, &zero, sites, side, split)?;
+    let overlap = core.overlap;
+    let n = shells;
+    let x = orthonormaliser(&overlap, n);
+
+    let mut density = *guess;
+    let mut current = core.one;
+    let mut eigenvalues = [0.0; MAX_FUNCTIONS];
+    let mut vectors: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut focks: [Matrix; DIIS_DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DIIS_DEPTH];
+    let mut errors: [Matrix; DIIS_DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DIIS_DEPTH];
+    let mut history = 0usize;
+    let mut converged = false;
+    let mut used = 0u32;
+    let mut extrapolated = false;
+    let mut fock = core;
+    for iteration in 0..iterations {
+        let (values, c) = solve_generalised(&current, &x, n);
+        eigenvalues = values;
+        vectors = c;
+        let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = 0.0;
+                for o in 0..occupied {
+                    acc += c[i][o] * c[j][o];
+                }
+                next[i][j] = 2.0 * acc;
+            }
+        }
+        let mut change = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                let delta = fabs(next[i][j] - density[i][j]);
+                if delta > change {
+                    change = delta;
+                }
+            }
+        }
+        // Damped mixing for every step that was not itself extrapolated, and never on the core-guess step.
+        if iteration > 0 && !extrapolated {
+            for i in 0..n {
+                for j in 0..n {
+                    next[i][j] = MIX * next[i][j] + (1.0 - MIX) * density[i][j];
+                }
+            }
+        }
+        density = next;
+        // The only line the periodic assembly owns: everything above and below is the molecular loop, unchanged.
+        fock = periodic_fock(basis, &density, sites, side, split)?;
+        let error = residual(&fock.matrix, &density, &overlap, n);
+        if history < DIIS_DEPTH {
+            focks[history] = fock.matrix;
+            errors[history] = error;
+            history += 1;
+        } else {
+            for slot in 1..DIIS_DEPTH {
+                focks[slot - 1] = focks[slot];
+                errors[slot - 1] = errors[slot];
+            }
+            focks[DIIS_DEPTH - 1] = fock.matrix;
+            errors[DIIS_DEPTH - 1] = error;
+        }
+        used = iteration as u32 + 1;
+        // A settled density and a small residual: extrapolation can leave one without the other, and only the pair
+        // means a fixed point.
+        if change < CONVERGED && stationarity(&fock.matrix, &density, &overlap, n) < STATIONARY {
+            converged = true;
+            break;
+        }
+        current = fock.matrix;
+        extrapolated = false;
+        if history >= 3 {
+            if let Some(blend) = extrapolate(&focks, &errors, history, n) {
+                current = blend;
+                extrapolated = true;
+            }
+        }
+    }
+
+    // Recomputed from the density that came out rather than from the one that went in, so a stale matrix cannot pass.
+    let deviation = stationarity(&fock.matrix, &density, &overlap, n);
+    let mut idempotency = 0.0;
+    let mut held = 0.0;
+    for i in 0..n {
+        for j in 0..n {
+            held += density[i][j] * overlap[i][j];
+            let mut acc = 0.0;
+            for k in 0..n {
+                for l in 0..n {
+                    acc += density[i][k] * overlap[k][l] * density[l][j];
+                }
+            }
+            let delta = fabs(acc - 2.0 * density[i][j]);
+            if delta > idempotency {
+                idempotency = delta;
+            }
+        }
+    }
+
+    Ok(PeriodicScf {
+        energy: fock.total,
+        density,
+        matrix: fock.matrix,
+        overlap,
+        charge_term: fock.charge_term,
+        eigenvalues,
+        vectors,
+        occupied,
+        electrons: held,
+        iterations: used,
+        idempotency,
+        stationarity: deviation,
+        converged,
+    })
+}
+
 #[cfg(test)]
 mod periodic_fock_tests {
     use super::tests::rock_salt;
@@ -4041,7 +4250,7 @@ mod periodic_fock_tests {
     /// `1/(4α²)` with no Gaussian of a density to help it, so that is the one the count has to resolve. `ln 1/ε = 40`
     /// puts the truncation at `e^{−20}` per shell, and the quadrature keeps `≈ 40` nodes per unit of `α` because its
     /// rule is the fixed interval `[0, α]`.
-    fn split(side: f64, alpha: f64, _gamma: f64) -> Split {
+    pub(super) fn split(side: f64, alpha: f64, _gamma: f64) -> Split {
         let c = 1.0 / (4.0 * alpha * alpha);
         let harmonics = (sqrt(40.0 / c) * side / (2.0 * PI)).ceil() as i32 + 1;
         let images = (sqrt(40.0) / alpha / side).ceil() as i32 + 1;
@@ -4058,7 +4267,7 @@ mod periodic_fock_tests {
     }
 
     /// A density that puts `amount` electrons in the first shell and nothing anywhere else.
-    fn occupation(amount: f64) -> Matrix {
+    pub(super) fn occupation(amount: f64) -> Matrix {
         let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
         density[0][0] = amount;
         density
@@ -4318,5 +4527,225 @@ mod periodic_fock_tests {
         }];
         let error = periodic_fock(&basis, &occupation(2.0), &sites, 4.0, split(4.0, 1.0, 2.0));
         assert!(matches!(error, Err(EwaldError::Basis { shells: 17 })));
+    }
+}
+
+#[cfg(test)]
+mod periodic_scf_tests {
+    use super::periodic_fock_tests::split;
+    use super::*;
+
+    /// A helium nucleus in a box with two `s` functions on it: the smallest cell in which the loop has anything to do,
+    /// since one function's density is fixed by the electron count and the Solve is a division.
+    fn helium(second: f64) -> ([Function; 2], [Site; 1]) {
+        let basis = [
+            Function::new(&[Primitive::s([0.0; 3], 2.0)], &[1.0]),
+            Function::new(&[Primitive::s([0.0; 3], second)], &[1.0]),
+        ];
+        (
+            basis,
+            [Site {
+                at: [0.0; 3],
+                charge: 2.0,
+            }],
+        )
+    }
+
+    /// The cell's energy at an arbitrary density — the same assembly the loop calls, not a second implementation.
+    fn energy_at(basis: &[Function], sites: &[Site], side: f64, density: &Matrix) -> f64 {
+        periodic_fock(basis, density, sites, side, split(side, 1.4, 4.0))
+            .expect("a positive side and split")
+            .total
+    }
+
+    /// **The loop lands on a fixed point, and the fixed point is what it reports.** Convergence inside
+    /// [`periodic_scf`] is its own condition; this recomputes both numbers from the matrices that came out, so a loop
+    /// that broke on a stale matrix would pass its own check and fail here.
+    #[test]
+    fn the_loop_reaches_a_stationary_point() {
+        let side = 5.0;
+        let (basis, sites) = helium(0.8);
+        let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
+            .expect("a positive side and split");
+        assert!(
+            scf.converged,
+            "the loop used {} iterations and stopped",
+            scf.iterations
+        );
+        assert!(
+            stationarity(&scf.matrix, &scf.density, &scf.overlap, 2) < 1e-9,
+            "the reported matrix is {:.3e} from stationary",
+            stationarity(&scf.matrix, &scf.density, &scf.overlap, 2)
+        );
+        assert!(
+            scf.idempotency < 1e-10,
+            "the density is {:.3e} from idempotent",
+            scf.idempotency
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-12,
+            "the density holds {:.15} electrons against two protons",
+            scf.electrons
+        );
+        assert_eq!(scf.occupied, 1);
+        // The energy is the assembly's at the density that came out, not a number the loop carried along.
+        let recomputed = periodic_fock(&basis, &scf.density, &sites, side, split(side, 1.4, 4.0))
+            .expect("a positive side and split")
+            .total;
+        assert!(
+            fabs(recomputed - scf.energy) < 1e-12,
+            "the loop reported {:.15} and the assembly gives {:.15}",
+            scf.energy,
+            recomputed
+        );
+    }
+
+    /// **A fixed point does not depend on where the iteration started.** Three guesses — the zero density, a scaled
+    /// identity and a deliberately lopsided one — must reach the same energy, because a self-consistent solution is a
+    /// property of the cell and not of the path to it.
+    #[test]
+    fn the_answer_does_not_depend_on_the_guess() {
+        let side = 5.0;
+        let (basis, sites) = helium(0.8);
+        let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let mut scaled = zero;
+        scaled[0][0] = 1.0;
+        scaled[1][1] = 1.0;
+        let mut lopsided = zero;
+        lopsided[0][0] = 1.9;
+        lopsided[1][1] = 0.1;
+        lopsided[0][1] = 0.4;
+        lopsided[1][0] = 0.4;
+        let mut energies = [0.0f64; 3];
+        for (index, guess) in [zero, scaled, lopsided].iter().enumerate() {
+            let scf = periodic_scf_from(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60, guess)
+                .expect("a positive side and split");
+            assert!(scf.converged, "guess {} did not converge", index);
+            energies[index] = scf.energy;
+        }
+        for other in energies.iter().skip(1) {
+            assert!(
+                fabs(other - energies[0]) < 1e-10 * fabs(energies[0]),
+                "the guesses reach {:.15} and {:.15}",
+                energies[0],
+                other
+            );
+        }
+    }
+
+    /// **The energy is stationary along the direction Brillouin's theorem names, and only along that one.** A
+    /// converged RHF energy has no first-order term under a *rotation between orbitals* — that is the theorem — and
+    /// it emphatically does have one under a general symmetric change of density, which is what this test first got
+    /// wrong: the unconstrained gradient is `F`, and only its projection onto the tangent space of the density
+    /// manifold vanishes. So the perturbation rotates the occupied orbital into the virtual one, the derivative is a
+    /// centred difference, and the control is a finite rotation that the energy must feel.
+    #[test]
+    fn the_energy_is_stationary_in_the_density() {
+        let side = 5.0;
+        let (basis, sites) = helium(0.8);
+        let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
+            .expect("a positive side and split");
+        // `D(t) = 2 c cᵀ` with `c = (c₁ + t c₂)/√(1 + t²)`: a rotation in the `S` metric, so `cᵀ S c = 1` and
+        // `tr[D S] = 2` for every `t`. Written without a trigonometric function because this crate is `no_std` and
+        // the parametrisation only has to be smooth and to have a non-zero `dt/dθ` at the fixed point.
+        let turned = |t: f64| {
+            let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            let norm = sqrt(1.0 + t * t);
+            let first = (scf.vectors[0][0] + t * scf.vectors[0][1]) / norm;
+            let second = (scf.vectors[1][0] + t * scf.vectors[1][1]) / norm;
+            density[0][0] = 2.0 * first * first;
+            density[0][1] = 2.0 * first * second;
+            density[1][0] = 2.0 * first * second;
+            density[1][1] = 2.0 * second * second;
+            energy_at(&basis, &sites, side, &density)
+        };
+        let epsilon = 1e-4;
+        let gradient = |t: f64| (turned(t + epsilon) - turned(t - epsilon)) / (2.0 * epsilon);
+        let stationary = fabs(gradient(0.0));
+        assert!(
+            stationary < 1e-6,
+            "the converged energy still has a first-order term: {:.3e}",
+            stationary
+        );
+        // A finite rotation, which the energy must feel: without this the gate above would also pass for a curve
+        // that is flat everywhere, which is a much stronger claim than stationarity.
+        let bent = fabs(turned(0.05) - turned(0.0));
+        assert!(
+            bent > 1e-6,
+            "the energy does not respond to a rotation at all: {:.3e}",
+            bent
+        );
+    }
+
+    /// **The converged energy does not care where the split is.** B3.17 gated one Fock matrix; this gates the solve
+    /// that consumed it, which is the only way to know the `α`-freedom survived a fixed point rather than a single
+    /// evaluation. Each split carries its own derived cutoffs.
+    #[test]
+    fn the_converged_energy_is_alpha_free() {
+        let side = 5.0;
+        let (basis, sites) = helium(0.8);
+        let mut lowest = f64::INFINITY;
+        let mut highest = f64::NEG_INFINITY;
+        for alpha in [1.0, 2.2] {
+            let scf = periodic_scf(&basis, &sites, side, split(side, alpha, 4.0), 2, 60)
+                .expect("a positive side and split");
+            assert!(scf.converged, "α = {} did not converge", alpha);
+            if scf.energy < lowest {
+                lowest = scf.energy;
+            }
+            if scf.energy > highest {
+                highest = scf.energy;
+            }
+        }
+        assert!(
+            highest - lowest < 1e-9,
+            "the converged energy moves by {:.3e} between splits",
+            highest - lowest
+        );
+    }
+
+    /// **A bigger basis is a lower energy, in the same cell.** The variational principle is the one statement a
+    /// `k = 0` solution still makes exactly, and it is the only gate here that compares two *different* calculations
+    /// rather than two routes to the same one.
+    #[test]
+    fn more_functions_lower_the_energy() {
+        let side = 5.0;
+        let sites = [Site {
+            at: [0.0; 3],
+            charge: 2.0,
+        }];
+        let one = [Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0])];
+        let single = periodic_scf(&one, &sites, side, split(side, 1.4, 4.0), 2, 60)
+            .expect("a positive side and split");
+        // The second basis contains the first, which is what makes the comparison a statement about the variational
+        // principle rather than about two unrelated exponents.
+        let pair = [
+            Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
+            Function::new(&[Primitive::s([0.0; 3], 0.7)], &[1.0]),
+        ];
+        let doubled = periodic_scf(&pair, &sites, side, split(side, 1.4, 4.0), 2, 60)
+            .expect("a positive side and split");
+        assert!(
+            doubled.energy < single.energy - 1e-6,
+            "two functions give {:.12} against one function's {:.12}",
+            doubled.energy,
+            single.energy
+        );
+    }
+
+    /// **An occupation no closed-shell density can hold is refused**, rather than filled from the bottom up and
+    /// reported as if it were the answer.
+    #[test]
+    fn an_impossible_occupation_is_refused() {
+        let side = 5.0;
+        let (basis, sites) = helium(0.8);
+        let split = split(side, 1.4, 4.0);
+        for electrons in [1, 5] {
+            match periodic_scf(&basis, &sites, side, split, electrons, 20) {
+                Err(EwaldError::Occupation { electrons: asked }) => assert_eq!(asked, electrons),
+                Err(other) => panic!("{} electrons were refused as {:?}", electrons, other),
+                Ok(_) => panic!("{} electrons in two functions were accepted", electrons),
+            }
+        }
     }
 }

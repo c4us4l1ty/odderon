@@ -2028,6 +2028,31 @@ What this still is not, stated here rather than implied:
 - **No geometry, no forces, no symmetry reduction.** Every sum runs over the full cube of images and harmonics, and
   `16` shells is the matrix.
 
+**B3.18 — the cell's Hartree–Fock equations, and the loop that was already written.** B3.17 ended with a Fock matrix and a
+note that the density was still an input. This rung closes that: [`periodic_scf`] iterates the assembly to a fixed point.
+Almost nothing in it is new. The orthonormaliser, the Jacobi diagonalisation, the generalised eigenproblem, Aufbau
+occupation, damped mixing and Pulay's extrapolation are `rhf`'s and `gaussian_rhf`'s, and the loop body is
+`gaussian_rhf::roothaan`'s **with one line replaced** — `fock(tensor, h, …)` becomes [`periodic_fock`]. What the periodic
+side adds to the loop is an argument list (`sites`, `side`, `split`) and a number to carry along: the `charge_term`, which
+[`PeriodicScf`] reports and never folds into the energy.
+
+The guess is an argument (`periodic_scf_from`) because it is a gate. A self-consistent solution is a fixed point, and the
+cheapest statement that a loop found one rather than stopped moving is that it finds the same one from everywhere.
+
+| gate | what it proves |
+|---|---|
+| the loop lands on a fixed point | two `s` functions on a helium nucleus, `side = 5`: `max\|F D S − S D F\|` and `max\|D S D − 2D\|` **recomputed from the returned matrices** against 1e−9 and 1e−10, `N_e = 2` to 1e−12, and the energy equal to a fresh assembly at the density that came out to 1e−12 — a loop that broke on a stale matrix fails its own check and passes this one only if it did not |
+| the fixed point does not depend on the guess | three guesses — zero, a scaled identity and a deliberately lopsided density — reach the same energy to **1e−10** relative |
+| the energy has no first-order term | Brillouin's theorem, with its own control: the density is rotated between the occupied and the virtual orbital — the direction the energy *is* stationary along — and the centred difference gives a gradient **below 1e−6** at the converged density, while a finite rotation of the same curve moves it by more than 1e−6. The first version of this gate perturbed a general symmetric direction and failed, which is the finding: the unconstrained gradient is `F`, and only its projection onto the tangent space of the density manifold vanishes |
+| the converged energy is `α`-free | two splits, each with its own derived cutoffs: **1e−9**. B3.17 gated one matrix; this says the freedom survived a fixed point and not just an evaluation |
+| a bigger basis is a lower energy | the second basis *contains* the first, which is what makes this the variational principle and not a comparison of two unrelated exponents: strict decrease |
+| an impossible occupation is refused | an odd electron count, and more orbitals than the basis has functions: `EwaldError::Occupation`, not a bottom-up fill reported as the answer |
+
+**This rung does nothing about B3.17's ceiling, and that is the honest way to put it.** The converged energy is a `k = 0`
+energy per cell under a background convention: the loop makes the *equations* self-consistent, it does not make the
+*limit* correct. Convergence is damping plus extrapolation with a fixed iteration cap and no guarantee; the gates are
+statements at the parameters they use.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
