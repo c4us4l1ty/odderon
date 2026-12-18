@@ -7762,6 +7762,26 @@ mod smearing_tests {
         let basis = pair();
         let sites = sites();
         let mesh = MonkhorstPack::new(1, side).unwrap();
+        // The fixed occupation runs first. Every claim in this gate is a comparison against it, so a reference that
+        // did not settle would make the comparison meaningless -- and it is the cheap half of the pair, so running it
+        // first costs nothing.
+        let mut closed_density = fresh();
+        let closed = mesh_scf(
+            &basis,
+            &mut closed_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            80,
+        )
+        .unwrap();
+        assert!(
+            closed.converged,
+            "the fixed-occupation loop used {} passes on this cell and stopped",
+            closed.iterations
+        );
         let mut density = fresh();
         let scf =
             mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
@@ -7802,18 +7822,6 @@ mod smearing_tests {
             "the chemical potential is {}",
             scf.chemical_potential
         );
-        let mut closed_density = fresh();
-        let closed = mesh_scf(
-            &basis,
-            &mut closed_density,
-            &sites,
-            mesh,
-            side,
-            split,
-            2,
-            80,
-        )
-        .unwrap();
         let gap = fabs(scf.energy - closed.energy);
         assert!(
             gap > 1e-6,
@@ -7834,6 +7842,23 @@ mod smearing_tests {
         let basis = pair();
         let sites = sites();
         let mesh = MonkhorstPack::new(1, side).unwrap();
+        let mut closed_density = fresh();
+        let closed = mesh_scf(
+            &basis,
+            &mut closed_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            80,
+        )
+        .unwrap();
+        assert!(
+            closed.converged,
+            "the fixed-occupation loop used {} passes at a width of zero and stopped",
+            closed.iterations
+        );
         let mut density = fresh();
         let scf = mesh_scf_smeared(
             &basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6,
@@ -7869,18 +7894,6 @@ mod smearing_tests {
             "the returned density is {:.3e} from stationary",
             scf.stationarity
         );
-        let mut closed_density = fresh();
-        let closed = mesh_scf(
-            &basis,
-            &mut closed_density,
-            &sites,
-            mesh,
-            side,
-            split,
-            2,
-            80,
-        )
-        .unwrap();
         let band = fabs(scf.energy - closed.energy);
         assert!(
             band < 1e-8,
