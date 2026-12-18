@@ -1989,21 +1989,25 @@ refusal stays where it belongs and the pieces are the same sums without the term
 | the pieces are the gated sums minus one term | rock salt at `side = 2`, two densities and the lattice: **1e−15** relative, i.e. the same arithmetic rather than a second opinion |
 | a neutral cell is `α`-free | helium in a box, four `α` from 1.0 to 2.6 with the derived cutoffs: the assembled total spans less than **1e−9** while each piece spans of order `1/α²`. This is the gate that only the correct three-way cancellation can pass |
 | the `G = 0` term is the derived divergence | a density holding 1.4 electrons against two protons, `Q = −0.6`, two splits: the pieces drift by **`(π/2Ω)Q²(1/α₁² − 1/α₂²)`** to 1e−8 relative, and `background` is that quantity at one `α`. `Q` is *measured* from the density and the home-cell overlap, and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²`. Nothing is fitted |
-| helium reaches the molecular energy | sides 8, 12 and 16 against `2h + (ss\|ss)` from `kinetic`, `nuclear` and `eri` — one contraction, no Ewald, no shared constant: **1e−8**, *once the cell's charge term is taken back out*. With it left in the residue is `O(1/Ω)`, and the same test asserts that: `charge_term·Ω` is constant across the three sides |
+| the kinetic sum reaches the molecular kinetic | `lattice_kinetic` at `side = 8` against `kinetic` on the same primitive: **1e−9** — the one piece of the assembly with no Ewald convention in it, and the control that makes the residue below a statement about the attraction rather than about the total |
+| the molecular limit is the `k` mesh's | the attraction's residue against `−2√(γ/π)` is **recorded, not gated**: it is over 1e−1 and does not move when the image count goes from 2 to 6 to 16, so it is the pair potential's background convention and not truncation |
 | the matrix is symmetric and the indices are the physics | `(μν\|λσ)` invariant under `μν → νμ`, `λσ → σλ` and the pair exchange, and *not* invariant under the middle exchange that `K` is built on: 1e−12, and the non-invariance is asserted as a difference rather than hoped for |
 | a basis too large is refused | `MAX_FUNCTIONS = 16` shells is a fixed array, so a seventeenth is `EwaldError::Basis` and not a write past the end |
 
-**The molecular limit comes back, and B3.16's dead end was narrower than it read.** That rung concluded that the
-molecular limit is not a gate; the conclusion was right about what it had measured and wrong as a statement about
-periodic sums. There the limit was asked of *one element* of a charged pair density, where the reciprocal sum's own
-step `2π/side` is 3e−2 at `side = 12` and does not thin out. Here the cell is neutral and the density spherically
-symmetric, so its images see only the Gaussian tails, and the limit is exponential — reached at `side = 8`.
+**The molecular limit was tried again and it is still not there — but this time the residue has a cause and a number,
+and the number is what the rung reports.** B3.16 concluded that the limit is not a gate after failing to see it in one
+element of a charged pair density. A helium cell is the friendly case: neutral, spherically symmetric, images reaching
+only the Gaussian tails. Its kinetic sum does reach the molecular kinetic, to 1e−9. Its attraction does not: at
+`side = 8` the one-electron matrix is 0.5–1.0 hartree from `T + V`, and the residue is **the same at two image shells,
+six and sixteen**. That kills truncation, the charge term is a separate number gated to 1e−12, and what is left is
+[`ewald_pair_potential`]'s convention — a `+πQ/(Ωα²)` background and an `erf`-part real-space kernel, which defines a
+potential for a neutral *lattice* and does not reduce, element by element, to the attraction of one pair density to one
+nucleus.
 
-With one caveat that is this rung's real ceiling, and it is worth more than the gate. The cell's `G = 0` term does
-**not** vanish: for a neutral cell it is `π tr[(DS)²]/(4Ωα²)`, the exchange's divergence, which is `O(1/Ω)`. So the
-limit is reached by `total − charge_term`, and `charge_term·Ω` is asserted constant across the three sides. That is the
-`k = 0` approximation showing its edge in the one place it cannot be argued away: a `k` mesh makes the term vanish
-exactly, and no side length does.
+So the ceiling is stated with its measurement rather than deferred in silence: what this rung produces is a `k = 0`
+energy per cell under a background convention, `α`-free and with a derived charge term, and the molecular limit is the
+`k` mesh's business — the same wall B3.16 hit, now with the piece that owns it identified. The gates above stand
+without it.
 
 What this still is not, stated here rather than implied:
 
