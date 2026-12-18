@@ -253,6 +253,39 @@ pub fn placement(
 /// is the primitive integral exactly — which is what makes the bit-for-bit gate possible.
 #[allow(clippy::needless_range_loop)] // the indices are matrix and tensor positions, not iterator positions
 pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> Integrals {
+    assemble_with_screen(functions, nuclei, true).0
+}
+
+// A pair density has a definite reflection parity when its primitives lie on the
+// coordinate plane and share parity there. The Coulomb bilinear form preserves
+// each reflection sector, so its Schwarz bound between opposite sectors is zero.
+// Within a sector the ordinary norm product is not small enough to screen water;
+// do not approximate it or infer exact zeros from rounded Coulomb norms.
+fn reflection(function: &Function) -> (u8, u8) {
+    let first = function.primitives[0];
+    let parity = |p: Primitive| ((p.i & 1) | ((p.j & 1) << 1) | ((p.k & 1) << 2)) as u8;
+    let odd = parity(first);
+    let mut known = 0b111;
+    for &p in &function.primitives[..function.count] {
+        if !(p.alpha > 0.0 && p.alpha.is_finite() && p.centre.iter().all(|x| x.is_finite())) {
+            return (0, 0);
+        }
+        known &= !(parity(p) ^ odd);
+        for axis in 0..3 {
+            if p.centre[axis] != 0.0 {
+                known &= !(1 << axis);
+            }
+        }
+    }
+    (known, odd)
+}
+
+#[allow(clippy::needless_range_loop)] // matrix and tensor indices
+fn assemble_with_screen(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    screen: bool,
+) -> (Integrals, usize) {
     let n = functions.len();
 
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -299,11 +332,26 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
         }
     }
 
+    let mut signatures = [(0, 0); MAX_FUNCTIONS];
+    if screen {
+        for (slot, function) in signatures.iter_mut().zip(functions) {
+            *slot = reflection(function);
+        }
+    }
+    let mut skipped = 0;
     let mut tensor = [[0.0; crate::rhf::PAIRS]; crate::rhf::PAIRS];
     for i in 0..n {
         for j in 0..=i {
             for k in 0..n {
                 for l in 0..=k {
+                    let (a_mask, a_odd) = signatures[i];
+                    let (b_mask, b_odd) = signatures[j];
+                    let (c_mask, c_odd) = signatures[k];
+                    let (d_mask, d_odd) = signatures[l];
+                    if a_mask & b_mask & c_mask & d_mask & (a_odd ^ b_odd ^ c_odd ^ d_odd) != 0 {
+                        skipped += 1;
+                        continue;
+                    }
                     let mut value = 0.0;
                     for a in 0..functions[i].count {
                         for b in 0..functions[j].count {
@@ -336,15 +384,18 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
     #[cfg(test)]
     crate::gaussian_rhf::rebuild_trace::eri();
 
-    Integrals {
-        s,
-        t,
-        v,
-        h,
-        eri: tensor,
-        nuclear: nuclear_repulsion,
-        n,
-    }
+    (
+        Integrals {
+            s,
+            t,
+            v,
+            h,
+            eri: tensor,
+            nuclear: nuclear_repulsion,
+            n,
+        },
+        skipped,
+    )
 }
 
 /// A molecule's electric dipole moment, and the two halves it is built from.
@@ -1490,7 +1541,10 @@ mod performance_baseline {
                 let basis = if i == 0 { &oxygen } else { &hydrogen };
                 used += placement(centre, basis, &mut functions[used..]).expect("place basis");
             }
-            let integrals = super::assemble(&functions[..used], &nuclei);
+            let (integrals, _) = super::assemble_with_screen(&functions[..used], &nuclei, false);
+            let (screened, skipped) =
+                super::assemble_with_screen(&functions[..used], &nuclei, true);
+            assert!(skipped > 0, "{name}: skipped {skipped} ordered quartets");
             // pair_index uses the maximum basis width, leaving holes for small bases.
             let pairs: std::vec::Vec<_> = (0..used)
                 .flat_map(|i| (0..=i).map(move |j| crate::rhf::pair_index(i, j)))
@@ -1501,7 +1555,15 @@ mod performance_baseline {
             let mut exact_zeros = 0;
             for (i, &p) in pairs.iter().enumerate() {
                 for &q in &pairs[..=i] {
-                    let entry = fabs(integrals.eri[p][q]);
+                    let dense = integrals.eri[p][q];
+                    let sparse = screened.eri[p][q];
+                    assert_eq!(
+                        dense.to_bits(),
+                        sparse.to_bits(),
+                        "{name}: ({p},{q}) residue {:e}",
+                        sparse - dense
+                    );
+                    let entry = fabs(dense);
                     let bound = sqrt(fabs(integrals.eri[p][p])) * sqrt(fabs(integrals.eri[q][q]));
                     peak = fmax(peak, entry);
                     min_bound = fmin(min_bound, bound);
@@ -1513,9 +1575,9 @@ mod performance_baseline {
                 max_violation <= 1e-13 * peak,
                 "{name}: bound violation {max_violation:e}"
             );
-            results.push((name, peak, min_bound, max_violation, exact_zeros));
+            results.push((name, peak, min_bound, max_violation, exact_zeros, skipped));
         }
-        panic!("Schwarz screening headroom (basis, peak, minimum bound, violation, exact zeros): {results:?}");
+        panic!("Schwarz screening headroom (basis, peak, min bound, violation, zeros, skips): {results:?}");
     }
 
     #[test]
