@@ -6439,8 +6439,12 @@ fn chemical_potential(
     if degenerate {
         return floor;
     }
-    let mut below = floor - 10.0 * width;
-    let mut above = top + 10.0 * width;
+    // Forty widths, not ten: for a width far below the level spacing the chemical potential that makes the count
+    // come out has to sit `ln(1/ε)·σ` outside the spectrum, and a bracket of ten widths leaves an electron deficit of
+    // `e^{−10} ≈ 4.5e−5` that no amount of bisection can remove — the loop then chases a density that is always four
+    // electrons in a hundred thousand short.
+    let mut below = floor - 40.0 * width;
+    let mut above = top + 40.0 * width;
     for _ in 0..200 {
         let middle = 0.5 * (below + above);
         let mut count = 0.0;
@@ -7746,10 +7750,11 @@ mod smearing_tests {
         [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1]
     }
 
-    /// **A width that matters fills more than the lowest level.** With `σ = 0.3` hartree and a two-level cell holding
-    /// two electrons, the occupations cannot be 0 and 1: the gate asserts that at least one of them is more than 0.05
-    /// away from a closed shell, that the mesh still holds exactly two electrons, and that the answer differs from the
-    /// fixed occupation's — a smearing that changes nothing would satisfy the electron count alone.
+    /// **A width that matters fills more than the lowest level.** With `σ = 2` hartree and a two-level cell holding
+    /// two electrons, the occupations cannot be 0 and 1 whatever the cell's splitting is: the gate asserts that at
+    /// least one of them is more than 0.05 away from a closed shell, that the mesh still holds exactly two electrons,
+    /// and that the answer differs from the fixed occupation's — a smearing that changes nothing would satisfy the
+    /// electron count alone.
     #[test]
     fn a_width_that_matters_fills_more_than_one_level() {
         let side = 5.0;
@@ -7759,7 +7764,19 @@ mod smearing_tests {
         let mesh = MonkhorstPack::new(1, side).unwrap();
         let mut density = fresh();
         let scf =
-            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 0.3).unwrap();
+            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
+        // The count and the finiteness are checked before convergence, so that a failure says which of the three
+        // broke rather than only that the loop stopped.
+        assert!(
+            scf.energy.is_finite(),
+            "the energy is {}",
+            scf.energy
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-6,
+            "the density holds {:.15} electrons against two protons",
+            scf.electrons
+        );
         assert!(
             scf.converged,
             "the smeared loop used {} passes and stopped",
@@ -7822,6 +7839,16 @@ mod smearing_tests {
             &basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6,
         )
         .unwrap();
+        assert!(
+            scf.energy.is_finite(),
+            "the energy is {}",
+            scf.energy
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-6,
+            "the density holds {:.15} electrons at a width of 1e-6",
+            scf.electrons
+        );
         assert!(
             scf.converged,
             "the loop used {} passes and stopped",
