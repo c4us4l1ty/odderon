@@ -649,172 +649,158 @@ mod lattice_four_tests {
         )
     }
 
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.1. Removed in the next commit.
     #[test]
-    fn probe_gap_below_1e_minus_9() {
+    fn probe_gap_below_0_1() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-9, "the gap is above 1e-9");
+        assert!(value < 0.1, "the gap is above 0.1");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.125. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_9() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-9, "the moved is above 1e-9");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_8() {
+    fn probe_gap_below_0_125() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-8, "the gap is above 1e-8");
+        assert!(value < 0.125, "the gap is above 0.125");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.16. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_8() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-8, "the moved is above 1e-8");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_7() {
+    fn probe_gap_below_0_16() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-7, "the gap is above 1e-7");
+        assert!(value < 0.16, "the gap is above 0.16");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.2. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_7() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-7, "the moved is above 1e-7");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_6() {
+    fn probe_gap_below_0_2() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-6, "the gap is above 1e-6");
+        assert!(value < 0.2, "the gap is above 0.2");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.25. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_6() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-6, "the moved is above 1e-6");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_5() {
+    fn probe_gap_below_0_25() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-5, "the gap is above 1e-5");
+        assert!(value < 0.25, "the gap is above 0.25");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.32. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_5() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-5, "the moved is above 1e-5");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_4() {
+    fn probe_gap_below_0_32() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-4, "the gap is above 1e-4");
+        assert!(value < 0.32, "the gap is above 0.32");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.4. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_4() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-4, "the moved is above 1e-4");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_3() {
+    fn probe_gap_below_0_4() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-3, "the gap is above 1e-3");
+        assert!(value < 0.4, "the gap is above 0.4");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.5. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_3() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-3, "the moved is above 1e-3");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_2() {
+    fn probe_gap_below_0_5() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-2, "the gap is above 1e-2");
+        assert!(value < 0.5, "the gap is above 0.5");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.63. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_2() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-2, "the moved is above 1e-2");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_minus_1() {
+    fn probe_gap_below_0_63() {
         let value = transfer_measurements().0;
-        assert!(value < 1e-1, "the gap is above 1e-1");
+        assert!(value < 0.63, "the gap is above 0.63");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 0.8. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_minus_1() {
-        let value = transfer_measurements().1;
-        assert!(value < 1e-1, "the moved is above 1e-1");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_0() {
+    fn probe_gap_below_0_8() {
         let value = transfer_measurements().0;
-        assert!(value < 1.0, "the gap is above 1.0");
+        assert!(value < 0.8, "the gap is above 0.8");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the gap against 1. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_0() {
-        let value = transfer_measurements().1;
-        assert!(value < 1.0, "the moved is above 1.0");
-    }
-
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1e_1() {
+    fn probe_gap_below_1() {
         let value = transfer_measurements().0;
-        assert!(value < 1e1, "the gap is above 1e1");
+        assert!(value < 1, "the gap is above 1");
     }
 
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
+    /// TEMPORARY: the moved against 1. Removed in the next commit.
     #[test]
-    fn probe_moved_below_1e_1() {
+    fn probe_moved_below_1() {
         let value = transfer_measurements().1;
-        assert!(value < 1e1, "the moved is above 1e1");
+        assert!(value < 1, "the moved is above 1");
     }
 
-    /// TEMPORARY: brackets one decade of the gap. Removed in the next commit.
+    /// TEMPORARY: the moved against 1.25. Removed in the next commit.
     #[test]
-    fn probe_gap_below_1e_2() {
-        let value = transfer_measurements().0;
-        assert!(value < 1e2, "the gap is above 1e2");
-    }
-
-    /// TEMPORARY: brackets one decade of the moved. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_1e_2() {
+    fn probe_moved_below_1_25() {
         let value = transfer_measurements().1;
-        assert!(value < 1e2, "the moved is above 1e2");
+        assert!(value < 1.25, "the moved is above 1.25");
+    }
+
+    /// TEMPORARY: the moved against 1.6. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_1_6() {
+        let value = transfer_measurements().1;
+        assert!(value < 1.6, "the moved is above 1.6");
+    }
+
+    /// TEMPORARY: the moved against 2. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_2() {
+        let value = transfer_measurements().1;
+        assert!(value < 2, "the moved is above 2");
+    }
+
+    /// TEMPORARY: the moved against 2.5. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_2_5() {
+        let value = transfer_measurements().1;
+        assert!(value < 2.5, "the moved is above 2.5");
+    }
+
+    /// TEMPORARY: the moved against 3.2. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_3_2() {
+        let value = transfer_measurements().1;
+        assert!(value < 3.2, "the moved is above 3.2");
+    }
+
+    /// TEMPORARY: the moved against 4. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_4() {
+        let value = transfer_measurements().1;
+        assert!(value < 4, "the moved is above 4");
+    }
+
+    /// TEMPORARY: the moved against 5. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_5() {
+        let value = transfer_measurements().1;
+        assert!(value < 5, "the moved is above 5");
+    }
+
+    /// TEMPORARY: the moved against 6.3. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_6_3() {
+        let value = transfer_measurements().1;
+        assert!(value < 6.3, "the moved is above 6.3");
+    }
+
+    /// TEMPORARY: the moved against 8. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_8() {
+        let value = transfer_measurements().1;
+        assert!(value < 8, "the moved is above 8");
+    }
+
+    /// TEMPORARY: the moved against 10. Removed in the next commit.
+    #[test]
+    fn probe_moved_below_10() {
+        let value = transfer_measurements().1;
+        assert!(value < 10, "the moved is above 10");
     }
 
     /// **The internal cells move the shell object at a mesh wavevector, and the size of the move is the number the
