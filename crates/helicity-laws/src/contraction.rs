@@ -253,7 +253,57 @@ pub fn placement(
 /// is the primitive integral exactly — which is what makes the bit-for-bit gate possible.
 #[allow(clippy::needless_range_loop)] // the indices are matrix and tensor positions, not iterator positions
 pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> Integrals {
-    assemble_with_screen(functions, nuclei, true).0
+    assemble_with_screen(functions, nuclei, true, None).0
+}
+
+/// Caller-owned one-electron cache for successive contracted gradient evaluations.
+///
+/// An S/T entry is reusable only when both ordered contractions match bit-for-bit.
+/// A V entry additionally requires the entire ordered nuclear configuration to match.
+/// Moving a nucleus invalidates V even for basis functions on a fixed atom. No ERI,
+/// density or derivative is cached, and no tolerance is used to identify geometry.
+#[derive(Default)]
+pub struct GradientCache {
+    functions: [Option<Function>; MAX_FUNCTIONS],
+    nuclei: [([f64; 3], f64); MAX_FUNCTIONS],
+    nucleus_count: Option<usize>,
+    s: Matrix,
+    t: Matrix,
+    v: Matrix,
+    #[cfg(test)]
+    hits: [usize; 2],
+}
+
+fn same_position(a: [f64; 3], b: [f64; 3]) -> bool {
+    a.map(f64::to_bits) == b.map(f64::to_bits)
+}
+
+fn same_function(a: &Function, b: &Function) -> bool {
+    a.count == b.count
+        && (0..a.count).all(|i| {
+            let (p, q) = (a.primitives[i], b.primitives[i]);
+            a.coefficients[i].to_bits() == b.coefficients[i].to_bits()
+                && p.alpha.to_bits() == q.alpha.to_bits()
+                && (p.i, p.j, p.k) == (q.i, q.j, q.k)
+                && same_position(p.centre, q.centre)
+        })
+}
+
+impl GradientCache {
+    /// Evaluate [`gradient`], reusing eligible one-electron entries from the preceding call.
+    ///
+    /// # Panics
+    /// The same input requirements as [`gradient`] apply.
+    pub fn gradient(
+        &mut self,
+        functions: &[Function],
+        nuclei: &[([f64; 3], f64)],
+        electrons: usize,
+        iterations: usize,
+        out: &mut [[f64; 3]],
+    ) -> Solution {
+        gradient_impl(functions, nuclei, electrons, iterations, out, Some(self))
+    }
 }
 
 // A pair density has a definite reflection parity when its primitives lie on the
@@ -285,6 +335,7 @@ fn assemble_with_screen(
     functions: &[Function],
     nuclei: &[([f64; 3], f64)],
     screen: bool,
+    mut cache: Option<&mut GradientCache>,
 ) -> (Integrals, usize) {
     let n = functions.len();
 
@@ -292,17 +343,56 @@ fn assemble_with_screen(
     let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut v = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut h = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut unchanged = [false; MAX_FUNCTIONS];
+    let mut same_nuclei = false;
+    if let Some(previous) = cache.as_deref() {
+        for (i, f) in functions.iter().enumerate() {
+            unchanged[i] = previous.functions[i]
+                .as_ref()
+                .is_some_and(|old| same_function(old, f));
+        }
+        same_nuclei = previous.nucleus_count == Some(nuclei.len())
+            && nuclei
+                .iter()
+                .zip(&previous.nuclei)
+                .all(|(&(a, z), &(b, old_z))| {
+                    same_position(a, b) && z.to_bits() == old_z.to_bits()
+                });
+    }
+    #[cfg(test)]
+    let mut hits = [0; 2];
     for i in 0..n {
         for j in 0..=i {
+            let reuse_st = unchanged[i] && unchanged[j];
+            let reuse_v = reuse_st && same_nuclei;
             let (mut ov, mut tk, mut at) = (0.0, 0.0, 0.0);
-            for a in 0..functions[i].count {
-                for b in 0..functions[j].count {
-                    let weight = functions[i].coefficients[a] * functions[j].coefficients[b];
-                    let (pa, pb) = (&functions[i].primitives[a], &functions[j].primitives[b]);
-                    ov += weight * overlap(pa, pb);
-                    tk += weight * kinetic(pa, pb);
-                    for &(centre, charge) in nuclei {
-                        at += weight * nuclear(pa, pb, charge, centre);
+            if let Some(previous) = cache.as_deref() {
+                if reuse_st {
+                    ov = previous.s[i][j];
+                    tk = previous.t[i][j];
+                }
+                if reuse_v {
+                    at = previous.v[i][j];
+                }
+            }
+            #[cfg(test)]
+            {
+                hits[0] += usize::from(reuse_st);
+                hits[1] += usize::from(reuse_v);
+            }
+            if !reuse_v {
+                for a in 0..functions[i].count {
+                    for b in 0..functions[j].count {
+                        let weight = functions[i].coefficients[a] * functions[j].coefficients[b];
+                        let (pa, pb) = (&functions[i].primitives[a], &functions[j].primitives[b]);
+                        if !reuse_st {
+                            ov += weight * overlap(pa, pb);
+                            tk += weight * kinetic(pa, pb);
+                        }
+                        // Do not regroup attractions by nucleus: that would change the summation bits.
+                        for &(centre, charge) in nuclei {
+                            at += weight * nuclear(pa, pb, charge, centre);
+                        }
                     }
                 }
             }
@@ -314,6 +404,24 @@ fn assemble_with_screen(
             v[j][i] = at;
             h[i][j] = tk + at;
             h[j][i] = tk + at;
+        }
+    }
+
+    if let Some(previous) = cache.as_mut() {
+        for (i, slot) in previous.functions.iter_mut().enumerate() {
+            *slot = functions.get(i).copied();
+        }
+        previous.nucleus_count = None;
+        if let Some(slots) = previous.nuclei.get_mut(..nuclei.len()) {
+            slots.copy_from_slice(nuclei);
+            previous.nucleus_count = Some(nuclei.len());
+        }
+        previous.s = s;
+        previous.t = t;
+        previous.v = v;
+        #[cfg(test)]
+        {
+            previous.hits = hits;
         }
     }
 
@@ -553,13 +661,25 @@ pub fn gradient(
     iterations: usize,
     out: &mut [[f64; 3]],
 ) -> Solution {
+    gradient_impl(functions, nuclei, electrons, iterations, out, None)
+}
+
+fn gradient_impl(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+    out: &mut [[f64; 3]],
+    cache: Option<&mut GradientCache>,
+) -> Solution {
     assert!(
         out.len() >= nuclei.len(),
         "{} nuclei and {} gradient slots",
         nuclei.len(),
         out.len()
     );
-    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    let integrals = assemble_with_screen(functions, nuclei, true, cache).0;
+    let reference = roothaan(&integrals, electrons, iterations);
     let solution = reference.solution;
     let n = functions.len();
     let coefficients = &reference.coefficients;
@@ -1541,9 +1661,10 @@ mod performance_baseline {
                 let basis = if i == 0 { &oxygen } else { &hydrogen };
                 used += placement(centre, basis, &mut functions[used..]).expect("place basis");
             }
-            let (integrals, _) = super::assemble_with_screen(&functions[..used], &nuclei, false);
+            let (integrals, _) =
+                super::assemble_with_screen(&functions[..used], &nuclei, false, None);
             let (screened, skipped) =
-                super::assemble_with_screen(&functions[..used], &nuclei, true);
+                super::assemble_with_screen(&functions[..used], &nuclei, true, None);
             assert!(skipped > 0, "{name}: skipped {skipped} ordered quartets");
             // pair_index uses the maximum basis width, leaving holes for small bases.
             let pairs: std::vec::Vec<_> = (0..used)
@@ -1578,6 +1699,79 @@ mod performance_baseline {
             results.push((name, peak, min_bound, max_violation, exact_zeros, skipped));
         }
         panic!("Schwarz screening headroom (basis, peak, min bound, violation, zeros, skips): {results:?}");
+    }
+
+    #[test]
+    #[ignore = "offline measurement: set HELICITY_BASIS_DIR to verify cache reuse across displacements"]
+    #[should_panic(expected = "water one-electron cache hits")]
+    fn water_displacement_cache_preserves_integral_and_gradient_bits() {
+        let dir = std::env::var("HELICITY_BASIS_DIR").expect("set HELICITY_BASIS_DIR");
+        let mut results = std::vec::Vec::new();
+        for name in ["sto-3g", "6-31g"] {
+            let source = OfflineBasis(
+                std::fs::read_to_string(std::format!("{dir}/{name}.json"))
+                    .expect("verified local basis"),
+            );
+            let oxygen = read(&source, 8).expect("oxygen").basis;
+            let hydrogen = read(&source, 1).expect("hydrogen").basis;
+            let mut cache = super::GradientCache::default();
+            for (step, displacement) in [0.0, 0.001, 0.001].into_iter().enumerate() {
+                let nuclei = [
+                    ([0.0; 3], 8.0),
+                    ([1.43 + displacement, -1.11, 0.0], 1.0),
+                    ([-1.43, -1.11, 0.0], 1.0),
+                ];
+                let seed = Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]);
+                let mut functions = [seed; MAX_FUNCTIONS];
+                let mut used = 0;
+                for (i, &(centre, _)) in nuclei.iter().enumerate() {
+                    let basis = if i == 0 { &oxygen } else { &hydrogen };
+                    used += placement(centre, basis, &mut functions[used..]).expect("place basis");
+                }
+                let functions = &functions[..used];
+                let fresh = super::assemble(functions, &nuclei);
+                let mut cached_force = [[0.0; 3]; 3];
+                let mut fresh_force = [[0.0; 3]; 3];
+                let cached = cache.gradient(functions, &nuclei, 10, 200, &mut cached_force);
+                let reference = gradient(functions, &nuclei, 10, 200, &mut fresh_force);
+                assert_eq!(
+                    cached.energy.to_bits(),
+                    reference.energy.to_bits(),
+                    "{name}: energy"
+                );
+                assert_eq!(
+                    cached_force.map(|r| r.map(f64::to_bits)),
+                    fresh_force.map(|r| r.map(f64::to_bits)),
+                    "{name}: gradient"
+                );
+                for (cached, dense) in [
+                    (&cache.s, &fresh.s),
+                    (&cache.t, &fresh.t),
+                    (&cache.v, &fresh.v),
+                ] {
+                    for (row, reference) in cached.iter().zip(dense) {
+                        assert_eq!(
+                            row.map(f64::to_bits),
+                            reference.map(f64::to_bits),
+                            "{name}: matrix"
+                        );
+                    }
+                }
+                let pairs = used * (used + 1) / 2;
+                let stayed = used - hydrogen.functions();
+                let expected = match step {
+                    0 => [0, 0],
+                    1 => [stayed * (stayed + 1) / 2, 0],
+                    _ => [pairs, pairs],
+                };
+                assert_eq!(
+                    cache.hits, expected,
+                    "{name}: S/T and V reuse at displacement {displacement}"
+                );
+                results.push((name, displacement, cache.hits));
+            }
+        }
+        panic!("water one-electron cache hits (basis, displacement, [S/T,V]): {results:?}");
     }
 
     #[test]
