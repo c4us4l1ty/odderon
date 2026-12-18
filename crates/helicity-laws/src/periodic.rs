@@ -6405,14 +6405,10 @@ fn point_fock(
 /// The Fermi–Dirac filling of a level at a chemical potential and a width, clamped so that a width far below the
 /// level spacing saturates to an integer instead of overflowing the exponential.
 fn fermi(level: f64, chemical: f64, width: f64) -> f64 {
-    let scaled = (level - chemical) / width;
-    let clamped = if scaled > 700.0 {
-        700.0
-    } else if scaled < -700.0 {
-        -700.0
-    } else {
-        scaled
-    };
+    // `clamp` rather than two branches: the exponential is finite at 700 and infinite past it, and an infinite
+    // filling is a NaN density. The kernel policy forbids `.min`/`.max` but not `clamp`, which is a core method and
+    // panics only if its bounds are the wrong way round -- these are constants.
+    let clamped = ((level - chemical) / width).clamp(-700.0, 700.0);
     1.0 / (1.0 + exp(clamped))
 }
 
@@ -6439,7 +6435,8 @@ fn chemical_potential(
             }
         }
     }
-    if !(top > floor) {
+    let degenerate = top <= floor || !top.is_finite();
+    if degenerate {
         return floor;
     }
     let mut below = floor - 10.0 * width;
@@ -6609,7 +6606,9 @@ pub fn mesh_scf(
     electrons: usize,
     iterations: usize,
 ) -> Result<MeshScf, EwaldError> {
-    mesh_solve(basis, density, sites, mesh, side, split, electrons, iterations, 0.0)
+    mesh_solve(
+        basis, density, sites, mesh, side, split, electrons, iterations, 0.0,
+    )
 }
 
 /// **The same loop with a Fermi–Dirac occupation: B3.27.**
@@ -6651,7 +6650,9 @@ pub fn mesh_scf_smeared(
     if !(width.is_finite() && width > 0.0) {
         return Err(EwaldError::Width { width });
     }
-    mesh_solve(basis, density, sites, mesh, side, split, electrons, iterations, width)
+    mesh_solve(
+        basis, density, sites, mesh, side, split, electrons, iterations, width,
+    )
 }
 
 /// The loop both entry points share. `width == 0.0` is the fixed occupation of B3.24 and the only value that skips
@@ -6752,7 +6753,11 @@ fn mesh_solve(
                 levels[d][o] = values[2 * o];
                 fillings[o] = if width > 0.0 {
                     let filling = fermi(levels[d][o], chemical, width);
-                    let distance = if filling < 0.5 { filling } else { 1.0 - filling };
+                    let distance = if filling < 0.5 {
+                        filling
+                    } else {
+                        1.0 - filling
+                    };
                     if distance > fractional {
                         fractional = distance;
                     }
@@ -7799,7 +7804,11 @@ mod smearing_tests {
         let mut density = fresh();
         let scf =
             mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 80, 1e-6).unwrap();
-        assert!(scf.converged, "the loop used {} passes and stopped", scf.iterations);
+        assert!(
+            scf.converged,
+            "the loop used {} passes and stopped",
+            scf.iterations
+        );
         assert!(
             scf.fractional < 1e-9,
             "the occupations are {:.3e} from a closed shell at a width of 1e-6",
@@ -7848,7 +7857,17 @@ mod smearing_tests {
         let mesh = MonkhorstPack::new(1, side).unwrap();
         for width in [0.0f64, -0.1, f64::INFINITY] {
             let mut density = fresh();
-            match mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 10, width) {
+            match mesh_scf_smeared(
+                &basis,
+                &mut density,
+                &sites,
+                mesh,
+                side,
+                split,
+                2,
+                10,
+                width,
+            ) {
                 Err(EwaldError::Width { width: refused }) => {
                     assert!(
                         refused == width,
