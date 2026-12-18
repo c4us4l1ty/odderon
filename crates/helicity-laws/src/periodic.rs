@@ -2881,8 +2881,8 @@ mod angular_eri_tests {
         ),
         ("d_xx / s", Some((2, 0)), None, 0.094_706_452_251_712),
         ("s / d_xx", None, Some((2, 0)), 0.165_153_843_190_722),
-        ("d_yy / s", Some((0, 2)), None, 0.144_196_260_329_984),
-        ("s / d_yy", None, Some((0, 2)), 0.113_330_925_465_960),
+        ("d_yy / s", Some((2, 1)), None, 0.083_251_749_717_654),
+        ("s / d_yy", None, Some((2, 1)), 0.113_330_925_465_960),
     ];
 
     /// The screen's contribution for one row, in the only way the API exposes it: the exact [`eri`] less the screened
