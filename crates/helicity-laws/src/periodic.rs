@@ -124,6 +124,19 @@ pub enum EwaldError {
         /// The Cartesian powers that were given.
         powers: [u32; 3],
     },
+    /// A basis the complex solve cannot hold: the embedding doubles the matrix, so half of [`MAX_FUNCTIONS`] is the
+    /// limit for anything whose Fock matrix is Hermitian rather than real.
+    Complex {
+        /// The number of shells that was asked for.
+        shells: usize,
+    },
+    /// The caller's buffer for the bands has fewer slots than the mesh has points.
+    Levels {
+        /// Points in the mesh.
+        points: usize,
+        /// Slots in the caller's slice.
+        slots: usize,
+    },
     /// A mesh and an interaction that do not describe the same cell: a density of the wrong length, a destination
     /// outside the mesh, or a side that disagrees with the mesh's scale. These are caller errors, not cases, so
     /// they are refused rather than reported as "nothing to do".
@@ -4107,6 +4120,241 @@ fn lattice_eri(
     total
 }
 
+/// `h_μν = T_μν + Σ_Z V_μν^Z + κ Z S_μν` and the home-cell overlap `S_μν`, plus the cell's ionic charge.
+///
+/// This is [`periodic_fock`]'s first block lifted out so that the mesh rungs (B3.21's interaction, B3.23's bands) use
+/// the same arithmetic rather than a copy of it: one source of truth for the one-electron matrix, and the existing
+/// `k = 0` gates — which are pinned to published energies, not to this function — are what proves the lift changed
+/// nothing. `κ = π/(Ωα²)`, and the attraction's `G = 0` term `+κ Z S_μν` is density-independent, so it belongs here
+/// and not in the contraction.
+fn home_one_electron(
+    basis: &[Function],
+    sites: &[Site],
+    side: f64,
+    split: Split,
+) -> (Matrix, Matrix, f64) {
+    let shells = basis.len();
+    let mut one: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut home_overlap: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            let mut value = lattice_kinetic(&basis[i], &basis[j], side, split.images);
+            let mut home = 0.0;
+            for a in 0..basis[i].count() {
+                for b in 0..basis[j].count() {
+                    let first = basis[i].primitive(a);
+                    let second = basis[j].primitive(b);
+                    let weight = basis[i].coefficient(a) * basis[j].coefficient(b);
+                    if first.angular() == 0 && second.angular() == 0 {
+                        // Keep the old multiplication order for contracted s pairs as well.
+                        let (centre, gamma, envelope) = pair_density(first, second);
+                        value += weight
+                            * envelope
+                            * s_attraction_piece(centre, gamma, sites, side, split);
+                    } else {
+                        value += weight * attraction_piece(first, second, sites, side, split);
+                    }
+                    home += weight * overlap(first, second);
+                }
+            }
+            one[i][j] = value;
+            home_overlap[i][j] = home;
+        }
+    }
+    let mut charge = 0.0;
+    for site in sites {
+        charge += site.charge;
+    }
+    let volume = side * side * side;
+    let kappa = PI / (volume * split.alpha * split.alpha);
+    for i in 0..shells {
+        for j in 0..shells {
+            one[i][j] += kappa * charge * home_overlap[i][j];
+        }
+    }
+    (one, home_overlap, charge)
+}
+
+/// The most shells the Hermitian solve accepts: the embedding doubles the matrix and [`MAX_FUNCTIONS`] is 16.
+pub const MAX_COMPLEX_FUNCTIONS: usize = MAX_FUNCTIONS / 2;
+
+/// What a mesh's bands came to, and the two numbers that say how much of the model is actually doing work.
+pub struct MeshBands {
+    /// Points the solve ran on.
+    pub points: usize,
+    /// Levels each point produced: twice the shell count, because the embedding returns every level twice.
+    pub levels: usize,
+    /// The largest imaginary part of any Fock element on the mesh. Zero at `k = 0`; **not** zero anywhere else,
+    /// which is why the spectrum needs a Hermitian solve rather than a real one with the imaginary part dropped.
+    pub biggest_imaginary: f64,
+    /// The largest gap between an embedded level and the one paired with it: the doubling is a measured number, not
+    /// an assumed one.
+    pub doubling: f64,
+}
+
+/// Eigenvalues and vectors of a Hermitian problem `F C = S C ε` with **real** `S`, by the real embedding
+/// `[[Re F, -Im F], [Im F, Re F]]` under the metric `diag(S, S)`.
+///
+/// `X` is the symmetric orthonormaliser of `S`, so `diag(X, X)` orthonormalises `diag(S, S)` and [`solve_generalised`]
+/// does the rest. The price is that every level comes out twice — the embedded matrix commutes with the swap of its
+/// two halves — and [`mesh_bands`] measures that gap instead of assuming it is zero.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+fn complex_eigen(
+    re: &Matrix,
+    im: &Matrix,
+    x: &Matrix,
+    shells: usize,
+) -> ([f64; MAX_FUNCTIONS], Matrix) {
+    let wide = 2 * shells;
+    let mut fock = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut metric = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            fock[i][j] = re[i][j];
+            fock[i][j + shells] = -im[i][j];
+            fock[i + shells][j] = im[i][j];
+            fock[i + shells][j + shells] = re[i][j];
+            metric[i][j] = x[i][j];
+            metric[i + shells][j + shells] = x[i][j];
+        }
+    }
+    solve_generalised(&fock, &metric, wide)
+}
+
+/// The Fock matrix at one wavevector from a fixed density: `h + J - ½K(k)`, as real and imaginary parts.
+///
+/// The density is the closed-shell `k = 0` one, so the direct term does not know the destination and is the same at
+/// every point; only the exchange carries `k`. Both halves are [`home_cell_pair_kernel`], which is the gated lattice
+/// integral from B3.21, and its `G = 0` background is added with the sign of the term it belongs to.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+fn fock_at_transfer(
+    basis: &[Function],
+    density: &Matrix,
+    one: &Matrix,
+    side: f64,
+    split: Split,
+    transfer: [f64; 3],
+) -> Result<(Matrix, Matrix), EwaldError> {
+    let shells = basis.len();
+    let mut re = *one;
+    let mut im = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            for l in 0..shells {
+                for m in 0..shells {
+                    let weight = density[l][m];
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    let direct = home_cell_pair_kernel(
+                        &basis[i],
+                        &basis[j],
+                        &basis[l],
+                        &basis[m],
+                        side,
+                        split,
+                        [0.0; 3],
+                    )?;
+                    re[i][j] += weight * (direct.real.0 + direct.reciprocal.0 + direct.background);
+                    let exchange = home_cell_pair_kernel(
+                        &basis[i],
+                        &basis[l],
+                        &basis[j],
+                        &basis[m],
+                        side,
+                        split,
+                        transfer,
+                    )?;
+                    let real = exchange.real.0 + exchange.reciprocal.0 + exchange.background;
+                    re[i][j] -= 0.5 * weight * real;
+                    im[i][j] -= 0.5 * weight * (exchange.real.1 + exchange.reciprocal.1);
+                }
+            }
+        }
+    }
+    Ok((re, im))
+}
+
+/// **The Fock spectrum at every point of a mesh, at a fixed density.**
+///
+/// `F(k) = h + J - ½K(k)`: the one-electron matrix and the direct term are the `k = 0` ones — they do not know where
+/// the electron is going — and the exchange carries the wavevector. The density is held fixed, so this is a band
+/// structure in the gated operator rather than a self-consistent one: self-consistency is the next rung, and it will
+/// reuse [`complex_eigen`] and this assembly rather than repeat them.
+///
+/// Levels are written to `values[q][0..2n]`, ascending, each level twice. Returns the numbers the model is worth:
+/// how large the imaginary part gets off `k = 0`, and how exactly the doubling holds.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+pub fn mesh_bands(
+    basis: &[Function],
+    sites: &[Site],
+    density: &Matrix,
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+    values: &mut [[f64; MAX_FUNCTIONS]],
+) -> Result<MeshBands, EwaldError> {
+    let shells = basis.len();
+    if shells == 0 || sites.is_empty() {
+        return Err(EwaldError::Empty);
+    }
+    if shells > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells });
+    }
+    if shells > MAX_COMPLEX_FUNCTIONS {
+        return Err(EwaldError::Complex { shells });
+    }
+    if !(side.is_finite() && side > 0.0) || !(split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split {
+            side,
+            alpha: split.alpha,
+        });
+    }
+    if split.images < 1 || split.harmonics < 1 {
+        return Err(EwaldError::NoImages);
+    }
+    if values.len() < mesh.points() {
+        return Err(EwaldError::Levels {
+            points: mesh.points(),
+            slots: values.len(),
+        });
+    }
+    let (one, home_overlap, _charge) = home_one_electron(basis, sites, side, split);
+    let x = orthonormaliser(&home_overlap, shells);
+    let mut bands = MeshBands {
+        points: mesh.points(),
+        levels: 2 * shells,
+        biggest_imaginary: 0.0,
+        doubling: 0.0,
+    };
+    for q in 0..mesh.points() {
+        let (wavevector, _weight) = mesh.point(q).ok_or(EwaldError::Levels {
+            points: mesh.points(),
+            slots: values.len(),
+        })?;
+        let (re, im) = fock_at_transfer(basis, density, &one, side, split, wavevector)?;
+        for i in 0..shells {
+            for j in 0..shells {
+                let size = fabs(im[i][j]);
+                if size > bands.biggest_imaginary {
+                    bands.biggest_imaginary = size;
+                }
+            }
+        }
+        let (eigenvalues, _vectors) = complex_eigen(&re, &im, &x, shells);
+        for level in 0..2 * shells {
+            values[q][level] = eigenvalues[level];
+        }
+        for level in 0..shells {
+            let gap = fabs(eigenvalues[2 * level] - eigenvalues[2 * level + 1]);
+            if gap > bands.doubling {
+                bands.doubling = gap;
+            }
+        }
+    }
+    Ok(bands)
+}
+
 /// **The `k = 0` periodic Fock matrix for one density, and the energy that goes with it.**
 ///
 /// The third engine on [`crate::rhf::fock`]: a crystal differs from a molecule in where its integrals come from, not in
@@ -4178,33 +4426,11 @@ pub fn periodic_fock(
         return Err(EwaldError::NoImages);
     }
 
-    let mut one: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    let mut home_overlap: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let (one, home_overlap, charge) = home_one_electron(basis, sites, side, split);
     let mut electrons = 0.0;
     for i in 0..shells {
         for j in 0..shells {
-            let mut value = lattice_kinetic(&basis[i], &basis[j], side, split.images);
-            let mut home = 0.0;
-            for a in 0..basis[i].count() {
-                for b in 0..basis[j].count() {
-                    let first = basis[i].primitive(a);
-                    let second = basis[j].primitive(b);
-                    let weight = basis[i].coefficient(a) * basis[j].coefficient(b);
-                    if first.angular() == 0 && second.angular() == 0 {
-                        // Keep the old multiplication order for contracted s pairs as well.
-                        let (centre, gamma, envelope) = pair_density(first, second);
-                        value += weight
-                            * envelope
-                            * s_attraction_piece(centre, gamma, sites, side, split);
-                    } else {
-                        value += weight * attraction_piece(first, second, sites, side, split);
-                    }
-                    home += weight * overlap(first, second);
-                }
-            }
-            one[i][j] = value;
-            home_overlap[i][j] = home;
-            electrons += density[i][j] * home;
+            electrons += density[i][j] * home_overlap[i][j];
         }
     }
 
@@ -4233,22 +4459,13 @@ pub fn periodic_fock(
         }
     }
 
-    let mut charge = 0.0;
-    for site in sites {
-        charge += site.charge;
-    }
     let volume = side * side * side;
     let kappa = PI / (volume * split.alpha * split.alpha);
     let net = electrons - charge;
 
-    // The attraction's `G = 0` term is `+κ Z S_μν`: proportional to the home-cell overlap, so it enters the matrix
-    // element by element and the attraction stays a function of the density rather than of the cell. The same is true
-    // of the two-electron half and of the lattice, whose terms `ewald_eri` and `nuclear_piece` already carry.
-    for i in 0..shells {
-        for j in 0..shells {
-            one[i][j] += kappa * charge * home_overlap[i][j];
-        }
-    }
+    // The attraction's `G = 0` term is in `one` already -- `+κ Z S_μν`, from [`home_one_electron`] -- because it is
+    // proportional to the home-cell overlap and therefore density-independent: it enters the matrix element by
+    // element, and the attraction stays a function of the density rather than of the cell.
     let matrix = fock(&eri, &one, density, shells);
     let molecular = total(&one, &matrix, density, shells);
     let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
@@ -6039,4 +6256,233 @@ pub fn home_cell_interaction(
         }
     }
     Ok(whole)
+}
+
+/// B3.23: the Fock spectrum on a mesh, at a fixed density.
+///
+/// The interaction of B3.21 is gated; this rung puts the interaction's eigenproblem on the mesh. What it does *not*
+/// do is occupy the mesh self-consistently — the density is the closed-shell one and is the same at every point, so
+/// these are bands in a fixed operator rather than a converged band structure. The gates below are written so that
+/// each of them fails if a piece of that sentence is dropped: the imaginary part has to be there off `k = 0`, the
+/// doubling has to hold exactly, and `k = 0` has to return the real solve.
+#[cfg(test)]
+mod mesh_band_tests {
+    use super::*;
+
+    fn split() -> Split {
+        Split {
+            alpha: 0.9,
+            images: 2,
+            harmonics: 5,
+            order: QUADRATURE_ORDER,
+        }
+    }
+
+    /// Two `s` shells, one on the nucleus and one displaced: the displaced centre is what gives the exchange a
+    /// real-space summand that is not even in the lattice vector, and hence an imaginary part off `k = 0`.
+    fn basis() -> [Function; 2] {
+        [
+            Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]),
+            Function::new(&[Primitive::s([0.8, 0.0, 0.0], 0.7)], &[1.0]),
+        ]
+    }
+
+    fn sites() -> [Site; 1] {
+        [Site {
+            at: [0.0; 3],
+            charge: 2.0,
+        }]
+    }
+
+    /// A real, symmetric, closed-shell density: the fixed density the bands are drawn in.
+    fn density() -> Matrix {
+        let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        density[0][0] = 0.9;
+        density[0][1] = 0.2;
+        density[1][0] = 0.2;
+        density[1][1] = 0.35;
+        density
+    }
+
+    /// **One mesh point is the real solve.** At `order = 1` the only point is `k = 0`, the exchange carries no
+    /// wavevector, and `mesh_bands` must return the eigenvalues of `periodic_fock`'s matrix under the same metric —
+    /// each level twice. The comparison is against the assembly B3.20 pinned to published energies, so what it
+    /// measures is the band path, not the integral.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+    #[test]
+    fn the_gamma_levels_are_the_real_solution() {
+        let side = 4.0;
+        let split = split();
+        let basis = basis();
+        let sites = sites();
+        let density = density();
+
+        let reference = periodic_fock(&basis, &density, &sites, side, split).unwrap();
+        let x = orthonormaliser(&reference.overlap, 2);
+        let (expected, _) = solve_generalised(&reference.matrix, &x, 2);
+
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let mut values = [[0.0; MAX_FUNCTIONS]; 1];
+        let bands = mesh_bands(
+            &basis, &sites, &density, mesh, side, split, &mut values,
+        )
+        .unwrap();
+        assert_eq!(bands.points, 1);
+        assert_eq!(bands.levels, 4);
+        let spread = fabs(expected[0] - expected[1]);
+        assert!(
+            spread > 1e-3,
+            "the two levels are {spread:.3e} apart, too close for the comparison to mean anything"
+        );
+        for level in 0..2 {
+            // Each level appears twice; the lower of each pair is the real solve's level.
+            let here = values[0][2 * level];
+            let residue = fabs(here - expected[level]);
+            assert!(
+                residue < 1e-9,
+                "level {level}: bands {here:+.12}, real solve {:+.12} (residue {residue:.3e})",
+                expected[level]
+            );
+        }
+        assert!(
+            bands.biggest_imaginary < 1e-14,
+            "the imaginary part at k = 0 is {:.3e}, which should be zero",
+            bands.biggest_imaginary
+        );
+    }
+
+    /// **The imaginary part off `k = 0` is not zero**, and the number says how large it gets: this is what makes a
+    /// real solve with the imaginary part dropped wrong rather than merely unnecessary. The gate asserts the size so
+    /// that a change which makes the exchange real again — a lost phase, a transfer passed as zero — fails here
+    /// instead of quietly turning the band code into the `k = 0` code.
+    #[test]
+    fn the_exchange_is_complex_off_gamma() {
+        let side = 4.0;
+        let split = split();
+        let basis = basis();
+        let (one, _, _) = home_one_electron(&basis, &sites(), side, split);
+        let density = density();
+        let wavevector = [0.37, 0.0, 0.0];
+        let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, wavevector).unwrap();
+        let mut biggest = 0.0;
+        for i in 0..2 {
+            for j in 0..2 {
+                let size = fabs(im[i][j]);
+                if size > biggest {
+                    biggest = size;
+                }
+            }
+        }
+        let real = fabs(re[0][0]) + fabs(re[1][1]);
+        assert!(
+            real > 1e-2,
+            "the real part is {real:.3e}, too small for the imaginary size to be interesting"
+        );
+        assert!(
+            biggest > 1e-4,
+            "the imaginary part at k = 0.37 is {biggest:.3e}: the exchange is real, so the bands are \
+             not getting off k = 0"
+        );
+    }
+
+    /// **Time reversal pairs the bands.** The basis is real and the Fock matrix is Hermitian, so `F(k)` and `F(-k)`
+    /// have the same spectrum. This is a symmetry of the *whole* assembly — the phases, the transfers and the metric —
+    /// and it fails if a transfer is dropped, doubled, or passed with the wrong sign.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+    #[test]
+    fn time_reversal_pairs_the_bands() {
+        let side = 4.0;
+        let split = split();
+        let basis = basis();
+        let sites = sites();
+        let density = density();
+        let (one, home_overlap, _) = home_one_electron(&basis, &sites, side, split);
+        let x = orthonormaliser(&home_overlap, 2);
+        let forward = [0.29, 0.13, 0.0];
+        let backward = [-0.29, -0.13, 0.0];
+        let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, forward).unwrap();
+        let (re_back, im_back) =
+            fock_at_transfer(&basis, &density, &one, side, split, backward).unwrap();
+        let (here, _) = complex_eigen(&re, &im, &x, 2);
+        let (there, _) = complex_eigen(&re_back, &im_back, &x, 2);
+        let mut worst = 0.0;
+        for level in 0..4 {
+            let residue = fabs(here[level] - there[level]);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(
+            worst < 1e-10,
+            "k and -k differ by {worst:.3e} in the levels, so the phases are not pairing"
+        );
+    }
+
+    /// **The embedding doubles every level, and the mesh run says so.** `complex_eigen` maps a Hermitian problem onto
+    /// a real one twice its size, so the spectrum comes back with every level repeated. The gate measures the pairing
+    /// over a mesh with more than one point rather than trusting the construction.
+    #[test]
+    fn the_embedding_doubles_every_level() {
+        let side = 4.0;
+        let split = split();
+        let basis = basis();
+        let sites = sites();
+        let density = density();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let points = mesh.points();
+        let mut values = [[0.0; MAX_FUNCTIONS]; 8];
+        let bands = mesh_bands(
+            &basis,
+            &sites,
+            &density,
+            mesh,
+            side,
+            split,
+            &mut values[..points],
+        )
+        .unwrap();
+        let spread = fabs(values[0][0] - values[1][0]);
+        assert!(
+            spread > 1e-3,
+            "the levels at the first point are {spread:.3e} apart, too close to see the doubling"
+        );
+        assert!(
+            bands.doubling < 1e-11,
+            "a level and its pair differ by {:.3e}: the embedding is not the one written down",
+            bands.doubling
+        );
+        assert!(
+            bands.biggest_imaginary > 1e-4,
+            "the largest imaginary part over the mesh is {:.3e}: the mesh is not leaving k = 0",
+            bands.biggest_imaginary
+        );
+    }
+
+    /// **A basis the embedding cannot hold is refused**, and a buffer that cannot hold the mesh is refused: both are
+    /// ceilings of this rung, and a refusal is how they are stated.
+    #[test]
+    fn the_ceilings_are_refusals() {
+        let side = 4.0;
+        let split = split();
+        let sites = sites();
+        let density = density();
+        let shell = Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]);
+        let wide = [shell; 9];
+        let mut values = [[0.0; MAX_FUNCTIONS]; 8];
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        match mesh_bands(&wide, &sites, &density, mesh, side, split, &mut values) {
+            Err(EwaldError::Complex { shells }) => assert_eq!(shells, 9),
+            other => panic!("nine shells should be refused, got {other:?}"),
+        }
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let basis = basis();
+        let mut one = [[0.0; MAX_FUNCTIONS]; 1];
+        match mesh_bands(&basis, &sites, &density, mesh, side, split, &mut one) {
+            Err(EwaldError::Levels { points, slots }) => {
+                assert_eq!(points, 8);
+                assert_eq!(slots, 1);
+            }
+            other => panic!("a one-point buffer for an eight-point mesh should be refused: {other:?}"),
+        }
+    }
 }
