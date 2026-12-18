@@ -5742,8 +5742,10 @@ mod mesh_geometry_tests {
             order: QUADRATURE_ORDER,
         };
         let basis = pair_basis();
-        let points = [pair_density(), pair_density()];
         let mesh = MonkhorstPack::new(2, side).unwrap();
+        // One density per mesh point: eight at order 2, and the point of the gate is that the direct half of the
+        // interaction is the same matrix for all of them while the exchange is not.
+        let points = [pair_density(); 8];
         let direct = home_cell_direct(&basis, &points, mesh, side, split).unwrap();
         assert!(
             fabs(direct.regular[0][0].0) > 1e-3,
@@ -5806,7 +5808,7 @@ mod mesh_geometry_tests {
             ),
             "a density of the wrong length was accepted"
         );
-        let full = [pair_density(), pair_density()];
+        let full = [pair_density(); 8];
         assert!(
             matches!(
                 home_cell_exchange(&basis, &full, mesh, mesh.points(), side, split),
