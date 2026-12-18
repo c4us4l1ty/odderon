@@ -6439,14 +6439,18 @@ fn chemical_potential(
     if degenerate {
         return floor;
     }
-    // Forty widths, not ten: for a width far below the level spacing the chemical potential that makes the count
-    // come out has to sit `ln(1/ε)·σ` outside the spectrum, and a bracket of ten widths leaves an electron deficit of
-    // `e^{−10} ≈ 4.5e−5` that no amount of bisection can remove — the loop then chases a density that is always four
-    // electrons in a hundred thousand short.
-    let mut below = floor - 40.0 * width;
-    let mut above = top + 40.0 * width;
+    // The count **increases** with the potential: a level fills once the potential is above it. So the low end of the
+    // bracket is the empty side and the high end is the full one, forty widths being `e^{−40}` away from both. A width
+    // far below the gap needs the potential to sit `ln(1/ε)·σ` outside the spectrum, which ten widths does not reach.
+    //
+    // The first version bracketed the two ends the other way round, so the bisection had no invariant to maintain and
+    // converged to the end it started from: the empty side. Every filling came out zero, the density was zero, and a
+    // zero density is trivially stationary with an energy that does not move -- so the loop reported convergence in two
+    // passes with no electrons in the cell at all. The electron count the gate checks is what caught it.
+    let mut low = floor - 40.0 * width;
+    let mut high = top + 40.0 * width;
     for _ in 0..200 {
-        let middle = 0.5 * (below + above);
+        let middle = 0.5 * (low + high);
         let mut count = 0.0;
         for d in 0..mesh.points() {
             let weight = match mesh.point(d) {
@@ -6457,13 +6461,13 @@ fn chemical_potential(
                 count += 2.0 * weight * fermi(levels[d][o], middle, width);
             }
         }
-        if count > electrons {
-            below = middle;
+        if count < electrons {
+            low = middle;
         } else {
-            above = middle;
+            high = middle;
         }
     }
-    0.5 * (below + above)
+    0.5 * (low + high)
 }
 
 /// **The energy and the stationarity defect at a density, recomputed from the density itself.**
@@ -7784,45 +7788,6 @@ mod smearing_tests {
         // The count and the finiteness are checked before convergence, so that a failure says which of the three
         // broke rather than only that the loop stopped.
         assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
-        // TEMPORARY: the annotations carry a line number and no value, so the line that panics is the only channel a
-        // number can leave a CI run through. Each arm below is one line, so the reported line names the bucket.
-        let off = fabs(scf.electrons - 2.0);
-        let seen = if off > 1.5 {
-            0u32
-        } else if off > 5e-1 {
-            1
-        } else if off > 1e-6 {
-            2
-        } else {
-            3
-        };
-        let fill = if scf.fractional > 4.5e-1 {
-            0u32
-        } else if scf.fractional > 1e-2 {
-            1
-        } else if scf.fractional > 1e-9 {
-            2
-        } else {
-            3
-        };
-        match (seen, fill) {
-            (0, 0) => panic!("seen 0 fill 0"),
-            (0, 1) => panic!("seen 0 fill 1"),
-            (0, 2) => panic!("seen 0 fill 2"),
-            (0, 3) => panic!("seen 0 fill 3"),
-            (1, 0) => panic!("seen 1 fill 0"),
-            (1, 1) => panic!("seen 1 fill 1"),
-            (1, 2) => panic!("seen 1 fill 2"),
-            (1, 3) => panic!("seen 1 fill 3"),
-            (2, 0) => panic!("seen 2 fill 0"),
-            (2, 1) => panic!("seen 2 fill 1"),
-            (2, 2) => panic!("seen 2 fill 2"),
-            (2, 3) => panic!("seen 2 fill 3"),
-            (_, 0) => panic!("seen 3 fill 0"),
-            (_, 1) => panic!("seen 3 fill 1"),
-            (_, 2) => panic!("seen 3 fill 2"),
-            (_, _) => panic!("seen 3 fill 3"),
-        }
         assert!(
             fabs(scf.electrons - 2.0) < 1e-6,
             "the density holds {:.15} electrons against two protons",
@@ -7896,43 +7861,6 @@ mod smearing_tests {
         )
         .unwrap();
         assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
-        let off = fabs(scf.electrons - 2.0);
-        let seen = if off > 1.5 {
-            0u32
-        } else if off > 5e-1 {
-            1
-        } else if off > 1e-6 {
-            2
-        } else {
-            3
-        };
-        let loose = if scf.stationarity > 1e-2 {
-            0u32
-        } else if scf.stationarity > 1e-6 {
-            1
-        } else if scf.stationarity > 1e-9 {
-            2
-        } else {
-            3
-        };
-        match (seen, loose) {
-            (0, 0) => panic!("seen 0 loose 0"),
-            (0, 1) => panic!("seen 0 loose 1"),
-            (0, 2) => panic!("seen 0 loose 2"),
-            (0, 3) => panic!("seen 0 loose 3"),
-            (1, 0) => panic!("seen 1 loose 0"),
-            (1, 1) => panic!("seen 1 loose 1"),
-            (1, 2) => panic!("seen 1 loose 2"),
-            (1, 3) => panic!("seen 1 loose 3"),
-            (2, 0) => panic!("seen 2 loose 0"),
-            (2, 1) => panic!("seen 2 loose 1"),
-            (2, 2) => panic!("seen 2 loose 2"),
-            (2, 3) => panic!("seen 2 loose 3"),
-            (_, 0) => panic!("seen 3 loose 0"),
-            (_, 1) => panic!("seen 3 loose 1"),
-            (_, 2) => panic!("seen 3 loose 2"),
-            (_, _) => panic!("seen 3 loose 3"),
-        }
         assert!(
             fabs(scf.electrons - 2.0) < 1e-6,
             "the density holds {:.15} electrons at a width of 1e-6",
