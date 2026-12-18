@@ -33,6 +33,21 @@
 //! and none has measured; the last gate below reports its size at the parameters it uses and asserts only that it is
 //! not vacuous.
 //!
+//! # The object collapses onto B3.20, and that is the whole of it
+//!
+//! The interaction sum over `b` at fixed internal offsets is *exactly* [`crate::periodic::ewald_eri_at`]'s object:
+//! `Σ_b e^{iK·b}(μ₀ν_a|λ_bσ_{b+d})` is `ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)`, whose second pair is
+//! translated by `b` and which already carries its own Ewald split. So
+//!
+//! ```text
+//! (μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)
+//! ```
+//!
+//! and the exact four-index integral needs **no new Ewald arithmetic at all** — only the phase-weighted double sum over
+//! the internal offsets. The home-cell model is the single term `a = d = 0`. That also means the rung's α-freedom is
+//! inherited rather than re-proved, and it is why the first function below (the real-space half, looping cells itself)
+//! exists at all: it is a second route to the same number, and the two check each other.
+//!
 //! # The cost of a lattice sum, and where it actually goes
 //!
 //! These gates are the first thing in the tree to call [`crate::periodic::screened_eri`] hundreds of thousands of
@@ -165,11 +180,106 @@ pub fn lattice_four_real(
     sum
 }
 
+/// The exact four-index lattice integral at two independent wavevectors, as three named pieces.
+///
+/// Each piece is a complex number because the phase sits on the internal offsets: a real `|G + K| = 0` term summed over
+/// `a` and `d` is complex as soon as `k₂` or `k₄` is nonzero, and folding it into a total would hide exactly the term
+/// the house rule says must stay visible.
+pub struct FourCentre {
+    /// `Σ_{a,d} e^{−ik₂·a + ik₄·d}` times [`crate::periodic::ewald_eri_at`]'s real half.
+    pub real: (f64, f64),
+    /// The same sum of its reciprocal half.
+    pub reciprocal: (f64, f64),
+    /// The same sum of its `|G + K| = 0` term.
+    pub background: (f64, f64),
+}
+
+impl FourCentre {
+    /// The three pieces added: the integral, at the split it was given.
+    pub fn total(&self) -> (f64, f64) {
+        (
+            self.real.0 + self.reciprocal.0 + self.background.0,
+            self.real.1 + self.reciprocal.1 + self.background.1,
+        )
+    }
+}
+
+/// `(a + ib)(c + id)`.
+fn times(left: (f64, f64), right: (f64, f64)) -> (f64, f64) {
+    (
+        left.0 * right.0 - left.1 * right.1,
+        left.0 * right.1 + left.1 * right.0,
+    )
+}
+
+/// `Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)` — **the exact four-index lattice
+/// integral at two independent wavevectors.**
+///
+/// `offsets` bounds the two internal sums, which are the whole of the difference from the home-cell model: at
+/// `offsets = 0` this is one call and equals `ewald_eri_at(…, K)` bit for bit, and every additional offset is a pair
+/// product reaching into a neighbouring cell. The sums converge like the pair overlap, so the useful values are one or
+/// two; the cost is `(2·offsets + 1)⁶` of the single-transfer integral.
+///
+/// # Errors
+///
+/// Whatever [`crate::periodic::ewald_eri_at`] refuses: a split that is not positive, no images, or a wavevector that is
+/// not finite.
+#[allow(clippy::too_many_arguments)] // four primitives, a split, an offset bound, three wavevectors
+pub fn lattice_four(
+    mu: &Primitive,
+    nu: &Primitive,
+    lambda: &Primitive,
+    sigma: &Primitive,
+    side: f64,
+    split: Split,
+    offsets: i32,
+    k2: [f64; 3],
+    k4: [f64; 3],
+    total: [f64; 3],
+) -> Result<FourCentre, EwaldError> {
+    let mut sum = FourCentre {
+        real: (0.0, 0.0),
+        reciprocal: (0.0, 0.0),
+        background: (0.0, 0.0),
+    };
+    for ax in -offsets..=offsets {
+        for ay in -offsets..=offsets {
+            for az in -offsets..=offsets {
+                let first = shifted(nu, [ax, ay, az], side);
+                for dx in -offsets..=offsets {
+                    for dy in -offsets..=offsets {
+                        for dz in -offsets..=offsets {
+                            let second = shifted(sigma, [dx, dy, dz], side);
+                            let phase = side
+                                * (-(ax as f64 * k2[0] + ay as f64 * k2[1] + az as f64 * k2[2])
+                                    + dx as f64 * k4[0]
+                                    + dy as f64 * k4[1]
+                                    + dz as f64 * k4[2]);
+                            let turn = (cos(phase), sin(phase));
+                            let value =
+                                ewald_eri_at(mu, &first, lambda, &second, side, split, total)?;
+                            let real = times(value.real, turn);
+                            let reciprocal = times(value.reciprocal, turn);
+                            let background = times((value.background, 0.0), turn);
+                            sum.real = (sum.real.0 + real.0, sum.real.1 + real.1);
+                            sum.reciprocal =
+                                (sum.reciprocal.0 + reciprocal.0, sum.reciprocal.1 + reciprocal.1);
+                            sum.background =
+                                (sum.background.0 + background.0, sum.background.1 + background.1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(sum)
+}
+
 #[cfg(test)]
 mod lattice_four_tests {
     use super::*;
     use crate::periodic::{ewald_eri_at, Split};
-    use helicity_dmath::fabs;
+    use helicity_dmath::{fabs, sqrt};
 
     /// The split the comparison integral takes: same `β`, same image shells, and a quadrature order high enough that
     /// the `t` rule is not what the two sums disagree about.
@@ -375,6 +485,166 @@ mod lattice_four_tests {
                 moved - base
             );
         }
+    }
+
+    /// **`offsets = 0` is B3.20's integral, exactly.** One cell pair, a zero phase, `cos 0 = 1` and `sin 0 = 0`, so the
+    /// phase-weighted sum is the single call it is made of — all six numbers equal, and not merely close.
+    #[test]
+    fn the_offsets_off_are_the_bloch_integral() {
+        let side = 3.0;
+        let [mu, nu, lambda, sigma] = plain();
+        let split = Split {
+            alpha: 1.2,
+            images: 2,
+            harmonics: 3,
+            order: 40,
+        };
+        for (k2, k4, total) in [
+            ([0.7, -0.2, 0.4], [0.15, 0.9, -0.3], [0.3, 0.2, 0.1]),
+            ([0.0; 3], [0.0; 3], [0.0; 3]),
+        ] {
+            let four = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 0, k2, k4, total)
+                .expect("a positive side and split");
+            let one = ewald_eri_at(&mu, &nu, &lambda, &sigma, side, split, total)
+                .expect("a positive side and split");
+            assert!(four.real == one.real, "real {:?} against {:?}", four.real, one.real);
+            assert!(
+                four.reciprocal == one.reciprocal,
+                "reciprocal {:?} against {:?}",
+                four.reciprocal,
+                one.reciprocal
+            );
+            assert!(
+                four.background == (one.background, 0.0),
+                "background {:?} against {}",
+                four.background,
+                one.background
+            );
+        }
+    }
+
+    /// **The composed object's real half is the cell sum computed independently.** [`lattice_four`] reaches the
+    /// real-space half by summing `ewald_eri_at`'s; [`lattice_four_real`] reaches it by looping cells and calling
+    /// `screened_eri` itself. The two share `screened_eri` and nothing else — no Ewald split, no phase bookkeeping —
+    /// so agreement is a statement about the composition rather than about the kernel.
+    #[test]
+    fn the_real_half_is_the_independent_cell_sum() {
+        let side = 3.0;
+        let [mu, nu, lambda, sigma] = plain();
+        let split = Split {
+            alpha: 1.1,
+            images: 2,
+            harmonics: 2,
+            order: 40,
+        };
+        let k2 = [0.5, -0.3, 0.2];
+        let k4 = [0.1, 0.4, -0.25];
+        let total = [0.2, 0.6, -0.3];
+        for offsets in [0, 1] {
+            let four = lattice_four(&mu, &nu, &lambda, &sigma, side, split, offsets, k2, k4, total);
+            let composed = four.expect("a positive side and split").real.0;
+            let cells = lattice_four_real(
+                &mu,
+                &nu,
+                &lambda,
+                &sigma,
+                side,
+                split.alpha,
+                split.images,
+                offsets,
+                split.order,
+                k2,
+                k4,
+                total,
+            );
+            assert!(
+                fabs(composed - cells) <= 1e-12 * (fabs(cells) + 1.0),
+                "at offsets {offsets}: composed {composed:+.15} against the cell sum {cells:+.15}"
+            );
+        }
+    }
+
+    /// **Two wavevectors are free of `α`.** Each term of the sum is an `ewald_eri_at`, gated for `α`-freedom in
+    /// B3.20; the sum of them is free only if the phases do not depend on the split, which is the new arithmetic. Two
+    /// splits with different `α`, image shells, harmonic counts and quadrature orders.
+    #[test]
+    fn the_object_is_alpha_free_at_two_wavevectors() {
+        let side = 2.0;
+        let [mu, nu, lambda, sigma] = plain();
+        let k2 = [0.4, 0.3, -0.2];
+        let k4 = [-0.15, 0.5, 0.1];
+        let total = [0.25, -0.35, 0.45];
+        let mut lowest = f64::INFINITY;
+        let mut highest = f64::NEG_INFINITY;
+        for split in [
+            Split {
+                alpha: 1.0,
+                images: 4,
+                harmonics: 8,
+                order: 40,
+            },
+            Split {
+                alpha: 1.6,
+                images: 3,
+                harmonics: 9,
+                order: 80,
+            },
+        ] {
+            let total_value = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
+                .expect("a positive side and split")
+                .total();
+            let magnitude = sqrt(
+                total_value.0 * total_value.0 + total_value.1 * total_value.1,
+            );
+            if magnitude < lowest {
+                lowest = magnitude;
+            }
+            if magnitude > highest {
+                highest = magnitude;
+            }
+        }
+        assert!(
+            highest - lowest <= 1e-9 * (highest + 1.0),
+            "the magnitude moves by {:.3e} between splits",
+            highest - lowest
+        );
+    }
+
+    /// **The internal offsets are what the home-cell model drops, and this is their size.** The full object this time,
+    /// not only its real half: diffuse primitives in a small cell, a generic pair of wavevectors, and a reported
+    /// difference that must not be vacuous.
+    #[test]
+    fn the_full_object_moves_with_the_internal_offsets() {
+        let side = 2.5;
+        let mu = Primitive::s([0.0; 3], 0.25);
+        let nu = Primitive::s([0.0; 3], 0.25);
+        let lambda = Primitive::s([0.3, 0.0, 0.0], 0.25);
+        let sigma = Primitive::s([0.0, 0.2, 0.0], 0.25);
+        let split = Split {
+            alpha: 1.2,
+            images: 2,
+            harmonics: 4,
+            order: 40,
+        };
+        let k2 = [0.4, 0.3, 0.2];
+        let k4 = [-0.2, 0.5, 0.1];
+        let total = [0.2, 0.8, -0.3];
+        let home = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 0, k2, k4, total)
+            .expect("a positive side and split")
+            .total();
+        let exact = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
+            .expect("a positive side and split")
+            .total();
+        let moved = fabs(exact.0 - home.0) + fabs(exact.1 - home.1);
+        assert!(
+            moved > 1e-8,
+            "the internal offsets moved the integral by {moved:.3e} only — home \
+             {:.15}{:+.15}i, with offsets {:.15}{:+.15}i",
+            home.0,
+            home.1,
+            exact.0,
+            exact.1
+        );
     }
 
     /// **The internal offsets are what the home-cell model drops, and this is their size.** Diffuse primitives in a
