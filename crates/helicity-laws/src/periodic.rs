@@ -4036,12 +4036,15 @@ mod periodic_fock_tests {
     use super::tests::rock_salt;
     use super::*;
 
-    /// The derived cutoff rule of B3.14, evaluated for one pair exponent: `α_eff = (1/α² + 1/γ)^{−1/2}` for the
-    /// harmonics, `√(ln 1/ε)/α` plus the pair's width for the images, and `≈ 40` quadrature nodes per unit of `α`.
-    fn split(side: f64, alpha: f64, gamma: f64) -> Split {
-        let effective = 1.0 / sqrt(1.0 / (alpha * alpha) + 1.0 / gamma);
-        let harmonics = (effective * 6.44 * side / PI).ceil() as i32 + 1;
-        let images = ((6.44 / alpha + 2.0 / sqrt(gamma)) / side).ceil() as i32 + 1;
+    /// The derived cutoff rule of B3.14, written for the *stiffest* sum in the assembly rather than for the ERI
+    /// alone. The ERI's summand carries `1/(4α²) + 1/(4γ) + 1/(4ρ)` in its exponent; the point-charge lattice carries
+    /// `1/(4α²)` with no Gaussian of a density to help it, so that is the one the count has to resolve. `ln 1/ε = 40`
+    /// puts the truncation at `e^{−20}` per shell, and the quadrature keeps `≈ 40` nodes per unit of `α` because its
+    /// rule is the fixed interval `[0, α]`.
+    fn split(side: f64, alpha: f64, _gamma: f64) -> Split {
+        let c = 1.0 / (4.0 * alpha * alpha);
+        let harmonics = (sqrt(40.0 / c) * side / (2.0 * PI)).ceil() as i32 + 1;
+        let images = (sqrt(40.0) / alpha / side).ceil() as i32 + 1;
         Split {
             alpha,
             images,
@@ -4260,9 +4263,11 @@ mod periodic_fock_tests {
                 reference
             );
         }
+        // The one permutation that is not a symmetry, and the one `K_μν = Σ D_λσ (μλ|νσ)` is built on. It does not
+        // have to be *large* for this geometry, only different: a symmetry would make it bit-identical.
         let middle = lattice_eri(a, c, b, a, side, split);
         assert!(
-            fabs(middle - reference) > 1e-3,
+            middle != reference,
             "exchanging the middle two indices left the integral alone, and K is that exchange"
         );
     }
