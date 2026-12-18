@@ -4179,6 +4179,7 @@ fn home_one_electron(
 pub const MAX_COMPLEX_FUNCTIONS: usize = MAX_FUNCTIONS / 2;
 
 /// What a mesh's bands came to, and the two numbers that say how much of the model is actually doing work.
+#[derive(Debug)]
 pub struct MeshBands {
     /// Points the solve ran on.
     pub points: usize,
@@ -4247,23 +4248,11 @@ fn fock_at_transfer(
                         continue;
                     }
                     let direct = home_cell_pair_kernel(
-                        &basis[i],
-                        &basis[j],
-                        &basis[l],
-                        &basis[m],
-                        side,
-                        split,
-                        [0.0; 3],
+                        &basis[i], &basis[j], &basis[l], &basis[m], side, split, [0.0; 3],
                     )?;
                     re[i][j] += weight * (direct.real.0 + direct.reciprocal.0 + direct.background);
                     let exchange = home_cell_pair_kernel(
-                        &basis[i],
-                        &basis[l],
-                        &basis[j],
-                        &basis[m],
-                        side,
-                        split,
-                        transfer,
+                        &basis[i], &basis[l], &basis[j], &basis[m], side, split, transfer,
                     )?;
                     let real = exchange.real.0 + exchange.reciprocal.0 + exchange.background;
                     re[i][j] -= 0.5 * weight * real;
@@ -6323,10 +6312,7 @@ mod mesh_band_tests {
 
         let mesh = MonkhorstPack::new(1, side).unwrap();
         let mut values = [[0.0; MAX_FUNCTIONS]; 1];
-        let bands = mesh_bands(
-            &basis, &sites, &density, mesh, side, split, &mut values,
-        )
-        .unwrap();
+        let bands = mesh_bands(&basis, &sites, &density, mesh, side, split, &mut values).unwrap();
         assert_eq!(bands.points, 1);
         assert_eq!(bands.levels, 4);
         let spread = fabs(expected[0] - expected[1]);
@@ -6482,7 +6468,9 @@ mod mesh_band_tests {
                 assert_eq!(points, 8);
                 assert_eq!(slots, 1);
             }
-            other => panic!("a one-point buffer for an eight-point mesh should be refused: {other:?}"),
+            other => {
+                panic!("a one-point buffer for an eight-point mesh should be refused: {other:?}")
+            }
         }
     }
 }
