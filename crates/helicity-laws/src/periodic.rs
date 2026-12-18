@@ -4650,16 +4650,13 @@ mod periodic_scf_tests {
         // the parametrisation only has to be smooth and to have a non-zero `dt/dθ` at the fixed point.
         let turned = |t: f64| {
             let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-            let mut mixed = [0.0f64; 2];
             let norm = sqrt(1.0 + t * t);
-            for i in 0..2 {
-                mixed[i] = (scf.vectors[i][0] + t * scf.vectors[i][1]) / norm;
-            }
-            for i in 0..2 {
-                for j in 0..2 {
-                    density[i][j] = 2.0 * mixed[i] * mixed[j];
-                }
-            }
+            let first = (scf.vectors[0][0] + t * scf.vectors[0][1]) / norm;
+            let second = (scf.vectors[1][0] + t * scf.vectors[1][1]) / norm;
+            density[0][0] = 2.0 * first * first;
+            density[0][1] = 2.0 * first * second;
+            density[1][0] = 2.0 * first * second;
+            density[1][1] = 2.0 * second * second;
             energy_at(&basis, &sites, side, &density)
         };
         let epsilon = 1e-4;
