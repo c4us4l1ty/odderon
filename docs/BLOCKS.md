@@ -2071,6 +2071,45 @@ the enlarged basis must converge, give a recomputed stationarity below 1e−9 an
 This is not a molecular-limit gate. The one-`k` attraction inherits B3.17's background convention; a larger
 image cutoff does not resolve the documented 0.5–1.0 Ha gap at side 8.
 
+**B3.20 — the integral at a wavevector, and the day the background becomes a footnote.** Every rung since B3.16 has had to
+write down the same sentence — the `G = 0` term, its derivation, and the background convention it forces — and this rung
+is where that sentence turns out to be about one point of the Brillouin zone. `ewald_eri_at` takes a wavevector and
+returns a complex integral: the real half carries a Bloch phase `e^{ik·R_n}` on the image sum, and the reciprocal half
+takes `G → G + k` in the damping, the `1/G²`, every Hermite polynomial and the phase `(G + k)·(P − Q)`. `ewald_eri` is now
+that function at `k = 0` — one path with a degenerate case, not two opinions.
+
+The background is not a property of the molecule, of the split, or of the wavevector. It is the limit of the summand
+where `|G + k| = 0`, the one place the reciprocal sum has no `1/g²` to carry, and that point is in the window **exactly at
+the reciprocal lattice vectors** — every one of which is the same point as the zone centre. At any other wavevector the
+smallest `|G + k|` is `|k|`, the summand is finite there, and `background` is exactly zero: absent, not small, at `k =
+10⁻⁶` as much as at `k = 1`. The apparatus B3.17 derived and then had to defend is the finite part of one point of the
+zone, and it belongs to the point rather than to the parameter — a distinction the periodicity gate *forced*, because
+attaching the term to `k == 0` makes `I(k + G) = I(k)` fail by exactly the background.
+
+Two claims from the first draft died on their own gates, and both are worth the ink. The background was first tied to
+`k == 0`; `a_reciprocal_lattice_vector_changes_nothing` failed, and the cause was that the alias `k = G` has the same
+`g = 0` point and therefore needs the same term. And the pair transpose was first written with a conjugation in it —
+`I_k(ab, cd) = conj I_{−k}(cd, ab)` — which is a contradiction: the swap and the wavevector change *cancel* exactly, and
+the conjugation lives in time reversal, `I_{−k} = conj I_k`. The gate had been written to the wrong theory and the numbers
+said so before the rung could claim it.
+
+| gate | what it proves |
+|---|---|
+| `k = 0` is the degenerate case | three `α`, a `p` on the first pair and three distinct centres: the three halves are real (imaginary parts below 1e−15) and are `ewald_eri`'s. B3.16's frozen numbers are gated by its own tests, which now run through this path |
+| time reversal | `I(−k) = conj I(k)` at three wavevectors to **1e−13**: the real sum's phases invert and the reciprocal sum's index is relabelled by the same shift. This is what a basis of real functions buys, and the first thing a mis-signed phase breaks |
+| a reciprocal lattice vector changes nothing | `I(k + G) = I(k)` to **1e−11** across two reciprocal lattice vectors — Bloch periodicity, which tests both halves at once and is what pins the background to `|G + k| = 0` rather than to `k == 0` |
+| `α`-freedom off the centre | two splits at `k ≠ 0`, magnitudes equal to **1e−9**: a phase that mixed `k` into one half and not the other would leave an `α`-dependence with nowhere to cancel |
+| the background belongs to the point | nonzero at the zone centre (above 1e−6, so the gate is not vacuous), the **same number** at a reciprocal lattice vector to 1e−15, and **exactly 0.0** at `k = (0.3, 0.2, 0.1)` and at `k = 10⁻⁶` |
+| the pairs transpose without conjugating | `I_k(ab, cd) = I_{−k}(cd, ab)` to 1e−13 in both components, with no conjugation — the statement the first draft got wrong |
+| a wavevector that is not finite is refused | `EwaldError::Wavevector`, not a matrix of NaNs |
+
+**What this still is not.** One wavevector in, one integral out: there is no mesh, no `D(k)`, no occupation and no summed
+energy, so the water comparison at −74.965 901 217 299 Ha remains unclaimable and every ceiling recorded in B3.17–B3.19
+stands exactly where it was. Nor is this the four-index object a Fock build needs — momentum conservation between two
+wavevectors is the next rung's arithmetic, and the transpose gate above is about the one-wavevector definition, not about
+a Fock matrix. What has changed is that the *reason* for those ceilings is now a fact about a single point of the zone
+rather than a property of the method, which is what makes the next rung a mesh instead of a reconciliation.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
