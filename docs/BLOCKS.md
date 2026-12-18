@@ -1830,6 +1830,63 @@ next slice is the assembly this one is the arithmetic of: the `k = 0` periodic F
 reused untouched, and the molecular limit — which exists there, because a molecule *is* neutral — held against
 −74.965 901 217 299 and −75.985 359 169 263 Ha.
 
+**B3.15 — angular momentum on both pairs, and the six-dimensional integral that turned out to be three
+two-dimensional ones.** B3.13 gated the screened four-centre integral for four `s` primitives and said where the
+ceiling was: a `p` or `d` on either pair puts a polynomial on each side of `r₁₂`, and that was thought to be
+McMurchie–Davidson machinery of its own. It is one more moment. The pair products expand in monomials about their
+merged centres by `pair_monomials`, which B3.12 already had; the screen turns the six-dimensional integral into
+`(2/√π)∫_0^α dt` of one; and with both pair densities Gaussian the rest separates axis by axis. Per axis, with
+`ξ = x₁−P`, `η = x₂−Q`, `Δ = P−Q` and `c = t²`:
+
+```text
+J(t,u) = ∫∫ ξ^t η^u e^{−γξ²−ρη²−c(ξ−η+Δ)²} dξ dη
+```
+
+**That is a bivariate Gaussian moment, and completing the square is the whole of it.** With
+`A = [[γ+c, −c], [−c, ρ+c]]`, `w = (−2cΔ, 2cΔ)` and `μ = ½A⁻¹w`:
+
+```text
+J(t,u) = e^{μᵀAμ − cΔ²} Σ_{i≤t, j≤u} C(t,i)C(u,j) μ₁^{t−i} μ₂^{u−j} M_{i,j},
+        M_{i+1,j} = i·C₁₁M_{i−1,j} + j·C₁₂M_{i,j−1},   C = ½A⁻¹,   M₀₀ = π/√det A
+```
+
+which is the recursion that gives a one-dimensional Gaussian its double factorial, one dimension up. The `s` case has
+to come back out of it, and it does: `det A = γρ + c(γ+ρ) = (ρ+c)(γ+σ²)` and `γρcΔ²/det A = γσ²Δ²/(γ+σ²)` — the
+closed form's `σ² = ρt²/(ρ+t²)` and the general path's `det` are the same quantity written twice, and
+`the_s_case_is_the_closed_form` holds the two to `1e−15`. Four `s` primitives keep the closed form, because it is
+cheaper and because it is bit for bit what B3.13's frozen rows were measured against.
+
+**The cost is the reason this is affordable, and the reason a cubature is not.** The three per-axis sums multiply
+rather than compose, so each quadrature node costs three small double sums and not their product. The alternative was
+tried and measured: a 6-D product rule over the two electron coordinates reaches **1.4e−2** at 0.3 M points and is
+still **6.9e−3** out at 7.5 M — the rule has to resolve two Gaussian widths and their coupling at once, and the
+coupling lives on the scale `1/α`, not on the scale of either cloud. (Its first version was worse for a reason worth
+recording: the second electron's grid was centred on the *first* pair's merged centre, so the `cd` density sat
+off-grid. A quadrature that is wrong by construction converges to the wrong number, and it converges.) Eliminating
+one centre analytically with `screened_moment` leaves 3-D, where 32 nodes an axis are enough — and that is the route
+the gate uses.
+
+| gate | what it proves |
+|---|---|
+| `J(t,u)` is a two-dimensional integral | Gauss–Legendre on a finite box, every `(t,u)` to `(2,2)` on three parameter sets: worst **9.6e−15** relative, gate 1e−12. This is the new arithmetic itself, against a rule that shares nothing with it |
+| the screen carries `p` and `d` on either pair | seven rows, `s/s` through `d_xy/d_xx`, each the monomial path against a 3-D Gauss–Legendre of the pair density with the second centre eliminated by `screened_moment` — a moment about a *point* rather than in the *separation*, which is the step under test. Agreement **1.1e−13 … 1.2e−12**, gate 1e−11 |
+| a `p` is the derivative of an `s` | `(a_p b|cd) = (1/√α)∂/∂A(a b|cd)`, differentiating the closed form B3.13 gated: **4.1e−13**, gate 1e−10, all three axes |
+| a `d` is a second derivative | the same route once more, with the `2α` term a second derivative of a Gaussian brings and `N_d/N_s = 4α/√(odd double factorials)`: **2.0e−8** for `d_xx`, **7.6e−11** for `d_xy` at step `3e−4`. A second difference is worth about eight digits, which is what sets that gate and not the machinery |
+| the two pairs may be swapped | `(ab|cd) = (cd|ab)` with the angular momentum anywhere. The monomial expansion runs over both pairs and is symmetric under the exchange with `Δ → −Δ`, and nothing in the code enforces it: **1e−12** relative |
+| translating every centre changes nothing | the invariance a monomial expansion about a merged centre is easiest to get wrong — the coefficients move, the centre moves, only differences may survive: **1e−12** relative |
+| `α = 0` is `eri` exactly | bit for bit, for every row, at `α = 0` and `α < 0`: the general path returns the unscreened half untouched |
+
+**What the derivative routes cannot do, measured rather than assumed.** The route is limited by `ε/h^k`: first
+derivatives converge to `4e−13` with Richardson, second to `2e−8`, and a *nested* pair of second derivatives — both
+pairs angular at once — is worth nothing at all, returning **5607** against `0.0415` at `h = 1e−5` because the noise
+scales as `ε/h⁴`. That is why the gate for mixed `d`–`p` rows is the 3-D route and not this one; the derivative routes
+are kept for what they are good at, the single-centre components, where they are the sharpest thing available.
+
+What this still is not: the *lattice* sum still takes four `s` primitives, and for a new reason — `ewald_eri`'s
+reciprocal half is written with the `s` pair's transform `A_ab e^{−G²/4γ}`, and an angular pair's transform carries
+that pair's own Hermite coefficients in `G`. The real-space half now has no ceiling; the reciprocal one is the next
+rung's arithmetic, and after it the periodic Fock matrix has everything it needs.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
