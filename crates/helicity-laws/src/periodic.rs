@@ -1,4 +1,5 @@
-//! Periodic electrostatics — the Ewald sum, and the constants that grade it.
+//! Periodic electrostatics — the Ewald sum, the `k = 0` lattice integrals, and the assembly that turns them into a Fock
+//! matrix.
 //!
 //! A lattice of point charges has no convergent Coulomb sum: the number of ions grows like the surface of the
 //! sphere you count them in, and each contributes `1/r`, so the sum is conditionally convergent and its value
@@ -26,8 +27,12 @@
 //!
 //! # What it is not
 //!
-//! There is no basis here and no SCF: these are point charges. That is enough to build and gate the machinery ice
-//! needs, and not enough to compute ice's density — which needs the periodic Gaussian integrals that come next.
+//! B3.14 opened with point charges and nothing else, and that core is still what the Madelung constants grade.
+//! Everything above it — the lattice integrals, the `k = 0` Fock matrix, the solve, the Cartesian attraction — arrived
+//! one rung at a time, and each rung's ceiling is stated where it is earned rather than here. What is absent from the
+//! file entirely is a `k` mesh: every sum is at one point of the Brillouin zone, which is why the molecular limit is
+//! not a gate (B3.17 measured the residue and its cause) and why a converged energy is a cell energy under a
+//! background convention rather than a molecule's.
 //!
 //! A cell whose charges do not sum to zero is **refused** rather than neutralised by a background term: the
 //! conditionally convergent sum of a charged cell depends on the shape of the region you count it in, and a
@@ -35,7 +40,8 @@
 //! two-electron integral, which has no charges in it to sum to zero: there the divergent part is removed by the
 //! assembly's neutrality and what survives is a *limit* of the summand, not a choice — [`ewald_eri`] derives it, and
 //! it is the same expression [`ewald_pair_potential`] already carries for a lattice of point charges. A gate quietly
-//! becoming a fudge is still the thing to avoid, which is why that term is a named field and never folded into a total.
+//! becoming a fudge is still the thing to avoid, and B3.17 is that rule applied to all four `G = 0` terms at once: each
+//! goes where it belongs, and their sum is reported as [`PeriodicFock::charge_term`] rather than folded into a total.
 
 use helicity_dmath::{erfc, exp, fabs, sqrt, PI};
 
