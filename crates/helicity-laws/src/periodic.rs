@@ -6913,12 +6913,14 @@ mod mesh_scf_tests {
     /// A split small enough to run a hundred passes in a test, and identical on both sides of every comparison.
     /// Convergence of the lattice sum is B3.16–B3.20's, gated there against published numbers; a gate here that
     /// compared one crude split against another would be measuring the wrong thing, so it compares routes instead.
+    /// The quadrature order is eight rather than forty for the same reason: `ewald_eri_at` rebuilds its Legendre
+    /// nodes on every call (#338), and a pass is a thousand calls.
     fn cheap() -> Split {
         Split {
             alpha: 1.0,
             images: 1,
             harmonics: 2,
-            order: QUADRATURE_ORDER,
+            order: 8,
         }
     }
 
@@ -6933,12 +6935,15 @@ mod mesh_scf_tests {
         )
     }
 
-    /// Two `s` shells on the same centre, with different exponents: the Fock matrix mixes them differently at every
-    /// point, so the converged density is a genuinely point-dependent object and the variation gate is not vacuous.
+    /// Two `s` shells, one on the nucleus and one displaced. Both on one centre would not do: with every function
+    /// sharing a centre the exchange's wavevector dependence comes out as a scalar multiplying one fixed matrix, the
+    /// orbitals cannot turn, and the converged density is the same at every point -- which is exactly what the first
+    /// version of the variation gate measured, at 1e-6 and below. The displaced centre is what makes the mesh's
+    /// density per-point rather than repeated.
     fn pair() -> [Function; 2] {
         [
             Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
-            Function::new(&[Primitive::s([0.0; 3], 1.7)], &[1.0]),
+            Function::new(&[Primitive::s([1.2, 0.0, 0.0], 1.0)], &[1.0]),
         ]
     }
 
@@ -7100,7 +7105,9 @@ mod mesh_scf_tests {
     /// gate for the embedding's doubling meeting the occupation rule: the solve returns every level twice, so the
     /// occupied orbitals are columns `0, 2, 4, …` — taking the first `occupied` columns would fill one level twice.
     /// The number that catches it is `tr[(DS)²]`, which is `2 N_e = 8` for a two-level closed shell and **16** for one
-    /// level filled with four electrons. Two helium sites, four electrons, a neutral cell.
+    /// level filled with four electrons. Two helium sites, four electrons, a neutral cell -- and one point, because
+    /// the question is about the occupation of the embedding's doubled spectrum and not about the mesh, which is
+    /// eight times the cost for none of the evidence.
     #[allow(clippy::needless_range_loop)] // the indices run over the mesh and over matrix positions
     #[test]
     fn two_sites_occupy_two_levels() {
@@ -7120,8 +7127,8 @@ mod mesh_scf_tests {
                 charge: 2.0,
             },
         ];
-        let mesh = MonkhorstPack::new(2, side).unwrap();
-        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
         let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 4, 80).unwrap();
         assert!(
             scf.converged,
