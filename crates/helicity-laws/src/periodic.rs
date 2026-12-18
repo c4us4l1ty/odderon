@@ -918,7 +918,6 @@ mod matrix_tests {
     }
 }
 
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The screened kernel: how a lattice sum stops costing sixteen image shells.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1208,10 +1207,15 @@ mod screen_tests {
         );
     }
 
-    /// The two ends of the screen: at `α = 0` it has removed nothing and the answer is the unscreened Gaussian
-    /// potential `erf(√γ β)/β`, and at `α = 12` the cloud is screened out to the last twelve digits.
+    /// **The two ends of the screen, and what its reach is measured against.** At `α = 0` nothing is removed and the
+    /// answer is the unscreened Gaussian potential `erf(√γ β)/β`, exactly. Past that, how much the screen takes is a
+    /// comparison of two lengths rather than a property of `α`: at `α = 12` a core-tight cloud at `β = 0.5` keeps
+    /// **1.1e−8** of its unscreened potential, while a valence-shell cloud of the same nominal distance keeps
+    /// **3.4e−3**, because its own width (0.85 bohr) is larger than the screening length (0.083) and its tail reaches
+    /// in to where `erfc` has not yet bitten. Both numbers are measured here, and the second is the one worth
+    /// remembering: a screen does not screen a cloud that is fatter than it is.
     #[test]
-    fn the_screen_returns_the_whole_and_vanishes() {
+    fn the_screen_returns_the_whole_and_prices_its_reach() {
         let whole = screened_pair(0.0, 1.4, 0.6, QUADRATURE_ORDER);
         let expected = (1.0 - erfc(sqrt(1.4) * 0.6)) / 0.6;
         assert!(
@@ -1220,12 +1224,21 @@ mod screen_tests {
             whole,
             expected
         );
-        let tight = screened_pair(12.0, 1.4, 0.6, QUADRATURE_ORDER);
+        let tight = screened_pair(12.0, 120.0, 0.5, QUADRATURE_ORDER);
+        let tight_whole = screened_pair(0.0, 120.0, 0.5, QUADRATURE_ORDER);
         assert!(
-            tight > 0.0 && tight < 1e-12 * whole,
-            "the screen did not bite: {:.3e} of {:.3e}",
+            tight > 0.0 && tight < 1e-6 * tight_whole,
+            "a tight cloud kept {:.3e} of {:.3e}",
             tight,
-            whole
+            tight_whole
+        );
+        let diffuse = screened_pair(12.0, 1.4, 0.6, QUADRATURE_ORDER);
+        let diffuse_whole = screened_pair(0.0, 1.4, 0.6, QUADRATURE_ORDER);
+        let kept = diffuse / diffuse_whole;
+        assert!(
+            kept > 1e-4 && kept < 1e-2,
+            "a diffuse cloud kept {:.3e} of its potential at alpha 12",
+            kept
         );
     }
 

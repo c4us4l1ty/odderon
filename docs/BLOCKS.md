@@ -1695,6 +1695,7 @@ converges here when a point lattice does not.
 | the split does not matter | `α` from 0.9 to 2.2, two densities (`γ = 20`, `γ = 120`): the same lattice potential to a spread of **4.8e−14** and **6.0e−14** on numbers of order 1.6 and 8.9. A missing `(γ/π)^{3/2}` — the factor that *was* missing in the first derivation, and is 3.4 at `γ = 1.4` — moves these in the first four places |
 | the cutoff is converged at three shells | three image shells and six agree to **1.9e−13**, where the unscreened sum was 2.8e−6 from its limit at ten and still 6.8e−8 from it at sixteen. What the screen buys is not a better number but the same number at a cutoff that stops growing |
 | and it is the same number | the screened value sits **2.8e−6** from the unscreened six-shell sum — which is that sum's own truncation, already measured against `M/d` |
+| and its reach is a comparison of lengths | at `α = 12` a core-tight cloud at `β = 0.5` keeps **1.1e−8** of its unscreened potential while a valence-shell cloud keeps **3.4e−3** — because the second is wider (0.85 bohr) than the screening length (0.083) and its tail reaches in to where `erfc` has not bitten. A screen does not screen a cloud that is fatter than it is |
 
 **The ceiling, stated rather than implied:** this is a two-centre integral. A `p` or `d` pair is a product with
 polynomial factors and needs the three-centre Hermite expansion and its own recursion, so the function takes exponents
