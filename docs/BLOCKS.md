@@ -1956,6 +1956,65 @@ the `G = 0` term named and never folded in; no density matrix weighting the elem
 matrix. That is the next rung, and it is the one that makes the periodic RHF of water a question about this tree rather
 than about a table.
 
+**B3.17 — the `k = 0` Fock matrix, and the `G = 0` term that only an assembly can cancel.** B3.16 ended with a
+ceiling: the periodic integral existed at any angular momentum, but nothing weighted its elements into a Fock matrix,
+and the `G = 0` term was still named and never folded in. This rung folds it in by not folding it in anywhere. Every
+piece of the energy drops its own `G = 0` term, and [`periodic_fock`] adds the single number they are missing between
+them, `−π/(2Ωα²)Q²` with `Q = N_e − Z`. That is the same limit B3.14 derived for one element, written once for a cell,
+and it is zero exactly when the cell is neutral — which is what "neutrality" means here, not a convention about which
+piece carries it.
+
+The assembly itself is *not* new arithmetic, and that is the point of the rung. `rhf::fock` and `rhf::total` were
+already shared between two engines — the Slater atom solve and the Gaussian molecule solve — with the comment that
+"the two engines differ in where their integrals come from and agree on what to do with them". A crystal is the third:
+`H + J − ½K` and `½ tr[D(H + F)]` are the same two loops, fed from [`lattice_eri`] instead of `gaussian::eri`. What is
+new is three ways of *not* adding `G = 0`:
+
+| piece | what it is | the gated function it is that minus one term |
+|---|---|---|
+| [`attraction_piece`] | the electron density in the lattice of bare nuclei | `ewald_pair_potential`, whose neutralising term it omits |
+| [`lattice_eri`] | `real + reciprocal` of `ewald_eri` | `ewald_eri::total`, whose `background` field it leaves out |
+| [`nuclear_piece`] | the point-charge lattice | `ewald`, whose `G = 0` term it omits |
+
+The reason the pieces cannot simply call the gated functions is the cell this rung needs most: a helium atom in a box
+is one nucleus of charge `+2` and nothing else, so the point charges do not sum to zero, and both `ewald` and
+`ewald_pair_potential` refuse a lattice like that — correctly, because for one lattice alone the missing term *is* the
+answer's divergence. An assembly is the one place it is not, because the electron density brings the other half. So the
+refusal stays where it belongs and the pieces are the same sums without the term; on a **neutral** lattice — rock salt
+— they must therefore *be* the gated functions, and `the_pieces_are_the_gated_sums_without_their_g0_term` holds them to
+1e−15 relative, which is rounding and not a tolerance.
+
+| gate | what it proves |
+|---|---|
+| the pieces are the gated sums minus one term | rock salt at `side = 2`, two densities and the lattice: **1e−15** relative, i.e. the same arithmetic rather than a second opinion |
+| a neutral cell is `α`-free | helium in a box, four `α` from 1.0 to 2.6 with the derived cutoffs: the assembled total spans less than **1e−9** while each piece spans of order `1/α²`. This is the gate that only the correct three-way cancellation can pass |
+| the `G = 0` term is the derived divergence | a density holding 1.4 electrons against two protons, `Q = −0.6`, two splits: the pieces drift by **`(π/2Ω)Q²(1/α₁² − 1/α₂²)`** to 1e−8 relative, and `background` is that quantity at one `α`. `Q` is *measured* from the density and the home-cell overlap, and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²`. Nothing is fitted |
+| helium reaches the molecular energy | sides 8, 12 and 16 against `2h + (ss\|ss)` from `kinetic`, `nuclear` and `eri` — one contraction, no Ewald, no shared constant: **1e−8** |
+| the matrix is symmetric and the indices are the physics | `(μν\|λσ)` invariant under `μν → νμ`, `λσ → σλ` and the pair exchange, and *not* invariant under the middle exchange that `K` is built on: 1e−12, and the non-invariance is asserted as a difference rather than hoped for |
+| a basis too large is refused | `MAX_FUNCTIONS = 16` shells is a fixed array, so a seventeenth is `EwaldError::Basis` and not a write past the end |
+
+**The molecular limit comes back, and B3.16's dead end was narrower than it read.** That rung concluded that the
+molecular limit is not a gate; the conclusion was right about what it had measured and wrong as a statement about
+periodic sums. There the limit was asked of *one element* of a charged pair density, where the reciprocal sum's own
+step `2π/side` is 3e−2 at `side = 12` and does not thin out. Here the cell is neutral and the density spherically
+symmetric, so its images see only the Gaussian tails: the same limit converges exponentially, and at `side = 8` it is
+already inside 1e−8 of the molecular value. The difference is the assembly itself — the divergent parts have partners
+to cancel against, so what is left is a genuine energy per cell and it has a limit.
+
+What this still is not, stated here rather than implied:
+
+- **One `k` point.** `k = 0` only. That is the insulator's approximation and not a metal's: a system whose bands cross
+  the Fermi level needs a mesh, and the exchange here is the `k = 0` density against the full periodic interaction,
+  which is not exact exchange for a periodic system at any `k`.
+- **No self-consistency.** The density is given, the matrix comes out. There is no orbital solve, no occupation, no
+  DIIS, no stationarity test — those are `rhf`'s and `gaussian_rhf`'s, and wiring a periodic `Eri` into them is the
+  next rung, not this one.
+- **The nuclear attraction is the `s` pair's.** [`attraction_piece`] is `screened_pair`'s kernel; a `p` or `d` pair
+  needs B3.15's monomial expansion applied to *that* kernel, which is a rung's work and not a line's. The two-electron
+  half is already general, so a `p` basis would compute `J` and `K` and the wrong `V`.
+- **No geometry, no forces, no symmetry reduction.** Every sum runs over the full cube of images and harmonics, and
+  `16` shells is the matrix.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

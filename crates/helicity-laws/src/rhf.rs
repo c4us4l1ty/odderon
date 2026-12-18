@@ -113,8 +113,9 @@ const SWEEPS: usize = 20;
 /// A grid function.
 type Grid = [f64; POINTS + 1];
 
-/// A basis-sized matrix.
-pub(crate) type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+/// A basis-sized matrix. Public because a periodic Fock matrix is one: the assemblies below are shared between
+/// engines and a caller that holds the result has to be able to name its type.
+pub type Matrix = [[f64; MAX_FUNCTIONS]; MAX_FUNCTIONS];
 
 /// Four-index electron repulsion integrals `(μν|λσ)`, indexed by unordered pairs rather than by functions: that is
 /// half the storage, and it makes the pair symmetries a property of the index instead of eight assignments that
