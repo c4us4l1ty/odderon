@@ -2454,6 +2454,56 @@ is sharper and is not about occupations at all: this model can now hold a fracti
 cannot yet say what temperature that fraction is, because the entropy term is the one piece of the finite-temperature
 functional that is missing.
 
+**B3.28 — the loop was already minimising a free energy.** B3.27 gave the occupations a width and then refused to
+say what the width was, and the refusal was the honest half of a bigger observation: the loop it built had, since that
+commit, been solving the stationarity conditions of
+
+```text
+F = E − σS,     S = −Σ_d w_d Σ_o 2 [f_o ln f_o + (1 − f_o) ln(1 − f_o)]
+```
+
+and not of `E`. Occupations from the Fermi function at a solved potential, orbitals from the Fock eigenvectors, one
+potential for the mesh: that is the Mermin functional's first-order conditions, term for term. So this rung does not
+change the loop at all — it reports the two numbers that make the observation checkable, `MeshScf::entropy` and
+`MeshScf::free_energy`, and then gates them as a thermodynamic potential rather than as a subtraction.
+
+Three details are the whole implementation. The factor of two is the same factor of two as the electron count: the
+embedding returns every level twice and each state holds two electrons, so a level's entropy is `2` times the
+one-electron bracket. A filling of exactly 0 or 1 contributes nothing, `0 ln 0` being zero by the limit, so a cell that
+saturates has zero entropy and not a tiny one. And both numbers are the **returned** density's, following the rule
+B3.24 set for the energy: the fills are re-solved from that density's spectrum rather than carried out of the last
+pass, which costs one extra Fock build and diagonalisation per point, and only when the width is not zero.
+
+| gate | what it proves |
+|---|---|
+| `the_entropy_is_the_slope_of_the_free_energy` | at `σ = 1.9`, `2.0` and `2.1` hartree every solve settles; the entropy at `σ = 2` is above **1e−3** and below the **4 ln 2** a one-point two-level cell can hold; the free energy sits strictly below the energy; it rises as the width falls, compared between the two outer widths so that the assertion does not rest on the size of the smeared energy's difference from the closed shell; and the secant `(F(2.1) − F(1.9))/0.2` is minus the entropy at `σ = 2` to **1e−2** — the Gibbs–Helmholtz relation `dF/dσ = −S`. The fixed occupation is checked in the same test and **exactly**: `entropy == 0` and `free_energy == energy`, because a term that did not vanish at zero temperature would be a term with the wrong sign somewhere |
+
+The gate is written this way because the alternative is worthless. Any number computed as `energy − σ·entropy` passes
+every arithmetic check on itself; the only assertions that can fail are the ones about how the three numbers move
+together. A slope is the cheapest of those, and it is a strong one: a free energy with the wrong sign, a missing factor
+of two, or an entropy taken from the wrong pass all move the slope away from `−S` at the middle width, where the signal
+is largest — at `σ = 2` this cell's entropy is of order one hartree and the secant is measurable to three digits.
+
+What the gate does not say is that the loop found the *global* minimum of the functional. Nothing here searches: the
+loop's fixed point is a stationary point, as it was for `E` before B3.27, and a Mermin functional has as many stationary
+points as its zero-temperature ancestor had. The claim is narrower and stated in the field's own documentation — the
+reported functional is the one the loop's conditions belong to.
+
+The width is now a temperature in the functional, and the section does not convert it to kelvin. A conversion is one
+defined constant away, but the constant is not in this tree and a number in this document is a number that is checked;
+quoting `σ = 2` hartree as a temperature would put an ungated figure in a gated table. What can be said without one is
+that the width enters exactly as `k_B T` enters the Fermi–Dirac distribution, that the entropy term vanishes at
+`σ = 0` as the gate asserts, and that the model's Hamiltonian is unchanged by it — this is a Mermin functional on a
+fixed basis, not a finite-temperature density functional with thermally excited nuclei.
+
+**Ceilings, after this rung.** Retired: the one B3.27 raised, which was that the model could hold a fraction of an
+electron in a level but could not say what temperature the fraction was. Retired earlier, same section: one occupation
+for every point, so no partly filled band. Unchanged and now the whole list: the home-cell model of B3.21, whose
+omission B3.22 measured and whose repair needs the momentum-conserving term B3.22 priced; eight functions, because the
+embedding doubles the matrix; and no molecular limit, for the reason B3.25–B3.26 gave. The ladder's next rung is now
+the first one whose subject is not an occupation rule at all — the occupations are done, the spectrum is not, and the
+term missing from the spectrum is the one B3.22 measured the size of.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

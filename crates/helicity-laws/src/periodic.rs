@@ -44,7 +44,7 @@
 //! becoming a fudge is still the thing to avoid, and B3.17 is that rule applied to all four `G = 0` terms at once: each
 //! goes where it belongs, and their sum is reported as [`PeriodicFock::charge_term`] rather than folded into a total.
 
-use helicity_dmath::{erfc, exp, fabs, sqrt, PI};
+use helicity_dmath::{erfc, exp, fabs, ln, sqrt, PI};
 
 use crate::contraction::Function;
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
@@ -6285,6 +6285,18 @@ pub struct MeshScf {
     /// Zero for the fixed occupation, a half for a level exactly half filled, and the number that says whether a
     /// smearing did anything at all.
     pub fractional: f64,
+    /// `−Σ_d w_d Σ_o 2 [f ln f + (1 − f) ln(1 − f)]`, the occupations' entropy, at the **returned** density: the fills
+    /// are re-solved from that density's spectrum rather than carried out of the loop, where they belong to the pass
+    /// before. Zero for the fixed occupation, where every filling is 0 or 1 and the bracket is empty by definition, and
+    /// at most `2 N_levels ln 2` per cell when every level is half filled.
+    pub entropy: f64,
+    /// `energy − σ·entropy`, the Mermin functional, in hartree. Reported and never folded into [`MeshScf::energy`]:
+    /// at `σ = 0` the two are equal by definition (`entropy` is zero), and at `σ > 0` they are the values of two
+    /// different functionals, so a column of `free_energy` at one width and `energy` at another is not a column of
+    /// anything. The loop's own stationarity conditions are this functional's -- the occupations from the Fermi
+    /// function at the solved potential, the orbitals from the Fock eigenvectors -- which is why it is worth reporting
+    /// and not why it is proved to be the minimum.
+    pub free_energy: f64,
 }
 
 /// What a density is worth on a mesh: the energy, the stationarity defect, and the two trace numbers behind the
@@ -6843,6 +6855,46 @@ fn mesh_solve(
     // The reported numbers are the returned density's, recomputed by the assembly rather than carried out of the
     // loop: a loop that broke on a stale matrix would pass its own check and fail the gate that recomputes.
     let report = mesh_report(basis, density, sites, mesh, side, split)?;
+
+    // The entropy is the returned density's, like every other reported number, so the fills are re-solved from that
+    // density's spectrum rather than taken from the last pass -- the last pass built a density from the pass before it.
+    // This is one extra Fock build and one extra diagonalisation per point, and only when the width is not zero.
+    let mut entropy = 0.0;
+    if width > 0.0 {
+        let direct = home_cell_direct(basis, density, mesh, side, split)?;
+        for d in 0..points {
+            let fock = point_fock(basis, density, mesh, d, side, split, &one, &direct)?;
+            let mut re = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            let mut im = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            for i in 0..shells {
+                for j in 0..shells {
+                    re[i][j] = fock[i][j].0;
+                    im[i][j] = fock[i][j].1;
+                }
+            }
+            let (values, _) = complex_eigen(&re, &im, &x, shells);
+            for o in 0..shells {
+                levels[d][o] = values[2 * o];
+            }
+        }
+        chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
+        for d in 0..points {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) => weight,
+                None => 0.0,
+            };
+            for o in 0..shells {
+                let filling = fermi(levels[d][o], chemical, width);
+                // `0 ln 0` is zero by the limit, and a filling that is exactly 0 or 1 contributes nothing: only a
+                // partly filled level has entropy, which is the statement the whole rung turns on.
+                if filling > 0.0 && filling < 1.0 {
+                    entropy += -2.0
+                        * weight
+                        * (filling * ln(filling) + (1.0 - filling) * ln(1.0 - filling));
+                }
+            }
+        }
+    }
     Ok(MeshScf {
         energy: report.energy,
         nuclear,
@@ -6855,6 +6907,8 @@ fn mesh_solve(
         converged,
         chemical_potential: chemical,
         fractional,
+        entropy,
+        free_energy: report.energy - width * entropy,
     })
 }
 
@@ -7732,10 +7786,15 @@ mod mesh_refinement_tests {
 /// fixed occupation's answer and a zero `fractional`; a smearing with no limit would give an energy that never reduces
 /// to the closed shell as the width goes to zero. The first is a width large enough that the occupations must be
 /// fractional, the second is a width far below the gap.
+///
+/// B3.28 adds the occupations' entropy and the Mermin functional `energy − σ·entropy`, and gates them as a
+/// thermodynamic potential and not as a subtraction: the entropy is positive and bounded, the free energy is below the
+/// energy, it rises as the width falls, and its slope in the width is minus the entropy at that width.
 #[cfg(test)]
 mod smearing_tests {
     use super::mesh_scf_tests::{cheap, pair};
     use super::*;
+    use helicity_dmath::LN_2;
 
     fn sites() -> [Site; 1] {
         [Site {
@@ -7935,5 +7994,135 @@ mod smearing_tests {
                 other => panic!("a width of {width} should be refused: {other:?}"),
             }
         }
+    }
+
+    /// **The entropy is the slope of the free energy.** A number that was `energy − σ·entropy` would satisfy every
+    /// arithmetic check by construction, so the gates here are thermodynamic rather than arithmetic. At three widths
+    /// around two hartree, where the occupations are as far from a closed shell as this cell allows: every solve
+    /// settles, the entropy is positive and below `2 N ln 2` (four levels' worth of `ln 2` at one point), the free
+    /// energy sits below the energy, it *rises* as the width falls, and the secant of the free energy across the two
+    /// outer widths is minus the entropy at the middle one — the Gibbs–Helmholtz relation `dF/dσ = −S`, which is what
+    /// separates a potential from a bookkeeping entry.
+    ///
+    /// The fixed occupation is checked in the same place, because the two fields have to be *exactly* degenerate there
+    /// and not merely close: at `σ = 0` every filling is 0 or 1, the bracket is empty by definition, and a free energy
+    /// that differed from the energy would be a term that does not vanish at zero temperature.
+    ///
+    /// What this does not prove is that the loop found the *global* minimum of the functional — only that the
+    /// functional it reports is the one its stationarity conditions belong to.
+    #[test]
+    fn the_entropy_is_the_slope_of_the_free_energy() {
+        let side = 5.0;
+        let split = cheap();
+        let basis = pair();
+        let sites = sites();
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let mut closed_density = fresh();
+        let closed = mesh_scf(
+            &basis,
+            &mut closed_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            80,
+        )
+        .unwrap();
+        assert!(
+            closed.converged,
+            "the fixed-occupation loop used {} passes and stopped",
+            closed.iterations
+        );
+        assert!(
+            closed.entropy == 0.0,
+            "the fixed occupation reports an entropy of {:.3e}",
+            closed.entropy
+        );
+        assert!(
+            closed.free_energy == closed.energy,
+            "the fixed occupation reports a free energy of {:.15} against an energy of {:.15}",
+            closed.free_energy,
+            closed.energy
+        );
+        let mut narrow_density = fresh();
+        let narrow = mesh_scf_smeared(
+            &basis,
+            &mut narrow_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            200,
+            1.9,
+        )
+        .unwrap();
+        let mut middle_density = fresh();
+        let middle = mesh_scf_smeared(
+            &basis,
+            &mut middle_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            200,
+            2.0,
+        )
+        .unwrap();
+        let mut wide_density = fresh();
+        let wide = mesh_scf_smeared(
+            &basis,
+            &mut wide_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            200,
+            2.1,
+        )
+        .unwrap();
+        assert!(
+            narrow.converged && middle.converged && wide.converged,
+            "the three widths used {} {} {} passes and stopped",
+            narrow.iterations,
+            middle.iterations,
+            wide.iterations
+        );
+        assert!(
+            middle.entropy > 1e-3,
+            "the entropy is {:.3e} at a width of two: a smeared occupation with no entropy",
+            middle.entropy
+        );
+        // Two levels, two spins each, one point: the ceiling is `4 ln 2`, reached only if every level is half filled.
+        assert!(
+            middle.entropy < 4.0 * LN_2,
+            "the entropy is {:.15}, above the {:.15} a one-point two-level cell can hold",
+            middle.entropy,
+            4.0 * LN_2
+        );
+        assert!(
+            middle.free_energy < middle.energy,
+            "the free energy {:.15} is above the energy {:.15}: the sign is wrong",
+            middle.free_energy,
+            middle.energy
+        );
+        // `dF/dσ = −S ≤ 0`, so the free energy rises as the width falls. The two outer widths are compared rather
+        // than either against the closed shell, so the assertion does not rest on how large the smeared energy's
+        // difference from the closed shell happens to be.
+        assert!(
+            narrow.free_energy > wide.free_energy,
+            "the free energy falls from {:.15} at 1.9 to {:.15} at 2.1",
+            narrow.free_energy,
+            wide.free_energy
+        );
+        let slope = (wide.free_energy - narrow.free_energy) / (2.1 - 1.9);
+        assert!(
+            fabs(slope + middle.entropy) < 1e-2,
+            "the secant is {slope:.9} and minus the entropy at the middle width is {:.9}",
+            -middle.entropy
+        );
     }
 }
