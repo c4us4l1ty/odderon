@@ -2573,6 +2573,46 @@ and not derived**. The next rung costs what B3.22 cost, in a new place: a shell-
 with one offset shell is `64 × 729` primitive calls a pass against today's `8 × 16` — the reason the wrapper lands with
 a collapse gate on a one-shell, one-offset cell before any energy is quoted.
 
+**B3.30 — the two layers meet, and the meeting is an equality rather than a tolerance.** B3.22's four-index object
+is primitive-level, because its gates are about cells and phases and an `s` primitive keeps those cheap; a Fock matrix
+is shell-level, because it is indexed by basis functions. An assembly needs the two to meet, and where they meet is the
+only place in this rung that could be got wrong quietly: a wrapper that contracts over primitives in a different order,
+or that renormalises a translated contraction, is a *second implementation* of B3.22's object and would agree with it
+only to whatever tolerance the gate happened to use.
+
+So the contract is exactness. `lattice_four_shells` is the same four nested primitive sums
+`home_cell_pair_kernel` does over `ewald_eri_at`, with `lattice_four` in place of the primitive call. At
+`offsets = 0` the phase is `e^0 = 1`, `times` against `(1, 0)` is exact, the primitive loops run in the same order and
+every term is the same call — so the wrapper must reproduce `home_cell_pair_kernel` **to the last bit** on all five
+numbers, and the gate asserts `==` rather than a band. The two nonzero wavevectors are passed deliberately: at zero
+offsets they multiply a zero cell index and cannot matter, which is the statement that the collapse is a collapse and
+not an approximation.
+
+| gate | what it proves |
+|---|---|
+| `the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets` | two-primitive shells on four different centres, `offsets = 0`, both wavevectors nonzero and the interaction vector nonzero: the real half, the reciprocal half and the background all **`==`** the home-cell kernel's own numbers, the object asserted above **1e−6** first so the equality is on something. A wrapper that disagreed here would be a reimplementation, and the next two rungs would be measuring it instead of B3.22's object |
+| `the_internal_offsets_move_the_shell_object` | one offset shell at a two-point mesh's own wavevector, one primitive per shell, the two wavevectors passed apart as `K = k₁ + k₂` requires: the internal cells move the real half by a reported number above **1e−8** — B3.22's measurement at the primitive level, repeated one layer up through the function the assembly will call |
+
+**What this rung does not do**, and the order is deliberate. It does not touch an assembly, so no converged energy
+moves and nothing in B3.24–B3.29b changes. It does not decide the gauge question either, and it is built so that it
+does not have to: the wrapper takes `k₂`, `k₄` and the interaction vector as three separate arguments and applies no
+convention of its own, which turns the question §B3.29b recorded into a call-site decision. The exchange's transfer is
+now something a caller passes, not something a loop folds in.
+
+**Cost, and the two steps left.** One offset shell is `729` `ewald_eri_at` calls per four-index term, and the assembly
+that consumes it is `O(points²)` per pass — an eight-point mesh at one offset shell is `64 × 729` calls against today's
+`8 × 16`, which is why the two remaining steps are a single term and a measurement before any energy. Step three
+computes one exchange term at a non-zero transfer both ways, with the phases in, and reports both numbers; step four
+assembles. Issue #352 carries the sequence, and the exchange's convention is the only open question in the ladder that
+is not about the model's physics but about its bookkeeping — which is why it is written down twice, in §B3.29b and
+there.
+
+**Ceilings, after this rung.** Unchanged: the home-cell model of B3.21, eight functions, no molecular limit. Still open:
+the exchange's transfer convention (stated, argued to be invisible to every existing gate, and now a parameter). The
+next rung either closes that or records why the phases do not close it — and for the first time in six rungs, the
+expected outcome is a *number going up* rather than a prediction going down: the whole point of the cells is that the
+home-cell energy is not the exact one.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
