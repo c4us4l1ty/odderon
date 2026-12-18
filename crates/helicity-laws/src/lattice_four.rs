@@ -71,7 +71,7 @@
 use helicity_dmath::{cos, sin};
 
 use crate::gaussian::Primitive;
-use crate::periodic::screened_eri;
+use crate::periodic::{screened_eri, EwaldError, Split};
 
 /// A primitive moved by a whole number of cells along each axis.
 fn shifted(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
@@ -262,10 +262,14 @@ pub fn lattice_four(
                             let reciprocal = times(value.reciprocal, turn);
                             let background = times((value.background, 0.0), turn);
                             sum.real = (sum.real.0 + real.0, sum.real.1 + real.1);
-                            sum.reciprocal =
-                                (sum.reciprocal.0 + reciprocal.0, sum.reciprocal.1 + reciprocal.1);
-                            sum.background =
-                                (sum.background.0 + background.0, sum.background.1 + background.1);
+                            sum.reciprocal = (
+                                sum.reciprocal.0 + reciprocal.0,
+                                sum.reciprocal.1 + reciprocal.1,
+                            );
+                            sum.background = (
+                                sum.background.0 + background.0,
+                                sum.background.1 + background.1,
+                            );
                         }
                     }
                 }
@@ -278,7 +282,7 @@ pub fn lattice_four(
 #[cfg(test)]
 mod lattice_four_tests {
     use super::*;
-    use crate::periodic::{ewald_eri_at, Split};
+    use crate::periodic::ewald_eri_at;
     use helicity_dmath::{fabs, sqrt};
 
     /// The split the comparison integral takes: same `β`, same image shells, and a quadrature order high enough that
@@ -507,7 +511,12 @@ mod lattice_four_tests {
                 .expect("a positive side and split");
             let one = ewald_eri_at(&mu, &nu, &lambda, &sigma, side, split, total)
                 .expect("a positive side and split");
-            assert!(four.real == one.real, "real {:?} against {:?}", four.real, one.real);
+            assert!(
+                four.real == one.real,
+                "real {:?} against {:?}",
+                four.real,
+                one.real
+            );
             assert!(
                 four.reciprocal == one.reciprocal,
                 "reciprocal {:?} against {:?}",
@@ -541,7 +550,9 @@ mod lattice_four_tests {
         let k4 = [0.1, 0.4, -0.25];
         let total = [0.2, 0.6, -0.3];
         for offsets in [0, 1] {
-            let four = lattice_four(&mu, &nu, &lambda, &sigma, side, split, offsets, k2, k4, total);
+            let four = lattice_four(
+                &mu, &nu, &lambda, &sigma, side, split, offsets, k2, k4, total,
+            );
             let composed = four.expect("a positive side and split").real.0;
             let cells = lattice_four_real(
                 &mu,
@@ -590,12 +601,11 @@ mod lattice_four_tests {
                 order: 80,
             },
         ] {
-            let total_value = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
-                .expect("a positive side and split")
-                .total();
-            let magnitude = sqrt(
-                total_value.0 * total_value.0 + total_value.1 * total_value.1,
-            );
+            let total_value =
+                lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
+                    .expect("a positive side and split")
+                    .total();
+            let magnitude = sqrt(total_value.0 * total_value.0 + total_value.1 * total_value.1);
             if magnitude < lowest {
                 lowest = magnitude;
             }
