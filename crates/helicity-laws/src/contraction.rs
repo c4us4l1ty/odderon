@@ -2030,3 +2030,108 @@ mod integral_audit {
         }
     }
 }
+
+#[cfg(test)]
+mod integral_speed {
+    extern crate std;
+
+    use super::integral_audit::{load, place, water};
+    use super::{assemble_with_screen, gradient_from_integrals, GradientCache};
+    use crate::gaussian_rhf::rebuild_trace;
+
+    #[test]
+    #[ignore = "serial controlled benchmark: set HELICITY_BASIS_DIR and use --test-threads=1"]
+    fn interleaved_water_gradients() {
+        use std::time::Instant;
+        std::println!(
+            "cargo test -q -p helicity-laws --lib interleaved_water_gradients -- \
+                       --ignored --nocapture --test-threads=1"
+        );
+        std::println!(
+            "Profile: test (opt-level 1); timer includes assembly, SCF and analytic derivatives."
+        );
+        // Each mode occupies each ordinal position twice. Warm the cache from
+        // the undisplaced geometry outside the interval; report steady-state
+        // displacement cost, not a cold or end-to-end optimisation speedup.
+        let orders = [
+            [0, 1, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+            [1, 0, 2],
+            [0, 2, 1],
+        ];
+        let modes = ["dense", "screened", "cached"];
+        for name in ["sto-3g", "6-31g"] {
+            let (oxygen, hydrogen) = load(name);
+            let initial = water(0.0);
+            let displaced = water(0.001);
+            let initial_functions = place(&initial, &oxygen, &hydrogen);
+            let functions = place(&displaced, &oxygen, &hydrogen);
+            let pairs = functions.len() * (functions.len() + 1) / 2;
+            let mut seconds = [[0.0_f64; 6]; 3];
+            let mut work = [None; 3];
+            let mut expected_bits = None;
+            for (round, order) in orders.into_iter().enumerate() {
+                for mode in order {
+                    let mut cache = GradientCache::default();
+                    if mode == 2 {
+                        assemble_with_screen(&initial_functions, &initial, true, Some(&mut cache));
+                    }
+                    let mut force = [[0.0; 3]; 3];
+                    rebuild_trace::start();
+                    let start = Instant::now();
+                    let (integrals, skips) = assemble_with_screen(
+                        &functions,
+                        &displaced,
+                        mode != 0,
+                        if mode == 2 { Some(&mut cache) } else { None },
+                    );
+                    let solution = gradient_from_integrals(
+                        &functions, &displaced, 10, 200, &mut force, &integrals,
+                    );
+                    let elapsed = start.elapsed().as_secs_f64();
+                    let trace = rebuild_trace::finish();
+                    assert_eq!(
+                        trace.as_slice(),
+                        &[[1; 5]],
+                        "one assembly / SCF per gradient"
+                    );
+                    assert!(solution.stationarity < 1e-9);
+                    let bits = (
+                        solution.energy.to_bits(),
+                        force.map(|row| row.map(f64::to_bits)),
+                    );
+                    assert_eq!(
+                        *expected_bits.get_or_insert(bits),
+                        bits,
+                        "{name}: timed workload changed numerically"
+                    );
+                    let hits = cache.hits;
+                    let expected_work = (skips, hits);
+                    assert_eq!(*work[mode].get_or_insert(expected_work), expected_work);
+                    seconds[mode][round] = elapsed;
+                    std::println!(
+                        "raw | {name} | {round} | {} | {elapsed:.6} s | {skips} skipped | {hits:?} hits |",
+                        modes[mode]
+                    );
+                }
+            }
+            assert_eq!(work[0], Some((0, [0, 0])));
+            let (screened, hits) = work[1].expect("screened measurements");
+            assert!(screened > 0 && hits == [0, 0]);
+            let (cached, hits) = work[2].expect("cached measurements");
+            let fixed = functions.len() - hydrogen.functions();
+            assert_eq!((cached, hits), (screened, [fixed * (fixed + 1) / 2, 0]));
+            for mode in 0..3 {
+                let mut times = seconds[mode];
+                times.sort_by(f64::total_cmp);
+                let median = (times[2] + times[3]) / 2.0;
+                let (skips, [st, v]) = work[mode].expect("sampled mode");
+                std::println!("summary | {name} | {} | min {:.6} s | median {median:.6} s | max {:.6} s | \
+                               {}/{} quartets evaluated | S/T {st}/{pairs} reused | V {v}/{pairs} reused |",
+                               modes[mode], times[0], times[5], pairs*pairs-skips, pairs*pairs);
+            }
+        }
+    }
+}
