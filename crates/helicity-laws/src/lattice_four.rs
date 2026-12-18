@@ -44,7 +44,7 @@
 use helicity_dmath::{cos, sin};
 
 use crate::gaussian::Primitive;
-use crate::periodic::{ewald_eri_at, screened_eri, Split};
+use crate::periodic::screened_eri;
 
 /// A primitive moved by a whole number of cells along each axis.
 fn shifted(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
@@ -84,11 +84,7 @@ fn internal(
                 for dx in -offsets..=offsets {
                     for dy in -offsets..=offsets {
                         for dz in -offsets..=offsets {
-                            let third = shifted(
-                                sigma,
-                                [b[0] + dx, b[1] + dy, b[2] + dz],
-                                side,
-                            );
+                            let third = shifted(sigma, [b[0] + dx, b[1] + dy, b[2] + dz], side);
                             let value = screened_eri(mu, &first, &second, &third, beta, order);
                             let phase = side
                                 * (-(ax as f64 * k2[0] + ay as f64 * k2[1] + az as f64 * k2[2])
@@ -160,6 +156,7 @@ pub fn lattice_four_real(
 #[cfg(test)]
 mod lattice_four_tests {
     use super::*;
+    use crate::periodic::{ewald_eri_at, Split};
     use helicity_dmath::fabs;
 
     /// The split the comparison integral takes: same `β`, same image shells, and a quadrature order high enough that
