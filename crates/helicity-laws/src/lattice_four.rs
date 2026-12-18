@@ -489,10 +489,14 @@ mod lattice_four_tests {
         let d = two_primitive_shell([0.5, 0.5, 0.5]);
         let rho = (0.7, -0.35);
         let zero = [0.0; 3];
-        let summed = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, true)
-            .expect("the pair sum");
-        let differenced = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, false)
-            .expect("the difference");
+        let summed = exchange_term(
+            &a, &b, &c, &d, rho, side, split, 0, zero, zero, true,
+        )
+        .expect("the pair sum");
+        let differenced = exchange_term(
+            &a, &b, &c, &d, rho, side, split, 0, zero, zero, false,
+        )
+        .expect("the difference");
         // The home-cell loop's own term, from the kernel it contracts.
         let home = home_cell_pair_kernel(&a, &b, &c, &d, side, split, zero).expect("the kernel");
         let whole = (
@@ -548,11 +552,34 @@ mod lattice_four_tests {
         let rho = (0.7, -0.35);
         let source = [0.3, 0.0, 0.0];
         let destination = [0.0, 0.3, 0.0];
-        let summed = exchange_term(&a, &b, &c, &d, rho, side, split, 0, source, destination, true)
-            .expect("the pair sum");
-        let differenced =
-            exchange_term(&a, &b, &c, &d, rho, side, split, 0, source, destination, false)
-                .expect("the difference");
+        let summed = exchange_term(
+            &a,
+            &b,
+            &c,
+            &d,
+            rho,
+            side,
+            split,
+            0,
+            source,
+            destination,
+            true,
+        )
+        .expect("the pair sum");
+        let differenced = exchange_term(
+            &a,
+            &b,
+            &c,
+            &d,
+            rho,
+            side,
+            split,
+            0,
+            source,
+            destination,
+            false,
+        )
+        .expect("the difference");
         let gap = fabs(summed.0 - differenced.0) + fabs(summed.1 - differenced.1);
         assert!(
             fabs(summed.0) + fabs(summed.1) > 1e-6,
@@ -563,8 +590,20 @@ mod lattice_four_tests {
             gap > 1e-6,
             "the two interaction vectors give the same term to {gap:.3e}"
         );
-        let cells = exchange_term(&a, &b, &c, &d, rho, side, split, 1, source, destination, true)
-            .expect("the pair sum with one shell of cells");
+        let cells = exchange_term(
+            &a,
+            &b,
+            &c,
+            &d,
+            rho,
+            side,
+            split,
+            1,
+            source,
+            destination,
+            true,
+        )
+        .expect("the pair sum with one shell of cells");
         let moved = fabs(cells.0 - summed.0) + fabs(cells.1 - summed.1);
         assert!(
             moved > 1e-8,
