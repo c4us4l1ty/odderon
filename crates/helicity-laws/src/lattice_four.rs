@@ -217,6 +217,7 @@ impl FourCentre {
 /// zero offsets the phase is `e^0 = 1`, `times` against `(1, 0)` is exact, the primitive loop runs in the same order,
 /// and each term is the same call. That is the gate below, and it is what makes this function a wrapper rather than a
 /// second implementation.
+#[allow(clippy::too_many_arguments)] // four shells, a side, a split, an offset bound and two wavevectors
 pub fn lattice_four_shells(
     mu: &Function,
     nu: &Function,
