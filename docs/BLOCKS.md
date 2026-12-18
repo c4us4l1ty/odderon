@@ -1989,7 +1989,7 @@ refusal stays where it belongs and the pieces are the same sums without the term
 | the pieces are the gated sums minus one term | rock salt at `side = 2`, two densities and the lattice: **1e−15** relative, i.e. the same arithmetic rather than a second opinion |
 | a neutral cell is `α`-free | helium in a box, four `α` from 1.0 to 2.6 with the derived cutoffs: the assembled total spans less than **1e−9** while each piece spans of order `1/α²`. This is the gate that only the correct three-way cancellation can pass |
 | the `G = 0` term is the derived divergence | a density holding 1.4 electrons against two protons, `Q = −0.6`, two splits: the pieces drift by **`(π/2Ω)Q²(1/α₁² − 1/α₂²)`** to 1e−8 relative, and `background` is that quantity at one `α`. `Q` is *measured* from the density and the home-cell overlap, and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²`. Nothing is fitted |
-| helium reaches the molecular energy | sides 8, 12 and 16 against `2h + (ss\|ss)` from `kinetic`, `nuclear` and `eri` — one contraction, no Ewald, no shared constant: **1e−8** |
+| helium reaches the molecular energy | sides 8, 12 and 16 against `2h + (ss\|ss)` from `kinetic`, `nuclear` and `eri` — one contraction, no Ewald, no shared constant: **1e−8**, *once the cell's charge term is taken back out*. With it left in the residue is `O(1/Ω)`, and the same test asserts that: `charge_term·Ω` is constant across the three sides |
 | the matrix is symmetric and the indices are the physics | `(μν\|λσ)` invariant under `μν → νμ`, `λσ → σλ` and the pair exchange, and *not* invariant under the middle exchange that `K` is built on: 1e−12, and the non-invariance is asserted as a difference rather than hoped for |
 | a basis too large is refused | `MAX_FUNCTIONS = 16` shells is a fixed array, so a seventeenth is `EwaldError::Basis` and not a write past the end |
 
@@ -1997,9 +1997,13 @@ refusal stays where it belongs and the pieces are the same sums without the term
 molecular limit is not a gate; the conclusion was right about what it had measured and wrong as a statement about
 periodic sums. There the limit was asked of *one element* of a charged pair density, where the reciprocal sum's own
 step `2π/side` is 3e−2 at `side = 12` and does not thin out. Here the cell is neutral and the density spherically
-symmetric, so its images see only the Gaussian tails: the same limit converges exponentially, and at `side = 8` it is
-already inside 1e−8 of the molecular value. The difference is the assembly itself — the divergent parts have partners
-to cancel against, so what is left is a genuine energy per cell and it has a limit.
+symmetric, so its images see only the Gaussian tails, and the limit is exponential — reached at `side = 8`.
+
+With one caveat that is this rung's real ceiling, and it is worth more than the gate. The cell's `G = 0` term does
+**not** vanish: for a neutral cell it is `π tr[(DS)²]/(4Ωα²)`, the exchange's divergence, which is `O(1/Ω)`. So the
+limit is reached by `total − charge_term`, and `charge_term·Ω` is asserted constant across the three sides. That is the
+`k = 0` approximation showing its edge in the one place it cannot be argued away: a `k` mesh makes the term vanish
+exactly, and no side length does.
 
 What this still is not, stated here rather than implied:
 

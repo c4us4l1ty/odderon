@@ -4172,10 +4172,16 @@ mod periodic_fock_tests {
         }
     }
 
-    /// **A helium atom in a box is the molecular Hartree–Fock energy once the box is big enough** — the gate B3.16
-    /// could not have, and the reason it could not. There the molecular limit was asked of one element of a *charged*
-    /// pair density, where the Ewald sum's own step `2π/side` never thins out; here the cell is neutral and spherically
-    /// symmetric, so its images interact only through their Gaussian tails and the limit is reached exponentially.
+    /// **A helium atom in a box is the molecular Hartree–Fock energy once the box is big enough and the price of one
+    /// `k` point is taken back out** — the gate B3.16 could not have, and the reason it could not. There the molecular
+    /// limit was asked of one element of a *charged* pair density, where the Ewald sum's own step `2π/side` never
+    /// thins out; here the cell is neutral and spherically symmetric, so its images interact only through their
+    /// Gaussian tails and what is left is exponential.
+    ///
+    /// What is left *with* the cell's `G = 0` term in it is not exponential, because that term is `O(1/Ω)`: it is the
+    /// exchange's divergence, which a `k` mesh would remove and one `k` point cannot. So the gate is stated with it
+    /// taken out — and then asserts the `1/Ω` law separately, which is the statement that the residual is that term
+    /// and not an error.
     ///
     /// The reference is the tree's own molecular arithmetic — `kinetic`, `nuclear` and `eri`, one contraction, no Ewald
     /// anywhere — so the two routes share no code and no constant: `E_mol = 2h + (ss|ss)`, with no nucleus–nucleus term
@@ -4193,20 +4199,36 @@ mod periodic_fock_tests {
         }];
         let density = occupation(2.0);
         let mut worst = 0.0f64;
-        for side in [8.0, 12.0, 16.0] {
-            let fock = periodic_fock(&basis, &density, &sites, side, split(side, 1.4, 4.0))
+        let mut scaled = [0.0f64; 3];
+        for (index, side) in [8.0, 12.0, 16.0].iter().enumerate() {
+            let fock = periodic_fock(&basis, &density, &sites, *side, split(*side, 1.4, 4.0))
                 .expect("a positive side and split");
-            let residue = fabs(fock.total - molecular);
+            assert!(
+                fabs(fock.electrons - 2.0) < 1e-12,
+                "the cell holds {:.15} electrons against two protons",
+                fock.electrons
+            );
+            let residue = fabs(fock.total - fock.charge_term - molecular);
             if residue > worst {
                 worst = residue;
             }
+            scaled[index] = fabs(fock.charge_term) * side * side * side;
         }
         assert!(
             worst < 1e-8,
-            "the periodic energy is {:.3e} from the molecular {:+.15}",
+            "the periodic energy less its charge term is {:.3e} from the molecular {:+.15}",
             worst,
             molecular
         );
+        // `charge_term · Ω = π/α²` with `Q = 0`: the artefact is exactly `1/Ω`, which is why no side makes it small.
+        for pair in scaled.windows(2) {
+            assert!(
+                fabs(pair[0] - pair[1]) < 1e-3 * fabs(pair[0]),
+                "the charge term does not shrink like 1/Ω: {:.6} then {:.6}",
+                pair[0],
+                pair[1]
+            );
+        }
     }
 
     /// **The matrix is symmetric, and the four indices are in the order the physics puts them in.** `(μν|λσ)` is
