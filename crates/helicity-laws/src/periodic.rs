@@ -1500,10 +1500,8 @@ pub fn ewald_eri(
         * b.norm()
         * exp(-a.alpha * b.alpha / gamma * separation_ab)
         * pow_of(PI / gamma, 1.5);
-    let charge_cd = c.norm()
-        * d.norm()
-        * exp(-c.alpha * d.alpha / rho * separation_cd)
-        * pow_of(PI / rho, 1.5);
+    let charge_cd =
+        c.norm() * d.norm() * exp(-c.alpha * d.alpha / rho * separation_cd) * pow_of(PI / rho, 1.5);
 
     let mut real = 0.0;
     for nx in -split.images..=split.images {
@@ -2590,10 +2588,7 @@ mod ewald_eri_tests {
                 alpha: 1.6
             })
         );
-        let no_alpha = Split {
-            alpha: 0.0,
-            ..good
-        };
+        let no_alpha = Split { alpha: 0.0, ..good };
         assert_eq!(
             ewald_eri(&a, &b, &c, &d, 3.0, no_alpha).err(),
             Some(EwaldError::Split {
@@ -2601,10 +2596,7 @@ mod ewald_eri_tests {
                 alpha: 0.0
             })
         );
-        let no_images = Split {
-            images: 0,
-            ..good
-        };
+        let no_images = Split { images: 0, ..good };
         assert_eq!(
             ewald_eri(&a, &b, &c, &d, 3.0, no_images).err(),
             Some(EwaldError::NoImages)
