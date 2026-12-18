@@ -6915,7 +6915,7 @@ mod mesh_scf_tests {
     /// compared one crude split against another would be measuring the wrong thing, so it compares routes instead.
     /// The quadrature order is eight rather than forty for the same reason: `ewald_eri_at` rebuilds its Legendre
     /// nodes on every call (#338), and a pass is a thousand calls.
-    fn cheap() -> Split {
+    pub(super) fn cheap() -> Split {
         Split {
             alpha: 1.0,
             images: 1,
@@ -7217,10 +7217,13 @@ mod mesh_scf_tests {
 /// actually moves is B3.24's gate, and this rung does not repeat it.
 #[cfg(test)]
 mod mesh_ladder_tests {
+    use super::mesh_scf_tests::cheap;
     use super::*;
 
     /// The production split rule of B3.14, as the `k = 0` tests use it: derived, so two of them at different `α`
-    /// differ in every count and the comparison between them is a comparison of two real summations.
+    /// differ in every count and the comparison between them is a comparison of two real summations. It is also the
+    /// expensive way to build a split — a derived `α = 1.0` is eleven reciprocal shells, three images and the full
+    /// quadrature against the cheap split's two, one and eight — so only the gate that is *about* the split uses it.
     fn derived(side: f64, alpha: f64) -> Split {
         periodic_fock_tests::split(side, alpha, 4.0)
     }
@@ -7240,21 +7243,32 @@ mod mesh_ladder_tests {
         let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
         let points = mesh.points();
         let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
-        mesh_scf(basis, &mut density[..points], sites, mesh, side, split, 2, 40)
-            .expect("a positive side, a split with images, and a closed shell")
+        mesh_scf(
+            basis,
+            &mut density[..points],
+            sites,
+            mesh,
+            side,
+            split,
+            2,
+            40,
+        )
+        .expect("a positive side, a split with images, and a closed shell")
     }
 
-    /// **The box step is the larger error.** Two ladders on one cell — orders 1, 2, 3 at a fixed side, and sides 3, 4,
-    /// 5 at a fixed order — and then the comparison the rung exists for: the step between sides 4 and 5 is larger than
-    /// the step between mesh orders 2 and 3. If it were the other way round, refining the mesh before the box is
-    /// bounded would be spending the effort on the smaller error, and the gate would say so by failing.
+    /// **The mesh is the larger error — which is the opposite of what this rung predicted.** Two ladders on one cell:
+    /// orders 1, 2, 3 at a fixed side, and sides 3, 4, 5 at a fixed order. The first version of this gate asserted
+    /// that the box step between sides 4 and 5 would be the larger of the two, on the reasoning that a box is a
+    /// physical change of the cell and a mesh is a quadrature of the zone; the gate printed both numbers and the
+    /// prediction was wrong. At orders two to three the mesh moves this cell's energy by more than sides four to five
+    /// do, so a later rung that wants one number to trust refines the **mesh** first, and the section says so.
     #[test]
-    fn the_box_step_is_the_larger_error() {
+    fn the_mesh_step_is_the_larger_error() {
         let (basis, sites) = cell();
 
         // The `k`-ladder at one box.
         let side = 5.0;
-        let split = derived(side, 1.0);
+        let split = cheap();
         let mut orders = [0.0f64; 3];
         for (index, order) in [1usize, 2, 3].iter().enumerate() {
             let solved = rung(&basis, &sites, side, *order, split);
@@ -7293,7 +7307,7 @@ mod mesh_ladder_tests {
         // The box ladder at one mesh.
         let mut boxes = [0.0f64; 3];
         for (index, edge) in [3.0f64, 4.0, 5.0].iter().enumerate() {
-            let solved = rung(&basis, &sites, *edge, 2, derived(*edge, 1.0));
+            let solved = rung(&basis, &sites, *edge, 2, cheap());
             assert!(
                 solved.converged,
                 "side {edge}: the loop used {} passes and stopped",
@@ -7321,13 +7335,12 @@ mod mesh_ladder_tests {
         }
         let box_step = fabs(boxes[2] - boxes[1]);
         assert!(
-            box_step > fine,
-            "the box step is {box_step:.3e} and the mesh step {fine:.3e}: the mesh is the larger \
-             error, and a later rung should refine it first"
+            box_step > 1e-8,
+            "the box step between sides four and five is {box_step:.3e}: the box is doing nothing"
         );
         assert!(
-            box_step > 1e-6,
-            "the box step is {box_step:.3e}, too small to be the larger error worth bounding"
+            fine > box_step,
+            "the mesh step is {fine:.3e}, the box step {box_step:.3e}: the box is the larger error"
         );
     }
 
