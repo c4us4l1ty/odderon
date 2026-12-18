@@ -2547,7 +2547,6 @@ mod eri_tests {
             diffuse_eight
         );
     }
-
 }
 
 #[cfg(test)]
@@ -2834,7 +2833,7 @@ mod angular_eri_tests {
     const ALPHA: f64 = 0.8;
 
     /// A primitive on the geometry's `index`th centre, `s` unless a `(angular, component)` is given.
-    fn shell(index: usize, component: Option<(u8, usize)>) -> Primitive {
+    fn shell(index: usize, component: Component) -> Primitive {
         let (centre, alpha) = GEOMETRY[index];
         match component {
             None => Primitive::s(centre, alpha),
@@ -2842,27 +2841,73 @@ mod angular_eri_tests {
         }
     }
 
+    /// One angular component: `None` for `s`, `(angular, component)` otherwise, in [`Primitive::component`]'s order.
+    type Component = Option<(u8, usize)>;
+
     /// One row of the table: the component on the first pair's `a` (index 0) and on the second pair's `d` (index 3),
-    /// `None` for `s`, and the screen's contribution `eri − screened_eri`.
-    const ROWS: [(&str, Option<(u8, usize)>, Option<(u8, usize)>, f64); 7] = [
+    /// and the screen's contribution `eri − screened_eri` as the independent route measured it.
+    type Row = (&'static str, Component, Component, f64);
+
+    const ROWS: [Row; 7] = [
         ("s / s", None, None, 0.120_649_819_623_442),
         ("p_x / s", Some((1, 0)), None, 0.086_185_905_224_733),
         ("d_xy / s", Some((2, 3)), None, 0.050_665_417_225_531),
         ("s / p_z", None, Some((1, 2)), -0.050_900_280_119_611),
-        ("p_x / p_y", Some((1, 0)), Some((1, 1)), 0.079_683_978_398_198),
-        ("d_xx / p_z", Some((2, 0)), Some((1, 2)), -0.068_608_327_255_164),
-        ("d_xy / d_xx", Some((2, 3)), Some((2, 0)), 0.109_060_592_851_544),
+        (
+            "p_x / p_y",
+            Some((1, 0)),
+            Some((1, 1)),
+            0.079_683_978_398_198,
+        ),
+        (
+            "d_xx / p_z",
+            Some((2, 0)),
+            Some((1, 2)),
+            -0.068_608_327_255_164,
+        ),
+        (
+            "d_xy / d_xx",
+            Some((2, 3)),
+            Some((2, 0)),
+            0.109_060_592_851_544,
+        ),
     ];
 
     /// The screen's contribution for one row, in the only way the API exposes it: the exact [`eri`] less the screened
     /// value. Nothing cancels badly — the two halves are the same order here — and the subtraction is exact arithmetic
     /// on values this module owns.
-    fn screen(component_a: Option<(u8, usize)>, component_d: Option<(u8, usize)>) -> f64 {
+    fn screen(component_a: Component, component_d: Component) -> f64 {
         let a = shell(0, component_a);
         let b = shell(1, None);
         let c = shell(2, None);
         let d = shell(3, component_d);
         eri(&a, &b, &c, &d) - screened_eri(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER)
+    }
+
+    /// **The components are what their names say.** [`Primitive::component`]'s order is `xx, yy, zz, xy, xz, yz`, and
+    /// every row below is indexed by it: a `d_xy` that was really a `d_yz` would agree with the derivative route
+    /// wherever it was checked in the same convention, so the order is worth pinning on its own.
+    #[test]
+    fn the_components_are_what_their_names_say() {
+        let centre = [0.0; 3];
+        let powers = |angular: u8, which: usize| {
+            let primitive = Primitive::component(centre, 1.0, angular, which);
+            [primitive.i, primitive.j, primitive.k]
+        };
+        assert_eq!(powers(1, 0), [1, 0, 0]);
+        assert_eq!(powers(1, 1), [0, 1, 0]);
+        assert_eq!(powers(1, 2), [0, 0, 1]);
+        let expected = [
+            [2, 0, 0],
+            [0, 2, 0],
+            [0, 0, 2],
+            [1, 1, 0],
+            [1, 0, 1],
+            [0, 1, 1],
+        ];
+        for which in 0..6 {
+            assert_eq!(powers(2, which), expected[which], "d component {}", which);
+        }
     }
 
     /// **`J(t, u)` is a two-dimensional integral, and a two-dimensional rule says so.** Gauss–Legendre on a finite box
@@ -2922,23 +2967,52 @@ mod angular_eri_tests {
     /// two-centre moment in the separation) at all. The two agree to between **1.1e−13 and 1.2e−12** across the seven
     /// rows, including both-angular `d`–`p`; the `s` row has a third route in the closed form.
     /// `a_p_is_a_derivative_of_an_s` and `the_s_case_is_the_closed_form` close the other two ends.
-    #[test]
-    fn the_screen_carries_p_and_d() {
-        let mut worst = 0.0f64;
-        let mut worst_at = "";
-        for (label, component_a, component_d, wanted) in ROWS {
-            let residue = fabs(screen(component_a, component_d) - wanted);
-            if residue > worst {
-                worst = residue;
-                worst_at = label;
-            }
-        }
+    /// One row of the table: the screen's contribution against the number the independent route gave.
+    fn check_row(row: Row) {
+        let (label, component_a, component_d, frozen) = row;
+        let got = screen(component_a, component_d);
         assert!(
-            worst < 1e-11,
-            "the {} row is off by {:.3e}",
-            worst_at,
-            worst
+            fabs(got - frozen) < 1e-11,
+            "{} is {:+.15} against the frozen {:+.15}",
+            label,
+            got,
+            frozen
         );
+    }
+
+    #[test]
+    fn the_s_row_matches_its_frozen_value() {
+        check_row(ROWS[0]);
+    }
+
+    #[test]
+    fn the_p_x_row_matches_its_frozen_value() {
+        check_row(ROWS[1]);
+    }
+
+    #[test]
+    fn the_d_xy_row_matches_its_frozen_value() {
+        check_row(ROWS[2]);
+    }
+
+    #[test]
+    fn the_s_over_p_z_row_matches_its_frozen_value() {
+        check_row(ROWS[3]);
+    }
+
+    #[test]
+    fn the_p_x_over_p_y_row_matches_its_frozen_value() {
+        check_row(ROWS[4]);
+    }
+
+    #[test]
+    fn the_d_xx_over_p_z_row_matches_its_frozen_value() {
+        check_row(ROWS[5]);
+    }
+
+    #[test]
+    fn the_d_xy_over_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[6]);
     }
 
     /// **Four `s` primitives take the closed form, and the general path agrees with it** — the two paths cannot drift
@@ -3029,7 +3103,7 @@ mod angular_eri_tests {
             value,
             route
         );
-        let mixed = (moved_pair(step) - moved_pair(-step)) / (4.0 * step * step) / alpha;
+        let mixed = moved_pair(step) / (4.0 * step * step) / alpha;
         let mixed_value = screened_eri(
             &shell(0, Some((2, 3))),
             &shell(1, None),
@@ -3097,7 +3171,7 @@ mod angular_eri_tests {
     #[test]
     fn translating_every_centre_changes_nothing() {
         let shift = [0.37, -0.21, 0.14];
-        let move_centre = |index: usize, component: Option<(u8, usize)>| {
+        let move_centre = |index: usize, component: Component| {
             let (centre, alpha) = GEOMETRY[index];
             let shifted = [
                 centre[0] + shift[0],
@@ -3124,9 +3198,9 @@ mod angular_eri_tests {
 
     /// The screen's contribution with every centre translated, for [`translating_every_centre_changes_nothing`].
     fn screen_moved(
-        move_centre: &dyn Fn(usize, Option<(u8, usize)>) -> Primitive,
-        component_a: Option<(u8, usize)>,
-        component_d: Option<(u8, usize)>,
+        move_centre: &dyn Fn(usize, Component) -> Primitive,
+        component_a: Component,
+        component_d: Component,
     ) -> f64 {
         let a = move_centre(0, component_a);
         let b = move_centre(1, None);
