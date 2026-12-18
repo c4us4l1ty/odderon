@@ -1096,4 +1096,71 @@ mod lattice_four_tests {
             fabs(exact - home)
         );
     }
+
+    /// The term at one exponent, with the cells out and with one shell in, both at the same points. The difference is
+    /// what the home-cell model throws away, and it is the quantity the gates below order.
+    fn cell_correction(exponent: f64) -> f64 {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([1.1, 0.0, 0.0]);
+        let c = shell([0.0, 0.9, 0.0]);
+        let d = shell([0.5, 0.5, 0.5]);
+        let call = |offsets: i32| {
+            exchange_term(
+                &a,
+                &b,
+                &c,
+                &d,
+                (0.7, -0.35),
+                side,
+                split,
+                offsets,
+                [0.3, 0.0, 0.0],
+                [0.0, 0.3, 0.0],
+                true,
+            )
+            .expect("the term")
+        };
+        let home = call(0);
+        let exact = call(1);
+        fabs(exact.0 - home.0) + fabs(exact.1 - home.1)
+    }
+
+    /// **The home-cell model is the zero-overlap limit, and the ladder's own exponents are nowhere near it.** B3.31
+    /// measured that one shell of cells moves an exchange term by roughly twenty times the difference between the two
+    /// transfer conventions. This gate says what that number is a function of: the overlap of a primitive with its own
+    /// images a cell away, which falls like `exp(−α·side²/2)`. Four exponents, each tighter than the last, and the
+    /// correction must fall by **at least a factor of two** at every step — order, not merely size, so the statement is
+    /// about the mechanism rather than about one number.
+    #[test]
+    fn the_cell_correction_falls_as_the_overlap_falls() {
+        let mut previous = cell_correction(0.8);
+        assert!(
+            previous > 0.1,
+            "the loosest exponent gives {previous:.3e}: there is no correction to watch fall"
+        );
+        for exponent in [1.2, 1.8, 2.6] {
+            let correction = cell_correction(exponent);
+            assert!(
+                correction < 0.5 * previous,
+                "at exponent {exponent} the correction is {correction:.3e} against {previous:.3e}"
+            );
+            previous = correction;
+        }
+    }
+
+    /// **At an exponent tight enough that a cell is far compared with the function, the home-cell term is the answer.**
+    /// This is the limit the model has always silently assumed, stated as an assertion: with `α = 8` and a cell of
+    /// `2.5`, the overlap of a primitive with its own nearest image is `exp(−25)`, and one shell of cells must move the
+    /// term by less than **1e−6** — not "little", but below the scale the ladder reports at.
+    #[test]
+    fn the_home_cell_term_is_the_zero_overlap_limit() {
+        let correction = cell_correction(8.0);
+        assert!(
+            correction < 1e-6,
+            "at α = 8 one shell of cells still moves the term by {correction:.3e}"
+        );
+    }
 }
