@@ -4219,23 +4219,24 @@ mod periodic_fock_tests {
                 fock_probe = fock;
             }
         }
-        // A: the one-electron matrix against the molecular h.
-        let one_residue = fabs(fock_probe.one[0][0] - one);
-        assert!(one_residue < 1e-1);
-        assert!(one_residue < 1e-2);
-        assert!(one_residue < 1e-3);
-        assert!(one_residue < 1e-4);
-        assert!(one_residue < 1e-5);
-        // B: the two-electron element, `molecular - 2 h`.
-        let pair_residue = fabs(
-            (fock_probe.molecular - 2.0 * fock_probe.one[0][0])
-                - eri(primitive, primitive, primitive, primitive),
+        // A: the kinetic lattice sum against the molecular kinetic.
+        let kinetic_residue = fabs(
+            lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive),
         );
-        assert!(pair_residue < 1e-1);
-        assert!(pair_residue < 1e-2);
-        assert!(pair_residue < 1e-3);
-        assert!(pair_residue < 1e-4);
-        assert!(pair_residue < 1e-5);
+        assert!(kinetic_residue < 1e-1);
+        assert!(kinetic_residue < 1e-2);
+        assert!(kinetic_residue < 1e-3);
+        assert!(kinetic_residue < 1e-4);
+        assert!(kinetic_residue < 1e-5);
+        // B: the attraction, as the assembly builds it, against the molecular attraction.
+        let attraction = fock_probe.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, 2);
+        let attraction_residue =
+            fabs(attraction - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+        assert!(attraction_residue < 1e-1);
+        assert!(attraction_residue < 1e-2);
+        assert!(attraction_residue < 1e-3);
+        assert!(attraction_residue < 1e-4);
+        assert!(attraction_residue < 1e-5);
         // C: the whole thing.
         assert!(worst < 1e-1);
         assert!(worst < 1e-2);
