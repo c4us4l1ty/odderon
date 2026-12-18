@@ -5743,9 +5743,19 @@ mod mesh_geometry_tests {
         };
         let basis = pair_basis();
         let mesh = MonkhorstPack::new(2, side).unwrap();
-        // One density per mesh point: eight at order 2, and the point of the gate is that the direct half of the
-        // interaction is the same matrix for all of them while the exchange is not.
-        let points = [pair_density(); 8];
+        // One density per mesh point, and a different one at each: with the *same* density at every point the
+        // exchange is destination-independent too, because the set of transfers `destination − q` is the same set
+        // for every destination and the sum over a constant density cannot tell them apart. The gate is about the
+        // arrangement, so the density has to have one.
+        let mut points = [pair_density(); 8];
+        for (q, d) in points.iter_mut().enumerate() {
+            let weight = 1.0 + 0.25 * q as f64;
+            for row in d.iter_mut().take(2) {
+                for entry in row.iter_mut().take(2) {
+                    *entry = (entry.0 * weight, entry.1 * weight);
+                }
+            }
+        }
         let direct = home_cell_direct(&basis, &points, mesh, side, split).unwrap();
         assert!(
             fabs(direct.regular[0][0].0) > 1e-3,
