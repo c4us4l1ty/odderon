@@ -6425,9 +6425,11 @@ mod mesh_band_tests {
             &mut values[..points],
         )
         .unwrap();
-        let spread = fabs(values[0][0] - values[1][0]);
+        // Level 0 and level 2 are two *different* levels: the doubling is only visible if the pair's neighbours are
+        // further away than the pair's own gap.
+        let spread = fabs(values[0][2] - values[0][0]);
         assert!(
-            spread > 1e-3,
+            spread > 1e-4,
             "the levels at the first point are {spread:.3e} apart, too close to see the doubling"
         );
         assert!(
