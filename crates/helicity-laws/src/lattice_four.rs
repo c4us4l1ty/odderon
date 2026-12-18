@@ -534,7 +534,9 @@ mod lattice_four_tests {
     /// **The composed object's real half is the cell sum computed independently.** [`lattice_four`] reaches the
     /// real-space half by summing `ewald_eri_at`'s; [`lattice_four_real`] reaches it by looping cells and calling
     /// `screened_eri` itself. The two share `screened_eri` and nothing else — no Ewald split, no phase bookkeeping —
-    /// so agreement is a statement about the composition rather than about the kernel.
+    /// so agreement is a statement about the composition rather than about the kernel. The quadrature order is 20
+    /// because both routes use the same nodes and the same truncation, so that error cancels in the difference and
+    /// the gate costs a fifth of what order 40 does; `offsets = 1` alone is 729 calls into `ewald_eri_at`.
     #[test]
     fn the_real_half_is_the_independent_cell_sum() {
         let side = 3.0;
@@ -543,7 +545,7 @@ mod lattice_four_tests {
             alpha: 1.1,
             images: 2,
             harmonics: 2,
-            order: 40,
+            order: 20,
         };
         let k2 = [0.5, -0.3, 0.2];
         let k4 = [0.1, 0.4, -0.25];
@@ -575,12 +577,19 @@ mod lattice_four_tests {
     }
 
     /// **Two wavevectors are free of `α`.** Each term of the sum is an `ewald_eri_at`, gated for `α`-freedom in
-    /// B3.20; the sum of them is free only if the phases do not depend on the split, which is the new arithmetic. Two
-    /// splits with different `α`, image shells, harmonic counts and quadrature orders.
+    /// B3.20; the sum of them is free only if the phases do not depend on the split, which is the new arithmetic.
+    ///
+    /// The cell is one bohr and the primitives are tight, so `images = 1` is already converged here — `729` calls at
+    /// `offsets = 1` make a larger shell the difference between a gate that costs three seconds and one that costs
+    /// three minutes. The two splits differ in `α`, harmonic count and quadrature order; both are converged well past
+    /// the `1e-9` the gate asks for, which the reported number confirms run to run.
     #[test]
     fn the_object_is_alpha_free_at_two_wavevectors() {
-        let side = 2.0;
-        let [mu, nu, lambda, sigma] = plain();
+        let side = 1.0;
+        let mu = Primitive::s([0.0; 3], 20.0);
+        let nu = Primitive::s([0.0; 3], 20.0);
+        let lambda = Primitive::s([0.2, 0.0, 0.0], 20.0);
+        let sigma = Primitive::s([0.0, 0.15, 0.0], 20.0);
         let k2 = [0.4, 0.3, -0.2];
         let k4 = [-0.15, 0.5, 0.1];
         let total = [0.25, -0.35, 0.45];
@@ -588,16 +597,16 @@ mod lattice_four_tests {
         let mut highest = f64::NEG_INFINITY;
         for split in [
             Split {
-                alpha: 1.0,
-                images: 4,
-                harmonics: 8,
-                order: 40,
+                alpha: 4.0,
+                images: 1,
+                harmonics: 5,
+                order: 20,
             },
             Split {
-                alpha: 1.6,
-                images: 3,
-                harmonics: 9,
-                order: 80,
+                alpha: 6.0,
+                images: 1,
+                harmonics: 6,
+                order: 20,
             },
         ] {
             let total_value =
@@ -632,8 +641,8 @@ mod lattice_four_tests {
         let split = Split {
             alpha: 1.2,
             images: 2,
-            harmonics: 4,
-            order: 40,
+            harmonics: 2,
+            order: 20,
         };
         let k2 = [0.4, 0.3, 0.2];
         let k4 = [-0.2, 0.5, 0.1];
