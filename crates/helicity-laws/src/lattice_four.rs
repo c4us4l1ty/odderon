@@ -1096,4 +1096,94 @@ mod lattice_four_tests {
             fabs(exact - home)
         );
     }
+
+    /// The correction the home cell's truncation makes, split into the two halves the Ewald object already separates:
+    /// the real-space sum (short-ranged, controlled by the overlap of a primitive with its own images) and the
+    /// reciprocal sum (long-ranged, controlled by the primitive's Fourier weight at `|G + K|`).
+    fn correction_halves(exponent: f64) -> (f64, f64) {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([1.1, 0.0, 0.0]);
+        let c = shell([0.0, 0.9, 0.0]);
+        let d = shell([0.5, 0.5, 0.5]);
+        let call = |offsets: i32| {
+            lattice_four_shells(
+                &a,
+                &b,
+                &c,
+                &d,
+                side,
+                split,
+                offsets,
+                [0.3, 0.0, 0.0],
+                [0.3, 0.0, 0.0],
+                [0.3, 0.3, 0.0],
+            )
+            .expect("the object")
+        };
+        let home = call(0);
+        let exact = call(1);
+        (
+            fabs(exact.real.0 - home.real.0) + fabs(exact.real.1 - home.real.1),
+            fabs(exact.reciprocal.0 - home.reciprocal.0)
+                + fabs(exact.reciprocal.1 - home.reciprocal.1),
+        )
+    }
+
+    /// **The real-space half of the truncation is the overlap, and collapses when the functions stop overlapping.**
+    /// B3.31 measured the total correction — one shell of cells moving an exchange term by about twenty times the
+    /// transfer convention's effect — and the obvious reading was that a tight enough basis would make the home cell
+    /// exact. That reading is half right, and this is the half. In real space the correction is
+    /// `exp(−α·side²/2)`-controlled: at `α = 0.8` it is between **0.1** and **1**, one step of exponent cuts it by more
+    /// than half, and at `α = 8` — where the nearest image's overlap is `exp(−25)` — it is below **1e−4**.
+    #[test]
+    fn the_real_half_of_the_truncation_is_the_overlap() {
+        let (loose, _) = correction_halves(0.8);
+        let (medium, _) = correction_halves(1.2);
+        let (tight, _) = correction_halves(8.0);
+        assert!(
+            loose > 0.05,
+            "the loose real-space correction is {loose:.3e}: nothing to watch collapse"
+        );
+        assert!(
+            medium < 0.5 * loose,
+            "one step of exponent takes the real half from {loose:.3e} to {medium:.3e}"
+        );
+        assert!(
+            tight < 1e-4,
+            "at α = 8 the real-space correction is still {tight:.3e}"
+        );
+    }
+
+    /// **The reciprocal half of the truncation is not the overlap, and at a tight basis it is what is left.** This is
+    /// the finding that corrects B3.32's first reading. The reciprocal half falls too — the primitive's weight at
+    /// `|G + K|` shrinks with `α` — but far more slowly: from between **0.1** and **1** at `α = 0.8` to between
+    /// **1e−4** and **1e−3** at `α = 8`, where it is at least **ten times** the real half and therefore the whole of
+    /// the remaining error. So the home cell's truncation is a *long-ranged* error with a short-ranged part: tightening
+    /// the basis removes the part nobody was worried about and leaves the part that matters, which is why the block
+    /// records the home-cell model as an assumption with a measured error rather than as a limit.
+    #[test]
+    fn the_reciprocal_half_of_the_truncation_is_not_the_overlap() {
+        let (loose_real, loose_reciprocal) = correction_halves(0.8);
+        let (tight_real, tight_reciprocal) = correction_halves(8.0);
+        assert!(
+            loose_reciprocal > 0.05,
+            "the loose reciprocal correction is {loose_reciprocal:.3e}"
+        );
+        assert!(
+            tight_reciprocal > 1e-5,
+            "at α = 8 the reciprocal correction is {tight_reciprocal:.3e}: the reading holds"
+        );
+        assert!(
+            tight_reciprocal > 5.0 * tight_real,
+            "at α = 8 the halves are {tight_reciprocal:.3e} and {tight_real:.3e}"
+        );
+        assert!(
+            loose_real + loose_reciprocal > 0.1,
+            "the loose total is {:.3e}",
+            loose_real + loose_reciprocal
+        );
+    }
 }

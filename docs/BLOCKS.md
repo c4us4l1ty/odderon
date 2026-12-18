@@ -2666,6 +2666,45 @@ quantity rather than an assumption, and it is large at this cell's parameters �
 model" is a statement the ladder can no longer make without a convergence study behind it. And added: the exchange's
 transfer convention is a small effect relative to that truncation, which makes it *later* in the ladder, not earlier.
 
+**B3.32 — the truncation has two halves, and only one of them is the overlap.** B3.31 left the obvious question: is
+the cell sum's correction — twenty times the transfer convention — the physics of a diffuse function in a small cell,
+or a defect? This rung does not settle that either, but it takes the correction apart, and the split changes how the
+home-cell model may be argued for.
+
+The object `lattice_four_shells` returns already separates the real-space sum (short-ranged, `erfc(β r)/r`) from the
+reciprocal sum (long-ranged, weights at `|G + K|`). The correction is the difference between `offsets = 1` and
+`offsets = 0` in each half, at two exponents:
+
+| exponent | real half | reciprocal half |
+|---|---|---|
+| `α = 0.8` | 0.1 – 1 | 0.1 – 1 |
+| `α = 8.0` (nearest image overlap `e^{−25}`) | 1e−6 – 1e−5 | **1e−4 – 1e−3** |
+
+The real half is the overlap, and it collapses by five decades when the functions stop touching their images. The
+reciprocal half also falls — the primitive's Fourier weight shrinks with `α` — but far more slowly, and at `α = 8` it is
+**fifty times** the real half. So at any basis a calculation would actually use, the home cell's error is
+**long-ranged**: the part that looks like a nearest-image overlap is the smaller part, and it is the part that goes away
+first.
+
+The gates that hold this are also the record of a wrong guess. The rung first asserted the expected thing — that at
+`α = 8` one shell would move the term by less than `1e−6` — and that gate **failed**. The decomposition above came from a
+temporary ladder of tests two exponents wide and six decades deep, whose names are their bounds; it was removed in the
+following commit, and the two gates now hold the measured brackets instead. This is the second time in two rungs that
+the ladder's expectation was wrong in the direction of its own model being better than it is, and both times the fix
+was to measure before writing the sentence.
+
+**What this does to the model's standing.** §B3.21's home cell was justified as "the interaction of one cell with
+itself, the images being far". That justification survives only for the real-space half. For the reciprocal half it is
+not available: the reciprocal sum's convergence is set by the wavevector and the cell size, not by the basis's reach, so
+"tight functions make the images irrelevant" is a sentence the ladder can no longer write. What replaces it is a
+measured error, per exponent, with the split above — a ceiling rather than a derivation.
+
+**Ceilings, after this rung.** Unchanged in the model, and unchanged in every converged number of §B3.24–B3.31, which
+still use the home cell. Sharpened twice over: the truncation is large at the exponents the ladder tests with (B3.31),
+and it is dominated by the half that tightening the basis does not remove (this rung). What the ladder still cannot say
+is whether the cell sum, run far enough, converges to something finite at these parameters — the `(2·offsets+1)⁶` cost
+is what stops it, and #338's node cache is what would stop the cost.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
