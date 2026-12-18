@@ -486,7 +486,6 @@ mod tests {
             per_atan2
         );
     }
-
 }
 
 #[cfg(test)]
