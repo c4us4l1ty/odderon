@@ -2053,37 +2053,23 @@ energy per cell under a background convention: the loop makes the *equations* se
 *limit* correct. Convergence is damping plus extrapolation with a fixed iteration cap and no guarantee; the gates are
 statements at the parameters they use.
 
-**B3.19 — the `p`/`d` attraction, and the one piece that was not general.** B3.15 and B3.16 made the two-electron
-integrals general in angular momentum and B3.18's loop never knew the difference, but the one-electron half was `s`-only
-in two places: [`attraction_piece`] summed `screened_pair`, whose kernel is the `s`–`s` one, and `pair_density` returned
-the `s`–`s` overlap as the pair's charge. An `sp` basis therefore computed the right `J` and `K` and the wrong `V` —
-which is to say it computed nothing worth having, since water is `p`.
+**B3.19 — Cartesian nuclear attraction in the `k = 0` assembly.** The real sum uses `screened_nuclear`
+for each site image; the reciprocal sum uses the same monomial Fourier factors as `ewald_eri`, with one
+Gaussian pair envelope and the point-site phase. The envelope is not the pair's net charge. An `s–p`
+pair can have zero overlap but a nonzero finite-`G` transform; multiplying the latter by its overlap
+would remove a real coupling. The true home-cell overlap still enters `+κ Z S` element by element,
+and the lattice and exchange background terms are unchanged. The `s–s` branch retains the old arithmetic,
+including the contraction's multiplication order.
 
-The fix is smaller than the gap suggests, because both halves of the split already existed in general form.
-[`screened_nuclear`] is `nuclear` plus the screen's polynomial moment, and the polynomial is general in `i`, `j`, `k`
-already — the real half of the attraction is that sum over sites and images, with nothing added. The reciprocal half is
-the pair's Fourier transform against the lattice's structure factor: `pair_shape`'s three-axis shape, which
-[`ewald_eri`] has used since B3.16, the merged-centre phase and the sites' charges. For `s`–`s` the shape is `(1, 0)` on
-every axis, so the new function is the old one times the pair's charge — which the first gate holds it to, and which is
-what makes this an extension of a gated object rather than a second opinion. `pair_density` is gone; the assembly calls
-[`attraction_density`] per primitive pair, and the `G = 0` bookkeeping is untouched: the attraction's `+κ Z S_μν` still
-enters `one` element by element and the lattice's `−½κ Z²` still enters `nuclear`.
+The gates compare the old `s` bits, and the nonzero `s–p` attraction against a centre derivative of the
+old `s` sum at zero overlap. A cubic site checks the diagonal equality and the parity zeros of a `p` triple
+at 1e−12; exchanged primitive order checks Hermiticity. An `sp` density tests the assembled energy span
+at 1e−9 across three derived splits, with the bare `p–p` attraction moving by its predicted `1/α²` term.
+A corrected `s–d` element tests the same split freedom. Moving the basis off the site lets `s` and `p` mix:
+the enlarged basis must converge, give a recomputed stationarity below 1e−9 and strictly lower the energy.
 
-| gate | what it proves |
-|---|---|
-| the `s` case is the gated piece | three `s`–`s` pairs, coincident and displaced: [`attraction_density`] against `charge · attraction_piece` — the function B3.17 gated against `ewald_pair_potential` — to **1e−13** relative. Two paths, one object, at two angular momenta |
-| an `sp` cell is `α`-free | a `p` function on an offset centre and a density with `p` weight in it (or the `p` column would drop out of the trace and gate nothing), three `α`: the assembly spans less than **1e−9**. This is B3.17's gate with an angular factor in it — the shape's three axes and the real half's moment have to cancel against each other |
-| a cubic cell has cubic symmetry | three `p` functions on the nucleus's own centre: the three diagonals equal to **1e−12** relative, every mixed `p`–`p` element and every `s`–`p` element vanishing. The symmetry is the cell's, so the gate needs no reference at all — and a wrong angular factor breaks all of it at once |
-| the matrix stays symmetric | `one[μ][ν] = one[ν][μ]` to 1e−12, which is not free: the assembly computes the pair and its reverse separately and the two sums meet in a different order |
-| a `p` function is variational freedom | the `s`-only cell and the same cell plus a `p` on an offset centre are nested bases, so the converged energy must fall — **1e−6** at least — and the `sp` solve must stay stationary to 1e−9. The end-to-end gate that the attraction reaches the SCF and not only the assembly |
-
-**What this still is not, and what it now is.** An `sp` basis makes an STO-3G water cell *runnable* — `periodic_fock`
-already sums contraction coefficients, so the basis, the integrals, the matrix and the solve are all in place — but its
-energy still cannot be compared with −74.965 901 217 299 Ha, and this rung does not pretend otherwise: the comparison
-is the `k` mesh's, because the B3.17 ceiling is the *convention*, not the angular momentum. Still one `k` point; still
-closed shells only; no forces, no geometry, no symmetry reduction; a `d` shell is now correct in principle and untested
-in practice beyond the algebra above — `d` is where the monomial expansion reaches `MAX_MOMENT`'s edge and where the
-quadrature's fixed `[0, α]` rule would show first.
+This is not a molecular-limit gate. The one-`k` attraction inherits B3.17's background convention; a larger
+image cutoff does not resolve the documented 0.5–1.0 Ha gap at side 8.
 
 ### B3 — Matter: the electronic ladder, the generated table
 

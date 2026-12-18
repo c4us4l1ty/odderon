@@ -26,11 +26,8 @@
 //!
 //! # What it is not
 //!
-//! B3.14 opened with point charges and nothing else, and that is still the gated core: [`ewald`] and the Madelung
-//! constants. Everything above it — the lattice integrals, the `k = 0` Fock matrix, the solve — was added one rung at
-//! a time and each rung's ceiling is stated where it is earned. What is *not* here at all is a `k` mesh: every sum in
-//! this file is at one point of the Brillouin zone, which is why the molecular limit is not a gate and why the
-//! converged energy is a cell energy under a background convention rather than a molecule's.
+//! There is no basis here and no SCF: these are point charges. That is enough to build and gate the machinery ice
+//! needs, and not enough to compute ice's density — which needs the periodic Gaussian integrals that come next.
 //!
 //! A cell whose charges do not sum to zero is **refused** rather than neutralised by a background term: the
 //! conditionally convergent sum of a charged cell depends on the shape of the region you count it in, and a
@@ -1655,7 +1652,7 @@ fn complex_product(one: (f64, f64), two: (f64, f64)) -> (f64, f64) {
 
 /// One axis of a pair product's Fourier transform, `Σ_n c_n iⁿ (2√γ)⁻ⁿ H_n(g/(2√γ))`.
 ///
-/// This is `∫ xⁿ e^{−γx²} e^{igx} dx` divided by its own `G = 0` value, so a single monomial of degree zero gives
+/// This is `∫ xⁿ e^{−γx²} e^{igx} dx` divided by the Gaussian envelope transform, so degree zero gives
 /// `(1, 0)` and the whole axis's angular structure sits in the higher terms. `iⁿ` cycles through `1, i, −1, −i`.
 fn pair_shape(count: usize, coefficients: &[f64], gamma: f64, g: f64) -> (f64, f64) {
     let root = 2.0 * sqrt(gamma);
@@ -3691,14 +3688,30 @@ mod angular_ewald_tests {
 // `k = 0` periodic Fock: the assembly, and the `G = 0` term that only an assembly can cancel.
 // ---------------------------------------------------------------------------------------------------------------------
 
+/// Centre, exponent and integrated Gaussian envelope before the pair polynomial is applied.
+#[allow(clippy::needless_range_loop)] // the axis writes the centre and reads the separation
+fn pair_density(a: &Primitive, b: &Primitive) -> ([f64; 3], f64, f64) {
+    let gamma = a.alpha + b.alpha;
+    let mut centre = [0.0; 3];
+    let mut square = 0.0;
+    for axis in 0..3 {
+        centre[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+        let delta = a.centre[axis] - b.centre[axis];
+        square += delta * delta;
+    }
+    let envelope =
+        a.norm() * b.norm() * exp(-a.alpha * b.alpha / gamma * square) * pow_of(PI / gamma, 1.5);
+    (centre, gamma, envelope)
+}
+
 /// **The attraction of a unit Gaussian pair density to a lattice of point charges, with no `G = 0` term.**
 ///
 /// [`ewald_pair_potential`] is this sum with the neutralising term folded in, and it refuses a lattice whose charges do
 /// not sum to zero, because for one density alone that term is not a correction but the answer's divergence. An
 /// assembly is the one place the divergence has a partner: the electron density's `G = 0` term and the point charges'
-/// cancel, and what they cancel to is [`PeriodicFock::charge_term`] — one number, `−π/(2Ωα²)Q²`, zero exactly when the
-/// cell is neutral. So the pieces are written without it and the assembly adds it back where each one belongs.
-pub fn attraction_piece(
+/// cancel, and what they cancel to is [`PeriodicFock::background`] — one number, `−π/(2Ωα²)Q²`, zero exactly when the
+/// cell is neutral. So the pieces are written without it and the assembly adds it back once.
+fn s_attraction_piece(
     centre: [f64; 3],
     gamma: f64,
     sites: &[Site],
@@ -3751,81 +3764,53 @@ pub fn attraction_piece(
     -(real + 4.0 * PI / volume * reciprocal)
 }
 
-/// **The attraction of one primitive pair to the lattice of bare nuclei, at any angular momentum.**
+/// Nuclear attraction of a primitive pair in the cell, omitting `G = 0`.
 ///
-/// [`attraction_piece`] is the `s`–`s` case of this, and the difference is entirely in what the pair contributes to
-/// each half of the Ewald split.
-///
-/// The real half is the short-ranged `erfc` piece of every site's potential, and that is exactly what
-/// [`screened_nuclear`] is: `nuclear` (the full Coulomb integral, negated) plus the screen's polynomial moment, which
-/// is already general in `i`, `j`, `k`. Nothing new is needed for a `p` or a `d` here — only the recognition that the
-/// sum over sites and images of that object is the real half, where [`attraction_piece`] sums `screened_pair`'s
-/// `s`-only kernel.
-///
-/// The reciprocal half is the `erf` piece, which is the pair's Fourier transform against the lattice's structure
-/// factor: `T_ab(G)`'s three-axis shape from [`pair_shape`], the merged-centre phase and the sites' charges, damped by
-/// `e^{−G²/4α²}e^{−G²/4γ}`. For `s`–`s` the shape is `(1, 0)` on every axis and this is [`attraction_piece`] times the
-/// pair's charge — which is what `the_s_case_is_the_gated_piece` holds it to, so the two paths are one object at two
-/// angular momenta rather than two opinions.
-///
-/// The `G = 0` term is the assembly's, exactly as it is for [`attraction_piece`]: it is added into `one` as
-/// `+κ Z S_μν` by [`periodic_fock`], and this function omits it on purpose.
-#[allow(clippy::needless_range_loop)] // the indices are lattice and matrix positions, not iterator positions
-fn attraction_density(
+/// The reciprocal transform is the Gaussian envelope times the three polynomial factors, not the
+/// net pair charge times those factors. An odd pair can have zero overlap and a nonzero transform
+/// at finite `G`. The true overlap enters only the assembly's `G = 0` term.
+#[allow(clippy::needless_range_loop)] // axis indexes primitive centres and Cartesian powers
+pub fn attraction_piece(
     a: &Primitive,
     b: &Primitive,
     sites: &[Site],
     side: f64,
     split: Split,
 ) -> f64 {
-    let alpha = split.alpha;
-    let gamma = a.alpha + b.alpha;
-    let mut merged = [0.0; 3];
-    let mut separation = 0.0;
-    for axis in 0..3 {
-        merged[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
-        let delta = a.centre[axis] - b.centre[axis];
-        separation += delta * delta;
+    let (centre, gamma, envelope) = pair_density(a, b);
+    if a.angular() == 0 && b.angular() == 0 {
+        return envelope * s_attraction_piece(centre, gamma, sites, side, split);
     }
-    // The pair's net charge: the same `N_a N_b K (π/γ)^{3/2}` the `s` path calls the pair density's charge.
-    let normalisation = a.norm() * b.norm() * exp(-a.alpha * b.alpha / gamma * separation);
-    let charge = normalisation * pow_of(PI / gamma, 1.5);
 
-    // Real: the `erfc` piece of every site's potential, over the images. Local, so a couple of shells is all it is.
+    let alpha = split.alpha;
     let mut real = 0.0;
     for nx in -split.images..=split.images {
         for ny in -split.images..=split.images {
             for nz in -split.images..=split.images {
                 for site in sites {
-                    let centre = [
-                        site.at[0] * side + nx as f64 * side,
-                        site.at[1] * side + ny as f64 * side,
-                        site.at[2] * side + nz as f64 * side,
-                    ];
-                    real += screened_nuclear(a, b, site.charge, centre, alpha, split.order);
+                    let image = [nx, ny, nz];
+                    let c = core::array::from_fn(|axis| {
+                        site.at[axis] * side + image[axis] as f64 * side
+                    });
+                    real += screened_nuclear(a, b, site.charge, c, alpha, split.order);
                 }
             }
         }
     }
 
-    // The pair product, expanded in monomials about its merged centre: `1` per axis for `s`–`s`, which is what makes
-    // the brackets below a no-op for the case `attraction_piece` handles.
     let powers_a = [a.i, a.j, a.k];
     let powers_b = [b.i, b.j, b.k];
     let mut coefficients = [[0.0; MAX_MOMENT + 1]; 3];
-    let mut count = [0usize; 3];
+    let mut count = [0; 3];
     for axis in 0..3 {
         count[axis] = pair_monomials(
             powers_a[axis],
             powers_b[axis],
-            merged[axis] - a.centre[axis],
-            merged[axis] - b.centre[axis],
+            centre[axis] - a.centre[axis],
+            centre[axis] - b.centre[axis],
             &mut coefficients[axis],
         );
     }
-
-    // Reciprocal: the `erf` piece, in closed form for every image at once.
-    let volume = side * side * side;
     let mut reciprocal = 0.0;
     for mx in -split.harmonics..=split.harmonics {
         for my in -split.harmonics..=split.harmonics {
@@ -3833,39 +3818,29 @@ fn attraction_density(
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let mut g2 = 0.0;
-                let mut phase = 0.0;
+                let g = [mx, my, mz].map(|m| 2.0 * PI * m as f64 / side);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut shape = (1.0, 0.0);
-                for (axis, m) in [mx, my, mz].iter().enumerate() {
-                    let g = 2.0 * PI * *m as f64 / side;
-                    g2 += g * g;
-                    phase += g * merged[axis];
+                for axis in 0..3 {
                     shape = complex_product(
                         shape,
-                        pair_shape(count[axis], &coefficients[axis], gamma, g),
+                        pair_shape(count[axis], &coefficients[axis], gamma, g[axis]),
                     );
                 }
-                // `Σ_sites Z e^{−iG·R}`, the lattice's own transform. One site at the origin is `Z`, which is the
-                // factor `attraction_piece` folds into its `cos` over `(centre − R)`.
-                let mut structure = (0.0, 0.0);
+                let mut structure = 0.0;
                 for site in sites {
-                    let mut site_phase = 0.0;
-                    for (axis, m) in [mx, my, mz].iter().enumerate() {
-                        site_phase += 2.0 * PI * *m as f64 * site.at[axis];
+                    let mut phase = 0.0;
+                    for axis in 0..3 {
+                        phase += g[axis] * (centre[axis] - site.at[axis] * side);
                     }
-                    structure.0 += site.charge * cos_of(site_phase);
-                    structure.1 -= site.charge * sin_of(site_phase);
+                    structure += site.charge * (shape.0 * cos_of(phase) - shape.1 * sin_of(phase));
                 }
-                let across = complex_product(shape, structure);
-                let overlap = across.0 * cos_of(phase) - across.1 * sin_of(phase);
                 let damped = exp(-g2 / (4.0 * alpha * alpha)) * exp(-g2 / (4.0 * gamma));
-                reciprocal += damped * overlap / g2;
+                reciprocal += damped * structure / g2;
             }
         }
     }
-    reciprocal *= 4.0 * PI / volume * charge;
-
-    real - reciprocal
+    real - (4.0 * PI / (side * side * side) * envelope) * reciprocal
 }
 
 /// **The Ewald energy of a lattice of point charges, with no `G = 0` term** — [`ewald`]'s three sums without its
@@ -4058,7 +4033,15 @@ pub fn periodic_fock(
                     let first = basis[i].primitive(a);
                     let second = basis[j].primitive(b);
                     let weight = basis[i].coefficient(a) * basis[j].coefficient(b);
-                    value += weight * attraction_density(first, second, sites, side, split);
+                    if first.angular() == 0 && second.angular() == 0 {
+                        // Keep the old multiplication order for contracted s pairs as well.
+                        let (centre, gamma, envelope) = pair_density(first, second);
+                        value += weight
+                            * envelope
+                            * s_attraction_piece(centre, gamma, sites, side, split);
+                    } else {
+                        value += weight * attraction_piece(first, second, sites, side, split);
+                    }
                     home += weight * overlap(first, second);
                 }
             }
@@ -4397,7 +4380,7 @@ mod periodic_fock_tests {
         for (centre, gamma) in [([0.05, 0.1, -0.2], 2.0), ([0.4, -0.3, 0.2], 0.7)] {
             let gated =
                 ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
-            let piece = attraction_piece(centre, gamma, &sites, 2.0, split);
+            let piece = s_attraction_piece(centre, gamma, &sites, 2.0, split);
             assert!(
                 fabs(piece - gated) < 1e-15 * fabs(gated),
                 "the attraction is {:+.15} against the gated sum's {:+.15}",
@@ -4852,203 +4835,188 @@ mod periodic_scf_tests {
 }
 
 #[cfg(test)]
-mod periodic_angular_attraction_tests {
+mod angular_attraction_tests {
     use super::periodic_fock_tests::split;
     use super::*;
 
-    /// The centre, exponent and charge [`attraction_piece`] needs for an `s`–`s` pair — computed *here* rather than
-    /// imported, so the comparison below is against the gated function's documented inputs and not against whatever
-    /// the assembly happens to pass it.
-    #[allow(clippy::needless_range_loop)] // the axis writes the centre and reads the separation
-    fn s_pair(a: &Primitive, b: &Primitive) -> ([f64; 3], f64, f64) {
+    const SIDE: f64 = 4.0;
+    const SITE: [Site; 1] = [Site {
+        at: [0.0; 3],
+        charge: 2.0,
+    }];
+
+    fn shell(p: Primitive) -> Function {
+        Function::new(&[p], &[1.0])
+    }
+
+    #[test]
+    fn s_attraction_preserves_the_old_arithmetic() {
+        let a = Primitive::s([0.17, -0.24, 0.31], 1.3);
+        let b = Primitive::s([-0.51, 0.24, 0.61], 0.8);
         let gamma = a.alpha + b.alpha;
-        let mut centre = [0.0; 3];
-        let mut square = 0.0;
-        for axis in 0..3 {
-            centre[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
-            let delta = a.centre[axis] - b.centre[axis];
-            square += delta * delta;
-        }
-        let normalisation = a.norm() * b.norm() * exp(-a.alpha * b.alpha / gamma * square);
-        let charge = normalisation * pow_of(PI / gamma, 1.5);
-        (centre, gamma, charge)
-    }
-
-    /// **The general piece is the gated `s` piece at zero angular momentum.** B3.17's [`attraction_piece`] is gated
-    /// against `ewald_pair_potential`; this holds the new path to it, so a `p` shell is an extension of a gated object
-    /// and not a second opinion about the same physics. Two pairs, one on the same centre and one displaced.
-    #[test]
-    fn the_s_case_is_the_gated_piece() {
-        let side = 5.0;
-        let split = split(side, 1.4, 4.0);
-        let sites = [Site {
-            at: [0.0; 3],
-            charge: 2.0,
-        }];
-        for (first_exponent, second_exponent, offset) in
-            [(2.0, 0.8, 0.0), (1.3, 1.7, 0.6), (0.9, 0.9, -0.35)]
-        {
-            let a = Primitive::s([0.0; 3], first_exponent);
-            let b = Primitive::s([offset, 0.0, 0.0], second_exponent);
-            let (centre, gamma, charge) = s_pair(&a, &b);
-            let gated = charge * attraction_piece(centre, gamma, &sites, side, split);
-            let general = attraction_density(&a, &b, &sites, side, split);
-            assert!(
-                fabs(general - gated) < 1e-13 * fabs(gated),
-                "the general piece is {:+.15} against the gated {:+.15}",
-                general,
-                gated
-            );
+        let centre =
+            core::array::from_fn(|i| (a.alpha * a.centre[i] + b.alpha * b.centre[i]) / gamma);
+        let separation = (0..3).fold(0.0, |sum, i| {
+            let delta = a.centre[i] - b.centre[i];
+            sum + delta * delta
+        });
+        let charge = a.norm()
+            * b.norm()
+            * exp(-a.alpha * b.alpha / gamma * separation)
+            * pow_of(PI / gamma, 1.5);
+        for alpha in [0.7, 1.0, 1.3] {
+            let cut = split(SIDE, alpha, gamma);
+            let old = charge * s_attraction_piece(centre, gamma, &SITE, SIDE, cut);
+            let new = attraction_piece(&a, &b, &SITE, SIDE, cut);
+            assert_ne!(old, 0.0);
+            assert_eq!(new.to_bits(), old.to_bits());
         }
     }
 
-    /// **An `sp` cell is `α`-free.** B3.17 gated the `s` assembly and B3.18 the converged energy; this is the same
-    /// statement with a `p` function in the density, where the attraction's angular factor and the reciprocal sum's
-    /// three-axis shape have to cancel against the real half's moment — the one thing a `p` shell adds to the
-    /// bookkeeping.
     #[test]
-    fn an_angular_cell_is_alpha_free() {
-        let side = 5.0;
-        let sites = [Site {
-            at: [0.0; 3],
-            charge: 2.0,
-        }];
+    fn cubic_attraction_has_the_expected_parity_and_axis_symmetry() {
+        let s = Primitive::s([0.0; 3], 1.2);
+        let p = [0, 1, 2].map(|axis| Primitive::component([0.0; 3], 1.2, 1, axis));
+        let cut = split(SIDE, 1.0, 2.4);
+        let v = |a, b| attraction_piece(a, b, &SITE, SIDE, cut);
+        let diagonal = v(&p[0], &p[0]);
+        assert!(fabs(diagonal) > 0.1);
+        for (i, a) in p.iter().enumerate() {
+            assert!(fabs(v(a, a) - diagonal) < 1e-12);
+            assert!(fabs(v(a, &s)) < 1e-12);
+            for b in &p[..i] {
+                assert!(fabs(v(a, b)) < 1e-12);
+            }
+        }
+    }
+
+    /// A zero monopole does not imply a zero finite-G transform. A displaced site makes the odd
+    /// integral nonzero. Differentiate the old s path with respect to one primitive centre;
+    /// for exponent zeta its derivative is sqrt(zeta) times the normalised p primitive.
+    #[test]
+    fn angular_attraction_matches_the_s_centre_derivative() {
+        let centre = [0.45, 0.0, 0.0];
+        let a = Primitive::s(centre, 1.6);
+        let p = Primitive::component(centre, 1.6, 1, 0);
+        let cut = split(SIDE, 1.0, 3.2);
+        let displaced = |dx| {
+            let b = Primitive::s([centre[0] + dx, 0.0, 0.0], 1.6);
+            attraction_piece(&a, &b, &SITE, SIDE, cut)
+        };
+        let h = 1e-4;
+        let quotient = (displaced(h) - displaced(-h)) / (2.0 * h * sqrt(1.6));
+        let exact = attraction_piece(&a, &p, &SITE, SIDE, cut);
+        assert_eq!(overlap(&a, &p), 0.0);
+        assert!(fabs(exact) > 0.1);
+        assert!(
+            fabs(exact - quotient) < 1e-7,
+            "{exact:.12} vs {quotient:.12}"
+        );
+        assert!(fabs(exact - attraction_piece(&p, &a, &SITE, SIDE, cut)) < 1e-12);
+    }
+
+    #[test]
+    fn angular_fock_is_split_independent() {
+        let centre = [0.45, 0.0, 0.0];
+        let s = Primitive::s(centre, 1.6);
+        let p = Primitive::component(centre, 1.6, 1, 0);
+        let d = Primitive::component(centre, 1.6, 2, 0);
+        let basis = [shell(s), shell(p)];
+        let mut density = periodic_fock_tests::occupation(1.5);
+        density[1][1] = 0.5;
+        density[0][1] = 0.25;
+        density[1][0] = 0.25;
+        let alphas = [0.7, 1.0, 1.3];
+        let mut energies = [0.0; 3];
+        let mut bare = [0.0; 3];
+        let mut corrected_d = [0.0; 3];
+        for (i, alpha) in alphas.into_iter().enumerate() {
+            let cut = split(SIDE, alpha, 3.2);
+            let f = periodic_fock(&basis, &density, &SITE, SIDE, cut).unwrap();
+            let kappa = PI / (SIDE * SIDE * SIDE * alpha * alpha);
+            energies[i] = f.total;
+            bare[i] = attraction_piece(&p, &p, &SITE, SIDE, cut);
+            corrected_d[i] = attraction_piece(&s, &d, &SITE, SIDE, cut)
+                + kappa * SITE[0].charge * overlap(&s, &d);
+        }
+        let span = |values: [f64; 3]| {
+            values
+                .into_iter()
+                .fold(f64::NEG_INFINITY, helicity_dmath::fmax)
+                - values.into_iter().fold(f64::INFINITY, helicity_dmath::fmin)
+        };
+        assert!(
+            span(energies) < 1e-9,
+            "energy span {:.3e}: {energies:?}",
+            span(energies)
+        );
+        assert!(span(corrected_d) < 1e-9, "s-d attraction: {corrected_d:?}");
+        let [lo, _, hi] = alphas;
+        let predicted = PI * SITE[0].charge * overlap(&p, &p) / (SIDE * SIDE * SIDE)
+            * (1.0 / (lo * lo) - 1.0 / (hi * hi));
+        assert!(predicted > 0.1);
+        assert!(
+            fabs(span(bare) - predicted) < 1e-9,
+            "uncorrected p-p: {bare:?}"
+        );
+    }
+
+    #[test]
+    fn sp_scf_is_stationary_and_lowers_the_energy() {
+        // Displace the basis, not the site: inversion about the site otherwise forbids s-p
+        // mixing, and a strictly lower energy would not be a valid requirement.
+        let centre = [0.45, 0.0, 0.0];
         let basis = [
-            Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
-            Function::new(&[Primitive::p([0.3, 0.0, 0.0], 1.1, 0)], &[1.0]),
+            shell(Primitive::s(centre, 1.6)),
+            shell(Primitive::component(centre, 1.6, 1, 0)),
         ];
-        // A density with `p` weight in it, or the `p` column would drop out of the trace and gate nothing.
-        let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-        for (i, j, value) in [(0, 0, 1.2), (0, 1, 0.4), (1, 1, 0.6)] {
-            density[i][j] = value;
-            density[j][i] = value;
-        }
-        let mut lowest = f64::INFINITY;
-        let mut highest = f64::NEG_INFINITY;
-        for alpha in [1.0, 1.6, 2.2] {
-            let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
-                .expect("a positive side and split");
-            if fock.total < lowest {
-                lowest = fock.total;
-            }
-            if fock.total > highest {
-                highest = fock.total;
-            }
-        }
+        let cut = split(SIDE, 1.0, 3.2);
+        let small = periodic_scf(&basis[..1], &SITE, SIDE, cut, 2, 60).unwrap();
+        let large = periodic_scf(&basis, &SITE, SIDE, cut, 2, 60).unwrap();
         assert!(
-            highest - lowest < 1e-9,
-            "the angular cell moves by {:.3e} between splits",
-            highest - lowest
+            small.converged && large.converged,
+            "residual {:.3e}",
+            large.stationarity
+        );
+        assert!(stationarity(&large.matrix, &large.density, &large.overlap, 2) < 1e-9);
+        assert!(
+            large.energy < small.energy,
+            "{} vs {}",
+            large.energy,
+            small.energy
         );
     }
 
-    /// **A cubic cell has cubic symmetry, exactly.** Three `p` functions on the same centre as the nucleus of a cubic
-    /// lattice are a permutation of each other, the reflections kill every mixed element, and parity kills `s`–`p`.
-    /// A wrong angular factor in the attraction breaks all three at once, and unlike an energy this needs no
-    /// reference: the symmetry is the cell's.
     #[test]
-    #[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
-    fn a_cubic_cell_has_cubic_symmetry() {
-        let side = 5.0;
-        let sites = [Site {
-            at: [0.0; 3],
-            charge: 2.0,
-        }];
-        let basis = [
-            Function::new(&[Primitive::s([0.0; 3], 1.5)], &[1.0]),
-            Function::new(&[Primitive::p([0.0; 3], 1.2, 0)], &[1.0]),
-            Function::new(&[Primitive::p([0.0; 3], 1.2, 1)], &[1.0]),
-            Function::new(&[Primitive::p([0.0; 3], 1.2, 2)], &[1.0]),
-        ];
-        let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-        let fock = periodic_fock(&basis, &zero, &sites, side, split(side, 1.4, 4.0))
-            .expect("a positive side and split");
-        // The `s` diagonal is the only element here that cannot cancel to nothing: a `p` diagonal is a kinetic term
-        // minus an attraction of comparable size.
-        let scale = fabs(fock.one[0][0]);
-        assert!(
-            scale > 1e-3,
-            "the s diagonal is {:.3e}, too small to gate",
-            scale
-        );
-        assert!(
-            fabs(fock.one[1][1] - fock.one[2][2]) < 1e-12 * scale
-                && fabs(fock.one[1][1] - fock.one[3][3]) < 1e-12 * scale,
-            "the three p diagonals are {:+.15}, {:+.15}, {:+.15}",
-            fock.one[1][1],
-            fock.one[2][2],
-            fock.one[3][3]
-        );
-        for (i, j) in [(1, 2), (1, 3), (2, 3)] {
-            assert!(
-                fabs(fock.one[i][j]) < 1e-12 * scale,
-                "the mixed element ({}, {}) is {:+.3e}",
-                i,
-                j,
-                fock.one[i][j]
-            );
-        }
-        for i in [1, 2, 3] {
-            assert!(
-                fabs(fock.one[0][i]) < 1e-12 * fabs(fock.one[0][0]),
-                "parity left an s–p element: {:+.3e}",
-                fock.one[0][i]
-            );
-        }
-        // And the matrix is symmetric element by element, which the assembly does not get for free: it computes
-        // `(μν)` and `(νμ)` separately and the two sums meet in a different order.
-        for i in 0..4 {
-            for j in 0..4 {
-                assert!(
-                    fabs(fock.one[i][j] - fock.one[j][i]) < 1e-12 * scale,
-                    "one[{}][{}] = {:+.15} against its transpose {:+.15}",
-                    i,
-                    j,
-                    fock.one[i][j],
-                    fock.one[j][i]
-                );
-            }
-        }
-    }
-
-    /// **A `p` function is variational freedom, and the loop can use it.** The `s`-only basis and the basis with a `p`
-    /// on an offset centre are nested, so the converged energy must fall when the `p` is added — the one statement
-    /// about a `k = 0` solution that needs no reference energy, and the end-to-end gate that the attraction reaches
-    /// the SCF rather than only the assembly.
-    #[test]
-    fn an_angular_basis_solves_and_lowers_the_energy() {
-        let side = 5.0;
-        let sites = [Site {
-            at: [0.0; 3],
-            charge: 2.0,
-        }];
-        let split = split(side, 1.4, 4.0);
-        let plain = [
-            Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
-            Function::new(&[Primitive::s([0.0; 3], 0.7)], &[1.0]),
-        ];
-        let without = periodic_scf(&plain, &sites, side, split, 2, 60).expect("a positive side");
-        assert!(without.converged, "the s-only cell did not converge");
-        let polarised = [
-            Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
-            Function::new(&[Primitive::s([0.0; 3], 0.7)], &[1.0]),
-            Function::new(&[Primitive::p([0.5, 0.0, 0.0], 1.0, 0)], &[1.0]),
-        ];
-        let with = periodic_scf(&polarised, &sites, side, split, 2, 60).expect("a positive side");
-        assert!(
-            with.converged,
-            "the sp cell used {} iterations and did not converge",
-            with.iterations
-        );
-        assert!(
-            stationarity(&with.matrix, &with.density, &with.overlap, 3) < 1e-9,
-            "the sp cell is not stationary"
-        );
-        assert!(
-            with.energy < without.energy - 1e-6,
-            "adding a p function gave {:.12} against the s-only {:.12}",
-            with.energy,
-            without.energy
-        );
+    fn angular_assembly_preserves_input_refusals() {
+        let basis = [shell(Primitive::component([0.0; 3], 1.6, 1, 0)); MAX_FUNCTIONS + 1];
+        let density = periodic_fock_tests::occupation(2.0);
+        let cut = split(SIDE, 1.0, 3.2);
+        assert!(matches!(
+            periodic_fock(&[], &density, &SITE, SIDE, cut),
+            Err(EwaldError::Empty)
+        ));
+        assert!(matches!(
+            periodic_fock(&basis, &density, &SITE, SIDE, cut),
+            Err(EwaldError::Basis { .. })
+        ));
+        assert!(matches!(
+            periodic_fock(&basis[..1], &density, &SITE, 0.0, cut),
+            Err(EwaldError::Split { .. })
+        ));
+        assert!(matches!(
+            periodic_fock(
+                &basis[..1],
+                &density,
+                &SITE,
+                SIDE,
+                Split { images: 0, ..cut }
+            ),
+            Err(EwaldError::NoImages)
+        ));
+        assert!(matches!(
+            periodic_scf(&basis[..1], &SITE, SIDE, cut, 1, 60),
+            Err(EwaldError::Occupation { .. })
+        ));
     }
 }
