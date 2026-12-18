@@ -4057,6 +4057,10 @@ pub struct PeriodicScf {
     pub charge_term: f64,
     /// Orbital energies, ascending. `k = 0` only, so these are the band edges of one point and not a band structure.
     pub eigenvalues: [f64; MAX_FUNCTIONS],
+    /// The orbitals themselves, as the columns of the generalised eigenproblem: `S`-orthonormal, so
+    /// `c_μi S_μν c_νj = δ_ij`. A rotation between two of them is the density direction the energy is stationary
+    /// along, which is Brillouin's theorem and the only direction it is stationary along.
+    pub vectors: Matrix,
     /// Occupied orbitals, `N_e/2`.
     pub occupied: usize,
     /// `N_e = tr[D S]` measured from the converged density.
@@ -4127,6 +4131,7 @@ pub fn periodic_scf_from(
     let mut density = *guess;
     let mut current = core.one;
     let mut eigenvalues = [0.0; MAX_FUNCTIONS];
+    let mut vectors: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut focks: [Matrix; DIIS_DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DIIS_DEPTH];
     let mut errors: [Matrix; DIIS_DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DIIS_DEPTH];
     let mut history = 0usize;
@@ -4137,6 +4142,7 @@ pub fn periodic_scf_from(
     for iteration in 0..iterations {
         let (values, c) = solve_generalised(&current, &x, n);
         eigenvalues = values;
+        vectors = c;
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
         for i in 0..n {
             for j in 0..n {
@@ -4224,6 +4230,7 @@ pub fn periodic_scf_from(
         overlap,
         charge_term: fock.charge_term,
         eigenvalues,
+        vectors,
         occupied,
         electrons: held,
         iterations: used,
@@ -4582,10 +4589,9 @@ mod periodic_scf_tests {
         );
         assert_eq!(scf.occupied, 1);
         // The energy is the assembly's at the density that came out, not a number the loop carried along.
-        let recomputed =
-            periodic_fock(&basis, &scf.density, &sites, side, split(side, 1.4, 4.0))
-                .expect("a positive side and split")
-                .total;
+        let recomputed = periodic_fock(&basis, &scf.density, &sites, side, split(side, 1.4, 4.0))
+            .expect("a positive side and split")
+            .total;
         assert!(
             fabs(recomputed - scf.energy) < 1e-12,
             "the loop reported {:.15} and the assembly gives {:.15}",
@@ -4627,53 +4633,50 @@ mod periodic_scf_tests {
         }
     }
 
-    /// **The energy is stationary along a density direction that the density may move in.** A converged RHF energy has
-    /// no first-order term, so the centred difference `E(D + εδ) − E(D − εδ)` must vanish faster than `ε` — here it is
-    /// third order — for every `δ` that leaves the electron count alone.
-    ///
-    /// The control is the same measurement at a density that is *not* converged: there the centred difference is
-    /// `2ε·g` and must be large. Without it this test would pass for an energy that is flat in every direction, which
-    /// is a much stronger claim than stationarity.
+    /// **The energy is stationary along the direction Brillouin's theorem names, and only along that one.** A
+    /// converged RHF energy has no first-order term under a *rotation between orbitals* — that is the theorem — and
+    /// it emphatically does have one under a general symmetric change of density, which is what this test first got
+    /// wrong: the unconstrained gradient is `F`, and only its projection onto the tangent space of the density
+    /// manifold vanishes. So the perturbation rotates the occupied orbital into the virtual one, the derivative is a
+    /// centred difference, and the control is a finite rotation that the energy must feel.
     #[test]
     fn the_energy_is_stationary_in_the_density() {
         let side = 5.0;
         let (basis, sites) = helium(0.8);
         let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
             .expect("a positive side and split");
-        // `tr[δ S] = 0`: the perturbation moves density between the two functions without changing `N_e`.
-        let mut delta: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-        let shear = -2.0 * scf.overlap[0][1];
-        delta[0][0] = shear;
-        delta[0][1] = 1.0;
-        delta[1][0] = 1.0;
-        let epsilon = 1e-3;
-        let shift = |density: &Matrix, sign: f64| {
-            let mut moved = *density;
-            moved[0][0] += sign * epsilon * shear;
-            moved[0][1] += sign * epsilon;
-            moved[1][0] += sign * epsilon;
-            energy_at(&basis, &sites, side, &moved)
+        // `D(t) = 2 c cᵀ` with `c = (c₁ + t c₂)/√(1 + t²)`: a rotation in the `S` metric, so `cᵀ S c = 1` and
+        // `tr[D S] = 2` for every `t`. Written without a trigonometric function because this crate is `no_std` and
+        // the parametrisation only has to be smooth and to have a non-zero `dt/dθ` at the fixed point.
+        let turned = |t: f64| {
+            let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            let mut mixed = [0.0f64; 2];
+            let norm = sqrt(1.0 + t * t);
+            for i in 0..2 {
+                mixed[i] = (scf.vectors[i][0] + t * scf.vectors[i][1]) / norm;
+            }
+            for i in 0..2 {
+                for j in 0..2 {
+                    density[i][j] = 2.0 * mixed[i] * mixed[j];
+                }
+            }
+            energy_at(&basis, &sites, side, &density)
         };
-        let centred = |density: &Matrix| {
-            let plus = shift(density, 1.0);
-            let minus = shift(density, -1.0);
-            fabs(plus - minus)
-        };
-        let stationary = centred(&scf.density);
+        let epsilon = 1e-4;
+        let gradient = |t: f64| (turned(t + epsilon) - turned(t - epsilon)) / (2.0 * epsilon);
+        let stationary = fabs(gradient(0.0));
         assert!(
-            stationary < 1e-8,
+            stationary < 1e-6,
             "the converged energy still has a first-order term: {:.3e}",
             stationary
         );
-        // The same measurement where the energy is *not* stationary: one function's worth of density in a two-function
-        // basis is a point the loop passes through and does not stop at.
-        let mut crude: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-        crude[0][0] = 2.0;
-        let moving = centred(&crude);
+        // A finite rotation, which the energy must feel: without this the gate above would also pass for a curve
+        // that is flat everywhere, which is a much stronger claim than stationarity.
+        let bent = fabs(turned(0.05) - turned(0.0));
         assert!(
-            moving > 1e-4,
-            "the control is {:.3e} too, so this test measures nothing",
-            moving
+            bent > 1e-6,
+            "the energy does not respond to a rotation at all: {:.3e}",
+            bent
         );
     }
 
