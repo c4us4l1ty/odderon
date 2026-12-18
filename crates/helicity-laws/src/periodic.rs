@@ -1599,9 +1599,9 @@ pub fn ewald_pair_potential(
 pub struct EwaldEri {
     /// `Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)`, in hartree: the short-ranged half of the split.
     pub real: f64,
-    /// `(4π/Ω) Σ_{G≠0} (e^{−G²/4α²}/G²) A_ab A_cd e^{−G²/4γ} e^{−G²/4ρ} cos(G·(P−Q))`, in hartree.
+    /// `(4π/Ω) Σ_{G≠0} (e^{−G²/4α²}/G²) Re[T_ab(G) T_cd(−G)]`, in hartree.
     pub reciprocal: f64,
-    /// `−π/(Ωα²) A_ab A_cd`, in hartree: what is left of the `G = 0` term once its divergence is cancelled.
+    /// `−π/(Ωα²) T_ab(0) T_cd(0)`, in hartree: what is left of the `G = 0` term once its divergence is cancelled.
     pub background: f64,
 }
 
@@ -1612,18 +1612,74 @@ impl EwaldEri {
     }
 }
 
-/// **`Σ_n (ab|1/r₁₂|cd_n)`, the periodic two-electron integral at `k = 0`**, for four `s` primitives.
+/// The physicist's Hermite polynomial `H_n(x)`, by the same two-term recursion a Gaussian's moments use: the
+/// transform of `xⁿe^{−γx²}` is this polynomial read at `G/(2√γ)`.
+fn hermite(n: u32, x: f64) -> f64 {
+    if n == 0 {
+        return 1.0;
+    }
+    let mut previous = 1.0;
+    let mut current = 2.0 * x;
+    for k in 1..n {
+        let next = 2.0 * x * current - 2.0 * k as f64 * previous;
+        previous = current;
+        current = next;
+    }
+    current
+}
+
+/// `z₁·z₂` for a complex number written as `(re, im)`; the kernel has no complex type and does not need one.
+fn complex_product(one: (f64, f64), two: (f64, f64)) -> (f64, f64) {
+    (
+        one.0 * two.0 - one.1 * two.1,
+        one.0 * two.1 + one.1 * two.0,
+    )
+}
+
+/// One axis of a pair product's Fourier transform, `Σ_n c_n iⁿ (2√γ)⁻ⁿ H_n(g/(2√γ))`.
+///
+/// This is `∫ xⁿ e^{−γx²} e^{igx} dx` divided by its own `G = 0` value, so a single monomial of degree zero gives
+/// `(1, 0)` and the whole axis's angular structure sits in the higher terms. `iⁿ` cycles through `1, i, −1, −i`.
+fn pair_shape(count: usize, coefficients: &[f64], gamma: f64, g: f64) -> (f64, f64) {
+    let root = 2.0 * sqrt(gamma);
+    let scaled = g / root;
+    let inverse = 1.0 / root;
+    let mut re = 0.0;
+    let mut im = 0.0;
+    for (n, coefficient) in coefficients.iter().take(count).enumerate() {
+        if *coefficient == 0.0 {
+            continue;
+        }
+        let term = coefficient * integer_power(inverse, n as u32) * hermite(n as u32, scaled);
+        match n % 4 {
+            0 => re += term,
+            1 => im += term,
+            2 => re -= term,
+            _ => im -= term,
+        }
+    }
+    (re, im)
+}
+
+/// **`Σ_n (ab|1/r₁₂|cd_n)`, the periodic two-electron integral at `k = 0`**, for any angular momentum on either pair.
 ///
 /// [`screened_eri`] gives the short-ranged half of the split for one image; one Fourier sum gives the long-ranged half
 /// for every image at once, because `erf(αr₁₂)/r₁₂` transforms to `(4π/G²)e^{−G²/4α²}` on a cell of side `a` and each
-/// pair density contributes its own transform, `A_ab e^{−G²/4γ} e^{iG·P}` and its conjugate at `Q`. With `Ω = a³`,
-/// `γ = α_a + α_b`, `ρ = α_c + α_d` and `A_ab = N_a N_b K₁ (π/γ)^{3/2}`:
+/// pair density contributes its own transform. An angular pair's transform is its monomial expansion about the merged
+/// centre — the same [`pair_monomials`] the screen uses — carried through the transform of `xⁿe^{−γx²}`, which is a
+/// Hermite polynomial in `G` times the Gaussian. With `Ω = a³`, `γ = α_a + α_b`, `ρ = α_c + α_d`,
+/// `A_ab = N_a N_b K₁ (π/γ)^{3/2}` and `H_n` the physicist's Hermite polynomial:
 ///
 /// ```text
-/// total = Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)
-///       + (4π/Ω) Σ_{G≠0} e^{−G²/4α²}/G² · A_ab A_cd e^{−G²/4γ} e^{−G²/4ρ} cos(G·(P − Q))
-///       + background
+/// T_ab(G) = e^{iG·P} · A_ab · e^{−G²/4γ} · Π_ax Σ_n c_n iⁿ (2√γ)⁻ⁿ H_n(G_ax/(2√γ))
+/// total   = Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n)
+///         + (4π/Ω) Σ_{G≠0} e^{−G²/4α²}/G² · Re[ T_ab(G) T_cd(−G) ]
+///         + background,        background = −π/(Ωα²) · T_ab(0) T_cd(0)
 /// ```
+///
+/// For four `s` primitives the expansion is one monomial of degree zero per axis, every bracket is `1`, and the three
+/// lines above are B3.14 exactly, term for term and bit for bit — the `s` case is the degenerate case of the general
+/// one here rather than a separate path, which is why one set of frozen numbers can hold both.
 ///
 /// # The `G = 0` term is the whole of the difficulty, and it is derivable
 ///
@@ -1665,10 +1721,11 @@ impl EwaldEri {
 /// converged total, order 80 brings it to 3e−14 — and callers who want a larger split should ask for `≈ 40` nodes per
 /// bohr, which is what the tests below pass.
 ///
-/// **The ceiling:** four `s` primitives — no longer because the real-space half cannot carry a `p`, which it now can,
-/// but because the reciprocal sum above is written with the `s` pair's transform `A_ab e^{−G²/4γ}`. An angular pair's
-/// transform carries that pair's Hermite coefficients in `G`, which is arithmetic this rung did not do. The assertion
-/// below refuses anything else rather than returning a number that looks like an integral.
+/// **What this still is not.** There is no assembly here: one element of the periodic integral, at any angular
+/// momentum, and no density matrix weighting the elements into a Fock matrix. The `G = 0` term above is the piece the
+/// assembly's neutrality cancels, and the next rung is the one that does the cancelling. Nothing here is contracted,
+/// either — a contracted shell is a sum of these over primitives with coefficients, which is `contraction.rs`'s
+/// arithmetic and not this function's.
 #[allow(clippy::needless_range_loop)] // the axis indexes two centres and the merged ones they produce
 pub fn ewald_eri(
     a: &Primitive,
@@ -1678,12 +1735,6 @@ pub fn ewald_eri(
     side: f64,
     split: Split,
 ) -> Result<EwaldEri, EwaldError> {
-    let angular = a.angular() + b.angular() + c.angular() + d.angular();
-    assert!(
-        angular == 0,
-        "ewald_eri is for four s primitives; these carry {}",
-        angular
-    );
     let alpha = split.alpha;
     if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
         return Err(EwaldError::Split { side, alpha });
@@ -1714,6 +1765,33 @@ pub fn ewald_eri(
     let charge_cd =
         c.norm() * d.norm() * exp(-c.alpha * d.alpha / rho * separation_cd) * pow_of(PI / rho, 1.5);
 
+    // The pair products, expanded in monomials about their merged centres: one coefficient per axis for four `s`
+    // primitives, `1`, which is what makes the brackets in the reciprocal loop below a no-op for B3.14's sums.
+    let powers_a = [a.i, a.j, a.k];
+    let powers_b = [b.i, b.j, b.k];
+    let powers_c = [c.i, c.j, c.k];
+    let powers_d = [d.i, d.j, d.k];
+    let mut coef_ab = [[0.0; MAX_MOMENT + 1]; 3];
+    let mut coef_cd = [[0.0; MAX_MOMENT + 1]; 3];
+    let mut count_ab = [0usize; 3];
+    let mut count_cd = [0usize; 3];
+    for axis in 0..3 {
+        count_ab[axis] = pair_monomials(
+            powers_a[axis],
+            powers_b[axis],
+            p[axis] - a.centre[axis],
+            p[axis] - b.centre[axis],
+            &mut coef_ab[axis],
+        );
+        count_cd[axis] = pair_monomials(
+            powers_c[axis],
+            powers_d[axis],
+            q[axis] - c.centre[axis],
+            q[axis] - d.centre[axis],
+            &mut coef_cd[axis],
+        );
+    }
+
     let mut real = 0.0;
     for nx in -split.images..=split.images {
         for ny in -split.images..=split.images {
@@ -1735,15 +1813,28 @@ pub fn ewald_eri(
                 }
                 let mut g2 = 0.0;
                 let mut phase = 0.0;
+                let mut shape_ab = (1.0, 0.0);
+                let mut shape_cd = (1.0, 0.0);
                 for (axis, m) in [mx, my, mz].iter().enumerate() {
                     let g = 2.0 * PI * *m as f64 / side;
                     g2 += g * g;
                     phase += g * (p[axis] - q[axis]);
+                    shape_ab = complex_product(
+                        shape_ab,
+                        pair_shape(count_ab[axis], &coef_ab[axis], gamma, g),
+                    );
+                    shape_cd = complex_product(
+                        shape_cd,
+                        pair_shape(count_cd[axis], &coef_cd[axis], rho, -g),
+                    );
                 }
+                // `Re[(a + ib)e^{iφ}] = a cos φ − b sin φ`, and `(1, 0)` for four `s` primitives makes this `cos φ`.
+                let across = complex_product(shape_ab, shape_cd);
+                let overlap = across.0 * cos_of(phase) - across.1 * sin_of(phase);
                 let damped = exp(-g2 / (4.0 * alpha * alpha))
                     * exp(-g2 / (4.0 * gamma))
                     * exp(-g2 / (4.0 * rho));
-                reciprocal += damped * cos_of(phase) / g2;
+                reciprocal += damped * overlap / g2;
             }
         }
     }
@@ -1751,7 +1842,15 @@ pub fn ewald_eri(
 
     // The finite part of the term the reciprocal sum cannot include. See the note above: this is the limit of
     // (e^{−G²/4α²} − 1)/G², not a background chosen to make the splits agree.
-    let background = -PI / (volume * alpha * alpha) * charge_ab * charge_cd;
+    // `T(0)` is real: `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing at `G = 0` and what
+    // survives is the pair's net charge against the even part of its expansion.
+    let mut zero_ab = charge_ab;
+    let mut zero_cd = charge_cd;
+    for axis in 0..3 {
+        zero_ab *= pair_shape(count_ab[axis], &coef_ab[axis], gamma, 0.0).0;
+        zero_cd *= pair_shape(count_cd[axis], &coef_cd[axis], rho, 0.0).0;
+    }
+    let background = -PI / (volume * alpha * alpha) * zero_ab * zero_cd;
 
     Ok(EwaldEri {
         real,
@@ -3267,6 +3366,269 @@ mod angular_eri_tests {
                     whole
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod angular_ewald_tests {
+    use super::*;
+
+    /// Four centres with nothing symmetric about them, `γ = 2.0` and `ρ = 1.3`, so neither sum is favoured.
+    const GEOMETRY: [([f64; 3], f64); 4] = [
+        ([0.1, -0.2, 0.3], 0.9),
+        ([0.8, 0.35, -0.15], 1.1),
+        ([-0.3, 0.7, 0.5], 0.75),
+        ([1.2, -0.4, 0.9], 0.55),
+    ];
+    const SIDE: f64 = 3.0;
+
+    /// One angular component: `None` for `s`, `(angular, component)` otherwise, in [`Primitive::component`]'s order.
+    type Component = Option<(u8, usize)>;
+
+    /// The derived cutoff rule of B3.14 evaluated for *this* geometry's pair exponents: the harmonics from
+    /// `α_eff = (1/α² + 1/γ + 1/ρ)^{−1/2}`, the images from `√(ln 1/ε)/α` plus two pair widths. The quadrature order
+    /// follows the same idea —
+    /// `≈ 40` nodes per unit of `α` — because its rule is the fixed interval `[0, α]`.
+    const SPLITS: [(f64, i32, i32); 4] = [(0.7, 4, 4), (1.0, 3, 5), (1.5, 3, 5), (2.2, 2, 6)];
+
+    fn split(alpha: f64, images: i32, harmonics: i32) -> Split {
+        let order = if alpha > 1.0 {
+            (40.0 * alpha) as usize
+        } else {
+            QUADRATURE_ORDER
+        };
+        Split {
+            alpha,
+            images,
+            harmonics,
+            order,
+        }
+    }
+
+    /// The four reference primitives, shifted together, with an optional component on the first and on the fourth.
+    fn row(offset: [f64; 3], first: Component, fourth: Component) -> [Primitive; 4] {
+        let build = |index: usize, component: Component| {
+            let (centre, alpha) = GEOMETRY[index];
+            let moved = [
+                centre[0] + offset[0],
+                centre[1] + offset[1],
+                centre[2] + offset[2],
+            ];
+            match component {
+                None => Primitive::s(moved, alpha),
+                Some((angular, which)) => Primitive::component(moved, alpha, angular, which),
+            }
+        };
+        [
+            build(0, first),
+            build(1, None),
+            build(2, None),
+            build(3, fourth),
+        ]
+    }
+
+    /// The same row with one centre moved along one axis: what the derivative routes differentiate.
+    fn displaced(which: usize, axis: usize, delta: f64) -> [Primitive; 4] {
+        let (centre, alpha) = GEOMETRY[which];
+        let mut shifted = centre;
+        shifted[axis] += delta;
+        let mut four = row([0.0; 3], None, None);
+        four[which] = Primitive::s(shifted, alpha);
+        four
+    }
+
+    fn evaluate(four: &[Primitive; 4], split: Split) -> f64 {
+        ewald_eri(&four[0], &four[1], &four[2], &four[3], SIDE, split)
+            .expect("a positive side and split")
+            .total()
+    }
+
+    /// **The per-axis transform is an integral.** [`pair_shape`] divides `Σ c_n ∫xⁿe^{−γx²}e^{igx}dx` by its own
+    /// `G = 0` value, so a Gauss–Legendre rule over the same sum holds it — the gate B3.15 used on the moment, one
+    /// dimension down, with the Hermite polynomial in the place of the recursion.
+    #[test]
+    fn the_per_axis_transform_is_a_quadrature() {
+        let (centre_a, alpha_a) = GEOMETRY[0];
+        let (centre_b, alpha_b) = GEOMETRY[1];
+        let gamma = alpha_a + alpha_b;
+        let merged = (alpha_a * centre_a[0] + alpha_b * centre_b[0]) / gamma;
+        let mut coefficients = [0.0; MAX_MOMENT + 1];
+        let count = pair_monomials(
+            1,
+            1,
+            merged - centre_a[0],
+            merged - centre_b[0],
+            &mut coefficients,
+        );
+        let order = 240;
+        let mut nodes = [0.0; MAX_QUADRATURE];
+        let mut weights = [0.0; MAX_QUADRATURE];
+        gauss_legendre(order, &mut nodes, &mut weights);
+        let span = 9.0 / sqrt(gamma);
+        let mut worst = 0.0f64;
+        for g in [0.0, 0.7, -1.9, 2.6] {
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for (node, weight) in nodes.iter().zip(weights.iter()).take(order) {
+                let x = span * *node;
+                let mut series = 0.0;
+                for n in 0..count {
+                    series += coefficients[n] * integer_power(x, n as u32);
+                }
+                let weighted = exp(-gamma * x * x) * span * *weight * series;
+                re += weighted * cos_of(g * x);
+                im += weighted * sin_of(g * x);
+            }
+            let normalisation = sqrt(PI / gamma) * exp(-g * g / (4.0 * gamma));
+            let (shape_re, shape_im) = pair_shape(count, &coefficients, gamma, g);
+            let residue = fabs(shape_re - re / normalisation) + fabs(shape_im - im / normalisation);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(
+            worst < 1e-12,
+            "the per-axis transform is {:.3e} from its own quadrature",
+            worst
+        );
+    }
+
+    /// **A `p` is a centre derivative of the `s` integral inside the cell, too.** The periodic integral is a function
+    /// of the centres like any other, so `(1/√α)∂/∂A` of the four-`s` Ewald value must be the `p` value — and both
+    /// sides see the *same* `G` vectors, so the reciprocal sum's discretisation error cancels instead of limiting the
+    /// gate. One centre at a time, Richardson to cancel the `h²` term.
+    #[test]
+    fn a_p_is_the_derivative_of_an_s_in_the_cell() {
+        let split = split(1.0, 3, 5);
+        let step = 1e-5;
+        for (which, axis) in [(0usize, 0usize), (0, 1), (0, 2), (3, 0), (3, 2)] {
+            let coarse = (evaluate(&displaced(which, axis, step), split)
+                - evaluate(&displaced(which, axis, -step), split))
+                / (2.0 * step);
+            let fine = (evaluate(&displaced(which, axis, 0.5 * step), split)
+                - evaluate(&displaced(which, axis, -0.5 * step), split))
+                / step;
+            let exponent = GEOMETRY[which].1;
+            let route = (4.0 * fine - coarse) / 3.0 / sqrt(exponent);
+            let mut four = row([0.0; 3], None, None);
+            let (centre, alpha) = GEOMETRY[which];
+            four[which] = Primitive::component(centre, alpha, 1, axis);
+            let got = evaluate(&four, split);
+            assert!(
+                fabs(got - route) < 1e-12,
+                "component {} on primitive {} is {:+.15} against the derivative route's {:+.15}",
+                axis,
+                which,
+                got,
+                route
+            );
+        }
+    }
+
+    /// **A `d` is a second derivative in the cell**, with the `2α` that a second derivative of a Gaussian brings, and
+    /// `N_d/N_s = 4α/√(odd double factorials)`. Gate 1e−7: a second difference is worth six or seven digits, and the
+    /// `p` gate above is the sharp one on the same machinery.
+    #[test]
+    fn a_d_is_a_second_derivative_in_the_cell() {
+        let split = split(1.0, 3, 5);
+        let step = 3e-4;
+        for (which, axis) in [(0usize, 0usize), (0, 1), (3, 2)] {
+            let exponent = GEOMETRY[which].1;
+            let centre_value = evaluate(&displaced(which, axis, 0.0), split);
+            let second = (evaluate(&displaced(which, axis, step), split) - 2.0 * centre_value
+                + evaluate(&displaced(which, axis, -step), split))
+                / (step * step);
+            let (centre, alpha) = GEOMETRY[which];
+            let component = Primitive::component(centre, alpha, 2, axis);
+            let ratio = component.norm() / Primitive::s(centre, alpha).norm();
+            let route =
+                ratio / (4.0 * exponent * exponent) * (second + 2.0 * exponent * centre_value);
+            let mut four = row([0.0; 3], None, None);
+            four[which] = component;
+            let got = evaluate(&four, split);
+            assert!(
+                fabs(got - route) < 1e-7,
+                "d_{} on primitive {} is {:+.15} against the second-derivative route's {:+.15}",
+                ["xx", "yy", "zz"][axis],
+                which,
+                got,
+                route
+            );
+        }
+    }
+
+    /// **The split does not matter with angular momentum either**, which is the statement that the three halves are
+    /// complements. The Hermite factor rides along inside the reciprocal sum and the `G = 0` term generalises with it,
+    /// so a `background` taken over from the `s` case unchanged — `A_ab A_cd` where `T(0)` belongs — shows up here and
+    /// nowhere else: the reciprocal and real halves are individually `α`-dependent.
+    #[test]
+    fn the_split_does_not_matter_for_an_angular_pair() {
+        let four = row([0.0; 3], Some((1, 0)), Some((2, 3)));
+        let mut lowest = f64::INFINITY;
+        let mut highest = f64::NEG_INFINITY;
+        for (alpha, images, harmonics) in SPLITS {
+            let value = evaluate(&four, split(alpha, images, harmonics));
+            if value < lowest {
+                lowest = value;
+            }
+            if value > highest {
+                highest = value;
+            }
+        }
+        assert!(
+            highest - lowest < 1e-11,
+            "the split moves an angular pair by {:.3e}",
+            highest - lowest
+        );
+    }
+
+    /// **`(ab|cd) = (cd|ab)` in the cell**, with the angular momentum wherever it is: the two pairs enter the
+    /// reciprocal sum symmetrically, one transformed at `G` and the other at `−G`.
+    #[test]
+    fn the_two_pairs_may_be_swapped() {
+        for (first, fourth, label) in [
+            (Some((1, 0)), None, "p_x on the first"),
+            (None, Some((2, 2)), "d_zz on the fourth"),
+            (Some((1, 1)), Some((2, 0)), "a `d` on each"),
+        ] {
+            let four = row([0.0; 3], first, fourth);
+            let split = split(1.0, 3, 5);
+            let direct = evaluate(&four, split);
+            let swapped = ewald_eri(&four[2], &four[3], &four[0], &four[1], SIDE, split)
+                .expect("a positive side and split")
+                .total();
+            assert!(
+                fabs(direct - swapped) < 1e-12 * fabs(direct),
+                "{} with the pairs exchanged: {:+.15} against {:+.15}",
+                label,
+                direct,
+                swapped
+            );
+        }
+    }
+
+    /// **Moving every centre together changes nothing.** Every shape here is built from differences of centres, but
+    /// the real half sums images of the *second* electron while the reciprocal sum carries `e^{iG·(P−Q)}`: an absolute
+    /// origin has to cancel between them, and nothing in the code enforces that.
+    #[test]
+    fn translating_every_centre_changes_nothing() {
+        let split = split(1.0, 3, 5);
+        let offset = [0.37, -0.21, 0.14];
+        for (first, fourth, label) in [
+            (None, None, "four `s`"),
+            (Some((1, 0)), None, "p_x on the first"),
+            (None, Some((2, 2)), "d_zz on the fourth"),
+        ] {
+            let here = evaluate(&row([0.0; 3], first, fourth), split);
+            let there = evaluate(&row(offset, first, fourth), split);
+            assert!(
+                fabs(here - there) < 1e-12 * fabs(here),
+                "{} moved: {:+.15} against {:+.15}",
+                label,
+                here,
+                there
+            );
         }
     }
 }

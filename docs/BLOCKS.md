@@ -1898,6 +1898,63 @@ reciprocal half is written with the `s` pair's transform `A_ab e^{−G²/4γ}`, 
 that pair's own Hermite coefficients in `G`. The real-space half now has no ceiling; the reciprocal one is the next
 rung's arithmetic, and after it the periodic Fock matrix has everything it needs.
 
+**B3.16 — the reciprocal half carries angular momentum, and B3.14 is its degenerate case.** B3.15 took the ceiling off
+the real-space half; [`ewald_eri`] still asserted four `s` primitives, because its reciprocal sum was written with the
+`s` pair's transform `A_ab e^{−G²/4γ}`. The missing piece is one line of algebra per axis. A pair product's monomial
+expansion about its merged centre, the same one the screen uses, transforms term by term:
+
+```text
+∫ xⁿ e^{−γx²} e^{iGx} dx = iⁿ (2√γ)⁻ⁿ H_n(G/(2√γ)) · √(π/γ) e^{−G²/4γ}
+```
+
+so each axis of each pair contributes a Hermite polynomial in `G` and the transform is
+
+```text
+T_ab(G) = e^{iG·P} · A_ab · e^{−G²/4γ} · Π_ax Σ_n c_n iⁿ (2√γ)⁻ⁿ H_n(G_ax/(2√γ))
+```
+
+and the three-line Ewald expression of B3.14 becomes the *general* one, with `Re[T_ab(G)T_cd(−G)]` in place of the
+scalar product and the `G = 0` term generalising with it:
+
+```text
+total = Σ_n (ab|erfc(α r₁₂)/r₁₂|cd_n) + (4π/Ω) Σ_{G≠0} e^{−G²/4α²}/G² Re[T_ab(G) T_cd(−G)]
+      + background,      background = −π/(Ωα²) · T_ab(0) T_cd(0)
+```
+
+`T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing at `G = 0` and what
+survives is the pair's net charge against the even part of its expansion. Four `s` primitives are the case where every
+expansion is a single degree-zero monomial: every bracket is `(1, 0)`, `1·cos φ − 0·sin φ` is `cos φ` in IEEE
+arithmetic, and `T(0) = A_ab`. **The `s` numbers of B3.14 come back bit for bit through the general path**, which is
+why one set of frozen values still gates the code and why this rung needed no new constants.
+
+The design lesson is the same one B3.15 recorded from the other end: the two halves of the split must stay
+complements. Here that is enforced by a gate that only the general `background` can pass —
+`the_split_does_not_matter_for_an_angular_pair`. The real and reciprocal halves are each `α`-dependent; only the total
+is not, and the `G = 0` term is the one place where the angular structure enters the total *without* a compensating
+`G`-space factor.
+
+| gate | what it proves |
+|---|---|
+| the per-axis transform is an integral | [`pair_shape`] against Gauss–Legendre over the same monomial sum, four `G` values including `0` and a negative: **3.3e−14** in the prototype that derived it, gate 1e−12 in the tree |
+| a `p` is a centre derivative in the cell | the periodic integral is a function of the centres, so `(1/√α)∂/∂A` of the four-`s` value must be the `p` value — five components, both pairs, Richardson at `h = 1e−5`. Both sides see the *same* `G` vectors, so the reciprocal discretisation cancels; gate 1e−12 |
+| a `d` is a second derivative in the cell | the same route once more with the `2α` term and `N_d/N_s`: **5.3e−8** in the prototype, gate 1e−7 — a second difference is worth six or seven digits and sets that gate, not the machinery |
+| the split does not matter with `p` and `d` on both pairs | four splits from the derived cutoff rule for *this* geometry's exponents: gate 1e−11. This is the gate on `background`: carry the `s` case's `A_ab A_cd` over unchanged and it fails while nothing else does |
+| the pairs may be exchanged, and everything translated | `(ab|cd) = (cd|ab)` with the angular momentum anywhere, and invariance under moving all four centres — the shapes are built from differences but the real half sums images of the second electron while the reciprocal half carries `e^{iG·(P−Q)}`, and nothing enforces the cancellation: 1e−12 relative |
+
+**The molecular limit is not a gate, and B3.14 was right about that for a second reason.** Growing the cell does not
+produce the molecular integral at any usable rate: at `side = 12` the total is still **3e−2** away for four `s`
+primitives, because the reciprocal sum's step `2π/side` stays coarse against the `G`-space width and the discretisation
+error does not thin out with the box. B3.14 argued that a pair product of net charge one has no molecular limit; the
+sharper statement is that even the numerics of *approaching* one is too slow to test against. What replaces it is the
+**periodic derivative route**: the cell's integral is differentiable like any other function of the centres, the
+derivative is computed by finite differences of a value that is already gated, and both sides share the same `G`
+vectors. The gate is then a statement about the new Hermite factor alone rather than about the sum's convergence.
+
+What this still is not: there is still no assembly. One element of the periodic integral at any angular momentum, with
+the `G = 0` term named and never folded in; no density matrix weighting the elements, so no neutrality, and no Fock
+matrix. That is the next rung, and it is the one that makes the periodic RHF of water a question about this tree rather
+than about a table.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
