@@ -610,14 +610,14 @@ mod lattice_four_tests {
         // neither is a majority of the term.
         assert!(
             gap < 1e-2 && moved < 1e-2,
-            "the gap is {gap:.3e} and the move {moved:.3e}: one of them is not a correction any more"
+            "the gap is {gap:.3e}, the move {moved:.3e}: one is not a correction"
         );
         // The claim that decides the next rung: the two effects are the same size, so a single energy
         // cannot tell them apart. This is the gate on that claim, and it is the one that may be wrong.
         let ratio = gap / moved;
         assert!(
             ratio > 0.1 && ratio < 10.0,
-            "the gap is {gap:.3e} and the cells move the term by {moved:.3e}, a ratio of {ratio:.3e}"
+            "the gap is {gap:.3e}, the move {moved:.3e}: a ratio of {ratio:.3e}"
         );
     }
 
