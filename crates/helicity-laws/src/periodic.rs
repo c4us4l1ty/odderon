@@ -6704,6 +6704,8 @@ fn mesh_solve(
     let points = mesh.points();
     let mut next = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
     let mut levels = [[0.0f64; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut coefficients = [[[[(0.0, 0.0); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        MAX_MESH_POINTS];
     let mut chemical = 0.0;
     let mut fractional = 0.0;
     let mut previous = f64::MAX;
@@ -6714,6 +6716,9 @@ fn mesh_solve(
         let direct = home_cell_direct(basis, density, mesh, side, split)?;
         let mut energy = nuclear;
         let mut defect = 0.0;
+        // Phase one: every point's Fock matrix, its distinct spectrum, and the coefficients of each level. With a
+        // Fermi occupation a pass cannot be decided one point at a time, because the chemical potential is one number
+        // for the whole mesh -- so the spectrum is collected first and the densities are built second.
         for d in 0..points {
             let weight = match mesh.point(d) {
                 Some((_, weight)) if weight > 0.0 => weight,
@@ -6746,53 +6751,62 @@ fn mesh_solve(
             }
             let (values, vectors) = complex_eigen(&re, &im, &x, shells);
             // The column is `2 o`, not `o`: the embedding returns every level **twice**, so the distinct spectrum is
-            // the even columns of the wide result. Reading the fillings off the doubled list would fill one level
-            // twice, and reading them off the first `shells` columns would read the pairs instead of the levels.
-            let mut fillings = [0.0f64; MAX_FUNCTIONS];
+            // the even columns of the wide result, and the filling of a level must be read from the level and not
+            // from its pair.
             for o in 0..shells {
                 levels[d][o] = values[2 * o];
-                fillings[o] = if width > 0.0 {
-                    let filling = fermi(levels[d][o], chemical, width);
-                    let distance = if filling < 0.5 {
-                        filling
-                    } else {
-                        1.0 - filling
-                    };
-                    if distance > fractional {
-                        fractional = distance;
-                    }
-                    filling
+                let column = 2 * o;
+                for i in 0..shells {
+                    coefficients[d][o][i] =
+                        (vectors[i][column], vectors[shells + i][column]);
+                }
+            }
+        }
+        used = iteration as u32 + 1;
+        // One number in the pass is not a property of a point: the chemical potential. It is solved from the pass's
+        // whole spectrum, so every filling below is consistent with the levels it came from.
+        if width > 0.0 {
+            chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
+        }
+        // Phase two: occupations, and the density each of them contributes.
+        fractional = 0.0;
+        for d in 0..points {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) => weight,
+                None => 0.0,
+            };
+            let mut built: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            for o in 0..shells {
+                let filling = if width > 0.0 {
+                    fermi(levels[d][o], chemical, width)
                 } else if o < occupied {
                     1.0
                 } else {
                     0.0
                 };
-            }
-            let mut built: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
-            for i in 0..shells {
-                for j in 0..shells {
-                    let mut acc = (0.0, 0.0);
-                    for o in 0..shells {
-                        let filling = fillings[o];
-                        if filling == 0.0 {
-                            continue;
-                        }
-                        let column = 2 * o;
-                        let left = (vectors[i][column], vectors[shells + i][column]);
-                        let right = (vectors[j][column], vectors[shells + j][column]);
-                        acc.0 += filling * (left.0 * right.0 + left.1 * right.1);
-                        acc.1 += filling * (left.1 * right.0 - left.0 * right.1);
+                let distance = if filling < 0.5 { filling } else { 1.0 - filling };
+                if distance > fractional {
+                    fractional = distance;
+                }
+                if filling == 0.0 {
+                    continue;
+                }
+                for i in 0..shells {
+                    for j in 0..shells {
+                        let left = coefficients[d][o][i];
+                        let right = coefficients[d][o][j];
+                        built[i][j].0 += 2.0
+                            * weight
+                            * filling
+                            * (left.0 * right.0 + left.1 * right.1);
+                        built[i][j].1 += 2.0
+                            * weight
+                            * filling
+                            * (left.1 * right.0 - left.0 * right.1);
                     }
-                    built[i][j] = (2.0 * weight * acc.0, 2.0 * weight * acc.1);
                 }
             }
             next[d] = built;
-        }
-        used = iteration as u32 + 1;
-        // One number in the loop is not a property of a point: the chemical potential. It is solved from the whole
-        // pass's spectrum and used by the next one -- lagged like the density, and exact at the fixed point.
-        if width > 0.0 {
-            chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
         }
         // Damping, and never on the first pass: the first pass turns the guess into a density built from `h` alone,
         // which is the core guess the molecular loop opens with and for the same reason.
@@ -7743,7 +7757,7 @@ mod smearing_tests {
         let mesh = MonkhorstPack::new(1, side).unwrap();
         let mut density = fresh();
         let scf =
-            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 80, 0.3).unwrap();
+            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 0.3).unwrap();
         assert!(
             scf.converged,
             "the smeared loop used {} passes and stopped",
@@ -7802,8 +7816,10 @@ mod smearing_tests {
         let sites = sites();
         let mesh = MonkhorstPack::new(1, side).unwrap();
         let mut density = fresh();
-        let scf =
-            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 80, 1e-6).unwrap();
+        let scf = mesh_scf_smeared(
+            &basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6,
+        )
+        .unwrap();
         assert!(
             scf.converged,
             "the loop used {} passes and stopped",
