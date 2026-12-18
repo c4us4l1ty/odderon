@@ -3691,6 +3691,66 @@ mod angular_ewald_tests {
 // `k = 0` periodic Fock: the assembly, and the `G = 0` term that only an assembly can cancel.
 // ---------------------------------------------------------------------------------------------------------------------
 
+/// **The attraction of a unit Gaussian pair density to a lattice of point charges, with no `G = 0` term.**
+///
+/// [`ewald_pair_potential`] is this sum with the neutralising term folded in, and it refuses a lattice whose charges do
+/// not sum to zero, because for one density alone that term is not a correction but the answer's divergence. An
+/// assembly is the one place the divergence has a partner: the electron density's `G = 0` term and the point charges'
+/// cancel, and what they cancel to is [`PeriodicFock::charge_term`] — one number, `−π/(2Ωα²)Q²`, zero exactly when the
+/// cell is neutral. So the pieces are written without it and the assembly adds it back where each one belongs.
+pub fn attraction_piece(
+    centre: [f64; 3],
+    gamma: f64,
+    sites: &[Site],
+    side: f64,
+    split: Split,
+) -> f64 {
+    let alpha = split.alpha;
+    let mut real = 0.0;
+    for nx in -split.images..=split.images {
+        for ny in -split.images..=split.images {
+            for nz in -split.images..=split.images {
+                for site in sites {
+                    let mut square = 0.0;
+                    for (axis, n) in [nx, ny, nz].iter().enumerate() {
+                        let delta = centre[axis] - (site.at[axis] * side + *n as f64 * side);
+                        square += delta * delta;
+                    }
+                    real += site.charge * screened_pair(alpha, gamma, sqrt(square), split.order);
+                }
+            }
+        }
+    }
+    let volume = side * side * side;
+    let mut reciprocal = 0.0;
+    for mx in -split.harmonics..=split.harmonics {
+        for my in -split.harmonics..=split.harmonics {
+            for mz in -split.harmonics..=split.harmonics {
+                if mx == 0 && my == 0 && mz == 0 {
+                    continue;
+                }
+                let mut g2 = 0.0;
+                for m in [mx, my, mz] {
+                    let g = 2.0 * PI * m as f64 / side;
+                    g2 += g * g;
+                }
+                let mut structure = 0.0;
+                for site in sites {
+                    let mut phase = 0.0;
+                    for (axis, m) in [mx, my, mz].iter().enumerate() {
+                        phase +=
+                            2.0 * PI * *m as f64 * (centre[axis] - site.at[axis] * side) / side;
+                    }
+                    structure += site.charge * cos_of(phase);
+                }
+                let damped = exp(-g2 / (4.0 * alpha * alpha)) * exp(-g2 / (4.0 * gamma));
+                reciprocal += damped * structure / g2;
+            }
+        }
+    }
+    -(real + 4.0 * PI / volume * reciprocal)
+}
+
 /// **The attraction of one primitive pair to the lattice of bare nuclei, at any angular momentum.**
 ///
 /// [`attraction_piece`] is the `s`–`s` case of this, and the difference is entirely in what the pair contributes to
@@ -4906,7 +4966,11 @@ mod periodic_angular_attraction_tests {
         // The `s` diagonal is the only element here that cannot cancel to nothing: a `p` diagonal is a kinetic term
         // minus an attraction of comparable size.
         let scale = fabs(fock.one[0][0]);
-        assert!(scale > 1e-3, "the s diagonal is {:.3e}, too small to gate", scale);
+        assert!(
+            scale > 1e-3,
+            "the s diagonal is {:.3e}, too small to gate",
+            scale
+        );
         assert!(
             fabs(fock.one[1][1] - fock.one[2][2]) < 1e-12 * scale
                 && fabs(fock.one[1][1] - fock.one[3][3]) < 1e-12 * scale,
