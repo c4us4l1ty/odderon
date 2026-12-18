@@ -723,14 +723,14 @@ mod lattice_four_tests {
     #[test]
     fn probe_gap_below_1() {
         let value = transfer_measurements().0;
-        assert!(value < 1, "the gap is above 1");
+        assert!(value < 1.0, "the gap is above 1");
     }
 
     /// TEMPORARY: the moved against 1. Removed in the next commit.
     #[test]
     fn probe_moved_below_1() {
         let value = transfer_measurements().1;
-        assert!(value < 1, "the moved is above 1");
+        assert!(value < 1.0, "the moved is above 1");
     }
 
     /// TEMPORARY: the moved against 1.25. Removed in the next commit.
@@ -751,7 +751,7 @@ mod lattice_four_tests {
     #[test]
     fn probe_moved_below_2() {
         let value = transfer_measurements().1;
-        assert!(value < 2, "the moved is above 2");
+        assert!(value < 2.0, "the moved is above 2");
     }
 
     /// TEMPORARY: the moved against 2.5. Removed in the next commit.
@@ -772,14 +772,14 @@ mod lattice_four_tests {
     #[test]
     fn probe_moved_below_4() {
         let value = transfer_measurements().1;
-        assert!(value < 4, "the moved is above 4");
+        assert!(value < 4.0, "the moved is above 4");
     }
 
     /// TEMPORARY: the moved against 5. Removed in the next commit.
     #[test]
     fn probe_moved_below_5() {
         let value = transfer_measurements().1;
-        assert!(value < 5, "the moved is above 5");
+        assert!(value < 5.0, "the moved is above 5");
     }
 
     /// TEMPORARY: the moved against 6.3. Removed in the next commit.
@@ -793,14 +793,14 @@ mod lattice_four_tests {
     #[test]
     fn probe_moved_below_8() {
         let value = transfer_measurements().1;
-        assert!(value < 8, "the moved is above 8");
+        assert!(value < 8.0, "the moved is above 8");
     }
 
     /// TEMPORARY: the moved against 10. Removed in the next commit.
     #[test]
     fn probe_moved_below_10() {
         let value = transfer_measurements().1;
-        assert!(value < 10, "the moved is above 10");
+        assert!(value < 10.0, "the moved is above 10");
     }
 
     /// **The internal cells move the shell object at a mesh wavevector, and the size of the move is the number the
