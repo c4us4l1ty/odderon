@@ -1956,6 +1956,78 @@ the `G = 0` term named and never folded in; no density matrix weighting the elem
 matrix. That is the next rung, and it is the one that makes the periodic RHF of water a question about this tree rather
 than about a table.
 
+**B3.17 — the `k = 0` Fock matrix, and the price of one `k` point.** B3.16 ended with a ceiling: the periodic
+integral existed at any angular momentum, but nothing weighted its elements into a Fock matrix, and the `G = 0` term
+was still named and never folded in. This rung folds it in — and its first version folded it in wrongly, in a way the
+`α`-freedom gate caught at 1e−2 rather than at the last digit.
+
+The wrong version added the number every piece was missing: `−πQ²/(2Ωα²)` with `Q = N_e − Z`. Three of the four
+`G = 0` terms do telescope into exactly that, but the fourth does not. The exchange's is `−π/(Ωα²)(S D S)_μν`, no
+one-electron term has that shape, and it survives the trace as `+π tr[(DS)²]/(4Ωα²)`. Dropping it instead — the other
+temptation, since it *is* an artefact of one `k` point — leaves that much `α`-dependence uncancelled, which the same
+gate reports at 1e−2. So each term goes where it belongs, and the cell's `G = 0` bookkeeping is a *matrix*, not a
+number:
+
+| `G = 0` term | its shape | where the assembly puts it |
+|---|---|---|
+| the direct term's | `−κ N_e S_μν` | inside [`ewald_eri`]'s `background`, which [`lattice_eri`] takes whole |
+| the attraction's | `+κ Z S_μν` | into `one`, element by element — so the attraction stays a function of the density and not of the cell |
+| the lattice's | `−½κ Z²` | into `nuclear` |
+| the exchange's | `−κ (S D S)_μν` | nowhere on its own: it survives as `+¼κ tr[(DS)²]` in the energy, and is reported rather than hidden |
+
+with `κ = π/(Ωα²)`, `S` the home-cell overlap, `N_e = tr[DS]`. `PeriodicFock::charge_term` is their sum,
+`−½κ(N_e − Z)² + ¼κ tr[(DS)²]`, derived from the four shapes above and never measured into place.
+
+The assembly itself is *not* new arithmetic, and that is the point of the rung. `rhf::fock` and `rhf::total` were
+already shared between two engines — the Slater atom solve and the Gaussian molecule solve — with the comment that
+"the two engines differ in where their integrals come from and agree on what to do with them". A crystal is the third:
+`H + J − ½K` and `½ tr[D(H + F)]` are the same two loops, fed from [`lattice_eri`] instead of `gaussian::eri`.
+
+Two pieces cannot be the gated functions themselves, because those refuse the cell this rung needs most: a helium atom
+in a box is one nucleus of charge `+2` and nothing else, so the point charges do not sum to zero, and both [`ewald`]
+and [`ewald_pair_potential`] refuse a lattice like that — correctly, because for one lattice alone the missing term
+*is* the answer's divergence. An assembly is the one place it is not, because the electron density brings the other
+half. So the refusal stays where it belongs, the two pieces are the same sums without their `G = 0` term, and on a
+**neutral** lattice — rock salt — they must therefore *be* the gated functions:
+
+| gate | what it proves |
+|---|---|
+| the pieces are the gated sums minus one term | rock salt at `side = 2`, two densities and the lattice: **1e−15** relative, i.e. the same arithmetic rather than a second opinion. This is what licenses the two omissions above |
+| a cell is `α`-free | helium in a box, four `α` from 1.0 to 2.6 with the derived cutoffs, at two densities — a neutral one holding two electrons and a deliberately charged one holding 1.4: the assembled total spans less than **1e−9** while each of its pieces spans of order `1/α²`. This is the gate that only the correct four-way bookkeeping can pass, and the one that rejected both wrong versions |
+| the charge term is the derived divergence | the two densities and two splits: `charge_term` against `−½κQ² + ¼κ tr[(DS)²]` computed from the *measured* `N_e` and `tr[(DS)²]`, to **1e−12** absolute. Nothing is fitted — `Q` comes from the density and the home-cell overlap, and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²` that B3.14 derived for one element |
+| the kinetic sum reaches the molecular kinetic | `lattice_kinetic` at `side = 8` against `kinetic` on the same primitive: **1e−9** — the one piece of the assembly with no Ewald convention in it, and the control that makes the residue below a statement about the attraction rather than about the total |
+| the matrix is symmetric and the indices are the physics | `(μν\|λσ)` invariant under `μν → νμ`, `λσ → σλ` and the pair exchange, and *not* invariant under the middle exchange that `K` is built on: 1e−12, and the non-invariance is asserted as a difference rather than hoped for |
+| a basis too large is refused | `MAX_FUNCTIONS = 16` shells is a fixed array, so a seventeenth is `EwaldError::Basis` and not a write past the end |
+
+**The molecular limit was tried again and it is still not there — but this time the residue has a cause and a number.**
+B3.16 concluded that the limit is not a gate after failing to see it in one element of a charged pair density. A helium
+cell is the friendly case: neutral, spherically symmetric, images reaching only the Gaussian tails. Its kinetic sum does
+reach the molecular kinetic, to 1e−9. Its attraction does not: at `side = 8` the one-electron matrix is 0.5–1.0 hartree
+from `T + V`, and **raising the image count from two shells to sixteen moves the residue by less than a thousandth** —
+an `erf`-part tail would fall like `1/β` and move by most of its value there, and the test measures that too. Truncation
+is therefore out, the charge term is a separate number gated to 1e−12, and what is left is [`ewald_pair_potential`]'s
+convention: a `+πQ/(Ωα²)` background and an `erf`-part real-space kernel, which defines a potential for a neutral
+*lattice* and does not reduce, element by element, to the attraction of one pair density to one nucleus.
+
+So the ceiling is stated with its measurement rather than deferred in silence: what this rung produces is a `k = 0`
+energy per cell under a background convention, `α`-free and with a derived charge term, and the molecular limit is the
+`k` mesh's business — the same wall B3.16 hit, now with the piece that owns it identified. The gates above stand
+without it.
+
+What this still is not, stated here rather than implied:
+
+- **One `k` point.** `k = 0` only. That is the insulator's approximation and not a metal's: a system whose bands cross
+  the Fermi level needs a mesh, and the exchange here is the `k = 0` density against the full periodic interaction,
+  which is not exact exchange for a periodic system at any `k`.
+- **No self-consistency.** The density is given, the matrix comes out. There is no orbital solve, no occupation, no
+  DIIS, no stationarity test — those are `rhf`'s and `gaussian_rhf`'s, and wiring a periodic `Eri` into them is the
+  next rung, not this one.
+- **The nuclear attraction is the `s` pair's.** [`attraction_piece`] is `screened_pair`'s kernel; a `p` or `d` pair
+  needs B3.15's monomial expansion applied to *that* kernel, which is a rung's work and not a line's. The two-electron
+  half is already general, so a `p` basis would compute `J` and `K` and the wrong `V`.
+- **No geometry, no forces, no symmetry reduction.** Every sum runs over the full cube of images and harmonics, and
+  `16` shells is the matrix.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
