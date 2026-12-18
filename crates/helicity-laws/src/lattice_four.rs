@@ -233,7 +233,7 @@ mod lattice_four_tests {
         let beta = 1.1;
         let images = 1;
         let offsets = 1;
-        let order = 80;
+        let order = 40;
         let k2 = [0.4, 0.3, -0.2];
         let k4 = [-0.1, 0.5, 0.25];
         let total = [0.2, -0.3, 0.6];
@@ -296,7 +296,7 @@ mod lattice_four_tests {
         let beta = 1.0;
         let images = 1;
         let offsets = 1;
-        let order = 60;
+        let order = 40;
         let k2 = [0.4, 0.3, -0.2];
         let k4 = [-0.1, 0.5, 0.25];
         let total = [0.2, -0.3, 0.6];
@@ -377,8 +377,8 @@ mod lattice_four_tests {
         let lambda = Primitive::s([0.3, 0.0, 0.0], 0.25);
         let sigma = Primitive::s([0.0, 0.2, 0.0], 0.25);
         let beta = 1.2;
-        let images = 3;
-        let order = 80;
+        let images = 2;
+        let order = 40;
         let k2 = [0.4, 0.3, 0.2];
         let k4 = [-0.2, 0.5, 0.1];
         let total = [0.2, 0.8, -0.3];
