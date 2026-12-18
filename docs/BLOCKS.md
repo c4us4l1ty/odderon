@@ -2256,6 +2256,55 @@ absent, and B3.22's measured offset size is the size of that omission. The embed
 functions, which is plenty for a cell and not enough for a molecule. And no energy is quoted: a band structure at a
 density that has not been converged has levels worth comparing and no total worth publishing.
 
+**B3.24 — the mesh solve, and the two things a loop can fake.** B3.23's bands were drawn in a gated operator at a
+density that did not depend on the point. This rung makes the density consistent. One pass is the whole algorithm:
+
+```text
+J      = Σ_q w_q D(q)        against the zero-transfer kernel        (no destination, so once per pass)
+K_d    = Σ_q w_q D(q)        at transfer k_d − k_q                    (the wavevector, so once per point)
+F_d    = h + J − ½K_d        diagonalised by the Hermitian embedding of B3.23
+D_d    = 2 Σ_{i<N_e/2} c_i c_i†     the same occupation count at every point
+```
+
+then damping and mixing. The energy, the electron count and the stationarity defect are **not carried out of the
+loop**: `mesh_report` recomputes all three from whatever density it is handed, and the solve calls it on the density
+it returns. That is the same rule `the_loop_reaches_a_stationary_point` holds the molecular loop to, and for the same
+reason — a loop that converges against a stale matrix passes its own check.
+
+**The trap this rung had to think about.** The Hermitian embedding returns every level **twice**, so the occupied
+orbitals of the wide problem are columns `0, 2, 4, …`, not `0, 1, 2, …`. Taking the first `occupied` columns fills
+one level twice, and in any cell with one occupied level the two readings are identical, so no gate written on a
+one-orbital cell can see it. The gate that can is a cell with two helium sites and four electrons, where
+`tr[(DS)²]` is `2N_e = 8` for two filled levels and **16** for one level holding four electrons.
+
+**And the trap the gate found.** The variation gate — the converged density must not be the same matrix at every
+point — failed at `1e-6` and below on its first run, and the cause was the test's basis rather than the solve: with
+every function on one centre the exchange's wavevector dependence comes out as a scalar multiplying one fixed matrix,
+the orbitals cannot turn, and the converged density really is the same at every point. That is a true statement
+about a one-centre cell and a useless test of a mesh, so the second centre is displaced — and there the exchange is
+complex off Γ, as B3.23 measured, so `D(−k) = D(k)*` puts the difference in the imaginary part by construction.
+
+| gate | what it proves |
+|---|---|
+| `the_single_point_mesh_is_the_zero_wavevector_solve` | at `order = 1` the mesh loop lands on `periodic_scf`'s fixed point — DIIS, molecular mixing, a real eigensolver, one point — to **1e−8** on the energy, with the energy asserted above `1e−2` first so the agreement is not two zeros, and `tr[DS] = 2` to **1e−10** |
+| `the_eight_point_mesh_is_not_the_zone_centre` | the eight-point energy differs from the zone-centre energy by more than **1e−6**, and the gap is printed: a mesh that reproduces Γ is a mesh that is not carrying the wavevector |
+| `the_converged_density_is_stationary_and_point_dependent` | `mesh_report` on the **returned** density agrees with the loop's own report to **1e−15** and is stationary below **1e−8**; and the density's largest difference between point 0 and the rest is above **1e−6**, so the matrices are not one matrix eight times |
+| `two_sites_occupy_two_levels` | two helium sites, four electrons: two occupied levels, `tr[DS] = 4` to **1e−10**, and `tr[(DS)²] = 8` to **1e−8** — the occupancy gate that a one-level cell cannot provide |
+| `the_ceilings_are_refusals` | three electrons, three orbitals in two shells, a one-matrix slice for an eight-point mesh, and nine shells each return the error that names them |
+
+**Ceilings, as refusals and as fields.** One occupation for the whole mesh: every point fills `N_e/2` levels, so no
+band can be partly filled and this cell cannot be described as a metal — a `k`-dependent occupation is a different
+solve, not a flag. The home-cell model of B3.21 is inherited whole, so the missing orbital images and the missing
+momentum conservation between two independent wavevectors are the size B3.22 measured. Eight functions, because the
+embedding doubles the matrix. `charge_term` is reported and never folded into the energy, exactly as at one point.
+And there is no molecular limit claim: a cell converged at one side has a number, and comparing it with an atom needs
+a ladder of sides, which this rung does not run.
+
+The four gates cost about a minute of `test (laws)`. The first version of them cost five, because the occupation gate
+ran on an eight-point mesh and the tests' split used the production quadrature order: a pass is a thousand
+`ewald_eri_at` calls, and each one rebuilds its Legendre nodes (#338). Moving the occupation gate to Γ and dropping
+the tests' order to eight is what the difference was.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
