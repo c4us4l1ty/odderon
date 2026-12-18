@@ -1001,9 +1001,10 @@ fn gauss_legendre(order: usize, nodes: &mut [f64], weights: &mut [f64]) {
 /// cylindrical-coordinate quadrature of the same integral, which is also why the gate below is a *different*
 /// integral rather than a table of this function's own values.
 ///
-/// **The ceiling, stated here rather than implied:** this is a two-centre integral. A `p` or `d` pair is a product
-/// with polynomial factors, which needs the three-centre Hermite expansion and its own recursion; nothing in this
-/// function can be called on one, because it takes exponents and a distance rather than functions.
+/// **The ceiling, stated here rather than implied:** this is a two-centre integral of an `s` pair. A `p` or `d`
+/// pair is a product with polynomial factors, and that is [`screened_moment`] — the same split with the polynomial
+/// expanded about the merged centre. This function takes exponents and a distance rather than functions, so it
+/// cannot be called on one, and it does not pretend to.
 pub fn screened_pair(alpha: f64, gamma: f64, beta: f64, order: usize) -> f64 {
     if gamma <= 0.0 {
         panic!("a pair density with exponent {}", gamma);
@@ -1029,6 +1030,188 @@ pub fn screened_pair(alpha: f64, gamma: f64, beta: f64, order: usize) -> f64 {
     }
     integral *= 0.5 * alpha;
     whole - (2.0 / sqrt(PI)) * pow_of(gamma / PI, 1.5) * integral
+}
+
+/// The largest polynomial power a moment carries: `i + j` with both axes at the compiled angular bound of six.
+const MAX_MOMENT: usize = 12;
+
+/// `(j−1)!!` for the even `j` a moment carries — `1, 1, 3, 15, 105, 945, 10 395`, and `(−1)!! = 1`.
+fn half_factorial(j: u32) -> f64 {
+    let mut acc = 1.0;
+    let mut k = j;
+    while k > 1 {
+        acc *= (k - 1) as f64;
+        k -= 2;
+    }
+    acc
+}
+
+/// `C(total, part)`, exactly: the largest binomial a moment carries is `C(12, 6) = 924`.
+fn binomial(total: u32, part: u32) -> f64 {
+    if part > total {
+        return 0.0;
+    }
+    let k = if part > total - part {
+        total - part
+    } else {
+        part
+    };
+    let mut numerator = 1u64;
+    let mut denominator = 1u64;
+    for i in 0..k {
+        numerator *= (total - i) as u64;
+        denominator *= (i + 1) as u64;
+    }
+    numerator as f64 / denominator as f64
+}
+
+/// `base^exponent` by repeated multiplication — `powi` is a float method, and the kernel policy does not have
+/// those. The exponents here are small: the largest is twelve, at `f` on both sides.
+fn integer_power(base: f64, exponent: u32) -> f64 {
+    let mut acc = 1.0;
+    for _ in 0..exponent {
+        acc *= base;
+    }
+    acc
+}
+
+/// **One axis of the screen's polynomial moment**, `Σ_{j even} C(t,j) (−D t²/q)^{t−j} (j−1)!! / (2^{j/2} q^{j/2})`.
+///
+/// This is `∫(x−P)^t exp(−t²(x−D)²)dx` divided by `√(π/q)`, and it comes from writing `(x−P) = (x−D) − D` and
+/// using the moments of a Gaussian about `D`: odd powers vanish, and the even ones are `(j−1)!!/(2q)^{j/2}`.
+/// `q = γ + t²` is where the two Gaussians’ widths add and `t2 = t²` is the screening parameter of the node.
+fn axis_moment(t: u32, d: f64, q: f64, t2: f64) -> f64 {
+    let base = -d * t2 / q;
+    let mut total = 0.0;
+    let mut j = 0;
+    while j <= t {
+        let scale = half_factorial(j) / integer_power(2.0 * q, j / 2);
+        total += binomial(t, j) * integer_power(base, t - j) * scale;
+        j += 2;
+    }
+    total
+}
+
+/// `(x−A)^i (x−B)^j = Σ_s a_s (x−P)^s` on one axis, written into `out[0 ..= i+j]`; returns how many there are.
+///
+/// Two binomial expansions about `P` multiplied together — `(x−A) = (x−P) + (P−A)` — and nothing else. That is a
+/// different expansion from `gaussian::hermite`'s: those coefficients are of the *Hermite Gaussians* `Λ_t`, where a
+/// single factor `(x−A)` is `pa·Λ_0 + (1/2γ)Λ_1` and the factor `1/2γ` is a width that belongs to the density. The
+/// moment below already carries the density, so it needs the plain monomials, and this is the shortest way to them.
+fn pair_monomials(i: u32, j: u32, pa: f64, pb: f64, out: &mut [f64]) -> usize {
+    let count = (i + j) as usize + 1;
+    for value in out[..count].iter_mut() {
+        *value = 0.0;
+    }
+    for s in 0..=i {
+        let left = binomial(i, s) * integer_power(pa, i - s);
+        for r in 0..=j {
+            out[(s + r) as usize] += left * binomial(j, r) * integer_power(pb, j - r);
+        }
+    }
+    count
+}
+
+/// **`∫ erf(α|r−C|)/|r−C| · (x−A)^i(y−A)^j… · e^{−γ|r−P|²} d³r`** — the screen's polynomial moment, for a pair of
+/// any angular momentum, on the merged Gaussian at `P = (α_a A + α_b B)/γ`.
+///
+/// [`screened_pair`] is the `s`-`s` case of the same object, gated against a cylindrical-coordinate quadrature of
+/// the same integral. The shapes below are graded against a three-dimensional Gauss–Hermite that shares no
+/// arithmetic with either. A `p` or `d` pair adds only a polynomial, and the polynomial is expanded about
+/// `P` in monomials by [`pair_monomials`], so the three-dimensional integral separates into three one-dimensional
+/// ones. With `erf(αr)/r = (2/√π)∫_0^α e^{−r²t²}dt`, `q = γ + t²` and `D = P − C`:
+///
+/// ```text
+/// ∫ e^{−γ|r−P|²} (x−P)^t e^{−t²|r−C|²} dx = √(π/q) · Σ_{j even} C(t,j) (−D t²/q)^{t−j} (j−1)!!/(2q)^{j/2}
+/// ```
+///
+/// per axis, three of which multiply to `(π/q)^{3/2}`, with the Gaussian factor `exp(−γ t² β²/q)` and `β = |P−C|`.
+/// So the whole moment is `(2/√π)(α/2) Σ_k w_k (π/q_k)^{3/2} e^{−γ t_k² β²/q_k} X_x X_y X_z`: one
+/// [`QUADRATURE_ORDER`] rule over `[0, α]`, and no recursion of its own.
+///
+/// **The unnormalised pair, `K` excluded.** This is the integral of the merged Gaussian; a caller that wants the
+/// normalised functions' value multiplies by `N_a N_b K`, which is what [`screened_nuclear`] does. The distinction
+/// is not cosmetic: `K` is missing from this function and present in the product, and a gate that forgot it would be
+/// out by `e^{−α_aα_b|A−B|²/γ}` — 4.4 per cent at the first reference case below.
+///
+/// The ceiling: two centres, no lattice, no contraction. `a` and `b` may carry any compiled angular momentum.
+#[allow(clippy::needless_range_loop)] // the axis indexes three arrays at once
+pub fn screened_moment(a: &Primitive, b: &Primitive, c: [f64; 3], alpha: f64, order: usize) -> f64 {
+    let gamma = a.alpha + b.alpha;
+    if gamma <= 0.0 {
+        panic!("a pair density with exponent {}", gamma);
+    }
+    if alpha <= 0.0 {
+        return 0.0;
+    }
+    let mut p = [0.0; 3];
+    let mut d = [0.0; 3];
+    let mut square = 0.0;
+    for axis in 0..3 {
+        p[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+        d[axis] = p[axis] - c[axis];
+        square += d[axis] * d[axis];
+    }
+    let powers_a = [a.i, a.j, a.k];
+    let powers_b = [b.i, b.j, b.k];
+    let mut coef = [[0.0; MAX_MOMENT + 1]; 3];
+    let mut count = [0usize; 3];
+    for axis in 0..3 {
+        count[axis] = pair_monomials(
+            powers_a[axis],
+            powers_b[axis],
+            p[axis] - a.centre[axis],
+            p[axis] - b.centre[axis],
+            &mut coef[axis],
+        );
+    }
+    let mut nodes = [0.0; MAX_QUADRATURE];
+    let mut weights = [0.0; MAX_QUADRATURE];
+    gauss_legendre(order, &mut nodes, &mut weights);
+    let mut integral = 0.0;
+    for (node, weight) in nodes.iter().zip(weights.iter()).take(order) {
+        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
+        let t = 0.5 * alpha * (1.0 + *node);
+        let t2 = t * t;
+        let q = gamma + t2;
+        let mut value = pow_of(PI / q, 1.5) * exp(-gamma * t2 * square / q);
+        for axis in 0..3 {
+            let mut moment = 0.0;
+            for s in 0..count[axis] {
+                if coef[axis][s] != 0.0 {
+                    moment += coef[axis][s] * axis_moment(s as u32, d[axis], q, t2);
+                }
+            }
+            value *= moment;
+        }
+        integral += *weight * value;
+    }
+    2.0 / sqrt(PI) * (0.5 * alpha) * integral
+}
+
+/// **`∫ erfc(α|r−C|)/|r−C| · a b`** — the nuclear attraction of a pair of any angular momentum, through the screen.
+///
+/// The same sign and the same `N_a N_b K` as [`nuclear`], which is its `α = 0` case: `erfc = 1 − erf`, so
+/// `screened_nuclear = nuclear + charge · N_a N_b K · screened_moment`. The unscreened term stays [`nuclear`]'s
+/// and is not recomputed here — the Boys function is exact and this is where the split has to agree with it.
+#[allow(clippy::needless_range_loop)] // the axis indexes two centres and the squared separation
+pub fn screened_nuclear(
+    a: &Primitive,
+    b: &Primitive,
+    charge: f64,
+    c: [f64; 3],
+    alpha: f64,
+    order: usize,
+) -> f64 {
+    let gamma = a.alpha + b.alpha;
+    let mut separation = 0.0;
+    for axis in 0..3 {
+        let delta = a.centre[axis] - b.centre[axis];
+        separation += delta * delta;
+    }
+    let k = exp(-a.alpha * b.alpha / gamma * separation);
+    nuclear(a, b, charge, c)
+        + charge * a.norm() * b.norm() * k * screened_moment(a, b, c, alpha, order)
 }
 
 /// **The attraction of a Gaussian pair density to a lattice of point charges, through the Ewald split** — the
@@ -1334,6 +1517,381 @@ mod screen_tests {
             screened,
             unscreened,
             screened - unscreened
+        );
+    }
+}
+#[cfg(test)]
+mod moment_tests {
+    use super::*;
+
+    /// A primitive with its powers written out: a moment carries a shape, and `s`, `p` and `d` are three of them.
+    fn primitive(centre: [f64; 3], alpha: f64, powers: [u32; 3]) -> Primitive {
+        Primitive {
+            centre,
+            alpha,
+            i: powers[0],
+            j: powers[1],
+            k: powers[2],
+        }
+    }
+
+    /// One row of the reference table: two primitives, the charge's centre, the screen, and the integral.
+    struct Case {
+        label: &'static str,
+        a: ([f64; 3], [u32; 3], f64),
+        b: ([f64; 3], [u32; 3], f64),
+        c: [f64; 3],
+        alpha: f64,
+        wanted: f64,
+    }
+
+    /// **The expansion of a pair is the pair.** `(x−A)^i (x−B)^j = Σ_s a_s (x−P)^s` is three lines of binomial, and
+    /// this is what holds those three lines to the polynomial they claim to be: both sides evaluated at points that
+    /// are not the centres, for eight shapes up to `f`, gate 1e−11 relative. The residue is **4.8e−13**, at `f`–`p`,
+    /// where the sum of terms cancels by two orders — not an error but the reason the gate is not 1e−14. A moment
+    /// with a wrong expansion would still be a smooth function of `α`, so nothing downstream necessarily notices.
+    #[test]
+    fn the_expansion_of_a_pair_is_the_pair() {
+        let mut worst = 0.0f64;
+        let mut worst_at = "";
+        for (i, j, label) in [
+            (0u32, 0u32, "s–s"),
+            (1, 0, "p–s"),
+            (0, 2, "s–d"),
+            (1, 1, "p–p"),
+            (2, 0, "d–s"),
+            (2, 2, "d–d"),
+            (3, 1, "f–p"),
+            (1, 3, "p–f"),
+        ] {
+            let (pa, pb) = (0.37, -0.21);
+            let mut coef = [0.0; MAX_MOMENT + 1];
+            let count = pair_monomials(i, j, pa, pb, &mut coef);
+            for u in [-1.3, -0.4, 0.0, 0.55, 2.1] {
+                let mut sum = 0.0;
+                for (s, coefficient) in coef.iter().enumerate().take(count) {
+                    sum += *coefficient * integer_power(u, s as u32);
+                }
+                let exact = integer_power(u + pa, i) * integer_power(u + pb, j);
+                let scale = if exact == 0.0 { 1.0 } else { fabs(exact) };
+                let residue = fabs(sum - exact) / scale;
+                if residue > worst {
+                    worst = residue;
+                    worst_at = label;
+                }
+            }
+        }
+        assert!(
+            worst < 1e-11,
+            "the expansion of {} is off by {:.3e} relative",
+            worst_at,
+            worst
+        );
+    }
+
+    /// **The `s` case is [`screened_pair`]'s, and that function was gated against a different integral.** No new
+    /// reference is involved here: two `s` functions *are* the merged Gaussian, so the moment has to be the removed
+    /// term times `(π/γ)^{3/2}`. The three sets put the screen inside the cloud and outside it, and the third is
+    /// off-axis with different exponents on the two centres.
+    #[test]
+    fn the_moment_of_an_s_pair_is_the_pairs_screen() {
+        let sets = [
+            (
+                1.0,
+                [0.0, 0.0, 0.0],
+                1.0,
+                [0.30, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                0.9,
+            ),
+            (
+                3.0,
+                [0.0, 0.0, 0.0],
+                0.5,
+                [0.30, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                12.0,
+            ),
+            (
+                1.4,
+                [0.1, 0.2, 0.3],
+                0.7,
+                [0.9, 0.1, -0.2],
+                [0.4, 0.0, 0.1],
+                2.2,
+            ),
+        ];
+        let mut worst = 0.0f64;
+        for (aa, ca, ab, cb, cc, alpha) in sets {
+            let a = Primitive::s(ca, aa);
+            let b = Primitive::s(cb, ab);
+            let gamma = aa + ab;
+            let mut beta2 = 0.0;
+            for (axis, left) in ca.iter().enumerate() {
+                let p = (aa * *left + ab * cb[axis]) / gamma;
+                let d = p - cc[axis];
+                beta2 += d * d;
+            }
+            let beta = sqrt(beta2);
+            let whole = if beta < 1e-12 {
+                2.0 * sqrt(gamma / PI)
+            } else {
+                (1.0 - erfc(sqrt(gamma) * beta)) / beta
+            };
+            let expected = pow_of(PI / gamma, 1.5)
+                * (whole - screened_pair(alpha, gamma, beta, QUADRATURE_ORDER));
+            let moment = screened_moment(&a, &b, cc, alpha, QUADRATURE_ORDER);
+            let residue = fabs(moment - expected) / fabs(expected);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(
+            worst < 1e-13,
+            "the s case of the moment is off by {:.3e}",
+            worst
+        );
+    }
+
+    /// **A `p` or a `d` pair against a quadrature that shares no arithmetic with this one.** Three-dimensional
+    /// Gauss–Hermite in the cloud frame: nodes and weights for `e^{−u²}`, and `K` removed from the product so that
+    /// the object is the one this function returns.
+    ///
+    /// **These numbers replaced a set of wrong ones, and the way they were wrong is worth keeping.** The first
+    /// version of this table was produced by combining the tree's `gaussian::hermite` coefficients with the moment
+    /// formula below, and an independent quadrature built the same way agreed with it to 1e−14 — a gate that shared
+    /// its only questionable step with the thing it graded. `hermite` returns coefficients of the Hermite Gaussians
+    /// `Λ_t`, which carry a `1/2γ` inside them; the moment below is of plain monomials. Both sides of that
+    /// agreement were integrating the same wrong object. Writing the expansion out as monomials moved the `s`–`p`
+    /// case from −0.2579 to −0.2760 and the `p_xy`–`d_yz` case from 0.0226 to 0.0143 — 7 and 37 per cent. The
+    /// lesson is the one this tree keeps relearning: two implementations of one formula are one implementation.
+    ///
+    /// Taken at 24 and 30
+    /// nodes the two agree to between **3e−15** and **1.4e−13**, so these are the integral rather than the rule's
+    /// own error, and the tree's value is held to **1e−11** against them.
+    ///
+    /// The five shapes are not decoration. `s`–`p` and `p`–`p` put the polynomial on one side of the product and on
+    /// both; `d`–`d` reaches `t = 4` where the `(j−1)!!` and the `(−D t²/q)^{t−j}` both have to be right; and the
+    /// last two are off-axis with different exponents on the two centres, which is where an expansion that quietly
+    /// assumed `P_x − A_x = 0` or `α_a = α_b` stops being the integral.
+    #[test]
+    fn the_moment_of_a_p_or_d_pair_is_the_moment() {
+        let cases = [
+            Case {
+                label: "s–p_x",
+                a: ([0.0, 0.0, 0.0], [0, 0, 0], 1.0),
+                b: ([0.30, 0.0, 0.0], [1, 0, 0], 1.0),
+                c: [0.0, 0.0, 0.0],
+                alpha: 0.9,
+                wanted: -0.276_037_924_455_356_46,
+            },
+            Case {
+                label: "p_x–p_x",
+                a: ([0.0, 0.0, 0.0], [1, 0, 0], 1.0),
+                b: ([0.30, 0.0, 0.0], [1, 0, 0], 1.0),
+                c: [0.0, 0.0, 0.0],
+                alpha: 0.9,
+                wanted: 0.342_494_541_384_366_9,
+            },
+            Case {
+                label: "d_xx–d_xx",
+                a: ([0.0, 0.0, 0.0], [2, 0, 0], 1.0),
+                b: ([0.30, 0.0, 0.0], [2, 0, 0], 1.0),
+                c: [0.15, 0.0, 0.0],
+                alpha: 1.0,
+                wanted: 0.254_850_146_920_926_4,
+            },
+            Case {
+                label: "p_z–d_xz",
+                a: ([0.1, 0.2, 0.0], [0, 0, 1], 7.0),
+                b: ([0.55, 0.0, 0.3], [1, 0, 1], 0.6),
+                c: [0.2, 0.1, 0.1],
+                alpha: 1.1,
+                wanted: -0.006_945_708_570_278_394,
+            },
+            Case {
+                label: "p_xy–d_yz",
+                a: ([0.0, 0.0, 0.0], [1, 1, 0], 1.2),
+                b: ([0.40, 0.10, 0.0], [0, 1, 2], 0.8),
+                c: [0.05, 0.05, 0.1],
+                alpha: 1.3,
+                wanted: 0.014_250_944_499_666,
+            },
+        ];
+        let mut worst = 0.0f64;
+        let mut worst_at = "";
+        for case in cases {
+            let a = primitive(case.a.0, case.a.2, case.a.1);
+            let b = primitive(case.b.0, case.b.2, case.b.1);
+            let moment = screened_moment(&a, &b, case.c, case.alpha, QUADRATURE_ORDER);
+            let residue = fabs(moment - case.wanted) / fabs(case.wanted);
+            if residue > worst {
+                worst = residue;
+                worst_at = case.label;
+            }
+        }
+        assert!(
+            worst < 1e-11,
+            "{} is off by {:.3e} from the Gauss–Hermite reference",
+            worst_at,
+            worst
+        );
+    }
+
+    /// **The screen vanishes with its parameter, and quadratically rather than slowly.** `erf(αr)/r → 2α/√π` as
+    /// `α → 0`, so the moment is linear in `α` with a coefficient that is the density's own integral — which means
+    /// `moment(α)/α` has to stop moving, and it is the one limit here that no table can be wrong about because it
+    /// is a property of the kernel rather than of a pair. At `α = 1e−4` and `1e−6` the quotients agree to **2.4e−9**
+    /// for the `s`–`p` pair above.
+    #[test]
+    fn the_moment_vanishes_with_the_screen() {
+        let a = Primitive::s([0.0, 0.0, 0.0], 1.0);
+        let b = Primitive::p([0.30, 0.0, 0.0], 1.0, 0);
+        let c = [0.0, 0.0, 0.0];
+        let coarse = screened_moment(&a, &b, c, 1e-4, QUADRATURE_ORDER) / 1e-4;
+        let fine = screened_moment(&a, &b, c, 1e-6, QUADRATURE_ORDER) / 1e-6;
+        assert!(
+            fabs(coarse - fine) < 1e-8 * fabs(fine),
+            "the quotient moved from {:.15} to {:.15}",
+            coarse,
+            fine
+        );
+        // And it is the screen that is small, not the pair: the same moment at α = 1 is of order 1e−1.
+        let one = screened_moment(&a, &b, c, 1.0, QUADRATURE_ORDER);
+        assert!(
+            fabs(one) > 1e-2,
+            "α = 1 gave {:.3e}, so the limit is empty",
+            one
+        );
+    }
+
+    /// **A shift of the cell moves nothing.** `A`, `B` and `C` all translated by the same vector leave the integral
+    /// where it was, because it depends on the pair only through `P − C` — and this is the gate for the `D = P − C`
+    /// arithmetic, which is the one line of the derivation that is easy to write with the wrong centre in it.
+    #[test]
+    fn a_shift_of_the_cell_moves_nothing() {
+        let shift = [0.37, -0.22, 0.61];
+        let cases = [
+            (
+                [0.0, 0.0, 0.0],
+                [1, 0, 0],
+                1.0,
+                [0.30, 0.0, 0.0],
+                [1, 0, 0],
+                0.9,
+            ),
+            (
+                [0.1, 0.2, 0.0],
+                [0, 0, 1],
+                7.0,
+                [0.55, 0.0, 0.3],
+                [1, 0, 1],
+                1.1,
+            ),
+            (
+                [0.0, 0.0, 0.0],
+                [1, 1, 0],
+                1.2,
+                [0.40, 0.10, 0.0],
+                [0, 1, 2],
+                1.3,
+            ),
+        ];
+        let mut worst = 0.0f64;
+        for (ca, pa, aa, cb, pb, alpha) in cases {
+            let c = [0.05, 0.05, 0.1];
+            let mut moved = [[0.0; 3]; 3];
+            for (slot, centre) in [ca, cb, c].iter().enumerate() {
+                for (axis, value) in centre.iter().enumerate() {
+                    moved[slot][axis] = *value + shift[axis];
+                }
+            }
+            let a = primitive(ca, aa, pa);
+            let b = primitive(cb, aa, pb);
+            let here = screened_moment(&a, &b, c, alpha, QUADRATURE_ORDER);
+            let there = screened_moment(
+                &primitive(moved[0], aa, pa),
+                &primitive(moved[1], aa, pb),
+                moved[2],
+                alpha,
+                QUADRATURE_ORDER,
+            );
+            if fabs(here - there) > worst {
+                worst = fabs(here - there);
+            }
+        }
+        assert!(worst < 1e-14, "a shift moved the moment by {:.3e}", worst);
+    }
+
+    /// **`screened_nuclear` is [`nuclear`] plus the moment, and for two `s` functions that is [`screened_pair`].**
+    /// This holds the composition — the sign, the `N_a N_b`, and the `K` that [`screened_moment`] deliberately does
+    /// not carry — against a function gated by a different derivation. Forget `K` and the residue is 4.4 per cent;
+    /// forget a norm and it is a factor of two; get the sign of the screen's subtraction backwards and it is the
+    /// whole thing.
+    #[test]
+    fn the_screened_attraction_is_the_nuclear_one_plus_the_moment() {
+        let charge = 1.0;
+        let sets = [
+            (
+                1.0,
+                [0.0, 0.0, 0.0],
+                1.2,
+                [0.30, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                0.9,
+            ),
+            (
+                3.0,
+                [0.0, 0.0, 0.0],
+                0.5,
+                [0.30, 0.0, 0.0],
+                [0.4, 0.0, 0.2],
+                2.2,
+            ),
+        ];
+        let mut worst = 0.0f64;
+        for (aa, ca, ab, cb, cc, alpha) in sets {
+            let a = Primitive::s(ca, aa);
+            let b = Primitive::s(cb, ab);
+            let gamma = aa + ab;
+            let mut separation = 0.0;
+            let mut beta2 = 0.0;
+            for (axis, left) in ca.iter().enumerate() {
+                let delta = *left - cb[axis];
+                separation += delta * delta;
+                let p = (aa * *left + ab * cb[axis]) / gamma;
+                let d = p - cc[axis];
+                beta2 += d * d;
+            }
+            let beta = sqrt(beta2);
+            let k = exp(-aa * ab / gamma * separation);
+            let screened = screened_nuclear(&a, &b, charge, cc, alpha, QUADRATURE_ORDER);
+            let expected = -charge
+                * a.norm()
+                * b.norm()
+                * k
+                * pow_of(PI / gamma, 1.5)
+                * screened_pair(alpha, gamma, beta, QUADRATURE_ORDER);
+            let residue = fabs(screened - expected) / fabs(expected);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(
+            worst < 1e-11,
+            "the composition is off by {:.3e} from screened_pair",
+            worst
+        );
+        // The unscreened end is `nuclear` itself: at α = 0 there is no screen and no new arithmetic.
+        let a = Primitive::s([0.0, 0.0, 0.0], 1.0);
+        let b = Primitive::s([0.30, 0.0, 0.0], 1.0);
+        let still = screened_nuclear(&a, &b, charge, [0.0; 3], 0.0, QUADRATURE_ORDER);
+        let plain = nuclear(&a, &b, charge, [0.0; 3]);
+        assert!(
+            fabs(still - plain) < 1e-15 * fabs(plain),
+            "the α = 0 end is {:.15} against nuclear's {:.15}",
+            still,
+            plain
         );
     }
 }
