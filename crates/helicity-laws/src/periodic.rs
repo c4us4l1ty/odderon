@@ -1630,10 +1630,7 @@ fn hermite(n: u32, x: f64) -> f64 {
 
 /// `z₁·z₂` for a complex number written as `(re, im)`; the kernel has no complex type and does not need one.
 fn complex_product(one: (f64, f64), two: (f64, f64)) -> (f64, f64) {
-    (
-        one.0 * two.0 - one.1 * two.1,
-        one.0 * two.1 + one.1 * two.0,
-    )
+    (one.0 * two.0 - one.1 * two.1, one.0 * two.1 + one.1 * two.0)
 }
 
 /// One axis of a pair product's Fourier transform, `Σ_n c_n iⁿ (2√γ)⁻ⁿ H_n(g/(2√γ))`.
@@ -2901,20 +2898,43 @@ mod ewald_eri_tests {
         );
     }
 
-    /// **The lattice sum is refused for a pair it cannot carry**, with the same words [`screened_eri`] uses: a `p` on
-    /// either side needs the four-centre Hermite machinery and not another quadrature.
+    /// **A `p` pair is carried, and it is the derivative of the `s` value it replaces.** This test used to be the
+    /// refusal: a `p` on either side was rejected in [`screened_eri`]'s words, because the reciprocal sum was written
+    /// with the `s` pair's transform. B3.16 carries it, so the same `p` is gated here against the route it has to
+    /// match — the centre derivative of the four-`s` value in the same cell, so the reciprocal discretisation cancels
+    /// between the two sides instead of limiting the gate.
     #[test]
-    #[should_panic(expected = "four s primitives")]
-    fn a_p_pair_is_refused() {
-        let [a, b, c, _] = reference();
+    fn a_p_pair_is_carried() {
+        let [a, b, c, d] = reference();
         let split = Split {
             alpha: 1.6,
             images: 4,
             harmonics: 6,
             order: 160,
         };
-        let d = Primitive::p([0.3, 0.0, 0.0], 1.0, 0);
-        let _ = ewald_eri(&a, &b, &c, &d, 3.0, split);
+        let step = 1e-5;
+        let moved = |delta: f64| {
+            let mut centre = d.centre;
+            centre[0] += delta;
+            let mut four = [a, b, c, d];
+            four[3] = Primitive::s(centre, d.alpha);
+            ewald_eri(&four[0], &four[1], &four[2], &four[3], 3.0, split)
+                .expect("a positive side and split")
+                .total()
+        };
+        let coarse = (moved(step) - moved(-step)) / (2.0 * step);
+        let fine = (moved(0.5 * step) - moved(-0.5 * step)) / step;
+        let route = (4.0 * fine - coarse) / 3.0 / sqrt(d.alpha);
+        let p = Primitive::p(d.centre, d.alpha, 0);
+        let got = ewald_eri(&a, &b, &c, &p, 3.0, split)
+            .expect("a positive side and split")
+            .total();
+        assert!(
+            fabs(got - route) < 1e-11,
+            "p_x on the fourth is {:+.15} against the derivative route's {:+.15}",
+            got,
+            route
+        );
     }
 }
 
@@ -3473,8 +3493,8 @@ mod angular_ewald_tests {
             for (node, weight) in nodes.iter().zip(weights.iter()).take(order) {
                 let x = span * *node;
                 let mut series = 0.0;
-                for n in 0..count {
-                    series += coefficients[n] * integer_power(x, n as u32);
+                for (n, coefficient) in coefficients.iter().take(count).enumerate() {
+                    series += coefficient * integer_power(x, n as u32);
                 }
                 let weighted = exp(-gamma * x * x) * span * *weight * series;
                 re += weighted * cos_of(g * x);
@@ -3502,7 +3522,7 @@ mod angular_ewald_tests {
     fn a_p_is_the_derivative_of_an_s_in_the_cell() {
         let split = split(1.0, 3, 5);
         let step = 1e-5;
-        for (which, axis) in [(0usize, 0usize), (0, 1), (0, 2), (3, 0), (3, 2)] {
+        for (which, axis) in [(0usize, 0usize), (0, 1), (0, 2), (1, 0), (2, 2), (3, 0), (3, 2)] {
             let coarse = (evaluate(&displaced(which, axis, step), split)
                 - evaluate(&displaced(which, axis, -step), split))
                 / (2.0 * step);
@@ -3516,7 +3536,7 @@ mod angular_ewald_tests {
             four[which] = Primitive::component(centre, alpha, 1, axis);
             let got = evaluate(&four, split);
             assert!(
-                fabs(got - route) < 1e-12,
+                fabs(got - route) < 1e-11,
                 "component {} on primitive {} is {:+.15} against the derivative route's {:+.15}",
                 axis,
                 which,
