@@ -4293,7 +4293,7 @@ pub fn mesh_bands(
     if shells > MAX_COMPLEX_FUNCTIONS {
         return Err(EwaldError::Complex { shells });
     }
-    if !(side.is_finite() && side > 0.0) || !(split.alpha.is_finite() && split.alpha > 0.0) {
+    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
         return Err(EwaldError::Split {
             side,
             alpha: split.alpha,
@@ -4331,9 +4331,7 @@ pub fn mesh_bands(
             }
         }
         let (eigenvalues, _vectors) = complex_eigen(&re, &im, &x, shells);
-        for level in 0..2 * shells {
-            values[q][level] = eigenvalues[level];
-        }
+        values[q][..2 * shells].copy_from_slice(&eigenvalues[..2 * shells]);
         for level in 0..shells {
             let gap = fabs(eigenvalues[2 * level] - eigenvalues[2 * level + 1]);
             if gap > bands.doubling {
@@ -6351,9 +6349,9 @@ mod mesh_band_tests {
         let wavevector = [0.37, 0.0, 0.0];
         let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, wavevector).unwrap();
         let mut biggest = 0.0;
-        for i in 0..2 {
-            for j in 0..2 {
-                let size = fabs(im[i][j]);
+        for row in im.iter().take(2) {
+            for entry in row.iter().take(2) {
+                let size = fabs(*entry);
                 if size > biggest {
                     biggest = size;
                 }

@@ -2209,6 +2209,53 @@ orbital is solved. It is not periodic Hartree–Fock, not a Bloch-orbital integr
 four pair-density translations, not to four orbitals — and it does not touch the SCF of B3.21. The reciprocal half and the
 density contraction are the next rung's arithmetic.
 
+**B3.23 — the spectrum on the mesh, and the day the operator turned out to be complex.** B3.21 gave a gated
+interaction; this rung puts its eigenproblem on the mesh. The Fock matrix at a wavevector is
+
+```text
+F(k) = h + J − ½ K(k)
+```
+
+and the sentence that makes it a rung rather than a resummation is that **only the exchange knows `k`**: the
+one-electron matrix `h` and the direct term `J` do not know where the electron is going, so they are the `k = 0` ones
+and the wavevector rides entirely in the exchange. The density is held fixed at the closed-shell `k = 0` one, which
+makes these bands in a gated operator and not a converged band structure — occupation, damping and the mesh energy
+are the next rung, and they reuse both pieces of this one.
+
+The first thing the rung established is that the operator is **Hermitian, not real**. The exchange carries a real-space
+sum over lattice vectors `Σ_b e^{iK·b}(…)`, so its imaginary part vanishes only where the summand is even in `b`, and
+a basis with a displaced centre is not even. A real solve with the imaginary part dropped would be an approximation
+with no gate on its size. The spectrum therefore comes from the real embedding
+
+```text
+[[Re F, −Im F], [Im F, Re F]]   under the metric   diag(S, S)
+```
+
+which is `solve_generalised` on twice the matrix: the orthonormaliser is block-diagonal because `S` is real, and every
+level comes back twice. The doubling is a *measured* number in the run rather than a fact to be assumed, and the gate
+that measures it is also the gate that would catch a wrong `−Im` sign, since a mis-signed off-diagonal block leaves the
+embedding non-Hermitian and the doubling fails.
+
+`periodic_fock`'s one-electron block was lifted out into `home_one_electron` (`h`, `S`, and the cell's ionic charge) so
+that the `k = 0` assembly and the band assembly cannot drift apart — one function, two callers. The `k = 0` gates are
+pinned to published energies and not to that function, so they are what proves the lift changed nothing.
+
+| gate | what it proves |
+|---|---|
+| `the_gamma_levels_are_the_real_solution` | at `order = 1` the mesh has one point and the bands must be the eigenvalues of `periodic_fock`'s matrix under the same orthonormaliser, each twice, to **1e−9**; the level separation is asserted above **1e−3** so the agreement is not two zeros, and the imaginary part at Γ is below **1e−14** |
+| `the_exchange_is_complex_off_gamma` | at `k = (0.37, 0, 0)` on a basis with a displaced centre the largest imaginary element is asserted above **1e−4** with a real part above **1e−2**: the reason the solve is Hermitian rather than real, as a number. It fails if a lost phase makes the exchange real again |
+| `time_reversal_pairs_the_bands` | `F(k)` and `F(−k)` have the same spectrum to **1e−10** in all four levels: a symmetry of the phases, the transfers and the metric at once, which a dropped or doubled transfer breaks |
+| `the_embedding_doubles_every_level` | over an eight-point mesh the largest gap between an embedded level and its pair is below **1e−11**, while the levels themselves are further apart than **1e−3** and the mesh's largest imaginary part is above **1e−4** — so the mesh is genuinely leaving Γ |
+| `the_ceilings_are_refusals` | nine shells return `EwaldError::Complex` (the embedding needs `2n ≤ 16`), and a one-slot buffer for an eight-point mesh returns `EwaldError::Levels` |
+
+**What this is not.** Fixed density: nothing here is self-consistent, so there is no occupation of the mesh, no Fermi
+level and therefore **no metal** — a single density at every point cannot describe a partly filled band, and the rung
+says so instead of hiding it behind a convergence band. It is the home-cell model of B3.21, so it inherits that
+ceiling: the orbital images of both pairs and momentum conservation between two independent wavevectors are still
+absent, and B3.22's measured offset size is the size of that omission. The embedding halves the usable basis to eight
+functions, which is plenty for a cell and not enough for a molecule. And no energy is quoted: a band structure at a
+density that has not been converged has levels worth comparing and no total worth publishing.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
