@@ -1881,9 +1881,7 @@ pub fn ewald_eri_at(
         return Err(EwaldError::Wavevector { k });
     }
     if split.order < 1 || split.order > MAX_QUADRATURE {
-        return Err(EwaldError::Order {
-            order: split.order,
-        });
+        return Err(EwaldError::Order { order: split.order });
     }
     for primitive in [a, b, c, d] {
         if !primitive_is_representable(primitive) {
@@ -5339,10 +5337,7 @@ mod bloch_eri_tests {
             );
         }
         assert!(
-            matches!(
-                ewald_eri_at(&a, &b, &c, &d, side, good, [0.0; 3]),
-                Ok(_)
-            ),
+            ewald_eri_at(&a, &b, &c, &d, side, good, [0.0; 3]).is_ok(),
             "a good split was refused"
         );
     }
@@ -5677,6 +5672,7 @@ mod mesh_geometry_tests {
     ///
     /// Both halves are compared *including the background*, which is the term a mesh at one point cannot drop, and
     /// the value is asserted non-vacuous first.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
     #[test]
     fn the_one_point_mesh_is_the_k_zero_assembly() {
         let side = 4.0;
@@ -5735,6 +5731,7 @@ mod mesh_geometry_tests {
     /// **The direct term is one matrix and the exchange is not.** [`home_cell_direct`] takes no destination because
     /// it does not depend on one — that independence is the whole of the 64× saving in #333's review — while the
     /// exchange differs from point to point, which is what makes the two halves worth separating.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
     #[test]
     fn the_direct_term_does_not_know_the_destination() {
         let side = 4.0;
@@ -5769,8 +5766,7 @@ mod mesh_geometry_tests {
                             magnitude = abs;
                         }
                     } else {
-                        let step =
-                            fabs(here.0 - first[i][j].0) + fabs(here.1 - first[i][j].1);
+                        let step = fabs(here.0 - first[i][j].0) + fabs(here.1 - first[i][j].1);
                         if step > spread {
                             spread = step;
                         }
@@ -5915,13 +5911,7 @@ pub fn home_cell_direct(
             for l in 0..n {
                 for s in 0..n {
                     let direct = home_cell_pair_kernel(
-                        &basis[i],
-                        &basis[j],
-                        &basis[l],
-                        &basis[s],
-                        side,
-                        split,
-                        [0.0; 3],
+                        &basis[i], &basis[j], &basis[l], &basis[s], side, split, [0.0; 3],
                     )?;
                     let value = (
                         direct.real.0 + direct.reciprocal.0,
@@ -5985,13 +5975,7 @@ pub fn home_cell_exchange(
                             scale: mesh.scale,
                         })?;
                         let exchange = home_cell_pair_kernel(
-                            &basis[i],
-                            &basis[l],
-                            &basis[j],
-                            &basis[s],
-                            side,
-                            split,
-                            transfer,
+                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, transfer,
                         )?;
                         let value = (
                             exchange.real.0 + exchange.reciprocal.0,
