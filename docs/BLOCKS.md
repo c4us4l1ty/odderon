@@ -2127,6 +2127,19 @@ wavevectors is the next rung's arithmetic, and the transpose gate above is about
 a Fock matrix. What has changed is that the *reason* for those ceilings is now a fact about a single point of the zone
 rather than a property of the method, which is what makes the next rung a mesh instead of a reconciliation.
 
+**B3.21 — home-cell pair-density mesh (in progress).** The cubic Monkhorst–Pack geometry produces
+1, 8, 27 or 64 uniformly weighted points. The exchange transfer is the difference of the integer grid
+coordinates; the offsets cancel even on an even mesh, and self-transfer is exactly zero. The contracted
+`home_cell_pair_kernel` is the single interface to the two-electron interaction at a transfer, and keeps
+the background separate. A fixed-density interaction contracts direct at zero transfer and exchange
+at the destination–source transfer; the supplied matrices already include their weights.
+
+This is **not the periodic Hartree–Fock energy**. The home-cell model omits the orbital images of both
+pairs and momentum conservation between two independent wavevectors. Measuring the support and weight of
+the named exchange background does not measure the omitted terms or establish a molecular limit. There is
+not yet a mesh orbital solve or a measured He/water energy ladder at two box sizes. Neither attribution
+between finite box and missing orbital images, nor a comparison to the molecular benchmarks, is claimed.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
