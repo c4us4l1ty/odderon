@@ -28,9 +28,10 @@
 //! # What it is not
 //!
 //! B3.14 opened with point charges and nothing else, and that core is still what the Madelung constants grade.
-//! Everything above it — the lattice integrals, the `k = 0` Fock matrix, the solve, the Cartesian attraction — arrived
-//! one rung at a time, and each rung's ceiling is stated where it is earned rather than here. What is absent from the
-//! file entirely is a `k` mesh: every sum is at one point of the Brillouin zone, which is why the molecular limit is
+//! Everything above it — the lattice integrals, the `k = 0` Fock matrix, the solve, the Cartesian attraction, and the
+//! integral at a wavevector ([`ewald_eri_at`], B3.20) — arrived one rung at a time, and each rung's ceiling is stated
+//! where it is earned rather than here. What is absent from the file entirely is a `k` *mesh*: the SCF is still at one
+//! point of the Brillouin zone, which is why the molecular limit is
 //! not a gate (B3.17 measured the residue and its cause) and why a converged energy is a cell energy under a
 //! background convention rather than a molecule's.
 //!

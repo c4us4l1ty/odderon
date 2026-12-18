@@ -1821,14 +1821,18 @@ so that the invariance it measures is the split's and not the quadrature's.
 | the real half is not new arithmetic | it is `screened_eri` summed over the images, bit for bit: `to_bits` agrees, so the only unproven arithmetic in `ewald_eri` is the reciprocal sum — which the row above anchors from outside |
 | the lattice acceptance test, two routes, no shared step | a pair of exponent 3000 at `(0.15, 0.05, 0.05)` in rock salt, 0.166 bohr from the nearest of eight sites: route A sums `ewald_eri` over the sites weighted by charge — four-centre integrals, a `t` quadrature, a background; route B is `ewald_pair_potential`, which never builds a four-centre integral and integrates the point charge out analytically. Agreement **9.3e−15** on 2.5166, gate 1e−13, and the value is stable to **2.7e−14** across `α = 1.6, 2.4, 3.0, 6.0` |
 | and the unscreened sum for contrast | sixteen shells give 2.516 625 444 710, **1.7e−8** away — the width of the probing pair, the same order as the 6.8e−8 this module already records for sixteen shells against a point lattice |
-| a pair it cannot carry is refused | four `s` primitives only, with `screened_eri`'s own words; a `p` on either side is McMurchie–Davidson and not another quadrature |
+| a pair it cannot carry is refused | four `s` primitives only, with `screened_eri`'s own words; a `p` on either side is McMurchie–Davidson and not another quadrature. *(Taken off by B3.15: `screened_eri` now hands a `p` or a `d` to `screened_eri_general`, so this row is a record of what the gate said, not of what the code does.)* |
 
 What this still is not: there is no charge weighting and no neutrality check here — `ewald_eri` hands back three named
 pieces and the weighting is the caller's, so the refusal for a charged cell still lives in `ewald` and
-`ewald_pair_potential` where there are charges to sum. There is no angular momentum on either pair, and no SCF. The
+`ewald_pair_potential` where there are charges to sum. There is no angular momentum on either pair, and no SCF —
+*(both taken off: angular momentum by B3.15 on the screen and B3.16 in the reciprocal half, the SCF by B3.18)*. The
 next slice is the assembly this one is the arithmetic of: the `k = 0` periodic Fock matrix, the Roothaan/DIIS loop
 reused untouched, and the molecular limit — which exists there, because a molecule *is* neutral — held against
-−74.965 901 217 299 and −75.985 359 169 263 Ha.
+−74.965 901 217 299 and −75.985 359 169 263 Ha. *(The limit was not reached: B3.17 measured the residue, named its
+cause, and the two numbers above are still unclaimed. They are also this tree's own B3.11c energies and not the external
+ones `tests/basis_offline.rs` gates — the two differ in the eighth decimal, and a periodic build should be compared
+against the code path it shares.)*
 
 **B3.15 — angular momentum on both pairs, and the six-dimensional integral that turned out to be three
 two-dimensional ones.** B3.13 gated the screened four-centre integral for four `s` primitives and said where the
@@ -1896,7 +1900,8 @@ are kept for what they are good at, the single-centre components, where they are
 What this still is not: the *lattice* sum still takes four `s` primitives, and for a new reason — `ewald_eri`'s
 reciprocal half is written with the `s` pair's transform `A_ab e^{−G²/4γ}`, and an angular pair's transform carries
 that pair's own Hermite coefficients in `G`. The real-space half now has no ceiling; the reciprocal one is the next
-rung's arithmetic, and after it the periodic Fock matrix has everything it needs.
+rung's arithmetic, and after it the periodic Fock matrix has everything it needs. *(The reciprocal ceiling went in
+B3.16, where the `s` numbers came back bit for bit through the general path.)*
 
 **B3.16 — the reciprocal half carries angular momentum, and B3.14 is its degenerate case.** B3.15 took the ceiling off
 the real-space half; [`ewald_eri`] still asserted four `s` primitives, because its reciprocal sum was written with the
@@ -1954,7 +1959,8 @@ and at 7e−8 of the value, it is a statement about the Hermite factor and not a
 What this still is not: there is still no assembly. One element of the periodic integral at any angular momentum, with
 the `G = 0` term named and never folded in; no density matrix weighting the elements, so no neutrality, and no Fock
 matrix. That is the next rung, and it is the one that makes the periodic RHF of water a question about this tree rather
-than about a table.
+than about a table. *(Written in B3.17 as `periodic_fock`. The water question is still open: see B3.17's residue and
+B3.19's inherited gap.)*
 
 **B3.17 — the `k = 0` Fock matrix, and the price of one `k` point.** B3.16 ended with a ceiling: the periodic
 integral existed at any angular momentum, but nothing weighted its elements into a Fock matrix, and the `G = 0` term
@@ -2018,13 +2024,18 @@ What this still is not, stated here rather than implied:
 
 - **One `k` point.** `k = 0` only. That is the insulator's approximation and not a metal's: a system whose bands cross
   the Fermi level needs a mesh, and the exchange here is the `k = 0` density against the full periodic interaction,
-  which is not exact exchange for a periodic system at any `k`.
+  which is not exact exchange for a periodic system at any `k`. *(The *integral* at a wavevector exists since B3.20 —
+  `ewald_eri_at` — but the assembly this bullet describes is still one point, so the bullet stands for this rung.)*
 - **No self-consistency.** The density is given, the matrix comes out. There is no orbital solve, no occupation, no
   DIIS, no stationarity test — those are `rhf`'s and `gaussian_rhf`'s, and wiring a periodic `Eri` into them is the
-  next rung, not this one.
+  next rung, not this one. *(Taken off by B3.18: `periodic_scf` is that wiring, with the same orthonormaliser, jacobi,
+  generalised solve and DIIS.)*
 - **The nuclear attraction is the `s` pair's.** [`attraction_piece`] is `screened_pair`'s kernel; a `p` or `d` pair
   needs B3.15's monomial expansion applied to *that* kernel, which is a rung's work and not a line's. The two-electron
-  half is already general, so a `p` basis would compute `J` and `K` and the wrong `V`.
+  half is already general, so a `p` basis would compute `J` and `K` and the wrong `V`. *(Taken off by B3.19 — and
+  note what happened to the symbol meanwhile: the `s`-only kernel is now the private `s_attraction_piece`, and
+  `attraction_piece` is the general entry point that dispatches to it, so this sentence points at the wrong function as
+  well as at an overtaken claim.)*
 - **No geometry, no forces, no symmetry reduction.** Every sum runs over the full cube of images and harmonics, and
   `16` shells is the matrix.
 
@@ -2061,12 +2072,17 @@ would remove a real coupling. The true home-cell overlap still enters `+κ Z S` 
 and the lattice and exchange background terms are unchanged. The `s–s` branch retains the old arithmetic,
 including the contraction's multiplication order.
 
-The gates compare the old `s` bits, and the nonzero `s–p` attraction against a centre derivative of the
-old `s` sum at zero overlap. A cubic site checks the diagonal equality and the parity zeros of a `p` triple
-at 1e−12; exchanged primitive order checks Hermiticity. An `sp` density tests the assembled energy span
-at 1e−9 across three derived splits, with the bare `p–p` attraction moving by its predicted `1/α²` term.
-A corrected `s–d` element tests the same split freedom. Moving the basis off the site lets `s` and `p` mix:
-the enlarged basis must converge, give a recomputed stationarity below 1e−9 and strictly lower the energy.
+| gate | what it proves |
+|---|---|
+| `s_attraction_preserves_the_old_arithmetic` | three splits: `attraction_piece` on four `s` primitives is `charge × s_attraction_piece` **bit for bit** (`to_bits`), with the value asserted nonzero first so the agreement is not two zeros |
+| `cubic_attraction_has_the_expected_parity_and_axis_symmetry` | on a cubic site the `p` diagonal is above 0.1, the three axes agree to **1e−12**, and `p·s` and every `p·p` cross component vanish to 1e−12 — parity as a measurement, not as a remark |
+| `angular_attraction_matches_the_s_centre_derivative` | `(p s\|V\|s s)` against `(1/√α)∂/∂A` of the old `s` sum at `h = 1e−4`, with the overlap asserted **exactly 0** while the integral is above 0.1 — the zero monopole with a nonzero transform, at **1e−7**. The same test puts the angular primitive in the *second* slot and demands the same value to **1e−12**: that is the Hermiticity this section used to wave at, now a line |
+| `angular_fock_is_split_independent` | the assembled `sp` energy spans below **1e−9** across three derived splits, the corrected `s–d` element below 1e−9, and the bare `p–p` attraction's span matches its predicted `1/α²` movement to 1e−9 — the split gate and the arithmetic that says the span is a cancellation |
+| `sp_scf_is_stationary_and_lowers_the_energy` | with the basis moved off the site, `s` and `p` mix: the larger basis converges, `stationarity` recomputed from the returned matrices is below **1e−9**, and the energy is strictly lower |
+| `angular_assembly_preserves_input_refusals` | five refusals still refuse through the general assembly — enlarging the kernel did not quietly accept what the `s` path rejected |
+
+The table is what this section had in prose, and the prose was the weak part: it named no test, quoted no number, and
+called one assertion "Hermiticity" without saying which line was doing the work.
 
 This is not a molecular-limit gate. The one-`k` attraction inherits B3.17's background convention; a larger
 image cutoff does not resolve the documented 0.5–1.0 Ha gap at side 8.
@@ -2095,16 +2111,17 @@ said so before the rung could claim it.
 
 | gate | what it proves |
 |---|---|
-| `k = 0` is the degenerate case | three `α`, a `p` on the first pair and three distinct centres: the three halves are real (imaginary parts below 1e−15) and are `ewald_eri`'s. B3.16's frozen numbers are gated by its own tests, which now run through this path |
-| time reversal | `I(−k) = conj I(k)` at three wavevectors to **1e−13**: the real sum's phases invert and the reciprocal sum's index is relabelled by the same shift. This is what a basis of real functions buys, and the first thing a mis-signed phase breaks |
-| a reciprocal lattice vector changes nothing | `I(k + G) = I(k)` to **1e−11** across two reciprocal lattice vectors — Bloch periodicity, which tests both halves at once and is what pins the background to `|G + k| = 0` rather than to `k == 0` |
-| `α`-freedom off the centre | two splits at `k ≠ 0`, magnitudes equal to **1e−9**: a phase that mixed `k` into one half and not the other would leave an `α`-dependence with nowhere to cancel |
-| the background belongs to the point | nonzero at the zone centre (above 1e−6, so the gate is not vacuous), the **same number** at a reciprocal lattice vector to 1e−15, and **exactly 0.0** at `k = (0.3, 0.2, 0.1)` and at `k = 10⁻⁶` |
-| the pairs transpose without conjugating | `I_k(ab, cd) = I_{−k}(cd, ab)` to 1e−13 in both components, with no conjugation — the statement the first draft got wrong |
-| a wavevector that is not finite is refused | `EwaldError::Wavevector`, not a matrix of NaNs |
+| `the_zero_wavevector_is_the_old_integral` | three `α`, a `p` on the first pair and three distinct centres: the three halves are real (imaginary parts below 1e−15) and are `ewald_eri`'s. B3.16's frozen numbers are gated by its own tests, which now run through this path |
+| `time_reversal_conjugates_the_integral` | `I(−k) = conj I(k)` at three wavevectors to **1e−13**: the real sum's phases invert and the reciprocal sum's index is relabelled by the same shift. This is what a basis of real functions buys, and the first thing a mis-signed phase breaks |
+| `a_reciprocal_lattice_vector_changes_nothing` | `I(k + G) = I(k)` to **1e−11** across two reciprocal lattice vectors — Bloch periodicity, which tests both halves at once and is what pins the background to `|G + k| = 0` rather than to `k == 0` |
+| `the_integral_is_alpha_free_at_nonzero_k` | two splits at `k ≠ 0`, magnitudes equal to **1e−9**: a phase that mixed `k` into one half and not the other would leave an `α`-dependence with nowhere to cancel |
+| `the_background_belongs_to_the_point_where_g_vanishes` | nonzero at the zone centre (above 1e−6, so the gate is not vacuous), the **same number** at a reciprocal lattice vector to 1e−15, and **exactly 0.0** at `k = (0.3, 0.2, 0.1)` and at `k = 10⁻⁶` |
+| `the_two_pairs_and_the_wavevector_transpose` | `I_k(ab, cd) = I_{−k}(cd, ab)` to 1e−13 in both components, with no conjugation — the statement the first draft got wrong |
+| `a_wavevector_that_is_not_finite_is_refused` | `EwaldError::Wavevector`, not a matrix of NaNs |
 
 **What this still is not.** One wavevector in, one integral out: there is no mesh, no `D(k)`, no occupation and no summed
-energy, so the water comparison at −74.965 901 217 299 Ha remains unclaimable and every ceiling recorded in B3.17–B3.19
+energy, so the water comparison at −74.965 901 217 299 Ha — this tree's B3.11c number, not the external one
+`tests/basis_offline.rs` gates, which differs in the eighth decimal — remains unclaimable, and every ceiling in B3.17–B3.19
 stands exactly where it was. Nor is this the four-index object a Fock build needs — momentum conservation between two
 wavevectors is the next rung's arithmetic, and the transpose gate above is about the one-wavevector definition, not about
 a Fock matrix. What has changed is that the *reason* for those ceilings is now a fact about a single point of the zone
