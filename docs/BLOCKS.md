@@ -2071,6 +2071,39 @@ the enlarged basis must converge, give a recomputed stationarity below 1e−9 an
 This is not a molecular-limit gate. The one-`k` attraction inherits B3.17's background convention; a larger
 image cutoff does not resolve the documented 0.5–1.0 Ha gap at side 8.
 
+**B3.20 — the integral at a wavevector, and the day the background becomes a footnote.** Every rung since B3.16 has had to
+write down the same sentence — the `G = 0` term, its derivation, and the background convention it forces — and this rung
+is where the sentence turns out to be about one point in the Brillouin zone. `ewald_eri_at` takes a wavevector and
+returns a complex integral: the real half carries a Bloch phase `e^{ik·R_n}` on the image sum, and the reciprocal half
+takes `G → G + k` in the damping, the `1/G²` and every Hermite polynomial, with the phase `(G + k)·(P − Q)`.
+
+The consequence is not small. `background` is the limit of the summand at `G + k = 0`, and at any `k ≠ 0` **no point of
+the sum reaches it** — the smallest `|G + k|` is `|k|` — so `BlochEri::background` is exactly zero. The whole
+apparatus B3.17 derived and then had to defend against the accusation of being a fudge is an artefact of the zone centre.
+It is still *needed* there, and the assembly still carries it; but it is now visibly a one-point statement rather than a
+law of the method.
+
+Nothing about the `k = 0` path changed, and that is deliberate: `ewald_eri` now *is* `ewald_eri_at` at `k = 0`, and
+the degenerate case is bit-for-bit the arithmetic B3.16 gated — every phase zero, `cos 0` one, the imaginary parts
+cancelling in `±G` pairs. One path with a degenerate case, not two opinions, which is the same choice `ewald_eri`'s own
+doc made about the `s` case when it said the general form *is* the `s` form rather than a separate one.
+
+| gate | what it proves |
+|---|---|
+| `k = 0` is the old integral | three `α`, a `p` on the first pair and three distinct centres: real, reciprocal and background equal to `ewald_eri`'s to **1e−15**, and the imaginary parts below the same bound — the frozen numbers of B3.16 stay frozen |
+| time reversal | `I(−k) = conj I(k)` at three wavevectors to **1e−13**: the real sum's phases invert and the reciprocal sum's index is relabelled by the same shift. This is what a basis of real functions buys, and the first thing a mis-signed phase breaks |
+| a reciprocal lattice vector changes nothing | `I(k + G) = I(k)` to **1e−11** across two reciprocal lattice vectors — Bloch periodicity, which tests both halves at once and would pass a wrong phase only by coincidence |
+| `α`-freedom off the centre | two splits at `k ≠ 0`, magnitudes equal to **1e−9**: a phase that mixed `k` into one half and not the other would leave an `α`-dependence with nowhere to cancel |
+| the background is a `k = 0` statement | nonzero at the zone centre (1e−6, so the gate is not vacuous) and **exactly zero** at two other wavevectors, including `k = 10⁻⁶` where it is not small but *absent* |
+| the pairs transpose | `(ab\|cd)_k = conj (cd\|ab)_{−k}` to 1e−13 — one integration by parts and one relabelling, and the gate that catches phases attached to the wrong side of the kernel |
+| a wavevector that is not finite is refused | `EwaldError::Wavevector`, not a matrix of NaNs |
+
+**What this still is not.** One wavevector in, one integral out: there is no mesh, no `D(k)`, no occupation and no summed
+energy, so the water comparison at −74.965 901 217 299 Ha remains unclaimable and every ceiling recorded in B3.17–B3.19
+stands exactly where it was. What has changed is that the *reason* for those ceilings is now a fact about a single point
+of the zone rather than a property of the method — which is the thing that makes the next rung a mesh instead of a
+reconciliation.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

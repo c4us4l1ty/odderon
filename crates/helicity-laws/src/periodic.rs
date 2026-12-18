@@ -104,6 +104,11 @@ pub enum EwaldError {
         /// The electron count that was asked for.
         electrons: usize,
     },
+    /// A wavevector that is not finite: a Bloch phase is not defined by one.
+    Wavevector {
+        /// The wavevector that was given.
+        k: [f64; 3],
+    },
 }
 
 /// The Ewald energy of a cubic cell of point charges, in hartree, with `e²/4πε₀ = 1` and lengths in bohr.
@@ -1681,6 +1686,29 @@ fn pair_shape(count: usize, coefficients: &[f64], gamma: f64, g: f64) -> (f64, f
     (re, im)
 }
 
+/// A periodic two-electron integral at a wavevector: [`EwaldEri`] with both sums allowed to be complex.
+pub struct BlochEri {
+    /// `Σ_n e^{ik·R_n} (ab|erfc(α r₁₂)/r₁₂|cd_n)`: the short-ranged half, Bloch-summed over translations of the second
+    /// pair. Real at `k = 0`.
+    pub real: (f64, f64),
+    /// `(4π/Ω) Σ_{G} (e^{−|G+k|²/4α²}/|G+k|²) T_ab(−(G+k)) T_cd(G+k)`: the long-ranged half, as the two components of
+    /// a complex number.
+    pub reciprocal: (f64, f64),
+    /// The `G + k = 0` limit: `−π/(Ωα²) T_ab(0) T_cd(0)` at `k = 0`, and **zero** at any other wavevector, where no
+    /// point of the sum reaches it.
+    pub background: f64,
+}
+
+impl BlochEri {
+    /// `real + reciprocal + background`, the sum that does not depend on `α`.
+    pub fn total(&self) -> (f64, f64) {
+        (
+            self.real.0 + self.reciprocal.0 + self.background,
+            self.real.1 + self.reciprocal.1,
+        )
+    }
+}
+
 /// **`Σ_n (ab|1/r₁₂|cd_n)`, the periodic two-electron integral at `k = 0`**, for any angular momentum on either pair.
 ///
 /// [`screened_eri`] gives the short-ranged half of the split for one image; one Fourier sum gives the long-ranged half
@@ -1747,6 +1775,10 @@ fn pair_shape(count: usize, coefficients: &[f64], gamma: f64, g: f64) -> (f64, f
 /// either — a contracted shell is a sum of these over primitives with coefficients, which is `contraction.rs`'s
 /// arithmetic and not this function's.
 #[allow(clippy::needless_range_loop)] // the axis indexes two centres and the merged ones they produce
+///
+/// The wavevector-dependent form is [`ewald_eri_at`], and this is that function at `k = 0`: the imaginary parts of
+/// the two sums cancel in `±G` pairs there, exactly, and `the_zero_wavevector_is_the_old_integral` asserts that
+/// before discarding them is safe. One path with a degenerate case, not two opinions.
 pub fn ewald_eri(
     a: &Primitive,
     b: &Primitive,
@@ -1755,12 +1787,58 @@ pub fn ewald_eri(
     side: f64,
     split: Split,
 ) -> Result<EwaldEri, EwaldError> {
+    let at = ewald_eri_at(a, b, c, d, side, split, [0.0; 3])?;
+    Ok(EwaldEri {
+        real: at.real.0,
+        reciprocal: at.reciprocal.0,
+        background: at.background,
+    })
+}
+
+/// **`Σ_n e^{ik·R_n} (ab|1/r₁₂|cd_n)`, the periodic two-electron integral at a wavevector** — [`ewald_eri`] with a
+/// Bloch phase on the real sum and `G → G + k` in the reciprocal one.
+///
+/// The Bloch sum runs over translations of the *second* pair, which is how the real half is organised:
+/// `e^{ik·R_n}` multiplies `(ab|erfc(α r₁₂)/r₁₂|cd_n)` image by image. In Fourier space the same sum turns the kernel's
+/// `G` into `G + k`, because the reciprocal vectors are the crystal's and the density carries the wavevector: the
+/// damping, the `1/G²` and every Hermite polynomial take `|G + k|`, and the phase becomes `(G + k)·(P − Q)`.
+///
+/// Three things follow, and each is a gate rather than a remark.
+///
+/// * **`k = 0` is [`ewald_eri`]**, term for term: every phase is zero, `cos 0` is one, and the imaginary parts cancel
+///   in `±G` pairs.
+/// * **Time reversal.** `I(−k) = conj I(k)`: the real sum's phases invert and the reciprocal sum's index is relabelled
+///   by the same shift, so the two halves conjugate. A basis of real functions is what makes that true.
+/// * **The `G = 0` term is a `k = 0` statement.** `background` is the limit of the summand at `G + k = 0`; at any other
+///   wavevector no point of the sum reaches it — the smallest `|G + k|` is `|k|` — so there is nothing to remove and
+///   [`BlochEri::background`] is zero. The background convention that B3.17 had to derive and then defend is an
+///   artefact of the one point in the zone where `G = 0` is in the sum.
+///
+/// What this does not do is sample anything: one wavevector in, one integral out. The mesh, `D(k)` and the summed
+/// energy are the next rung, and until they land every ceiling recorded in B3.17–B3.19 stands where it was.
+///
+/// # Errors
+///
+/// As [`ewald_eri`], and [`EwaldError::Wavevector`] for a wavevector that is not finite.
+#[allow(clippy::needless_range_loop)] // the axis indexes centres and lattice vectors, not iterators
+pub fn ewald_eri_at(
+    a: &Primitive,
+    b: &Primitive,
+    c: &Primitive,
+    d: &Primitive,
+    side: f64,
+    split: Split,
+    k: [f64; 3],
+) -> Result<BlochEri, EwaldError> {
     let alpha = split.alpha;
     if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
         return Err(EwaldError::Split { side, alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
+    }
+    if !(k[0].is_finite() && k[1].is_finite() && k[2].is_finite()) {
+        return Err(EwaldError::Wavevector { k });
     }
     let gamma = a.alpha + b.alpha;
     let rho = c.alpha + d.alpha;
@@ -1812,31 +1890,33 @@ pub fn ewald_eri(
         );
     }
 
-    let mut real = 0.0;
+    // The Bloch phase on the real sum. At `k = 0` every phase is zero, `cos 0` is one and the sine adds nothing, so
+    // this is B3.16's arithmetic term for term.
+    let mut real = (0.0, 0.0);
     for nx in -split.images..=split.images {
         for ny in -split.images..=split.images {
             for nz in -split.images..=split.images {
                 let image_c = translated(c, [nx, ny, nz], side);
                 let image_d = translated(d, [nx, ny, nz], side);
-                real += screened_eri(a, b, &image_c, &image_d, alpha, split.order);
+                let value = screened_eri(a, b, &image_c, &image_d, alpha, split.order);
+                let phase = side * (nx as f64 * k[0] + ny as f64 * k[1] + nz as f64 * k[2]);
+                real.0 += value * cos_of(phase);
+                real.1 += value * sin_of(phase);
             }
         }
     }
 
     let volume = side * side * side;
-    let mut reciprocal = 0.0;
+    let mut reciprocal = (0.0, 0.0);
     for mx in -split.harmonics..=split.harmonics {
         for my in -split.harmonics..=split.harmonics {
             for mz in -split.harmonics..=split.harmonics {
-                if mx == 0 && my == 0 && mz == 0 {
-                    continue;
-                }
                 let mut g2 = 0.0;
                 let mut phase = 0.0;
                 let mut shape_ab = (1.0, 0.0);
                 let mut shape_cd = (1.0, 0.0);
                 for (axis, m) in [mx, my, mz].iter().enumerate() {
-                    let g = 2.0 * PI * *m as f64 / side;
+                    let g = 2.0 * PI * *m as f64 / side + k[axis];
                     g2 += g * g;
                     phase += g * (p[axis] - q[axis]);
                     shape_ab = complex_product(
@@ -1848,36 +1928,50 @@ pub fn ewald_eri(
                         pair_shape(count_cd[axis], &coef_cd[axis], rho, -g),
                     );
                 }
-                // `Re[(a + ib)e^{iφ}] = a cos φ − b sin φ`, and `(1, 0)` for four `s` primitives makes this `cos φ`.
+                // `G + k = 0` is a point of this sum only at `k = 0`, and only for `m = 0`: at any other wavevector the
+                // smallest `|G + k|` is `|k|` and the summand is finite there.
+                if g2 == 0.0 {
+                    continue;
+                }
+                // `(a + ib)e^{iφ} = (a cos φ − b sin φ) + i(a sin φ + b cos φ)`, and `(1, 0)` for four `s` primitives
+                // makes the real part `cos φ`.
                 let across = complex_product(shape_ab, shape_cd);
-                let overlap = across.0 * cos_of(phase) - across.1 * sin_of(phase);
+                let cosine = cos_of(phase);
+                let sine = sin_of(phase);
                 let damped = exp(-g2 / (4.0 * alpha * alpha))
                     * exp(-g2 / (4.0 * gamma))
                     * exp(-g2 / (4.0 * rho));
-                reciprocal += damped * overlap / g2;
+                reciprocal.0 += damped * (across.0 * cosine - across.1 * sine) / g2;
+                reciprocal.1 += damped * (across.0 * sine + across.1 * cosine) / g2;
             }
         }
     }
-    reciprocal *= 4.0 * PI / volume * charge_ab * charge_cd;
+    let scale = 4.0 * PI / volume * charge_ab * charge_cd;
+    reciprocal.0 *= scale;
+    reciprocal.1 *= scale;
 
-    // The finite part of the term the reciprocal sum cannot include. See the note above: this is the limit of
-    // (e^{−G²/4α²} − 1)/G², not a background chosen to make the splits agree.
-    // `T(0)` is real: `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing at `G = 0` and what
-    // survives is the pair's net charge against the even part of its expansion.
-    let mut zero_ab = charge_ab;
-    let mut zero_cd = charge_cd;
-    for axis in 0..3 {
-        zero_ab *= pair_shape(count_ab[axis], &coef_ab[axis], gamma, 0.0).0;
-        zero_cd *= pair_shape(count_cd[axis], &coef_cd[axis], rho, 0.0).0;
+    // The finite part of the term the reciprocal sum cannot include: the limit of `(e^{−g²/4α²} − 1)/g²` as `g → 0`.
+    // `T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing there and what
+    // survives is the pair's net charge against the even part of its expansion. The term is in *this* sum only at
+    // `k = 0`.
+    let mut background = 0.0;
+    if k[0] == 0.0 && k[1] == 0.0 && k[2] == 0.0 {
+        let mut zero_ab = charge_ab;
+        let mut zero_cd = charge_cd;
+        for axis in 0..3 {
+            zero_ab *= pair_shape(count_ab[axis], &coef_ab[axis], gamma, 0.0).0;
+            zero_cd *= pair_shape(count_cd[axis], &coef_cd[axis], rho, 0.0).0;
+        }
+        background = -PI / (volume * alpha * alpha) * zero_ab * zero_cd;
     }
-    let background = -PI / (volume * alpha * alpha) * zero_ab * zero_cd;
 
-    Ok(EwaldEri {
+    Ok(BlochEri {
         real,
         reciprocal,
         background,
     })
 }
+
 
 #[cfg(test)]
 mod screen_tests {
@@ -5024,5 +5118,215 @@ mod angular_attraction_tests {
             periodic_scf(&basis[..1], &SITE, SIDE, cut, 1, 60),
             Err(EwaldError::Occupation { .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod bloch_eri_tests {
+    use super::periodic_fock_tests::split;
+    use super::*;
+
+    /// Four primitives with angular momentum on the first pair and three distinct centres: enough that no symmetry
+    /// makes a phase or an axis factor trivially equal to its conjugate.
+    fn quadruple() -> [Primitive; 4] {
+        [
+            Primitive::p([0.3, 0.0, 0.0], 0.9, 0),
+            Primitive::s([0.0, 0.0, 0.0], 1.4),
+            Primitive::s([0.0, 0.0, 0.6], 1.1),
+            Primitive::s([0.2, 0.4, 0.0], 0.8),
+        ]
+    }
+
+    /// **`k = 0` is [`ewald_eri`], term for term.** The general path is the one the assembly now takes, so the only
+    /// honest way to keep B3.16's frozen numbers frozen is to show the degenerate case is the old arithmetic — real
+    /// parts equal, imaginary parts cancelling in `±G` pairs to nothing.
+    #[test]
+    fn the_zero_wavevector_is_the_old_integral() {
+        let side = 5.0;
+        let [a, b, c, d] = quadruple();
+        for alpha in [1.0, 1.4, 2.2] {
+            let split = split(side, alpha, 4.0);
+            let gated = ewald_eri(&a, &b, &c, &d, side, split).expect("a positive side and split");
+            let at = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+                .expect("a positive side and split");
+            for (general, old, label) in [
+                (at.real.0, gated.real, "real"),
+                (at.reciprocal.0, gated.reciprocal, "reciprocal"),
+                (at.background, gated.background, "background"),
+            ] {
+                assert!(
+                    fabs(general - old) <= 1e-15 * (fabs(old) + 1.0),
+                    "at α = {} the {} half is {:+.15} against {:+.15}",
+                    alpha,
+                    label,
+                    general,
+                    old
+                );
+            }
+            assert!(
+                fabs(at.real.1) <= 1e-15 * (fabs(at.real.0) + 1.0)
+                    && fabs(at.reciprocal.1) <= 1e-15 * (fabs(at.reciprocal.0) + 1.0),
+                "at α = {} the imaginary parts are {:.3e} and {:.3e}",
+                alpha,
+                at.real.1,
+                at.reciprocal.1
+            );
+        }
+    }
+
+    /// **Time reversal: `I(−k) = conj I(k)`.** The real half's phases invert and the reciprocal half's index is
+    /// relabelled by the same shift, so both conjugate. This is what a basis of *real* functions buys, and it is the
+    /// gate that would fail first if a phase carried the wrong sign.
+    #[test]
+    fn time_reversal_conjugates_the_integral() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let [a, b, c, d] = quadruple();
+        for k in [[0.3, 0.2, 0.1], [1.1, -0.4, 0.7], [0.0, 0.9, 0.0]] {
+            let forward = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+                .expect("a positive side and split")
+                .total();
+            let backward = ewald_eri_at(&a, &b, &c, &d, side, split, [-k[0], -k[1], -k[2]])
+                .expect("a positive side and split")
+                .total();
+            let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
+            assert!(
+                fabs(forward.0 - backward.0) <= 1e-13 * scale
+                    && fabs(forward.1 + backward.1) <= 1e-13 * scale,
+                "I(k) = {:+.15}{:+.15}i against conj I(−k) = {:+.15}{:+.15}i",
+                forward.0,
+                forward.1,
+                backward.0,
+                backward.1
+            );
+        }
+    }
+
+    /// **A reciprocal lattice vector changes nothing.** `I(k + G) = I(k)` is Bloch periodicity, and it is a statement
+    /// about both halves at once: the real sum's phases are `e^{i2πn}` and the reciprocal sum's window shifts by one
+    /// index. A sign or a half-shift anywhere in the phases breaks it.
+    #[test]
+    fn a_reciprocal_lattice_vector_changes_nothing() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let [a, b, c, d] = quadruple();
+        let origin = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+            .expect("a positive side and split")
+            .total();
+        for k in [
+            [2.0 * PI / side, 0.0, 0.0],
+            [0.0, 0.0, -2.0 * PI / side],
+        ] {
+            let shifted = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+                .expect("a positive side and split")
+                .total();
+            let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
+            assert!(
+                fabs(shifted.0 - origin.0) <= 1e-11 * scale
+                    && fabs(shifted.1 - origin.1) <= 1e-11 * scale,
+                "the integral moved by {:+.3e}{:+.3e}i across a reciprocal lattice vector",
+                shifted.0 - origin.0,
+                shifted.1 - origin.1
+            );
+        }
+    }
+
+    /// **The integral is `α`-free off the zone centre too.** B3.16 gated the split at `k = 0`; the phases are the new
+    /// arithmetic, and a phase that mixed `k` into one half and not the other would leave an `α`-dependence that has
+    /// nowhere to cancel.
+    #[test]
+    fn the_integral_is_alpha_free_at_nonzero_k() {
+        let side = 5.0;
+        let [a, b, c, d] = quadruple();
+        let k = [0.3, 0.2, 0.1];
+        let mut lowest = f64::INFINITY;
+        let mut highest = f64::NEG_INFINITY;
+        for alpha in [1.0, 2.0] {
+            let total = ewald_eri_at(&a, &b, &c, &d, side, split(side, alpha, 4.0), k)
+                .expect("a positive side and split")
+                .total();
+            let magnitude = sqrt(total.0 * total.0 + total.1 * total.1);
+            if magnitude < lowest {
+                lowest = magnitude;
+            }
+            if magnitude > highest {
+                highest = magnitude;
+            }
+        }
+        assert!(
+            highest - lowest <= 1e-9 * (highest + 1.0),
+            "the magnitude moves by {:.3e} between splits",
+            highest - lowest
+        );
+    }
+
+    /// **The `G = 0` term is a `k = 0` statement.** Not "small at other `k`" — absent: the summand's `g → 0` limit is
+    /// a point of the sum only when `k = 0`, and at every other wavevector the smallest `|G + k|` is `|k|` and there is
+    /// no divergence to remove.
+    #[test]
+    fn the_background_is_a_zero_wavevector_statement() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let [a, b, c, d] = quadruple();
+        let centre = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+            .expect("a positive side and split");
+        assert!(
+            fabs(centre.background) > 1e-6,
+            "the background at the zone centre is {:.3e}, too small to gate",
+            centre.background
+        );
+        for k in [[0.3, 0.2, 0.1], [1e-6, 0.0, 0.0]] {
+            let off = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+                .expect("a positive side and split");
+            assert_eq!(
+                off.background, 0.0,
+                "a wavevector of {:?} still carried a background of {:.3e}",
+                k, off.background
+            );
+        }
+    }
+
+    /// **The two pairs and the wavevector transpose.** `(ab|cd)_k = conj (cd|ab)_{−k}`, which is one integration by
+    /// parts and one relabelling of the image sum — and the gate that catches a pair whose phases were attached to the
+    /// wrong side of the kernel.
+    #[test]
+    fn the_two_pairs_and_the_wavevector_transpose() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let [a, b, c, d] = quadruple();
+        let k = [0.4, -0.2, 0.3];
+        let forward = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+            .expect("a positive side and split")
+            .total();
+        let swapped = ewald_eri_at(&c, &d, &a, &b, side, split, [-k[0], -k[1], -k[2]])
+            .expect("a positive side and split")
+            .total();
+        let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
+        assert!(
+            fabs(forward.0 - swapped.0) <= 1e-13 * scale
+                && fabs(forward.1 + swapped.1) <= 1e-13 * scale,
+            "(ab|cd)_k = {:+.15}{:+.15}i against conj (cd|ab)_(−k) = {:+.15}{:+.15}i",
+            forward.0,
+            forward.1,
+            swapped.0,
+            swapped.1
+        );
+    }
+
+    /// **A wavevector that is not finite is refused**, rather than turned into a phase of NaN and a matrix nobody can
+    /// read.
+    #[test]
+    fn a_wavevector_that_is_not_finite_is_refused() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let [a, b, c, d] = quadruple();
+        for k in [[f64::NAN, 0.0, 0.0], [0.0, f64::INFINITY, 0.0]] {
+            let error = ewald_eri_at(&a, &b, &c, &d, side, split, k);
+            assert!(
+                matches!(error, Err(EwaldError::Wavevector { .. })),
+                "a wavevector of {:?} was accepted",
+                k
+            );
+        }
     }
 }
