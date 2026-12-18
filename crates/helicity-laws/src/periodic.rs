@@ -1217,6 +1217,215 @@ pub fn screened_nuclear(
         + charge * a.norm() * b.norm() * k * screened_moment(a, b, c, alpha, order)
 }
 
+/// The largest per-axis monomial a pair product can produce, matching [`MAX_MOMENT`].
+///
+/// The two-Gaussian moment below is indexed by *two* powers, so its table is square in this; at `d` on both sides
+/// the largest entry is `(2+2) × (2+2)`, and the ceiling is stated here rather than assumed.
+const MAX_PAIR_MOMENT: usize = MAX_MOMENT;
+
+/// **`∫∫ ξ^t η^u e^{−γξ²−ρη²−c(ξ−η+Δ)²} dξ dη`** — one axis of the six-dimensional integral, after the screen has
+/// been turned into a `t`-quadrature and the pair products into monomials about their merged centres.
+///
+/// The exponent is a quadratic form in `(ξ, η)`, so complete the square: with `A = [[γ+c, −c], [−c, ρ+c]]` and
+/// `w = (−2cΔ, 2cΔ)`,
+///
+/// ```text
+/// ∫∫ f(ξ,η) e^{−vᵀAv + wᵀv − cΔ²} = e^{μᵀAμ − cΔ²} Σ_{i≤t,j≤u} C(t,i)C(u,j) μ₁^{t−i} μ₂^{u−j} M_{i,j}
+/// ```
+///
+/// where `μ = ½A⁻¹w` and `M_{i,j} = ∫ z₁^i z₂^j e^{−zᵀAz} dz` are the centred Gaussian's moments. Those follow the
+/// two-term recursion `M_{i+1,j} = i·C₁₁M_{i−1,j} + j·C₁₂M_{i,j−1}` with `C = ½A⁻¹` the covariance, seeded by
+/// `M₀₀ = π/√det A` — the same recursion that gives a one-dimensional Gaussian its double factorial, one dimension up.
+///
+/// At `t = u = 0` this must be the closed form the `s`-only path already had, `(π/√det A)³ e^{−γρcR²/det A}`, which is
+/// what `the_s_case_is_the_closed_form` holds it to; `the_pair_moment_is_two_quadratures` holds the general `(t,u)`
+/// to a direct two-dimensional rule.
+#[allow(clippy::needless_range_loop)] // the indices are moment indices into a table built here
+fn pair_moment_table(
+    t_max: usize,
+    u_max: usize,
+    gamma: f64,
+    rho: f64,
+    c: f64,
+    table: &mut [[f64; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1],
+) -> (f64, [f64; 3]) {
+    let a11 = gamma + c;
+    let a12 = -c;
+    let a22 = rho + c;
+    let det = a11 * a22 - a12 * a12;
+    let c11 = a22 / (2.0 * det);
+    let c12 = -a12 / (2.0 * det);
+    let c22 = a11 / (2.0 * det);
+    for row in table.iter_mut().take(t_max + 1) {
+        for value in row.iter_mut().take(u_max + 1) {
+            *value = 0.0;
+        }
+    }
+    table[0][0] = PI / sqrt(det);
+    for i in 0..=t_max {
+        for j in 0..=u_max {
+            if i == 0 && j == 0 {
+                continue;
+            }
+            let value = if i > 0 {
+                let mut value = 0.0;
+                if i >= 2 {
+                    value += (i - 1) as f64 * c11 * table[i - 2][j];
+                }
+                if j >= 1 {
+                    value += j as f64 * c12 * table[i - 1][j - 1];
+                }
+                value
+            } else if j >= 2 {
+                (j - 1) as f64 * c22 * table[0][j - 2]
+            } else {
+                0.0
+            };
+            table[i][j] = value;
+        }
+    }
+    (det, [a11, a12, a22])
+}
+
+/// The `(t, u)` entry of [`pair_moment_table`]'s integral, with `μ` built from the one axis's `delta = P − Q`.
+#[allow(clippy::needless_range_loop)] // two moment indices, two summation indices
+fn pair_axis_moment(
+    t: usize,
+    u: usize,
+    c: f64,
+    delta: f64,
+    table: &[[f64; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1],
+    form: [f64; 3],
+    det: f64,
+) -> f64 {
+    let (a11, a12, a22) = (form[0], form[1], form[2]);
+    let mu1 = c * delta / det * (-a22 - a12);
+    let mu2 = c * delta / det * (a11 + a12);
+    let shift = 0.5 * (mu1 * (-2.0 * c * delta) + mu2 * (2.0 * c * delta)) - c * delta * delta;
+    let mut total = 0.0;
+    for i in 0..=t {
+        for j in 0..=u {
+            let weight = binomial(t as u32, i as u32)
+                * binomial(u as u32, j as u32)
+                * integer_power(mu1, (t - i) as u32)
+                * integer_power(mu2, (u - j) as u32);
+            if weight != 0.0 {
+                total += weight * table[i][j];
+            }
+        }
+    }
+    exp(shift) * total
+}
+
+/// **The `α > 0` half of a four-centre integral with angular momentum on either pair** — the general path
+/// [`screened_eri`] takes when it is not four `s` primitives.
+///
+/// Each pair product is expanded in monomials about its merged centre by [`pair_monomials`]; the screen turns the
+/// six-dimensional integral into `(2/√π)∫_0^α dt` of one, and with both pair densities Gaussian the remaining
+/// integral separates axis by axis into [`pair_axis_moment`]. The per-axis sums then multiply, so the cost is three
+/// small double sums per quadrature node and not the product of them — the reason the monomial route is affordable
+/// where a six-dimensional quadrature is not.
+///
+/// The unscreened half stays [`eri`]'s, exactly as in the `s`-only path: this function computes the screen's removal
+/// and nothing else.
+#[allow(clippy::needless_range_loop)] // the axis indexes the monomial tables and the quadrature's three sums
+fn screened_eri_general(
+    a: &Primitive,
+    b: &Primitive,
+    c: &Primitive,
+    d: &Primitive,
+    alpha: f64,
+    order: usize,
+) -> f64 {
+    let whole = eri(a, b, c, d);
+    if alpha <= 0.0 {
+        return whole;
+    }
+    let gamma = a.alpha + b.alpha;
+    let rho = c.alpha + d.alpha;
+    let mut p = [0.0; 3];
+    let mut q = [0.0; 3];
+    let mut separation_ab = 0.0;
+    let mut separation_cd = 0.0;
+    for axis in 0..3 {
+        p[axis] = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+        q[axis] = (c.alpha * c.centre[axis] + d.alpha * d.centre[axis]) / rho;
+        let left = a.centre[axis] - b.centre[axis];
+        separation_ab += left * left;
+        let right = c.centre[axis] - d.centre[axis];
+        separation_cd += right * right;
+    }
+    let powers_a = [a.i, a.j, a.k];
+    let powers_b = [b.i, b.j, b.k];
+    let powers_c = [c.i, c.j, c.k];
+    let powers_d = [d.i, d.j, d.k];
+    let mut coef_ab = [[0.0; MAX_MOMENT + 1]; 3];
+    let mut coef_cd = [[0.0; MAX_MOMENT + 1]; 3];
+    let mut count_ab = [0usize; 3];
+    let mut count_cd = [0usize; 3];
+    for axis in 0..3 {
+        count_ab[axis] = pair_monomials(
+            powers_a[axis],
+            powers_b[axis],
+            p[axis] - a.centre[axis],
+            p[axis] - b.centre[axis],
+            &mut coef_ab[axis],
+        );
+        count_cd[axis] = pair_monomials(
+            powers_c[axis],
+            powers_d[axis],
+            q[axis] - c.centre[axis],
+            q[axis] - d.centre[axis],
+            &mut coef_cd[axis],
+        );
+    }
+    let mut nodes = [0.0; MAX_QUADRATURE];
+    let mut weights = [0.0; MAX_QUADRATURE];
+    gauss_legendre(order, &mut nodes, &mut weights);
+    let mut table = [[0.0; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1];
+    let mut integral = 0.0;
+    for (node, weight) in nodes.iter().zip(weights.iter()).take(order) {
+        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
+        let t = 0.5 * alpha * (1.0 + *node);
+        let c = t * t;
+        let mut value = 1.0;
+        for axis in 0..3 {
+            let (det, form) = pair_moment_table(
+                count_ab[axis] - 1,
+                count_cd[axis] - 1,
+                gamma,
+                rho,
+                c,
+                &mut table,
+            );
+            let delta = p[axis] - q[axis];
+            let mut sum = 0.0;
+            for i in 0..count_ab[axis] {
+                if coef_ab[axis][i] == 0.0 {
+                    continue;
+                }
+                for j in 0..count_cd[axis] {
+                    if coef_cd[axis][j] == 0.0 {
+                        continue;
+                    }
+                    sum += coef_ab[axis][i]
+                        * coef_cd[axis][j]
+                        * pair_axis_moment(i, j, c, delta, &table, form, det);
+                }
+            }
+            value *= sum;
+        }
+        integral += *weight * value;
+    }
+    let scale = a.norm()
+        * b.norm()
+        * c.norm()
+        * d.norm()
+        * exp(-a.alpha * b.alpha / gamma * separation_ab)
+        * exp(-c.alpha * d.alpha / rho * separation_cd);
+    whole - scale * (2.0 / sqrt(PI)) * (0.5 * alpha) * integral
+}
+
 /// **`(ab|erfc(α r₁₂)/r₁₂|cd)`** — the short-ranged half of the Ewald split for two pair densities, which is the
 /// real-space term a periodic two-electron integral is built from.
 ///
@@ -1232,9 +1441,12 @@ pub fn screened_nuclear(
 /// so the screened integral is `(ab|1/r₁₂|cd) − N_aN_bN_cN_dK₁K₂(2/√π)∫_0^α` of that. The whole object is one
 /// quadrature over `t`, with no Boys function anywhere in it — the unscreened half stays [`eri`]'s, which is exact.
 ///
-/// **The ceiling:** four `s` primitives. A `p` or `d` on either pair puts a polynomial on each side of `r₁₂`, and
-/// that is the McMurchie–Davidson machinery [`screened_moment`] replaced for the one-centre case, not another
-/// quadrature; the assertion below refuses it rather than returning a plausible number.
+/// **The ceiling that was here is gone.** A `p` or `d` on either pair puts a polynomial on each side of `r₁₂`, which
+/// turns out to be one more moment rather than another quadrature: the pair products expand in monomials about their
+/// merged centres, the six-dimensional integral separates axis by axis, and [`screened_eri_general`] carries it with
+/// [`pair_axis_moment`]. Four `s` primitives keep this closed form — it is cheaper, and it is bit for bit what the
+/// frozen rows below were measured against — and `the_s_case_is_the_closed_form` holds the general path to it, so the
+/// two cannot drift apart.
 ///
 /// The `α = 0` end is [`eri`] exactly, and that is not the gate — a function that returned `eri` at every `α` would
 /// pass it. The gate that matters is a value from elsewhere: three independent routes to the same number, in the
@@ -1248,12 +1460,9 @@ pub fn screened_eri(
     alpha: f64,
     order: usize,
 ) -> f64 {
-    let angular = a.angular() + b.angular() + c.angular() + d.angular();
-    assert!(
-        angular == 0,
-        "screened_eri is for four s primitives; these carry {}",
-        angular
-    );
+    if a.angular() + b.angular() + c.angular() + d.angular() > 0 {
+        return screened_eri_general(a, b, c, d, alpha, order);
+    }
     let whole = eri(a, b, c, d);
     if alpha <= 0.0 {
         return whole;
@@ -1456,8 +1665,10 @@ impl EwaldEri {
 /// converged total, order 80 brings it to 3e−14 — and callers who want a larger split should ask for `≈ 40` nodes per
 /// bohr, which is what the tests below pass.
 ///
-/// **The ceiling:** four `s` primitives, as in [`screened_eri`], and for the same reason. The assertion below refuses
-/// anything else rather than returning a number that looks like an integral.
+/// **The ceiling:** four `s` primitives — no longer because the real-space half cannot carry a `p`, which it now can,
+/// but because the reciprocal sum above is written with the `s` pair's transform `A_ab e^{−G²/4γ}`. An angular pair's
+/// transform carries that pair's Hermite coefficients in `G`, which is arithmetic this rung did not do. The assertion
+/// below refuses anything else rather than returning a number that looks like an integral.
 #[allow(clippy::needless_range_loop)] // the axis indexes two centres and the merged ones they produce
 pub fn ewald_eri(
     a: &Primitive,
@@ -2336,18 +2547,6 @@ mod eri_tests {
             diffuse_eight
         );
     }
-
-    /// **The screen is refused for a pair it cannot carry.** A `p` or `d` primitive puts a polynomial on one side
-    /// of `r₁₂`, which needs the four-centre Hermite machinery and not another quadrature; the assertion says so
-    /// instead of returning a number that looks like an integral.
-    #[test]
-    #[should_panic(expected = "four s primitives")]
-    fn a_p_pair_is_refused() {
-        let centre = [0.0, 0.0, 0.0];
-        let a = Primitive::s(centre, 1.0);
-        let b = Primitive::p(centre, 1.0, 0);
-        screened_eri(&a, &b, &a, &a, 1.0, QUADRATURE_ORDER);
-    }
 }
 
 #[cfg(test)]
@@ -2617,5 +2816,457 @@ mod ewald_eri_tests {
         };
         let d = Primitive::p([0.3, 0.0, 0.0], 1.0, 0);
         let _ = ewald_eri(&a, &b, &c, &d, 3.0, split);
+    }
+}
+
+#[cfg(test)]
+mod angular_eri_tests {
+    use super::*;
+
+    /// The geometry every row shares: four centres, no symmetry, and pair exponents that favour neither sum.
+    const GEOMETRY: [([f64; 3], f64); 4] = [
+        ([0.1, -0.2, 0.3], 0.9),
+        ([0.8, 0.35, -0.15], 1.1),
+        ([-0.3, 0.7, 0.5], 0.75),
+        ([1.2, -0.4, 0.9], 0.55),
+    ];
+    const ALPHA: f64 = 0.8;
+
+    /// A primitive on the geometry's `index`th centre, `s` unless a `(angular, component)` is given.
+    fn shell(index: usize, component: Component) -> Primitive {
+        let (centre, alpha) = GEOMETRY[index];
+        match component {
+            None => Primitive::s(centre, alpha),
+            Some((angular, which)) => Primitive::component(centre, alpha, angular, which),
+        }
+    }
+
+    /// One angular component: `None` for `s`, `(angular, component)` otherwise, in [`Primitive::component`]'s order.
+    type Component = Option<(u8, usize)>;
+
+    /// One row of the table: the component on the first pair's `a` (index 0) and on the second pair's `d` (index 3),
+    /// and the screen's contribution `eri − screened_eri` as the independent route measured it.
+    ///
+    /// **These numbers caught a bug, and it was not in this file.** The route they came from shares this file's
+    /// arithmetic with nothing — but it did share the normalisation of a `d` primitive with the second route used to
+    /// check it, and that transcription read `(2n−1)!!` as "the odd numbers up to `n`", which gives 1 where the answer
+    /// is 3. Both routes were wrong by the same `√3` on exactly the components with an exponent of 2 in one axis, and
+    /// agreed with each other to 1e−12 while disagreeing with the repo by 73 %. Every row whose exponents are all at
+    /// most 1 was untouched to the last digit, which is what made the pattern unmistakable; the six rows below that
+    /// carry `xx` or `yy` are the corrected ones. A gate is only as independent as the pieces it does not share.
+    type Row = (&'static str, Component, Component, f64);
+
+    const ROWS: [Row; 11] = [
+        ("s / s", None, None, 0.120_649_819_623_442),
+        ("p_x / s", Some((1, 0)), None, 0.086_185_905_224_733),
+        ("d_xy / s", Some((2, 3)), None, 0.050_665_417_225_531),
+        ("s / p_z", None, Some((1, 2)), -0.050_900_280_119_611),
+        (
+            "p_x / p_y",
+            Some((1, 0)),
+            Some((1, 1)),
+            0.079_683_978_398_198,
+        ),
+        (
+            "d_xx / p_z",
+            Some((2, 0)),
+            Some((1, 2)),
+            -0.039_611_036_209_419,
+        ),
+        (
+            "d_xy / d_xx",
+            Some((2, 3)),
+            Some((2, 0)),
+            0.062_966_162_640_819,
+        ),
+        ("d_xx / s", Some((2, 0)), None, 0.094_706_452_251_712),
+        ("s / d_xx", None, Some((2, 0)), 0.165_153_843_190_722),
+        ("d_yy / s", Some((2, 1)), None, 0.083_251_749_717_654),
+        ("s / d_yy", None, Some((2, 1)), 0.113_330_925_465_960),
+    ];
+
+    /// The screen's contribution for one row, in the only way the API exposes it: the exact [`eri`] less the screened
+    /// value. Nothing cancels badly — the two halves are the same order here — and the subtraction is exact arithmetic
+    /// on values this module owns.
+    fn screen(component_a: Component, component_d: Component) -> f64 {
+        let a = shell(0, component_a);
+        let b = shell(1, None);
+        let c = shell(2, None);
+        let d = shell(3, component_d);
+        eri(&a, &b, &c, &d) - screened_eri(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER)
+    }
+
+    /// **The components are what their names say.** [`Primitive::component`]'s order is `xx, yy, zz, xy, xz, yz`, and
+    /// every row below is indexed by it: a `d_xy` that was really a `d_yz` would agree with the derivative route
+    /// wherever it was checked in the same convention, so the order is worth pinning on its own.
+    #[test]
+    fn the_components_are_what_their_names_say() {
+        let centre = [0.0; 3];
+        let powers = |angular: u8, which: usize| {
+            let primitive = Primitive::component(centre, 1.0, angular, which);
+            [primitive.i, primitive.j, primitive.k]
+        };
+        assert_eq!(powers(1, 0), [1, 0, 0]);
+        assert_eq!(powers(1, 1), [0, 1, 0]);
+        assert_eq!(powers(1, 2), [0, 0, 1]);
+        let expected = [
+            [2, 0, 0],
+            [0, 2, 0],
+            [0, 0, 2],
+            [1, 1, 0],
+            [1, 0, 1],
+            [0, 1, 1],
+        ];
+        for (which, want) in expected.iter().enumerate() {
+            assert_eq!(powers(2, which), *want, "d component {}", which);
+        }
+    }
+
+    /// **`J(t, u)` is a two-dimensional integral, and a two-dimensional rule says so.** Gauss–Legendre on a finite box
+    /// (the Gaussian is `e^{−81}` at the edge) for every `(t, u)` up to `(2, 2)` on three parameter sets. This is the
+    /// gate on the new arithmetic itself; the assembly around it is gated below and in `the_screen_carries_p_and_d`.
+    #[test]
+    fn the_pair_moment_is_two_quadratures() {
+        let order = 200;
+        let mut nodes = [0.0; MAX_QUADRATURE];
+        let mut weights = [0.0; MAX_QUADRATURE];
+        gauss_legendre(order, &mut nodes, &mut weights);
+        let mut worst = 0.0f64;
+        for (gamma, rho, c, delta) in [
+            (1.1, 1.3, 0.37, 0.42),
+            (2.0, 0.7, 1.9, -0.8),
+            (0.6, 2.4, 0.05, 1.1),
+        ] {
+            let mut table = [[0.0; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1];
+            let (det, form) = pair_moment_table(2, 2, gamma, rho, c, &mut table);
+            for t in 0..=2 {
+                for u in 0..=2 {
+                    let got = pair_axis_moment(t, u, c, delta, &table, form, det);
+                    let mut want = 0.0;
+                    for (first, weight_one) in nodes.iter().zip(weights.iter()).take(order) {
+                        let x = 9.0 * *first;
+                        let wx = 9.0 * *weight_one;
+                        for (second, weight_two) in nodes.iter().zip(weights.iter()).take(order) {
+                            let y = 9.0 * *second;
+                            let wy = 9.0 * *weight_two;
+                            let coupling = x - y + delta;
+                            want += wx
+                                * wy
+                                * integer_power(x, t as u32)
+                                * integer_power(y, u as u32)
+                                * exp(-gamma * x * x - rho * y * y - c * coupling * coupling);
+                        }
+                    }
+                    let residue = fabs(got - want) / fabs(want);
+                    if residue > worst {
+                        worst = residue;
+                    }
+                }
+            }
+        }
+        assert!(
+            worst < 1e-12,
+            "the pair moment is {:.3e} from a two-dimensional rule",
+            worst
+        );
+    }
+
+    /// **The screen carries `p` and `d` on either pair, and every row is a number from somewhere else.**
+    ///
+    /// Each row was produced independently by a three-dimensional Gauss–Legendre quadrature of the pair density
+    /// against [`screened_moment`] — the one-centre moment this file already gates, which eliminates the second centre
+    /// analytically and shares no arithmetic with [`pair_axis_moment`] (a two-centre moment in the separation) at all.
+    /// The two agree to between **1.1e−13 and 1.2e−12** across the rows, including both-angular `d`–`p`; the `s` row
+    /// has a third route in the closed form, and `a_p_is_a_derivative_of_an_s` and `a_d_is_a_second_derivative` close
+    /// the other two ends.
+    ///
+    /// The last four rows put an exponent of 2 on one pair only — `xx` and `yy` on `ab`, then `cd` — because that is
+    /// where the two pairs' arithmetic differs from the `s` and `p` cases: a count of three is the first that reads
+    /// `M₂₀` or `M₀₂` at all, and the first that exercises the normalisation's `(2n−1)!!`. Nothing smaller can tell
+    /// the two apart.
+    fn check_row(row: Row) {
+        let (label, component_a, component_d, frozen) = row;
+        let got = screen(component_a, component_d);
+        assert!(
+            fabs(got - frozen) < 1e-11,
+            "{} is {:+.15} against the frozen {:+.15}",
+            label,
+            got,
+            frozen
+        );
+    }
+
+    #[test]
+    fn the_s_row_matches_its_frozen_value() {
+        check_row(ROWS[0]);
+    }
+
+    #[test]
+    fn the_p_x_row_matches_its_frozen_value() {
+        check_row(ROWS[1]);
+    }
+
+    #[test]
+    fn the_d_xy_row_matches_its_frozen_value() {
+        check_row(ROWS[2]);
+    }
+
+    #[test]
+    fn the_s_over_p_z_row_matches_its_frozen_value() {
+        check_row(ROWS[3]);
+    }
+
+    #[test]
+    fn the_p_x_over_p_y_row_matches_its_frozen_value() {
+        check_row(ROWS[4]);
+    }
+
+    #[test]
+    fn the_d_xx_over_p_z_row_matches_its_frozen_value() {
+        check_row(ROWS[5]);
+    }
+
+    #[test]
+    fn the_d_xy_over_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[6]);
+    }
+
+    #[test]
+    fn the_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[7]);
+    }
+
+    #[test]
+    fn the_s_over_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[8]);
+    }
+
+    #[test]
+    fn the_d_yy_row_matches_its_frozen_value() {
+        check_row(ROWS[9]);
+    }
+
+    #[test]
+    fn the_s_over_d_yy_row_matches_its_frozen_value() {
+        check_row(ROWS[10]);
+    }
+
+    /// **Four `s` primitives take the closed form, and the general path agrees with it** — the two paths cannot drift
+    /// apart without this failing. The residue is the last bits of two different arrangements of the same algebra:
+    /// the closed form's `σ² = ρt²/(ρ+t²)` and the general path's `det A = γρ + c(γ+ρ)` are the same quantity.
+    #[test]
+    fn the_s_case_is_the_closed_form() {
+        let a = shell(0, None);
+        let b = shell(1, None);
+        let c = shell(2, None);
+        let d = shell(3, None);
+        let closed = screened_eri(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER);
+        let general = screened_eri_general(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER);
+        assert!(
+            fabs(general - closed) < 1e-15 * fabs(closed),
+            "the general path gives {:.17} against the closed form's {:.17}",
+            general,
+            closed
+        );
+    }
+
+    /// The four-`s` integral with the first centre moved along one axis — what the derivative route differentiates.
+    fn moved(axis: usize, delta: f64) -> f64 {
+        let (centre, alpha) = GEOMETRY[0];
+        let mut shifted = centre;
+        shifted[axis] += delta;
+        screened_eri(
+            &Primitive::s(shifted, alpha),
+            &shell(1, None),
+            &shell(2, None),
+            &shell(3, None),
+            ALPHA,
+            QUADRATURE_ORDER,
+        )
+    }
+
+    /// **A `p` on the first centre is a derivative of the `s` integral**, `(a_p b|cd) = (1/√α) ∂/∂A (a b|cd)`, which
+    /// is arithmetic that shares nothing with the monomial expansion: it differentiates the closed form the row above
+    /// already holds to its own gate. Central differences at two step sizes, Richardson to cancel the `h²` term.
+    #[test]
+    fn a_p_is_a_derivative_of_an_s() {
+        let alpha = GEOMETRY[0].1;
+        for (axis, component) in [(0usize, 0usize), (1, 1), (2, 2)] {
+            let step = 1e-4;
+            let coarse = (moved(axis, step) - moved(axis, -step)) / (2.0 * step) / sqrt(alpha);
+            let fine = (moved(axis, 0.5 * step) - moved(axis, -0.5 * step)) / step / sqrt(alpha);
+            let route = (4.0 * fine - coarse) / 3.0;
+            let value = screened_eri(
+                &shell(0, Some((1, component))),
+                &shell(1, None),
+                &shell(2, None),
+                &shell(3, None),
+                ALPHA,
+                QUADRATURE_ORDER,
+            );
+            assert!(
+                fabs(value - route) < 1e-10,
+                "p_{} is {:.15} against the derivative route's {:.15}",
+                ["x", "y", "z"][component],
+                value,
+                route
+            );
+        }
+    }
+
+    /// **A `d` is a second derivative**, with the `(2α)` term the second derivative of a Gaussian brings: with
+    /// `N_d/N_s = 4α/√(odd double factorials)`, `(a_dxx b|cd) = N_d/(4α²N_s)[∂²/∂A_x² + 2α](a b|cd)`, and the mixed
+    /// component is one corner difference divided by `α`. Gate 1e−6: a second difference of a closed form is worth
+    /// about six digits, and the row above is the sharp gate on the same machinery.
+    #[test]
+    fn a_d_is_a_second_derivative() {
+        let alpha = GEOMETRY[0].1;
+        let step = 3e-4;
+        let second = (moved(0, step) - 2.0 * moved(0, 0.0) + moved(0, -step)) / (step * step);
+        let ratio = shell(0, Some((2, 0))).norm() / shell(0, None).norm();
+        let route = ratio / (4.0 * alpha * alpha) * (second + 2.0 * alpha * moved(0, 0.0));
+        let value = screened_eri(
+            &shell(0, Some((2, 0))),
+            &shell(1, None),
+            &shell(2, None),
+            &shell(3, None),
+            ALPHA,
+            QUADRATURE_ORDER,
+        );
+        assert!(
+            fabs(value - route) < 1e-6,
+            "d_xx is {:.15} against the second-derivative route's {:.15}",
+            value,
+            route
+        );
+        let mixed = moved_pair(step) / (4.0 * step * step) / alpha;
+        let mixed_value = screened_eri(
+            &shell(0, Some((2, 3))),
+            &shell(1, None),
+            &shell(2, None),
+            &shell(3, None),
+            ALPHA,
+            QUADRATURE_ORDER,
+        );
+        assert!(
+            fabs(mixed_value - mixed) < 1e-6,
+            "d_xy is {:.15} against the corner route's {:.15}",
+            mixed_value,
+            mixed
+        );
+    }
+
+    /// The `x`-then-`y` corner combination for the mixed derivative, with the first centre moved in both.
+    fn moved_pair(delta: f64) -> f64 {
+        let (centre, alpha) = GEOMETRY[0];
+        let corner = |dx: f64, dy: f64| {
+            let mut shifted = centre;
+            shifted[0] += dx;
+            shifted[1] += dy;
+            screened_eri(
+                &Primitive::s(shifted, alpha),
+                &shell(1, None),
+                &shell(2, None),
+                &shell(3, None),
+                ALPHA,
+                QUADRATURE_ORDER,
+            )
+        };
+        corner(delta, delta) - corner(delta, -delta) - corner(-delta, delta)
+            + corner(-delta, -delta)
+    }
+
+    /// **`(ab|cd) = (cd|ab)`, with the angular momentum wherever it is.** The monomial expansion runs over both pairs
+    /// and the per-axis moment is symmetric under exchanging them with `Δ → −Δ`, so the two orderings must agree;
+    /// nothing in the code enforces it, which is what makes the check worth taking.
+    #[test]
+    fn the_two_pairs_may_be_swapped() {
+        for (label, component_a, _, _) in ROWS {
+            if component_a.is_none() {
+                continue;
+            }
+            let a = shell(0, component_a);
+            let b = shell(1, None);
+            let c = shell(2, None);
+            let d = shell(3, None);
+            let first = screened_eri(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER);
+            let second = screened_eri(&c, &d, &a, &b, ALPHA, QUADRATURE_ORDER);
+            assert!(
+                fabs(first - second) < 1e-12 * fabs(first),
+                "{} with the pairs exchanged: {:.17} against {:.17}",
+                label,
+                first,
+                second
+            );
+        }
+    }
+
+    /// **Moving all four centres together changes nothing**, which is the invariance a monomial expansion about a
+    /// merged centre is easiest to get wrong: the expansion coefficients move, the merged centre moves, and only the
+    /// differences may survive.
+    #[test]
+    fn translating_every_centre_changes_nothing() {
+        let shift = [0.37, -0.21, 0.14];
+        let move_centre = |index: usize, component: Component| {
+            let (centre, alpha) = GEOMETRY[index];
+            let shifted = [
+                centre[0] + shift[0],
+                centre[1] + shift[1],
+                centre[2] + shift[2],
+            ];
+            match component {
+                None => Primitive::s(shifted, alpha),
+                Some((angular, which)) => Primitive::component(shifted, alpha, angular, which),
+            }
+        };
+        for (label, component_a, component_d, _) in ROWS {
+            let here = screen(component_a, component_d);
+            let there = screen_moved(&move_centre, component_a, component_d);
+            assert!(
+                fabs(here - there) < 1e-12 * fabs(here),
+                "{} moved: {:.17} against {:.17}",
+                label,
+                here,
+                there
+            );
+        }
+    }
+
+    /// The screen's contribution with every centre translated, for [`translating_every_centre_changes_nothing`].
+    fn screen_moved(
+        move_centre: &dyn Fn(usize, Component) -> Primitive,
+        component_a: Component,
+        component_d: Component,
+    ) -> f64 {
+        let a = move_centre(0, component_a);
+        let b = move_centre(1, None);
+        let c = move_centre(2, None);
+        let d = move_centre(3, component_d);
+        eri(&a, &b, &c, &d) - screened_eri(&a, &b, &c, &d, ALPHA, QUADRATURE_ORDER)
+    }
+
+    /// **`α = 0` is [`eri`] exactly**, for angular momentum as for `s`: the screen removes nothing and the general
+    /// path returns the unscreened half untouched.
+    #[test]
+    fn alpha_zero_is_eri() {
+        for (label, component_a, component_d, _) in ROWS {
+            let a = shell(0, component_a);
+            let b = shell(1, None);
+            let c = shell(2, None);
+            let d = shell(3, component_d);
+            let whole = eri(&a, &b, &c, &d);
+            for alpha in [0.0, -1.0] {
+                let got = screened_eri(&a, &b, &c, &d, alpha, QUADRATURE_ORDER);
+                assert_eq!(
+                    got.to_bits(),
+                    whole.to_bits(),
+                    "{} at α = {} gives {:.17} against eri's {:.17}",
+                    label,
+                    alpha,
+                    got,
+                    whole
+                );
+            }
+        }
     }
 }
