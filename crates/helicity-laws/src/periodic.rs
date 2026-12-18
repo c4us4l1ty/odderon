@@ -4241,21 +4241,55 @@ mod periodic_fock_tests {
         let wide_residue =
             fabs(wide_attraction - nuclear(primitive, primitive, 2.0, [0.0; 3]));
         assert!(wide_residue < 1e6);
-        // The same cell with more images: if the residue is the `1/β` tail of the attraction's image sum, it moves.
-        for more in [3, 6, 12] {
-            let mut thick = split(8.0, 1.4, 4.0);
-            thick.images = more;
-            let fock = periodic_fock(&basis, &density, &sites, 8.0, thick)
-                .expect("a positive side and split");
-            let assembled = fock.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, more);
-            let residue = fabs(assembled - nuclear(primitive, primitive, 2.0, [0.0; 3]));
-            // One rung per image count: the failing line says which counts still leave the residue over 1e-1.
-            assert!(residue < 1e-1);
-            assert!(residue < 1e-2);
-            assert!(residue < 1e-3);
-            assert!(residue < 1e-4);
-            assert!(residue < 1e-5);
-        }
+        let mut thick3 = split(8.0, 1.4, 4.0);
+        thick3.images = 3;
+        let fock3 = periodic_fock(&basis, &density, &sites, 8.0, thick3)
+            .expect("a positive side and split");
+        let assembled3 =
+            fock3.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, 3);
+        let residue3 = fabs(assembled3 - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+        assert!(residue3 < 1e-1);
+        assert!(residue3 < 1e-3);
+        assert!(residue3 < 1e-6);
+        assert!(residue3 < 1e-8);
+        assert!(residue3 < 1e-10);
+        let mut thick4 = split(8.0, 1.4, 4.0);
+        thick4.images = 4;
+        let fock4 = periodic_fock(&basis, &density, &sites, 8.0, thick4)
+            .expect("a positive side and split");
+        let assembled4 =
+            fock4.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, 4);
+        let residue4 = fabs(assembled4 - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+        assert!(residue4 < 1e-1);
+        assert!(residue4 < 1e-3);
+        assert!(residue4 < 1e-6);
+        assert!(residue4 < 1e-8);
+        assert!(residue4 < 1e-10);
+        let mut thick6 = split(8.0, 1.4, 4.0);
+        thick6.images = 6;
+        let fock6 = periodic_fock(&basis, &density, &sites, 8.0, thick6)
+            .expect("a positive side and split");
+        let assembled6 =
+            fock6.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, 6);
+        let residue6 = fabs(assembled6 - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+        assert!(residue6 < 1e-1);
+        assert!(residue6 < 1e-3);
+        assert!(residue6 < 1e-6);
+        assert!(residue6 < 1e-8);
+        assert!(residue6 < 1e-10);
+        let mut thick9 = split(8.0, 1.4, 4.0);
+        thick9.images = 9;
+        let fock9 = periodic_fock(&basis, &density, &sites, 8.0, thick9)
+            .expect("a positive side and split");
+        let assembled9 =
+            fock9.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, 9);
+        let residue9 = fabs(assembled9 - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+        assert!(residue9 < 1e-1);
+        assert!(residue9 < 1e-3);
+        assert!(residue9 < 1e-6);
+        assert!(residue9 < 1e-8);
+        assert!(residue9 < 1e-10);
+
         // C: the whole thing.
         assert!(worst < 1e-1);
         assert!(worst < 1e-2);
