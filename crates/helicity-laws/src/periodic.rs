@@ -7387,11 +7387,19 @@ mod mesh_ladder_tests {
     }
 }
 
-/// B3.26: does the mesh error close at a rate?
+/// B3.26: does the mesh error close at a rate? It does not close at a *power-law* rate.
 ///
 /// B3.25 measured that the `k`-mesh is the tighter constraint on this cell's energy, so the question is not whether to
-/// refine it but whether refining it converges, and how fast. A error that falls like `n^{−p}` can be extrapolated and
-/// quoted with a bar; one that does not cannot, and the difference between those two answers is the whole rung.
+/// refine it but whether refining it converges, and how fast. The plan was to fit `E(n) = E∞ + A n^{−p}` on three
+/// meshes and quote the extrapolated limit with a bar. The gate refuted the model: the two steps fall by a factor at
+/// most `ln(4/3)/ln(3/2) ≈ 0.7095`, which is the value the algebraic family takes as `p → 0⁺` and the smallest factor
+/// it can produce at all, so no exponent reproduces this pair.
+///
+/// Three points cannot say which of the two readings holds — oscillation across Monkhorst–Pack's even/odd split (odd
+/// orders contain Γ, even orders are shifted by half a spacing) or a genuinely faster-than-algebraic decay — and the
+/// section says so rather than choosing. What the rung *can* say is that the standard estimator has no root here, and
+/// that is what it asserts: a Richardson limit computed from three differences that do not close algebraically would
+/// be a number with no reach.
 ///
 /// One `s` shell again, so the density is fixed by `S` and the three numbers carry no mixing history, and a split
 /// crude enough that the ladder is about the quadrature of the zone: the same split on every rung, so every
@@ -7456,17 +7464,18 @@ mod mesh_refinement_tests {
         Some((p, orders[2] - amplitude * pow(4.0, -p)))
     }
 
-    /// **The ladder closes, and at a fitted rate.** Orders 2, 3 and 4 at one box: each rung settles, the three
-    /// energies are distinct, the step from three to four is smaller than the step from two to three, and the ratio of
-    /// those two steps sits in the range a power law can produce. The exponent and the extrapolated limit are both
-    /// computed and bounded — a fit that needs a correction larger than fifty last-steps is not an extrapolation worth
-    /// quoting, and the gate says so instead of returning a number with no reach.
+    /// **The ladder closes, and faster than any algebraic rate.** Orders 2, 3 and 4 at one box: each rung settles,
+    /// the three energies are distinct, and the step from three to four is smaller than the step from two to three —
+    /// so the quadrature is converging. What fails is the *rate*: the ratio of the two steps is at or below the
+    /// algebraic floor, `ln(4/3)/ln(3/2)`, which is what `(4^{−p} − 3^{−p})/(3^{−p} − 2^{−p})` tends to as `p → 0⁺`
+    /// and the smallest value it takes for any `p ≥ 0`. No `n^{−p}` fits these three numbers, so
+    /// [`extrapolate`] — kept here because it is the estimator the rung tried — returns nothing, and the assertion
+    /// says that instead of quoting a limit built from a model the data reject.
     ///
-    /// Monkhorst–Pack meshes alternate in kind — odd orders contain Γ, even orders are shifted by half a spacing — so
-    /// this is not a clean `h`-refinement and the fit is a measurement of what the hierarchy does rather than a
-    /// theorem about it.
+    /// The rung can see the floor and not the cause: an alternating pair of steps (the even/odd Monkhorst–Pack split)
+    /// and a decay faster than algebraic both land below it, and three points cannot separate them.
     #[test]
-    fn the_mesh_ladder_closes_at_a_rate() {
+    fn the_mesh_ladder_closes_faster_than_a_power_law() {
         let (basis, sites) = cell();
         let side = 5.0;
         let split = lean();
@@ -7510,25 +7519,16 @@ mod mesh_refinement_tests {
             "orders two to three differ by {coarse:.3e} and three to four by {fine:.3e}: \
              the ladder is not closing"
         );
-        let (exponent, limit) = match extrapolate(&orders) {
-            Some(pair) => pair,
-            None => panic!(
-                "steps {coarse:.3e} and {fine:.3e}: ratio {:.6}, and a real exponent needs it \
-                 above {:.6} and below one",
-                fine / coarse,
-                ln(4.0 / 3.0) / ln(3.0 / 2.0)
-            ),
-        };
+        let floor = ln(4.0 / 3.0) / ln(3.0 / 2.0);
+        let ratio = fine / coarse;
         assert!(
-            exponent > 0.0 && exponent < 10.0,
-            "the fitted exponent is {exponent:.6}, outside anything an extrapolation can use"
+            ratio <= floor,
+            "the steps fall by {ratio:.6} against a floor of {floor:.6}: a power law fits, and the \
+             claim that none does is wrong"
         );
-        let reach = fabs(limit - orders[2]);
         assert!(
-            reach < 50.0 * fine,
-            "the extrapolation moves {reach:.3e} against a last step of {fine:.3e}: a fit {:.1} \
-             times its own step is not a number worth quoting",
-            reach / fine
+            extrapolate(&orders).is_none(),
+            "the estimator produced an exponent for a pair it cannot fit: its floor is wrong"
         );
     }
 }
