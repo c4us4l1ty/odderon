@@ -5494,7 +5494,10 @@ mod mesh_geometry_tests {
                 background += w * value.background;
             }
             let residue = fabs(background * mesh.points() as f64 - gamma);
-            assert!(residue < 1e-14, "weighted background scaling residue {residue:.3e}");
+            assert!(
+                residue < 1e-14,
+                "weighted background scaling residue {residue:.3e}"
+            );
         }
     }
 }
@@ -5533,7 +5536,10 @@ pub fn home_cell_interaction(
     if n > MAX_FUNCTIONS {
         return Err(EwaldError::Basis { shells: n });
     }
-    if density.len() != mesh.points() || destination >= mesh.points() || 2.0 * PI / side != mesh.scale {
+    if density.len() != mesh.points()
+        || destination >= mesh.points()
+        || 2.0 * PI / side != mesh.scale
+    {
         return Ok(None);
     }
     let mut interaction = HomeCellInteraction {
