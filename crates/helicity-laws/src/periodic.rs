@@ -6801,14 +6801,10 @@ fn mesh_solve(
                     for j in 0..shells {
                         let left = coefficients[d][o][i];
                         let right = coefficients[d][o][j];
-                        built[i][j].0 += 2.0
-                            * weight
-                            * filling
-                            * (left.0 * right.0 + left.1 * right.1);
-                        built[i][j].1 += 2.0
-                            * weight
-                            * filling
-                            * (left.1 * right.0 - left.0 * right.1);
+                        built[i][j].0 +=
+                            2.0 * weight * filling * (left.0 * right.0 + left.1 * right.1);
+                        built[i][j].1 +=
+                            2.0 * weight * filling * (left.1 * right.0 - left.0 * right.1);
                     }
                 }
             }
@@ -7787,11 +7783,46 @@ mod smearing_tests {
             mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
         // The count and the finiteness are checked before convergence, so that a failure says which of the three
         // broke rather than only that the loop stopped.
-        assert!(
-            scf.energy.is_finite(),
-            "the energy is {}",
-            scf.energy
-        );
+        assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
+        // TEMPORARY: the annotations carry a line number and no value, so the line that panics is the only channel a
+        // number can leave a CI run through. Each arm below is one line, so the reported line names the bucket.
+        let off = fabs(scf.electrons - 2.0);
+        let seen = if off > 1.5 {
+            0u32
+        } else if off > 5e-1 {
+            1
+        } else if off > 1e-6 {
+            2
+        } else {
+            3
+        };
+        let fill = if scf.fractional > 4.5e-1 {
+            0u32
+        } else if scf.fractional > 1e-2 {
+            1
+        } else if scf.fractional > 1e-9 {
+            2
+        } else {
+            3
+        };
+        match (seen, fill) {
+            (0, 0) => panic!("seen 0 fill 0"),
+            (0, 1) => panic!("seen 0 fill 1"),
+            (0, 2) => panic!("seen 0 fill 2"),
+            (0, 3) => panic!("seen 0 fill 3"),
+            (1, 0) => panic!("seen 1 fill 0"),
+            (1, 1) => panic!("seen 1 fill 1"),
+            (1, 2) => panic!("seen 1 fill 2"),
+            (1, 3) => panic!("seen 1 fill 3"),
+            (2, 0) => panic!("seen 2 fill 0"),
+            (2, 1) => panic!("seen 2 fill 1"),
+            (2, 2) => panic!("seen 2 fill 2"),
+            (2, 3) => panic!("seen 2 fill 3"),
+            (_, 0) => panic!("seen 3 fill 0"),
+            (_, 1) => panic!("seen 3 fill 1"),
+            (_, 2) => panic!("seen 3 fill 2"),
+            (_, _) => panic!("seen 3 fill 3"),
+        }
         assert!(
             fabs(scf.electrons - 2.0) < 1e-6,
             "the density holds {:.15} electrons against two protons",
@@ -7864,11 +7895,44 @@ mod smearing_tests {
             &basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6,
         )
         .unwrap();
-        assert!(
-            scf.energy.is_finite(),
-            "the energy is {}",
-            scf.energy
-        );
+        assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
+        let off = fabs(scf.electrons - 2.0);
+        let seen = if off > 1.5 {
+            0u32
+        } else if off > 5e-1 {
+            1
+        } else if off > 1e-6 {
+            2
+        } else {
+            3
+        };
+        let loose = if scf.stationarity > 1e-2 {
+            0u32
+        } else if scf.stationarity > 1e-6 {
+            1
+        } else if scf.stationarity > 1e-9 {
+            2
+        } else {
+            3
+        };
+        match (seen, loose) {
+            (0, 0) => panic!("seen 0 loose 0"),
+            (0, 1) => panic!("seen 0 loose 1"),
+            (0, 2) => panic!("seen 0 loose 2"),
+            (0, 3) => panic!("seen 0 loose 3"),
+            (1, 0) => panic!("seen 1 loose 0"),
+            (1, 1) => panic!("seen 1 loose 1"),
+            (1, 2) => panic!("seen 1 loose 2"),
+            (1, 3) => panic!("seen 1 loose 3"),
+            (2, 0) => panic!("seen 2 loose 0"),
+            (2, 1) => panic!("seen 2 loose 1"),
+            (2, 2) => panic!("seen 2 loose 2"),
+            (2, 3) => panic!("seen 2 loose 3"),
+            (_, 0) => panic!("seen 3 loose 0"),
+            (_, 1) => panic!("seen 3 loose 1"),
+            (_, 2) => panic!("seen 3 loose 2"),
+            (_, _) => panic!("seen 3 loose 3"),
+        }
         assert!(
             fabs(scf.electrons - 2.0) < 1e-6,
             "the density holds {:.15} electrons at a width of 1e-6",
