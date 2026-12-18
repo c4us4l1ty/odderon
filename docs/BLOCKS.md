@@ -1869,12 +1869,23 @@ the gate uses.
 | gate | what it proves |
 |---|---|
 | `J(t,u)` is a two-dimensional integral | Gauss–Legendre on a finite box, every `(t,u)` to `(2,2)` on three parameter sets: worst **9.6e−15** relative, gate 1e−12. This is the new arithmetic itself, against a rule that shares nothing with it |
-| the screen carries `p` and `d` on either pair | seven rows, `s/s` through `d_xy/d_xx`, each the monomial path against a 3-D Gauss–Legendre of the pair density with the second centre eliminated by `screened_moment` — a moment about a *point* rather than in the *separation*, which is the step under test. Agreement **1.1e−13 … 1.2e−12**, gate 1e−11 |
+| the screen carries `p` and `d` on either pair | eleven rows, `s/s` through `s/d_yy`, each the monomial path against a 3-D Gauss–Legendre of the pair density with the second centre eliminated by `screened_moment` — a moment about a *point* rather than in the *separation*, which is the step under test. Agreement **1.1e−13 … 1.2e−12**, gate 1e−11. The last four rows put an exponent of 2 on one pair only, because that is the first count that reads `M₂₀` or `M₀₂` and therefore the first that exercises the normalisation's `(2n−1)!!` |
 | a `p` is the derivative of an `s` | `(a_p b|cd) = (1/√α)∂/∂A(a b|cd)`, differentiating the closed form B3.13 gated: **4.1e−13**, gate 1e−10, all three axes |
 | a `d` is a second derivative | the same route once more, with the `2α` term a second derivative of a Gaussian brings and `N_d/N_s = 4α/√(odd double factorials)`: **2.0e−8** for `d_xx`, **7.6e−11** for `d_xy` at step `3e−4`. A second difference is worth about eight digits, which is what sets that gate and not the machinery |
 | the two pairs may be swapped | `(ab|cd) = (cd|ab)` with the angular momentum anywhere. The monomial expansion runs over both pairs and is symmetric under the exchange with `Δ → −Δ`, and nothing in the code enforces it: **1e−12** relative |
 | translating every centre changes nothing | the invariance a monomial expansion about a merged centre is easiest to get wrong — the coefficients move, the centre moves, only differences may survive: **1e−12** relative |
 | `α = 0` is `eri` exactly | bit for bit, for every row, at `α = 0` and `α < 0`: the general path returns the unscreened half untouched |
+
+**What a gate is worth when the two routes share a piece.** These rows arrived wrong the first time, and the way
+they were wrong is the useful part. The route that produced them shares no *arithmetic* with this file — but it shares
+the normalisation of a `d` primitive, and that transcription had read `(2n−1)!!` as "the odd numbers up to `n`", which
+gives 1 where the answer is 3. Both routes were therefore wrong by the same `√3` on exactly the components with an
+exponent of 2 in one axis, and they agreed with each other to `1e−12` while disagreeing with the repo by 73 %. What
+broke the tie was the pattern: every row whose exponents are all at most 1 reproduced to the last digit, and every row
+carrying `xx` or `yy` was off by `1/√3 = 0.577 350 269` — six rows, one ratio. A gate is only as independent as the
+pieces the two routes do not share, and a normalisation is a piece. The frozen rows in the tree are the corrected ones;
+the four isolating rows (`d_xx/s`, `s/d_xx`, `d_yy/s`, `s/d_yy`) exist because a count of 3 on one pair is the smallest
+configuration that can exhibit the difference at all.
 
 **What the derivative routes cannot do, measured rather than assumed.** The route is limited by `ε/h^k`: first
 derivatives converge to `4e−13` with Richardson, second to `2e−8`, and a *nested* pair of second derivatives — both

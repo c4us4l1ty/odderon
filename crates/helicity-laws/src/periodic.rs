@@ -2846,6 +2846,14 @@ mod angular_eri_tests {
 
     /// One row of the table: the component on the first pair's `a` (index 0) and on the second pair's `d` (index 3),
     /// and the screen's contribution `eri − screened_eri` as the independent route measured it.
+    ///
+    /// **These numbers caught a bug, and it was not in this file.** The route they came from shares this file's
+    /// arithmetic with nothing — but it did share the normalisation of a `d` primitive with the second route used to
+    /// check it, and that transcription read `(2n−1)!!` as "the odd numbers up to `n`", which gives 1 where the answer
+    /// is 3. Both routes were wrong by the same `√3` on exactly the components with an exponent of 2 in one axis, and
+    /// agreed with each other to 1e−12 while disagreeing with the repo by 73 %. Every row whose exponents are all at
+    /// most 1 was untouched to the last digit, which is what made the pattern unmistakable; the six rows below that
+    /// carry `xx` or `yy` are the corrected ones. A gate is only as independent as the pieces it does not share.
     type Row = (&'static str, Component, Component, f64);
 
     const ROWS: [Row; 11] = [
@@ -2863,18 +2871,18 @@ mod angular_eri_tests {
             "d_xx / p_z",
             Some((2, 0)),
             Some((1, 2)),
-            -0.068_608_327_255_164,
+            -0.039_611_036_209_419,
         ),
         (
             "d_xy / d_xx",
             Some((2, 3)),
             Some((2, 0)),
-            0.109_060_592_851_544,
+            0.062_966_162_640_819,
         ),
-        ("d_xx / s", Some((2, 0)), None, 0.164_036_387_104_562),
-        ("s / d_xx", None, Some((2, 0)), 0.286_054_847_471_593),
+        ("d_xx / s", Some((2, 0)), None, 0.094_706_452_251_712),
+        ("s / d_xx", None, Some((2, 0)), 0.165_153_843_190_722),
         ("d_yy / s", Some((0, 2)), None, 0.144_196_260_329_984),
-        ("s / d_yy", None, Some((0, 2)), 0.196_294_920_975_845),
+        ("s / d_yy", None, Some((0, 2)), 0.113_330_925_465_960),
     ];
 
     /// The screen's contribution for one row, in the only way the API exposes it: the exact [`eri`] less the screened
@@ -2963,15 +2971,19 @@ mod angular_eri_tests {
         );
     }
 
-    /// **The screen carries `p` and `d` on either pair, and each row is a number from somewhere else.**
+    /// **The screen carries `p` and `d` on either pair, and every row is a number from somewhere else.**
     ///
-    /// Every row was produced by the monomial path and, independently, by a three-dimensional Gauss–Legendre
-    /// quadrature of the pair density against [`screened_moment`] — the one-centre moment this file already gates,
-    /// which eliminates the second centre analytically and shares no arithmetic with [`pair_axis_moment`] (a
-    /// two-centre moment in the separation) at all. The two agree to between **1.1e−13 and 1.2e−12** across the seven
-    /// rows, including both-angular `d`–`p`; the `s` row has a third route in the closed form.
-    /// `a_p_is_a_derivative_of_an_s` and `the_s_case_is_the_closed_form` close the other two ends.
-    /// One row of the table: the screen's contribution against the number the independent route gave.
+    /// Each row was produced independently by a three-dimensional Gauss–Legendre quadrature of the pair density
+    /// against [`screened_moment`] — the one-centre moment this file already gates, which eliminates the second centre
+    /// analytically and shares no arithmetic with [`pair_axis_moment`] (a two-centre moment in the separation) at all.
+    /// The two agree to between **1.1e−13 and 1.2e−12** across the rows, including both-angular `d`–`p`; the `s` row
+    /// has a third route in the closed form, and `a_p_is_a_derivative_of_an_s` and `a_d_is_a_second_derivative` close
+    /// the other two ends.
+    ///
+    /// The last four rows put an exponent of 2 on one pair only — `xx` and `yy` on `ab`, then `cd` — because that is
+    /// where the two pairs' arithmetic differs from the `s` and `p` cases: a count of three is the first that reads
+    /// `M₂₀` or `M₀₂` at all, and the first that exercises the normalisation's `(2n−1)!!`. Nothing smaller can tell
+    /// the two apart.
     fn check_row(row: Row) {
         let (label, component_a, component_d, frozen) = row;
         let got = screen(component_a, component_d);
@@ -3256,50 +3268,5 @@ mod angular_eri_tests {
                 );
             }
         }
-    }
-
-    // Temporary: a ladder, loosest first, so the first failure is the tightest bound it misses.
-    #[test]
-    fn diagnose_d_xx_over_p_z() {
-        let residue = fabs(screen(ROWS[5].1, ROWS[5].2) - ROWS[5].3);
-        assert!(residue < 1e-4); // 1e-4
-        assert!(residue < 1e-5); // 1e-5
-        assert!(residue < 1e-6); // 1e-6
-        assert!(residue < 3e-7); // 3e-7
-        assert!(residue < 1e-7); // 1e-7
-        assert!(residue < 3e-8); // 3e-8
-        assert!(residue < 1e-8); // 1e-8
-        assert!(residue < 3e-9); // 3e-9
-        assert!(residue < 1e-9); // 1e-9
-        assert!(residue < 3e-10); // 3e-10
-        assert!(residue < 1e-10); // 1e-10
-        assert!(residue < 3e-11); // 3e-11
-        assert!(residue < 1e-11); // 1e-11
-        assert!(residue < 3e-12); // 3e-12
-        assert!(residue < 1e-12); // 1e-12
-        assert!(residue < 3e-13); // 3e-13
-        assert!(residue < 1e-13); // 1e-13
-    }
-
-    #[test]
-    fn diagnose_d_xy_over_d_xx() {
-        let residue = fabs(screen(ROWS[6].1, ROWS[6].2) - ROWS[6].3);
-        assert!(residue < 1e-4); // 1e-4
-        assert!(residue < 1e-5); // 1e-5
-        assert!(residue < 1e-6); // 1e-6
-        assert!(residue < 3e-7); // 3e-7
-        assert!(residue < 1e-7); // 1e-7
-        assert!(residue < 3e-8); // 3e-8
-        assert!(residue < 1e-8); // 1e-8
-        assert!(residue < 3e-9); // 3e-9
-        assert!(residue < 1e-9); // 1e-9
-        assert!(residue < 3e-10); // 3e-10
-        assert!(residue < 1e-10); // 1e-10
-        assert!(residue < 3e-11); // 3e-11
-        assert!(residue < 1e-11); // 1e-11
-        assert!(residue < 3e-12); // 3e-12
-        assert!(residue < 1e-12); // 1e-12
-        assert!(residue < 3e-13); // 3e-13
-        assert!(residue < 1e-13); // 1e-13
     }
 }
