@@ -3770,7 +3770,13 @@ fn s_attraction_piece(
 /// net pair charge times those factors. An odd pair can have zero overlap and a nonzero transform
 /// at finite `G`. The true overlap enters only the assembly's `G = 0` term.
 #[allow(clippy::needless_range_loop)] // axis indexes primitive centres and Cartesian powers
-pub fn attraction_piece(a: &Primitive, b: &Primitive, sites: &[Site], side: f64, split: Split) -> f64 {
+pub fn attraction_piece(
+    a: &Primitive,
+    b: &Primitive,
+    sites: &[Site],
+    side: f64,
+    split: Split,
+) -> f64 {
     let (centre, gamma, envelope) = pair_density(a, b);
     if a.angular() == 0 && b.angular() == 0 {
         return envelope * s_attraction_piece(centre, gamma, sites, side, split);
@@ -4030,8 +4036,9 @@ pub fn periodic_fock(
                     if first.angular() == 0 && second.angular() == 0 {
                         // Keep the old multiplication order for contracted s pairs as well.
                         let (centre, gamma, envelope) = pair_density(first, second);
-                        value +=
-                            weight * envelope * s_attraction_piece(centre, gamma, sites, side, split);
+                        value += weight
+                            * envelope
+                            * s_attraction_piece(centre, gamma, sites, side, split);
                     } else {
                         value += weight * attraction_piece(first, second, sites, side, split);
                     }
@@ -4847,9 +4854,8 @@ mod angular_attraction_tests {
         let a = Primitive::s([0.17, -0.24, 0.31], 1.3);
         let b = Primitive::s([-0.51, 0.24, 0.61], 0.8);
         let gamma = a.alpha + b.alpha;
-        let centre = core::array::from_fn(|i| {
-            (a.alpha * a.centre[i] + b.alpha * b.centre[i]) / gamma
-        });
+        let centre =
+            core::array::from_fn(|i| (a.alpha * a.centre[i] + b.alpha * b.centre[i]) / gamma);
         let separation = (0..3).fold(0.0, |sum, i| {
             let delta = a.centre[i] - b.centre[i];
             sum + delta * delta
@@ -4902,7 +4908,10 @@ mod angular_attraction_tests {
         let exact = attraction_piece(&a, &p, &SITE, SIDE, cut);
         assert_eq!(overlap(&a, &p), 0.0);
         assert!(fabs(exact) > 0.1);
-        assert!(fabs(exact - quotient) < 1e-7, "{exact:.12} vs {quotient:.12}");
+        assert!(
+            fabs(exact - quotient) < 1e-7,
+            "{exact:.12} vs {quotient:.12}"
+        );
         assert!(fabs(exact - attraction_piece(&p, &a, &SITE, SIDE, cut)) < 1e-12);
     }
 
