@@ -3522,7 +3522,15 @@ mod angular_ewald_tests {
     fn a_p_is_the_derivative_of_an_s_in_the_cell() {
         let split = split(1.0, 3, 5);
         let step = 1e-5;
-        for (which, axis) in [(0usize, 0usize), (0, 1), (0, 2), (1, 0), (2, 2), (3, 0), (3, 2)] {
+        for (which, axis) in [
+            (0usize, 0usize),
+            (0, 1),
+            (0, 2),
+            (1, 0),
+            (2, 2),
+            (3, 0),
+            (3, 2),
+        ] {
             let coarse = (evaluate(&displaced(which, axis, step), split)
                 - evaluate(&displaced(which, axis, -step), split))
                 / (2.0 * step);
