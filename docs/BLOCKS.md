@@ -2613,12 +2613,12 @@ next rung either closes that or records why the phases do not close it — and f
 expected outcome is a *number going up* rather than a prediction going down: the whole point of the cells is that the
 home-cell energy is not the exact one.
 
-**B3.31 — one exchange term with the cells in, and two conventions that differ by as much as the cells do.** Issue
-#352's third step: the phases are now applied to a real exchange term rather than to an isolated integral, and the
-interaction vector is an argument of that term instead of a constant inside a loop. `exchange_term` is a single term of
-the contraction written with B3.22's object — the source's wavevector in both internal-offset phases, `offsets` a
-parameter, and a flag that selects `k₁ + k₂` (what the derivation says) or `destination − source` (what the home-cell
-loop has always passed).
+**B3.31 — one exchange term with the cells in, and a number that is not the number anyone expected.** Issue #352's
+third step: the phases are applied to a real exchange term rather than to an isolated integral, and the interaction
+vector is an argument of that term instead of a constant inside a loop. `exchange_term` is one term of the contraction
+written with B3.22's object — the source's wavevector in both internal-offset phases, `offsets` a parameter, and a flag
+that selects `k₁ + k₂` (what the derivation says) or `destination − source` (what the home-cell loop has always
+passed).
 
 The first gate is the anchor, and it is what makes the second gate a measurement rather than a comparison of two
 guesses. At `Γ` every wavevector is zero, so every phase is one and every interaction vector is zero, and the exact
@@ -2629,31 +2629,42 @@ term at a time.
 | gate | what it proves |
 |---|---|
 | `the_exchange_term_is_the_home_cell_term_at_gamma` | at `Γ`, with four two-primitive shells on four centres, `offsets = 0` and a complex density: the exact term equals the home-cell loop's term `==` on both components, the term asserted above **1e−6** first, and the two conventions give the same number `==` — the anchor for everything the phases do |
-| `the_two_conventions_differ_away_from_gamma` | at a non-zero source and a non-zero destination, the two interaction vectors give terms that differ by more than **1e−6** (both reported), and one shell of cells moves the pair-sum term by more than **1e−8** — issue #352's measurement, stopping where the ladder's knowledge stops |
+| `the_two_conventions_differ_away_from_gamma` | at `source = (0.3,0,0)`, `destination = (0,0.3,0)`, `offsets = 0` and `1`: the two interaction vectors give terms **0.16–0.20** apart, and one shell of cells moves the pair-sum term by **3.2–4.0** — both held as intervals, and their ratio **12–30**, which is the number the block is about |
 
-**What the measurement establishes, and what it does not.** It does *not* choose between the conventions: every anchor
-this repository has is at `Γ`, where they coincide, and a reference at a non-`Γ` wavevector is external data the ladder
-does not use. What it does establish is a size — and the size is the finding. At this cell's parameters the gap between
-the two conventions and the move the cells make are **the same order of magnitude**. So a single converged energy
-cannot separate them: running the assembly once with the phases in would report a number that is the sum of two
-effects of comparable size, and calling that number "the home-cell correction" would be a claim the rung cannot support.
-The next rung has to run the assembly with the interaction vector as a knob — four combinations of {phases, no phases}
-× {pair sum, difference} — and report all four, which is why it is a ladder and not a fix.
+**The measurement, and what it overturns.** The rung went in expecting two effects of comparable size — the guess the
+first version of that gate asserted, and which failed: the upper bound was set at `1e−2` and the term is larger than
+that. Because a panicking assertion's message does not survive into a check-run annotation, the magnitudes were then
+bracketed by a temporary ladder of tests whose *names are their bounds*, so that the set of failures in one run reports
+a decade, and a second run at quarter-decades reported the intervals above. The ladder was removed in the commit after
+the one that added it; what it found is the rung's result.
 
-**The cost wall, which is now on the physics critical path.** A mesh assembly with the cells in is
+It found the opposite of the guess. The two conventions differ by about **0.18**; one shell of cells moves the same
+term by about **3.5**. The truncation is not a correction of the convention's size — it is roughly **twenty times**
+larger. Three consequences, in the order they matter:
+
+1. **The home-cell model's error is not small at these parameters.** Whether the cell sum has converged after one shell
+   is not something this rung may assume, and it is the next question in the ladder rather than a footnote to this one.
+   A block that reported the exact exchange while its shell sum was unconverged would be reporting a truncation error
+   with a physics calculation attached.
+2. **The transfer convention cannot be settled by an energy measurement yet, for the opposite reason to the one
+   expected.** Not because the two effects are entangled in size, but because the convention's effect is a five-per-cent
+   contribution on top of a much larger one: a converged number would have to have the cells right *first*, and then
+   the convention is a small, separately measurable increment.
+3. **The ladder's order changes.** The next rung is not "run the assembly four ways and report four numbers"; it is
+   "converge the cell sum, and only then vary the interaction vector once."
+
+**Cost, recorded because the next rung has to pay it.** A mesh assembly with the cells in is
 `points × points × shells⁴ × (2·offsets+1)⁶` `ewald_eri_at` calls per pass: an eight-point mesh, two shells and one
-offset shell is `8 × 8 × 16 × 729 ≈ 7.5e5` calls against the home-cell loop's `8 × 16 = 128`. At forty passes that is
-three million integrals for one converged number, and `screened_eri` rebuilds its Gauss–Legendre nodes on **every**
-call (#338). B3.22 paid for that once in a test and recorded the price; here it stops the rung. So #338 is no longer a
-performance note: the node cache is the difference between "the exact exchange is measurable" and "it is measurable in
-an hour". The rung files that as the reason the assembly waits, rather than trying an assembly that would take the
-`laws` suite from four minutes to an afternoon.
+offset shell is `8 × 8 × 16 × 729 ≈ 7.5e5` calls against the home-cell loop's `8 × 16 = 128`. And `screened_eri`
+rebuilds its Gauss–Legendre nodes on **every** call (#338), which is why the two quantitative tests above, at order 8
+and one primitive per shell, already take minutes. #338 is on the critical path of the exact exchange, not merely on its
+schedule.
 
 **Ceilings, after this rung.** Unchanged in the model: the home-cell assembly of B3.21 is still what every converged
-number in B3.24–B3.30 uses, eight functions, no molecular limit. Sharpened: the exchange's transfer convention is not
-merely open, it is now shown to be **the same size as the correction the model needs**, which makes it the first item
-in the ladder that must be settled before any number is called exact. And added: the exact exchange is gated one term
-at a time and unmeasurable a mesh at a time until #338 lands — a ceiling of the *implementation*, stated as such.
+number in B3.24–B3.30 uses, eight functions, no molecular limit. Sharpened: the home-cell truncation is now a measured
+quantity rather than an assumption, and it is large at this cell's parameters — so "the home-cell model is the exact
+model" is a statement the ladder can no longer make without a convergence study behind it. And added: the exchange's
+transfer convention is a small effect relative to that truncation, which makes it *later* in the ladder, not earlier.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
