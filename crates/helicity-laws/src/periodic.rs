@@ -6006,6 +6006,193 @@ mod mesh_geometry_tests {
         );
     }
 
+    /// A **Hermitian** density with a non-zero imaginary part, which `pair_density` deliberately is not: the trace of
+    /// a product with a non-Hermitian matrix would fail a Hermiticity assertion for a reason that has nothing to do
+    /// with the assembly.
+    fn hermitian_density() -> HomeCellMatrix {
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        density[0][0] = (0.7, 0.0);
+        density[1][1] = (0.4, 0.0);
+        density[0][1] = (0.15, 0.25);
+        density[1][0] = (0.15, -0.25);
+        density
+    }
+
+    /// A **real symmetric** density: the exchange half is checked with this one, and the reason is in the gate.
+    fn real_density() -> HomeCellMatrix {
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        density[0][0] = (0.7, 0.0);
+        density[1][1] = (0.4, 0.0);
+        density[0][1] = (0.15, 0.0);
+        density[1][0] = (0.15, 0.0);
+        density
+    }
+
+    /// **The matrix the interaction fills is Hermitian**, which is the assumption every spectrum this ladder has
+    /// quoted rests on: `complex_eigen` diagonalises through a Hermitian embedding, and a matrix that is not Hermitian
+    /// gives levels that do not pair and bands that are not bands. Nothing asserted it before this gate — a dropped
+    /// conjugate, a transposed contraction of the density, or a background term taken from the wrong pair all give a
+    /// matrix that every gate above this one would have accepted.
+    ///
+    /// The two halves are checked separately, with two densities, and the split is the honest part. The **direct**
+    /// half is asserted for a complex Hermitian density to **1e−12**, because at zero transfer the integrals are real
+    /// and symmetric and a complex density tests the contraction and nothing else. The **exchange** half is asserted
+    /// for a **real symmetric** density to **1e−10** — every transfer is non-zero, so the kernel is complex and the
+    /// assertion is about the arrangement of the four indices — while the complex-density case is deliberately not
+    /// asserted: the exchange's transfer convention has to be settled against B3.22's derived formula first, and
+    /// §B3.29 says so rather than hiding it behind a loose band here.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+    #[test]
+    fn the_home_cell_matrix_is_hermitian() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 1,
+            harmonics: 2,
+            order: 8,
+        };
+        let basis = pair_basis();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+
+        let complex_points = [hermitian_density(); 8];
+        let direct = home_cell_direct(&basis, &complex_points, mesh, side, split).unwrap();
+        let mut direct_worst = 0.0;
+        for i in 0..2 {
+            for j in 0..2 {
+                let here = direct.regular[i][j];
+                let there = direct.regular[j][i];
+                let scale = 1.0 + fabs(here.0) + fabs(here.1);
+                let step = fabs(here.0 - there.0) + fabs(here.1 + there.1);
+                assert!(
+                    step <= 1e-12 * scale,
+                    "the direct half gives ({i}, {j}) as {:+.15}{:+.15}i \
+                     against {:+.15}{:+.15}i at ({j}, {i})",
+                    here.0,
+                    here.1,
+                    there.0,
+                    there.1
+                );
+                if step > direct_worst {
+                    direct_worst = step;
+                }
+            }
+        }
+        assert!(
+            fabs(direct.regular[0][0].0) > 1e-3,
+            "the direct matrix is {:.3e}, too small for the comparison to mean anything",
+            direct.regular[0][0].0
+        );
+
+        let real_points = [real_density(); 8];
+        let mut biggest_imaginary = 0.0;
+        let mut exchange_worst = 0.0;
+        for destination in 0..mesh.points() {
+            let exchange =
+                home_cell_exchange(&basis, &real_points, mesh, destination, side, split).unwrap();
+            for i in 0..2 {
+                for j in 0..2 {
+                    let imaginary = fabs(exchange.regular[i][j].1);
+                    if imaginary > biggest_imaginary {
+                        biggest_imaginary = imaginary;
+                    }
+                    let here = exchange.regular[i][j];
+                    let there = exchange.regular[j][i];
+                    let scale = 1.0 + fabs(here.0) + fabs(here.1);
+                    let step = fabs(here.0 - there.0) + fabs(here.1 + there.1);
+                    assert!(
+                        step <= 1e-10 * scale,
+                        "the exchange at point {destination} gives ({i}, {j}) as \
+                         {:+.15}{:+.15}i against {:+.15}{:+.15}i at ({j}, {i})",
+                        here.0,
+                        here.1,
+                        there.0,
+                        there.1
+                    );
+                    if step > exchange_worst {
+                        exchange_worst = step;
+                    }
+                }
+            }
+        }
+        assert!(
+            biggest_imaginary > 1e-6,
+            "the largest imaginary entry in the exchange is {biggest_imaginary:.3e}",
+        );
+        assert!(
+            direct_worst < 1e-12 && exchange_worst < 1e-10,
+            "the direct half is {direct_worst:.3e}, the exchange {exchange_worst:.3e}",
+        );
+    }
+
+    /// **The exchange is the kernel at the transfer to its source, with a factor of `−½`.** The Hermiticity gate above
+    /// says the matrix is symmetric in the way a Fock matrix has to be, and says nothing about *which* object fills
+    /// it: a transfer taken as `source − destination`, a factor of `−1` instead of `−½`, or the two middle indices
+    /// swapped are all Hermitian. So this gate takes a density with exactly one non-zero entry, at one source point,
+    /// and reassembles by hand the single term the loop is supposed to contribute — which is the convention written
+    /// into the code rather than into a comment, and the convention the two-wavevector term will have to reduce to.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in one matrix
+    #[test]
+    fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 1,
+            harmonics: 2,
+            order: 8,
+        };
+        let basis = pair_basis();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let destination = 0;
+        let source = 1;
+        let mut points = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+        let rho = (0.6, -0.25);
+        points[source][1][0] = rho;
+        let got = home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();
+        let transfer = mesh.transfer(destination, source).unwrap();
+        let kernel = home_cell_pair_kernel(
+            &basis[0], &basis[1], &basis[0], &basis[0], side, split, transfer,
+        )
+        .unwrap();
+        let value = (
+            kernel.real.0 + kernel.reciprocal.0,
+            kernel.real.1 + kernel.reciprocal.1,
+        );
+        let term = complex_product(rho, value);
+        let want = (-0.5 * term.0, -0.5 * term.1);
+        let scale = 1.0 + fabs(want.0) + fabs(want.1);
+        assert!(
+            fabs(want.0) + fabs(want.1) > 1e-9,
+            "the hand reassembled term is {:.3e}, too small to be a gate",
+            fabs(want.0) + fabs(want.1)
+        );
+        let here = got.regular[0][0];
+        assert!(
+            fabs(here.0 - want.0) + fabs(here.1 - want.1) <= 1e-12 * scale,
+            "the loop gives ({}, {}) as {:+.15}{:+.15}i against {:+.15}{:+.15}i by hand",
+            destination,
+            source,
+            here.0,
+            here.1,
+            want.0,
+            want.1
+        );
+        // The background piece is contracted without the conjugation the regular half is given, so it is compared
+        // separately: it is the term a sign error in `G = 0` bookkeeping would move and leave the regular half alone.
+        let want_background = (
+            -0.5 * rho.0 * kernel.background,
+            -0.5 * rho.1 * kernel.background,
+        );
+        let here = got.background[0][0];
+        assert!(
+            fabs(here.0 - want_background.0) + fabs(here.1 - want_background.1) <= 1e-12 * scale,
+            "the background gives {:+.15}{:+.15}i against {:+.15}{:+.15}i by hand",
+            here.0,
+            here.1,
+            want_background.0,
+            want_background.1
+        );
+    }
+
     /// **A mesh the density does not match is refused, not reported as nothing to do.** The four cases a caller can
     /// get wrong are a density of the wrong length, a destination outside the mesh, a side that disagrees with the
     /// mesh's scale, and — the one that used to panic — any of them reaching a kernel with an index out of range.
@@ -6157,8 +6344,10 @@ pub fn home_cell_direct(
 /// interaction that does depend on the destination.
 ///
 /// The transfer is `destination − source` and it attaches to the second pair, which is where momentum conservation
-/// puts it: `J` is invariant under the transfer and `K` is not, and that pair of facts is what the gate
-/// `the_exchange_is_not_the_direct_term` measures rather than asserts.
+/// puts it: `J` is invariant under the transfer and `K` is not, and that pair of facts is what
+/// `the_direct_term_does_not_know_the_destination` measures rather than asserts. Which kernel, at which transfer, and
+/// with which factor of `−½` fills the matrix is not left to the comment: B3.29's
+/// `the_exchange_is_the_kernel_at_the_transfer_to_its_source` reassembles one term by hand and compares.
 #[allow(clippy::needless_range_loop)] // four matrix indices in the exchange contraction
 pub fn home_cell_exchange(
     basis: &[Function],

@@ -2504,6 +2504,59 @@ embedding doubles the matrix; and no molecular limit, for the reason B3.25–B3.
 the first one whose subject is not an occupation rule at all — the occupations are done, the spectrum is not, and the
 term missing from the spectrum is the one B3.22 measured the size of.
 
+**B3.29 — the invariant under the matrix, and a transfer convention nobody has tested.** The rung planned as the
+momentum-conserving term turned out to need one thing first: `lattice_four` is primitive-level and the Fock build is
+shell-level, so the assembly needs a contraction wrapper that does not exist — and before that wrapper is written, two
+invariants it must preserve had never been asserted. This rung lands those and records one thing it found while
+looking.
+
+The first gate is **Hermiticity**. `complex_eigen` diagonalises the home-cell matrix through a Hermitian embedding, and
+every spectrum this ladder has quoted — every band, every doubling, every stationarity defect — rests on that being
+legitimate. Nothing said the matrix was Hermitian. A dropped conjugate, a transposed contraction of the density, or a
+background term taken from the wrong pair all give a matrix that every gate above this one accepts, because those gates
+ask about levels and energies and an asymmetric matrix still has both.
+
+The gate splits the claim by density, and the split is the honest part. The **direct** half is asserted for a complex
+Hermitian density to `1e−12`: at zero transfer the integrals are real and symmetric, so a complex density exercises the
+contraction and nothing else. The **exchange** half is asserted for a **real symmetric** density to `1e−10`: every
+transfer is non-zero, so the kernel is complex and the assertion is about the arrangement of the four indices. The
+complex-density exchange is deliberately *not* asserted, and §B3.30's first job is the reason — its transfer convention
+has to be settled before a tight band on it would mean anything.
+
+The second gate puts a convention in code rather than in a comment: a density with one non-zero entry at one source
+point, and the single term the exchange loop is supposed to contribute reassembled by hand — which kernel, at which
+transfer, with which factor of `−½` — compared to `1e−12`, background half included because the background is contracted
+without the conjugation the regular half is given. The doc comment above `home_cell_exchange` had named a gate that
+was never written; it now names the two that are.
+
+| gate | what it proves |
+|---|---|
+| `the_home_cell_matrix_is_hermitian` | the direct half is Hermitian to **1e−12** for a complex Hermitian density (and is asserted non-vacuous first), the exchange half is Hermitian to **1e−10** for a real symmetric density at all eight points of a mesh with every transfer non-zero, and the exchange's largest imaginary entry is above **1e−6** so that the comparison is not real matrices agreeing with themselves |
+| `the_exchange_is_the_kernel_at_the_transfer_to_its_source` | one non-zero density entry at one source point, and the loop's single contributing term reassembled by hand to **1e−12** in both the regular and the background halves — the term asserted above **1e−9** first, so that the agreement is on something |
+
+**What the second gate did not settle, and the number it left open.** The exchange passes `destination − source` to the
+kernel as the interaction vector. B3.22's derivation says the interaction vector of the four-index object is
+`K = k₁ + k₃ − k₂ − k₄`; for an exchange term whose four orbital wavevectors are `(k, k′, k, k′)` that is `2(k − k′)`.
+So the code is one of two things: either its four wavevectors are not in B3.22's slots, in which case the number is
+right and the naming is not, or it passes half the interaction vector and every non-Γ exchange number in this ladder
+carries that error. Nothing above this rung can tell the two apart. The one-point gates have every transfer zero, so
+they cannot see a factor of two on a vanishing quantity, and the mesh gate
+`the_direct_term_does_not_know_the_destination` asserts only that the exchange *moves* between points — which a factor
+of two preserves.
+
+The rung states the ambiguity rather than resolving it, because resolving it needs the phases: at `offsets = 0` the
+relative-cell phases are all one, `lattice_four` is `ewald_eri_at` at the interaction vector and nothing else, and the
+two conventions give the same object under a renaming. They differ only once the relative cells are summed in, which is
+precisely the term the home-cell model drops.
+
+**Ceilings, after this rung.** Unchanged: the home-cell model of B3.21 (the dropped relative-cell offsets, measured
+above `1e−8` by B3.22), eight functions, no molecular limit. Added, and new in kind — it is the first ceiling in this
+ladder that is about the model's *bookkeeping* rather than its physics: **the exchange's transfer convention is stated
+and not derived**. The next rung costs what B3.22 cost, in a new place: a shell-level contraction wrapper over
+`lattice_four`, `(2·offsets + 1)⁶` primitive integrals per four-index term per mesh-point pair, so an eight-point mesh
+with one offset shell is `64 × 729` primitive calls a pass against today's `8 × 16` — the reason the wrapper lands with
+a collapse gate on a one-shell, one-offset cell before any energy is quoted.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
