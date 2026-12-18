@@ -6951,7 +6951,7 @@ mod mesh_scf_tests {
         let side = 5.0;
         let split = cheap();
         let (basis, sites) = cell();
-        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
         let mesh = MonkhorstPack::new(1, side).unwrap();
         let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 60).unwrap();
         assert!(
@@ -6999,7 +6999,7 @@ mod mesh_scf_tests {
         let side = 5.0;
         let split = cheap();
         let (basis, sites) = cell();
-        let mut one = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        let mut one = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
         let gamma = mesh_scf(
             &basis,
             &mut one,
@@ -7011,7 +7011,7 @@ mod mesh_scf_tests {
             60,
         )
         .unwrap();
-        let mut eight = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let mut eight = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
         let mesh = MonkhorstPack::new(2, side).unwrap();
         let whole = mesh_scf(&basis, &mut eight, &sites, mesh, side, split, 2, 60).unwrap();
         assert!(gamma.converged && whole.converged, "a loop stopped early");
@@ -7046,7 +7046,7 @@ mod mesh_scf_tests {
             charge: 2.0,
         }];
         let mesh = MonkhorstPack::new(2, side).unwrap();
-        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
         let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 80).unwrap();
         assert!(
             scf.converged,
@@ -7121,7 +7121,7 @@ mod mesh_scf_tests {
             },
         ];
         let mesh = MonkhorstPack::new(2, side).unwrap();
-        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
         let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 4, 80).unwrap();
         assert!(
             scf.converged,
@@ -7166,7 +7166,7 @@ mod mesh_scf_tests {
         let split = cheap();
         let (basis, sites) = cell();
         let mesh = MonkhorstPack::new(2, side).unwrap();
-        let mut one = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        let mut one = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
         match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 3, 10) {
             Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 3),
             other => panic!("three electrons should be refused, got {other:?}"),
@@ -7180,7 +7180,9 @@ mod mesh_scf_tests {
             other => panic!("three orbitals in two shells should be refused: {other:?}"),
         }
         match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 2, 10) {
-            Err(EwaldError::Mesh { points, density, .. }) => {
+            Err(EwaldError::Mesh {
+                points, density, ..
+            }) => {
                 assert_eq!(points, 8);
                 assert_eq!(density, 1);
             }
@@ -7188,7 +7190,7 @@ mod mesh_scf_tests {
         }
         let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
         let tall = [shell; 9];
-        let mut eight = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let mut eight = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
         match mesh_scf(&tall, &mut eight, &sites, mesh, side, split, 2, 10) {
             Err(EwaldError::Complex { shells }) => assert_eq!(shells, 9),
             other => panic!("nine shells should be refused, got {other:?}"),
