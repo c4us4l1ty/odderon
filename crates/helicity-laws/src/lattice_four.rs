@@ -33,6 +33,18 @@
 //! and none has measured; the last gate below reports its size at the parameters it uses and asserts only that it is
 //! not vacuous.
 //!
+//! # The cost of a lattice sum, and where it actually goes
+//!
+//! These gates are the first thing in the tree to call [`crate::periodic::screened_eri`] hundreds of thousands of
+//! times, and they showed what that costs: `screened_eri` builds its Gauss–Legendre nodes **on every call**, by Newton
+//! iteration on the Legendre recurrence, so one four-centre integral carries `order/2` node constructions. The first
+//! version of these gates took the laws suite from 3m44s to 9m52s doing almost nothing but that, and the second —
+//! with the angular primitive removed and the node count halved — to 8m14s, which is how the cause was identified.
+//! The gates below therefore run at `order = 40`: every comparison is between two sums at the *same* order, so the
+//! quadrature error cancels inside the comparison, and the quadrature never has to be accurate in absolute terms.
+//! Caching the nodes would speed up every image sum since B3.14 by an order of magnitude; it is not done here because
+//! it changes a file another rung is holding.
+//!
 //! # A formula that looked right and was not
 //!
 //! The first draft of the plan for this rung wrote the object as `Σ_{R,S} e^{ik·R}e^{iq·S}(μ₀ν_R|λ₀σ_S)` — one phase
