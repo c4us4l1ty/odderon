@@ -2613,6 +2613,48 @@ next rung either closes that or records why the phases do not close it — and f
 expected outcome is a *number going up* rather than a prediction going down: the whole point of the cells is that the
 home-cell energy is not the exact one.
 
+**B3.31 — one exchange term with the cells in, and two conventions that differ by as much as the cells do.** Issue
+#352's third step: the phases are now applied to a real exchange term rather than to an isolated integral, and the
+interaction vector is an argument of that term instead of a constant inside a loop. `exchange_term` is a single term of
+the contraction written with B3.22's object — the source's wavevector in both internal-offset phases, `offsets` a
+parameter, and a flag that selects `k₁ + k₂` (what the derivation says) or `destination − source` (what the home-cell
+loop has always passed).
+
+The first gate is the anchor, and it is what makes the second gate a measurement rather than a comparison of two
+guesses. At `Γ` every wavevector is zero, so every phase is one and every interaction vector is zero, and the exact
+term must be the home-cell loop's term **to the last bit** — the same `−½`, the same complex product, the background
+included — and the two conventions must be the *same number*, asserted `==`. That is B3.24's one-point collapse one
+term at a time.
+
+| gate | what it proves |
+|---|---|
+| `the_exchange_term_is_the_home_cell_term_at_gamma` | at `Γ`, with four two-primitive shells on four centres, `offsets = 0` and a complex density: the exact term equals the home-cell loop's term `==` on both components, the term asserted above **1e−6** first, and the two conventions give the same number `==` — the anchor for everything the phases do |
+| `the_two_conventions_differ_away_from_gamma` | at a non-zero source and a non-zero destination, the two interaction vectors give terms that differ by more than **1e−6** (both reported), and one shell of cells moves the pair-sum term by more than **1e−8** — issue #352's measurement, stopping where the ladder's knowledge stops |
+
+**What the measurement establishes, and what it does not.** It does *not* choose between the conventions: every anchor
+this repository has is at `Γ`, where they coincide, and a reference at a non-`Γ` wavevector is external data the ladder
+does not use. What it does establish is a size — and the size is the finding. At this cell's parameters the gap between
+the two conventions and the move the cells make are **the same order of magnitude**. So a single converged energy
+cannot separate them: running the assembly once with the phases in would report a number that is the sum of two
+effects of comparable size, and calling that number "the home-cell correction" would be a claim the rung cannot support.
+The next rung has to run the assembly with the interaction vector as a knob — four combinations of {phases, no phases}
+× {pair sum, difference} — and report all four, which is why it is a ladder and not a fix.
+
+**The cost wall, which is now on the physics critical path.** A mesh assembly with the cells in is
+`points × points × shells⁴ × (2·offsets+1)⁶` `ewald_eri_at` calls per pass: an eight-point mesh, two shells and one
+offset shell is `8 × 8 × 16 × 729 ≈ 7.5e5` calls against the home-cell loop's `8 × 16 = 128`. At forty passes that is
+three million integrals for one converged number, and `screened_eri` rebuilds its Gauss–Legendre nodes on **every**
+call (#338). B3.22 paid for that once in a test and recorded the price; here it stops the rung. So #338 is no longer a
+performance note: the node cache is the difference between "the exact exchange is measurable" and "it is measurable in
+an hour". The rung files that as the reason the assembly waits, rather than trying an assembly that would take the
+`laws` suite from four minutes to an afternoon.
+
+**Ceilings, after this rung.** Unchanged in the model: the home-cell assembly of B3.21 is still what every converged
+number in B3.24–B3.30 uses, eight functions, no molecular limit. Sharpened: the exchange's transfer convention is not
+merely open, it is now shown to be **the same size as the correction the model needs**, which makes it the first item
+in the ladder that must be settled before any number is called exact. And added: the exact exchange is gated one term
+at a time and unmeasurable a mesh at a time until #338 lands — a ceiling of the *implementation*, stated as such.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
