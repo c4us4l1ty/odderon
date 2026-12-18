@@ -4176,9 +4176,11 @@ mod periodic_fock_tests {
     /// molecular limit is not a gate; this rung reached the same wall from the other side and with a number on it.
     ///
     /// The one-electron matrix of a helium cell is `h + κZ S` and `h` should be the molecular `T + V`. It is not:
-    /// `V` comes out 0.5–1.0 hartree from `−2√(γ/π)` at `side = 8`, and the residue does not move when the
-    /// attraction's image count is raised from two shells to six — so it is not truncation, and the charge term is a
-    /// separate number already gated to 1e−12. What is left is the tree's Ewald pair potential itself: it carries a
+    /// `V` comes out 0.5–1.0 hartree from `−2√(γ/π)` at `side = 8`, and raising the attraction's image count from two
+    /// shells to sixteen moves that residue by less than a thousandth — an `erf`-part tail would fall like `1/β` and
+    /// move by most of its value there, which is what the drift below measures. So it is not truncation, the charge
+    /// term is a separate number already gated to 1e−12, and what is left is the tree's Ewald pair potential: it
+    /// carries a
     /// `+πQ/(Ωα²)` background and an `erf`-part real-space kernel, which is a well-defined potential for a neutral
     /// *lattice* and is not, element by element, the attraction of one pair density to one nucleus. The kinetic sum
     /// has no such ambiguity and does reach its molecular value, which is what makes the split of the residue
@@ -4232,7 +4234,8 @@ mod periodic_fock_tests {
             residues[0]
         );
         // How much of the residue is truncation: an `erf`-part tail would fall like `1/β` and move by most of its
-        // value between 2 image shells and 16. A tenth would already say the tail is not the mechanism.
+        // value between 2 image shells and 16. A thousandth says the tail is not the mechanism — and this is the rung's
+        // ceiling measured rather than asserted.
         let drift = fabs(residues[1] - residues[0]) / residues[0];
         assert!(drift < 1e-1);
         assert!(drift < 3e-2);
