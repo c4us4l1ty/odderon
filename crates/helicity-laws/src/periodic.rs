@@ -4249,6 +4249,21 @@ mod periodic_fock_tests {
         assert!(wide_residue < 3e-1);
         assert!(wide_residue < 2e-1);
         assert!(wide_residue < 1e-1);
+        // The same cell with more images: if the residue is the `1/β` tail of the attraction's image sum, it moves.
+        for more in [3, 6, 12] {
+            let mut thick = split(8.0, 1.4, 4.0);
+            thick.images = more;
+            let fock = periodic_fock(&basis, &density, &sites, 8.0, thick)
+                .expect("a positive side and split");
+            let assembled = fock.one[0][0] - lattice_kinetic(&basis[0], &basis[0], 8.0, more);
+            let residue = fabs(assembled - nuclear(primitive, primitive, 2.0, [0.0; 3]));
+            // One rung per image count: the failing line says which counts still leave the residue over 1e-1.
+            assert!(residue < 1e-1);
+            assert!(residue < 1e-2);
+            assert!(residue < 1e-3);
+            assert!(residue < 1e-4);
+            assert!(residue < 1e-5);
+        }
         // C: the whole thing.
         assert!(worst < 1e-1);
         assert!(worst < 1e-2);
