@@ -2378,6 +2378,82 @@ paragraph. The ladder's own conclusion is unchanged in direction and sharper in 
 refine, the reason to stop refining at order four is that the error is already below the algebraic floor rather than
 that it is small, and quoting a converged number with a bar now needs a different tool than Richardson.
 
+**B3.27 — the occupation is a Fermi function, and the ceiling that said "no metal" is retired.** Every rung from
+B3.23 to B3.26 filled the lowest `N_e/2` levels at every point of the mesh, and every one of them restated the same
+ceiling in the same words: one occupation for every point, so no partly filled band and no metal. That ceiling was not
+a property of the model, it was a property of the rule, and the rule is a small thing to replace.
+
+The rung replaces it with a Fermi–Dirac filling of the same spectrum: level `ε` holds
+
+```text
+f(ε) = 1 / (1 + exp((ε − μ)/σ))
+```
+
+with a single chemical potential `μ` for the whole mesh, solved by bisection on `Σ_d w_d Σ_o 2 f_o = N_e` — two
+electrons per state, because the Hermitian embedding still returns every level twice and the distinct spectrum is the
+even columns. The fixed occupation is untouched: `mesh_scf` keeps its eight arguments and its exact B3.24 behaviour and
+now calls one shared loop with `σ = 0`, and the smeared entry point is additive — `mesh_scf_smeared` with a ninth
+argument, the width. A width that is zero, negative or infinite is refused by name (`EwaldError::Width`), which is the
+gate that says the additive entry point cannot be used to smuggle in the old rule.
+
+The pass had to be rebuilt to do this, and the first two attempts failed inside a gate rather than in a design review.
+
+The first attempt solved `μ` from each pass's spectrum and used it in the *next* pass. The density chases the
+spectrum, the potential chases the density, and the pair rings for longer than any budget a test can afford. The pass
+is now two phases: phase one collects every point's Fock matrix, its distinct spectrum and the coefficients of each
+level; `μ` is solved exactly from that whole spectrum; phase two builds the densities from those fillings. A pass still
+costs one Fock build per point, because the coefficients are kept rather than the matrices rebuilt — 131 KB of stack
+for sixty-four points and eight functions.
+
+The second attempt bracketed the bisection the wrong way round, and the way it failed is the interesting part. The
+count of electrons **increases** with the potential; the bracket treated the low end as the full side, so it had no
+invariant to maintain and converged to the end it was handed, which was the empty one. Every filling came out zero, the
+density came out zero, a zero density is trivially stationary, and an energy that does not move is an energy that has
+converged. The loop therefore reported `converged` **in two passes with no electrons in the cell at all** — and the
+single-point energy was the nuclear repulsion, a finite and entirely plausible number. This is the third rung running
+where the thing that failed was the rung's own expectation, and here it failed the way this ladder keeps failing: a
+loop that settles is not a loop that settles *somewhere*.
+
+What caught it was the electron count, before any physics: `|tr[DS] − N_e| < 1e−6` on the returned density. Finding it
+took a mechanism rather than a reading, because a CI annotation carries a line number and never a printed value and
+the job log lives on a host this sandbox cannot reach. So the gate temporarily bucketed `(count error, distance from a
+closed shell)` in one test and `(count error, stationarity defect)` in the other as sixteen `panic!` arms on sixteen
+lines, one bucket per line: the reported line named the bucket. Both tests landed on the same bucket — count off by
+more than one and a half, every filling within `1e−9` of an integer — which is a saturated, empty cell and nothing
+else. The ladder was removed in the next commit; it is diagnosis, not a gate.
+
+| gate | what it proves |
+|---|---|
+| `a_width_that_matters_fills_more_than_one_level` | the fixed-occupation loop settles on this cell first (**converged**, and its own assertion, so the comparison has a reference); then `σ = 2` hartree: the energy is finite, `tr[DS] = 2` to **1e−6** and then to **1e−8**, the returned density is stationary below **1e−8**, some filling is more than **0.05** from a closed shell, the chemical potential is finite, and the smeared energy differs from the fixed occupation's by more than **1e−6** — a smearing that changed nothing would satisfy the electron count alone |
+| `a_width_below_the_gap_returns_the_closed_shell` | the same reference, then `σ = 1e−6` hartree: every filling is within **1e−9** of 0 or 1, `tr[DS] = 2` to **1e−10**, the density is stationary below **1e−8**, and the energy agrees with the fixed occupation's to **1e−8** |
+| `a_width_that_is_not_a_width_is_refused` | widths `0.0`, `−0.1` and `∞` are refused as `EwaldError::Width` carrying the width back, so the refusal is by name and not by accident |
+
+The second gate is the one that makes the first meaningful, and it is the honest way to state this rung without
+external data. There is no measured Fermi surface in this repository and none is quoted: what the gate says is that the
+smeared energy has the right *limit*, and the limit is B3.24's answer to 1e−8 on the same cell and the same split. The
+band `1e−8` is not a physical accuracy claim, it is what the difference between one route and another comes to when
+the occupations are saturated.
+
+Two things this rung deliberately does not do, both stated because a partly filled band invites both.
+
+There is **no Mermin free energy**: the loop minimises `Σ_d w_d ½tr[P_d(h + F_d)] + nuclear` and not `E − σS`, so the
+energies at two different widths are not two values of one functional and are not comparable with each other. That is
+why the first gate asserts only that the two *differ* and why the section quotes no energy at any width. Adding the
+`−σS` term is what would make a width a physical temperature rather than a numerical convenience, and it is the next
+question this rung raises rather than answers.
+
+And there is **no Fermi surface measurement**: `fractional` is reported, which is the largest distance of any filling
+from an integer, and a Fermi surface needs a momentum-resolved occupation and a mesh fine enough to resolve a crossing
+— which B3.26 measured to be the axis this model has the least of.
+
+**Ceilings, after this rung.** Retired: one occupation for every point, so no partly filled band and no metal — a
+partly filled band is now representable and gated. Unchanged: the home-cell model of B3.21, whose omission B3.22
+measured and whose repair needs the momentum-conserving term of B3.22's price; eight functions, because the embedding
+doubles the matrix; and no molecular limit, for the reason B3.25–B3.26 gave. The new ceiling that replaces the old one
+is sharper and is not about occupations at all: this model can now hold a fraction of an electron in a level, but it
+cannot yet say what temperature that fraction is, because the entropy term is the one piece of the finite-temperature
+functional that is missing.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

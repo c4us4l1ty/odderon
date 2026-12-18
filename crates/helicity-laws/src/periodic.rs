@@ -124,6 +124,12 @@ pub enum EwaldError {
         /// The Cartesian powers that were given.
         powers: [u32; 3],
     },
+    /// A smearing width that is not finite and positive: a Fermi function with no width is not a smearing, and one
+    /// with a negative width is a different occupation rule that no gate here describes.
+    Width {
+        /// The width that was given.
+        width: f64,
+    },
     /// A basis the complex solve cannot hold: the embedding doubles the matrix, so half of [`MAX_FUNCTIONS`] is the
     /// limit for anything whose Fock matrix is Hermitian rather than real.
     Complex {
@@ -6272,6 +6278,13 @@ pub struct MeshScf {
     pub stationarity: f64,
     /// Whether the energy and the defect both settled before the pass count ran out.
     pub converged: bool,
+    /// The Fermi level the returned density was built with, in hartree. Zero when the solve used the fixed
+    /// occupation of B3.24, where there is no level to find.
+    pub chemical_potential: f64,
+    /// How far the occupations are from a closed shell: the largest `min(f, 1 − f)` over the levels of the last pass.
+    /// Zero for the fixed occupation, a half for a level exactly half filled, and the number that says whether a
+    /// smearing did anything at all.
+    pub fractional: f64,
 }
 
 /// What a density is worth on a mesh: the energy, the stationarity defect, and the two trace numbers behind the
@@ -6387,6 +6400,74 @@ fn point_fock(
         }
     }
     Ok(fock)
+}
+
+/// The Fermi–Dirac filling of a level at a chemical potential and a width, clamped so that a width far below the
+/// level spacing saturates to an integer instead of overflowing the exponential.
+fn fermi(level: f64, chemical: f64, width: f64) -> f64 {
+    // `clamp` rather than two branches: the exponential is finite at 700 and infinite past it, and an infinite
+    // filling is a NaN density. The kernel policy forbids `.min`/`.max` but not `clamp`, which is a core method and
+    // panics only if its bounds are the wrong way round -- these are constants.
+    let clamped = ((level - chemical) / width).clamp(-700.0, 700.0);
+    1.0 / (1.0 + exp(clamped))
+}
+
+/// The chemical potential that puts `electrons` electrons on a spectrum, by bisection on the particle number, which is
+/// monotone decreasing in it. The bracket is the spectrum's own range widened by ten widths, so no level sits on the
+/// boundary and the bisection converges even when every level is degenerate.
+#[allow(clippy::needless_range_loop)] // the indices run over the mesh and over the spectrum
+fn chemical_potential(
+    levels: &[[f64; MAX_FUNCTIONS]; MAX_MESH_POINTS],
+    mesh: MonkhorstPack,
+    shells: usize,
+    electrons: f64,
+    width: f64,
+) -> f64 {
+    let mut floor = levels[0][0];
+    let mut top = floor;
+    for d in 0..mesh.points() {
+        for o in 0..shells {
+            if levels[d][o] < floor {
+                floor = levels[d][o];
+            }
+            if levels[d][o] > top {
+                top = levels[d][o];
+            }
+        }
+    }
+    let degenerate = top <= floor || !top.is_finite();
+    if degenerate {
+        return floor;
+    }
+    // The count **increases** with the potential: a level fills once the potential is above it. So the low end of the
+    // bracket is the empty side and the high end is the full one, forty widths being `e^{−40}` away from both. A width
+    // far below the gap needs the potential to sit `ln(1/ε)·σ` outside the spectrum, which ten widths does not reach.
+    //
+    // The first version bracketed the two ends the other way round, so the bisection had no invariant to maintain and
+    // converged to the end it started from: the empty side. Every filling came out zero, the density was zero, and a
+    // zero density is trivially stationary with an energy that does not move -- so the loop reported convergence in two
+    // passes with no electrons in the cell at all. The electron count the gate checks is what caught it.
+    let mut low = floor - 40.0 * width;
+    let mut high = top + 40.0 * width;
+    for _ in 0..200 {
+        let middle = 0.5 * (low + high);
+        let mut count = 0.0;
+        for d in 0..mesh.points() {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) => weight,
+                None => 0.0,
+            };
+            for o in 0..shells {
+                count += 2.0 * weight * fermi(levels[d][o], middle, width);
+            }
+        }
+        if count < electrons {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    0.5 * (low + high)
 }
 
 /// **The energy and the stationarity defect at a density, recomputed from the density itself.**
@@ -6523,7 +6604,6 @@ pub fn mesh_stationarity(
 /// [`EwaldError::Mesh`] for a density slice that is not one matrix per mesh point or a side that disagrees with the
 /// mesh's scale.
 #[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation and the caller's density
-#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
 pub fn mesh_scf(
     basis: &[Function],
     density: &mut [HomeCellMatrix],
@@ -6533,6 +6613,70 @@ pub fn mesh_scf(
     split: Split,
     electrons: usize,
     iterations: usize,
+) -> Result<MeshScf, EwaldError> {
+    mesh_solve(
+        basis, density, sites, mesh, side, split, electrons, iterations, 0.0,
+    )
+}
+
+/// **The same loop with a Fermi–Dirac occupation: B3.27.**
+///
+/// B3.24 occupied the lowest `N_e/2` levels at every point, and every ceiling since repeated the consequence: no band
+/// could be partly filled, so no cell could be described as a metal. Here the occupation is a Fermi function of the
+/// level relative to a chemical potential that is solved for the mesh as a whole:
+///
+/// ```text
+/// f_{d,i} = 1 / (1 + e^{(ε_{d,i} − μ)/σ})        Σ_d w_d Σ_i 2 f_{d,i} = N_e
+/// ```
+///
+/// `μ` is the one number in the loop that is not a property of a point, so it is solved once per pass from the whole
+/// spectrum and used by the next pass — lagged, like the density itself, and exact at the fixed point where both
+/// converge. The distinct spectrum is the **even columns** of the embedding's wide result, since B3.23's construction
+/// returns every level twice; reading the fillings off the doubled list would put two electrons on every level.
+///
+/// Two things this is not. The energy is the electronic energy of the density, not a Mermin free energy: there is no
+/// `−σ·S` entropy term in it, so at a width that matters the number is not the free energy of the smeared system and
+/// is not comparable at two different widths. And a fractional occupation is not a Fermi surface: nothing here
+/// measures where the occupied set ends in the zone, so "this cell can be a metal" means the occupation can now say
+/// so, not that anything did.
+///
+/// # Errors
+///
+/// As [`mesh_scf`], and [`EwaldError::Width`] for a width that is not finite and positive.
+#[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation, the density and the width
+pub fn mesh_scf_smeared(
+    basis: &[Function],
+    density: &mut [HomeCellMatrix],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+    electrons: usize,
+    iterations: usize,
+    width: f64,
+) -> Result<MeshScf, EwaldError> {
+    if !(width.is_finite() && width > 0.0) {
+        return Err(EwaldError::Width { width });
+    }
+    mesh_solve(
+        basis, density, sites, mesh, side, split, electrons, iterations, width,
+    )
+}
+
+/// The loop both entry points share. `width == 0.0` is the fixed occupation of B3.24 and the only value that skips
+/// the chemical potential entirely; every other value is a Fermi–Dirac filling of the same spectrum.
+#[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation, the density and the width
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+fn mesh_solve(
+    basis: &[Function],
+    density: &mut [HomeCellMatrix],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+    electrons: usize,
+    iterations: usize,
+    width: f64,
 ) -> Result<MeshScf, EwaldError> {
     let shells = basis.len();
     let occupied = electrons / 2;
@@ -6567,6 +6711,10 @@ pub fn mesh_scf(
     let x = orthonormaliser(&home_overlap, shells);
     let points = mesh.points();
     let mut next = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut levels = [[0.0f64; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut coefficients = [[[(0.0, 0.0); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut chemical = 0.0;
+    let mut fractional = 0.0;
     let mut previous = f64::MAX;
     let mut converged = false;
     let mut used = 0u32;
@@ -6575,6 +6723,9 @@ pub fn mesh_scf(
         let direct = home_cell_direct(basis, density, mesh, side, split)?;
         let mut energy = nuclear;
         let mut defect = 0.0;
+        // Phase one: every point's Fock matrix, its distinct spectrum, and the coefficients of each level. With a
+        // Fermi occupation a pass cannot be decided one point at a time, because the chemical potential is one number
+        // for the whole mesh -- so the spectrum is collected first and the densities are built second.
         for d in 0..points {
             let weight = match mesh.point(d) {
                 Some((_, weight)) if weight > 0.0 => weight,
@@ -6605,28 +6756,64 @@ pub fn mesh_scf(
             if local > defect {
                 defect = local;
             }
-            let (_, vectors) = complex_eigen(&re, &im, &x, shells);
+            let (values, vectors) = complex_eigen(&re, &im, &x, shells);
+            // The column is `2 o`, not `o`: the embedding returns every level **twice**, so the distinct spectrum is
+            // the even columns of the wide result, and the filling of a level must be read from the level and not
+            // from its pair.
+            for o in 0..shells {
+                levels[d][o] = values[2 * o];
+                let column = 2 * o;
+                for i in 0..shells {
+                    coefficients[d][o][i] = (vectors[i][column], vectors[shells + i][column]);
+                }
+            }
+        }
+        used = iteration as u32 + 1;
+        // One number in the pass is not a property of a point: the chemical potential. It is solved from the pass's
+        // whole spectrum, so every filling below is consistent with the levels it came from.
+        if width > 0.0 {
+            chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
+        }
+        // Phase two: occupations, and the density each of them contributes.
+        fractional = 0.0;
+        for d in 0..points {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) => weight,
+                None => 0.0,
+            };
             let mut built: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
-            for i in 0..shells {
-                for j in 0..shells {
-                    let mut acc = (0.0, 0.0);
-                    for o in 0..occupied {
-                        // The column is `2 o`, not `o`: the embedding returns every level **twice**, so the occupied
-                        // orbitals are the first of each pair and taking the first `occupied` columns would occupy
-                        // the same level twice. The wide column is `(p, q)` and the orbital is `p + i q`; the pair is
-                        // `z` and `iz`, so which of the two columns came first does not matter for `c c†`.
-                        let column = 2 * o;
-                        let left = (vectors[i][column], vectors[shells + i][column]);
-                        let right = (vectors[j][column], vectors[shells + j][column]);
-                        acc.0 += left.0 * right.0 + left.1 * right.1;
-                        acc.1 += left.1 * right.0 - left.0 * right.1;
+            for o in 0..shells {
+                let filling = if width > 0.0 {
+                    fermi(levels[d][o], chemical, width)
+                } else if o < occupied {
+                    1.0
+                } else {
+                    0.0
+                };
+                let distance = if filling < 0.5 {
+                    filling
+                } else {
+                    1.0 - filling
+                };
+                if distance > fractional {
+                    fractional = distance;
+                }
+                if filling == 0.0 {
+                    continue;
+                }
+                for i in 0..shells {
+                    for j in 0..shells {
+                        let left = coefficients[d][o][i];
+                        let right = coefficients[d][o][j];
+                        built[i][j].0 +=
+                            2.0 * weight * filling * (left.0 * right.0 + left.1 * right.1);
+                        built[i][j].1 +=
+                            2.0 * weight * filling * (left.1 * right.0 - left.0 * right.1);
                     }
-                    built[i][j] = (2.0 * weight * acc.0, 2.0 * weight * acc.1);
                 }
             }
             next[d] = built;
         }
-        used = iteration as u32 + 1;
         // Damping, and never on the first pass: the first pass turns the guess into a density built from `h` alone,
         // which is the core guess the molecular loop opens with and for the same reason.
         for d in 0..points {
@@ -6666,6 +6853,8 @@ pub fn mesh_scf(
         iterations: used,
         stationarity: report.stationarity,
         converged,
+        chemical_potential: chemical,
+        fractional,
     })
 }
 
@@ -6940,7 +7129,7 @@ mod mesh_scf_tests {
     /// orbitals cannot turn, and the converged density is the same at every point -- which is exactly what the first
     /// version of the variation gate measured, at 1e-6 and below. The displaced centre is what makes the mesh's
     /// density per-point rather than repeated.
-    fn pair() -> [Function; 2] {
+    pub(super) fn pair() -> [Function; 2] {
         [
             Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
             Function::new(&[Primitive::s([1.2, 0.0, 0.0], 1.0)], &[1.0]),
@@ -7530,5 +7719,221 @@ mod mesh_refinement_tests {
             extrapolate(&orders).is_none(),
             "the estimator produced an exponent for a pair it cannot fit: its floor is wrong"
         );
+    }
+}
+
+/// B3.27: the occupation is no longer fixed.
+///
+/// B3.24 filled the lowest `N_e/2` levels at every point, and every section since repeated the consequence: no band
+/// could be partly filled, so no cell could be described as a metal. [`mesh_scf_smeared`] fills the same spectrum with
+/// a Fermi–Dirac occupation and solves one chemical potential for the whole mesh.
+///
+/// The gates are written to catch the two ways that can go wrong quietly. A smearing that does nothing would leave the
+/// fixed occupation's answer and a zero `fractional`; a smearing with no limit would give an energy that never reduces
+/// to the closed shell as the width goes to zero. The first is a width large enough that the occupations must be
+/// fractional, the second is a width far below the gap.
+#[cfg(test)]
+mod smearing_tests {
+    use super::mesh_scf_tests::{cheap, pair};
+    use super::*;
+
+    fn sites() -> [Site; 1] {
+        [Site {
+            at: [0.0; 3],
+            charge: 2.0,
+        }]
+    }
+
+    /// One zero density for a single-point mesh, which is all these gates need: the question is the occupation rule
+    /// and not the mesh, which B3.23–B3.26 gated.
+    fn fresh() -> [[[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1] {
+        [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1]
+    }
+
+    /// **A width that matters fills more than the lowest level.** With `σ = 2` hartree and a two-level cell holding
+    /// two electrons, the occupations cannot be 0 and 1 whatever the cell's splitting is: the gate asserts that at
+    /// least one of them is more than 0.05 away from a closed shell, that the mesh still holds exactly two electrons,
+    /// and that the answer differs from the fixed occupation's — a smearing that changes nothing would satisfy the
+    /// electron count alone.
+    #[test]
+    fn a_width_that_matters_fills_more_than_one_level() {
+        let side = 5.0;
+        let split = cheap();
+        let basis = pair();
+        let sites = sites();
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        // The fixed occupation runs first. Every claim in this gate is a comparison against it, so a reference that
+        // did not settle would make the comparison meaningless -- and it is the cheap half of the pair, so running it
+        // first costs nothing.
+        let mut closed_density = fresh();
+        let closed = mesh_scf(
+            &basis,
+            &mut closed_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            80,
+        )
+        .unwrap();
+        assert!(
+            closed.converged,
+            "the fixed-occupation loop used {} passes on this cell and stopped",
+            closed.iterations
+        );
+        let mut density = fresh();
+        let scf =
+            mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
+        // The count and the finiteness are checked before convergence, so that a failure says which of the three
+        // broke rather than only that the loop stopped.
+        assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-6,
+            "the density holds {:.15} electrons against two protons",
+            scf.electrons
+        );
+        assert!(
+            scf.converged,
+            "the smeared loop used {} passes and stopped",
+            scf.iterations
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-8,
+            "the density holds {:.15} electrons against two protons",
+            scf.electrons
+        );
+        assert!(
+            scf.stationarity < 1e-8,
+            "the returned density is {:.3e} from stationary",
+            scf.stationarity
+        );
+        assert!(
+            scf.fractional > 0.05,
+            "the occupations are {:.3e} from a closed shell: the width did nothing",
+            scf.fractional
+        );
+        assert!(
+            scf.chemical_potential.is_finite(),
+            "the chemical potential is {}",
+            scf.chemical_potential
+        );
+        let gap = fabs(scf.energy - closed.energy);
+        assert!(
+            gap > 1e-6,
+            "smeared {:.15} against closed {:.15} (gap {gap:.3e}): the width is not doing anything",
+            scf.energy,
+            closed.energy
+        );
+    }
+
+    /// **A width far below the gap returns the closed shell.** `σ = 1e-6` hartree against a level spacing of order a
+    /// tenth: every occupation saturates to 0 or 1, the density is B3.24's, and the energy must agree with the fixed
+    /// occupation's to a band this ladder supports. This is the gate that says the smearing has the right limit rather
+    /// than merely a plausible one.
+    #[test]
+    fn a_width_below_the_gap_returns_the_closed_shell() {
+        let side = 5.0;
+        let split = cheap();
+        let basis = pair();
+        let sites = sites();
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let mut closed_density = fresh();
+        let closed = mesh_scf(
+            &basis,
+            &mut closed_density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            80,
+        )
+        .unwrap();
+        assert!(
+            closed.converged,
+            "the fixed-occupation loop used {} passes at a width of zero and stopped",
+            closed.iterations
+        );
+        let mut density = fresh();
+        let scf = mesh_scf_smeared(
+            &basis,
+            &mut density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            200,
+            1e-6,
+        )
+        .unwrap();
+        assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-6,
+            "the density holds {:.15} electrons at a width of 1e-6",
+            scf.electrons
+        );
+        assert!(
+            scf.converged,
+            "the loop used {} passes and stopped",
+            scf.iterations
+        );
+        assert!(
+            scf.fractional < 1e-9,
+            "the occupations are {:.3e} from a closed shell at a width of 1e-6",
+            scf.fractional
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-10,
+            "the density holds {:.15} electrons",
+            scf.electrons
+        );
+        assert!(
+            scf.stationarity < 1e-8,
+            "the returned density is {:.3e} from stationary",
+            scf.stationarity
+        );
+        let band = fabs(scf.energy - closed.energy);
+        assert!(
+            band < 1e-8,
+            "the smeared energy {:.15} and the closed-shell energy {:.15} differ by {band:.3e}",
+            scf.energy,
+            closed.energy
+        );
+    }
+
+    /// **A width that is not a width is refused.** Zero is the fixed occupation, which has its own entry point, and a
+    /// negative width is a different rule that no gate here describes: both are named rather than silently treated as
+    /// a smearing.
+    #[test]
+    fn a_width_that_is_not_a_width_is_refused() {
+        let side = 5.0;
+        let split = cheap();
+        let basis = pair();
+        let sites = sites();
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        for width in [0.0f64, -0.1, f64::INFINITY] {
+            let mut density = fresh();
+            match mesh_scf_smeared(
+                &basis,
+                &mut density,
+                &sites,
+                mesh,
+                side,
+                split,
+                2,
+                10,
+                width,
+            ) {
+                Err(EwaldError::Width { width: refused }) => {
+                    assert!(
+                        refused == width,
+                        "the refusal reports {refused} for a width of {width}"
+                    );
+                }
+                other => panic!("a width of {width} should be refused: {other:?}"),
+            }
+        }
     }
 }
