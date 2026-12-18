@@ -2127,6 +2127,88 @@ wavevectors is the next rung's arithmetic, and the transpose gate above is about
 a Fock matrix. What has changed is that the *reason* for those ceilings is now a fact about a single point of the zone
 rather than a property of the method, which is what makes the next rung a mesh instead of a reconciliation.
 
+**B3.21 — home-cell pair-density mesh, geometry landed and the interaction hardened.** The cubic Monkhorst–Pack
+geometry produces 1, 8, 27 or 64 uniformly weighted points. The exchange transfer is the difference of the integer grid
+coordinates, reduced before it is multiplied by the reciprocal scale: the offsets cancel even on an even mesh, and
+self-transfer is exactly zero in bits, which is a gate rather than a remark. `home_cell_pair_kernel` is the one
+interface to the two-electron interaction at a transfer and keeps the background separate, so the diagonal-in-transfer
+term can be audited without subtracting totals.
+
+The first version of the fixed-density interaction had two arithmetic defects and one shape defect, all of them found by
+review rather than by a failing gate, and all three are the kind that stay quiet:
+
+- the direct term was contracted with a **real-only** `Σ_q D(q)`, while the exchange loop kept both components. A mesh
+  at nonzero transfer has a complex density, and its sum over the mesh has no reason to be real;
+- an `if summed[l][s] != 0.0` guard **skipped** the direct term whenever the real parts cancelled, which turns a
+  cancellation into an omission;
+- `Ok(None)` reported a density of the wrong length, a destination outside the mesh and a side disagreeing with the
+  mesh's scale as "nothing to do" — and the side was compared with an exact float equality. Those are now
+  `EwaldError::Mesh`, with a band on the scale that is 1e−12 of it.
+
+The direct term also does not depend on the destination, so it is now `home_cell_direct`, which takes no destination and
+is built once per Fock matrix; `home_cell_exchange` carries the transfer. The first version recomputed the direct term
+inside a per-destination loop: 64 identical `n⁴` convolutions per Fock build at order 4. `home_cell_interaction` remains
+as the composition for a caller that wants one point, and documents that a mesh build should call the halves itself.
+
+| gate | what it proves |
+|---|---|
+| `mesh_weights_and_inversion` | weights sum to one to **1e−14** at every order, the point set is inversion-symmetric, and self-transfer is **exactly** zero (`== 0.0`) |
+| `mesh_background_support_has_one_source_per_destination` | the exchange background's weighted sum over the mesh recovers the Γ background to **1e−14** at orders 1–4, so the support is one source per destination and not a smear |
+| `the_one_point_mesh_is_the_k_zero_assembly` | at `order = 1` the interaction equals the Fock contraction of `lattice_eri` — B3.20's `k = 0` entry, a different function on the same kernel — to **1e−12** including the background, with a complex non-symmetric density, and the reference is asserted above 1e−3 so the agreement is not two zeros |
+| `the_direct_term_does_not_know_the_destination` | the direct matrix is one matrix; the exchange is asserted non-empty at the first point and to move by above **1e−9** between points |
+| `a_mesh_the_density_does_not_match_is_refused` | wrong density length, out-of-range destination and a side 0.1% away from the mesh's scale all return `EwaldError::Mesh` |
+
+This is **not the periodic Hartree–Fock energy**, and the rung is not finished. The home-cell model omits the orbital
+images of both pairs and momentum conservation between two independent wavevectors — B3.22 measures exactly what that
+omits, and its size is the ceiling on this section. There is no mesh orbital solve, no occupation, and no measured
+He/water ladder at two box sizes yet; the fixed-density interaction is what those will be built on.
+
+**B3.22 — the four-index integral, and the day nine sums became two.** The plan on #335 wrote the object as
+`Σ_{R,S} e^{ik·R} e^{iq·S} (μ₀ν_R|λ₀σ_S)`: one phase per pair, each pair carrying its own image sum. That formula is wrong,
+and the gate that kills it was already in the file. Two relative cells cannot carry the interaction vector's phase, and the
+interaction vector is where momentum conservation lives; phase-weighting a whole pair density puts its Fourier transform at
+a *single* reciprocal vector, so interacting two of them is not a lattice sum at all but a product of two Bloch densities.
+
+The correct object has three relative cells, not two: `(μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d}
+(μ₀ν_a|λ₀σ_d)`, with the middle cell summed out exactly. That sum is not new arithmetic. `ewald_eri_at(μ, ν_a, λ, σ_d,
+side, split, K)` already *is* `Σ_b e^{iK·b} (μ₀ν_a|λ_bσ_{b+d})` — B3.20's function, with the second pair translated by
+`b`. So the whole rung is a phase-weighted double sum:
+
+```text
+(μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)
+```
+
+which is why `lattice_four` calls B3.20's function nine hundred times at `offsets = 1` and no Ewald code at all. The
+home-cell model every rung since B3.16 has built is the single term `a = d = 0`; `α`-freedom is inherited from the terms
+instead of re-proved for the sum; and the interaction vector `K = k₁ + k₃ − k₂ − k₄` appears once, in the phase and in
+the one function that knows what to do with it.
+
+`lattice_four_real` came first, as the independent route: it loops cells and calls `screened_eri` itself, knowing nothing
+of the Ewald split or the phase bookkeeping. It exists to disagree with the composed form if the composition is wrong, and
+it is the reason the collapse can be claimed rather than asserted.
+
+| gate | what it proves |
+|---|---|
+| `the_home_cell_limit_is_the_bloch_integral` | at `offsets = 0` the cell sum is `ewald_eri_at`'s own number — **1e−13** on a cell sum that carries a `p` and a nonzero interaction vector, so the agreement is not a symmetry of `s` functions |
+| `the_absolute_and_relative_cell_sums_agree` | the two ways of counting cells (`a, b, d` and `a, c, d`) agree to **1e−12**, which is the statement `c = b + d` and the reason the middle sum can be summed out |
+| `each_wavevector_is_periodic` | every wavevector shifts the integral by a reciprocal lattice vector and nothing happens, to **1e−11** — the Bloch phases are the right phases and not merely some phases |
+| `the_internal_offsets_are_what_the_home_cell_model_drops` | diffuse primitives in a 2.5-bohr cell: the dropped internal offsets move the real half by a reported number above **1e−8** — the omission measured, not disclaimed |
+| `the_offsets_off_are_the_bloch_integral` | in the composed form `offsets = 0` is one call and a zero phase, so all six numbers — real, reciprocal and background, both components — equal `ewald_eri_at`'s exactly, `==` and not a tolerance, at two wavevector sets including Γ |
+| `the_real_half_is_the_independent_cell_sum` | the composed real half against the independent cell loop at **1e−12** for both offset bounds: two routes over a shared kernel and nothing else |
+| `the_object_is_alpha_free_at_two_wavevectors` | two splits differing in `α`, harmonic count and quadrature order agree to **1e−9** — the phases do not depend on the split, which is the only thing this rung adds to B3.20's argument |
+| `the_full_object_moves_with_the_internal_offsets` | the full object, not only its real half, moves by above **1e−8** when the internal offsets are switched on |
+
+The cost is `(2·offsets + 1)⁶` single-transfer integrals — 729 calls at the first offset shell. The first draft of these
+gates ran `test (laws)` at 10m40s against a 4m04s baseline, because each of those calls rebuilds its Legendre nodes
+(#338); quadrature order 20 where both sides of a comparison share the nodes, and a converged one-bohr cell where
+`images = 1` suffices, brought it to 4m40s. What remains is the honest floor of a `(2o+1)⁶` sum over a per-call node
+solve, and it is the argument for a cached node table and for offset-pair symmetry in any production version.
+
+This is not an assembly. `FourCentre` is a number: nothing contracts it with a density, no Fock matrix consumes it, and no
+orbital is solved. It is not periodic Hartree–Fock, not a Bloch-orbital integral — the four wavevectors are attached to
+four pair-density translations, not to four orbitals — and it does not touch the SCF of B3.21. The reciprocal half and the
+density contraction are the next rung's arithmetic.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

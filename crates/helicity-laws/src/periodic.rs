@@ -110,6 +110,33 @@ pub enum EwaldError {
         /// The wavevector that was given.
         k: [f64; 3],
     },
+    /// A quadrature order the rule cannot be built for: outside `1..=256`. The rule panics on this in
+    /// `gauss_legendre`, which is why it is refused here before it gets there.
+    Order {
+        /// The order that was given.
+        order: usize,
+    },
+    /// A primitive the kernel cannot integrate: an exponent that is not finite and positive, or Cartesian powers
+    /// whose per-axis sum is past [`MAX_MOMENT`], where the monomial tables end.
+    Primitive {
+        /// The exponent that was given.
+        alpha: f64,
+        /// The Cartesian powers that were given.
+        powers: [u32; 3],
+    },
+    /// A mesh and an interaction that do not describe the same cell: a density of the wrong length, a destination
+    /// outside the mesh, or a side that disagrees with the mesh's scale. These are caller errors, not cases, so
+    /// they are refused rather than reported as "nothing to do".
+    Mesh {
+        /// Points in the mesh.
+        points: usize,
+        /// Entries in the density.
+        density: usize,
+        /// The destination that was asked for.
+        destination: usize,
+        /// `2π/side` as the caller stated it.
+        scale: f64,
+    },
 }
 
 /// The Ewald energy of a cubic cell of point charges, in hartree, with `e²/4πε₀ = 1` and lengths in bohr.
@@ -956,6 +983,17 @@ mod matrix_tests {
 
 /// The largest quadrature this module will build a rule for.
 const MAX_QUADRATURE: usize = 256;
+
+/// Whether one primitive is inside what the kernel can integrate: a positive finite exponent, and Cartesian powers
+/// whose per-axis pair sums stay inside the monomial tables.
+fn primitive_is_representable(primitive: &Primitive) -> bool {
+    let alpha = primitive.alpha;
+    alpha.is_finite()
+        && alpha > 0.0
+        && primitive.i + primitive.i <= MAX_MOMENT as u32
+        && primitive.j + primitive.j <= MAX_MOMENT as u32
+        && primitive.k + primitive.k <= MAX_MOMENT as u32
+}
 
 /// The order the screened kernel uses: measured in `the_screened_kernel_converges`, not assumed.
 pub const QUADRATURE_ORDER: usize = 40;
@@ -1842,6 +1880,17 @@ pub fn ewald_eri_at(
     if !(k[0].is_finite() && k[1].is_finite() && k[2].is_finite()) {
         return Err(EwaldError::Wavevector { k });
     }
+    if split.order < 1 || split.order > MAX_QUADRATURE {
+        return Err(EwaldError::Order { order: split.order });
+    }
+    for primitive in [a, b, c, d] {
+        if !primitive_is_representable(primitive) {
+            return Err(EwaldError::Primitive {
+                alpha: primitive.alpha,
+                powers: [primitive.i, primitive.j, primitive.k],
+            });
+        }
+    }
     let gamma = a.alpha + b.alpha;
     let rho = c.alpha + d.alpha;
     let mut p = [0.0; 3];
@@ -1909,6 +1958,7 @@ pub fn ewald_eri_at(
     }
 
     let volume = side * side * side;
+    let reciprocal_spacing = 2.0 * PI / side;
     // `T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing there and what
     // survives is the pair's net charge against the even part of its expansion. Needed at the one point where
     // `|G + k| = 0`, if the window contains it.
@@ -1945,7 +1995,14 @@ pub fn ewald_eri_at(
                 // exactly at the reciprocal lattice vectors, every one of which is the zone centre — which is why
                 // `a_reciprocal_lattice_vector_changes_nothing` is a gate about this line. Tying the term to `k == 0`
                 // instead fails that gate by exactly the background.
-                if g2 == 0.0 {
+                // A band, not an equality. `k` arrives from a caller and `2πm/side` is formed here; the two agree
+                // to the last bit only when the caller's expression happens to round the same way. At `side = 3`
+                // with `k = 5·(2π/side)` the residual is 1.8e−15, and an equality test sends that term through the
+                // `1/g²` it has no right to — a 1e29 answer where the limit is finite. The band is 1e−14 of a
+                // reciprocal spacing: far below any `k` a mesh or a physical calculation states, far above the
+                // arithmetic's own residual, so the branch is about the point and not about the bits.
+                let band = 1e-28 * reciprocal_spacing * reciprocal_spacing;
+                if g2 <= band {
                     background -= PI / (volume * alpha * alpha) * zero_ab * zero_cd;
                     continue;
                 }
@@ -5229,6 +5286,91 @@ mod bloch_eri_tests {
         }
     }
 
+    /// **Periodicity survives the shift a caller builds, not only the shift this module builds.** The gate above
+    /// shifts by exactly one reciprocal spacing written with the same expression the reciprocal loop uses, so its
+    /// subtraction is exactly zero and the `|G + k| = 0` branch is always taken. A mesh writes `n·(2π/side)`, and at
+    /// `side = 3` with `n = 5` that differs from the internal `2πm/side` by 1.8e−15: before #340 that residual sent
+    /// the term through the `1/g²` it has no right to and the integral came back at 3e29 instead of its limit.
+    ///
+    /// The indices are the ones a mesh or a zone-folding produces, `n = 1, 2, 3` were already exact by luck, and the
+    /// band that makes 5 behave like 1 is 1e−14 of a reciprocal spacing — a hundred times below any `k` a calculation
+    /// states and a hundred times above the arithmetic's own residual.
+    #[test]
+    fn a_reciprocal_lattice_vector_changes_nothing_at_any_index() {
+        let side = 3.0;
+        let split = split(side, 1.4, 5.0);
+        let [a, b, c, d] = quadruple();
+        let origin = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+            .expect("a positive side and split")
+            .total();
+        for n in [1.0, 2.0, 3.0, 5.0, 7.0] {
+            let k = [n * (2.0 * PI / side), 0.0, 0.0];
+            let shifted = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+                .expect("a positive side and split")
+                .total();
+            let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
+            assert!(
+                fabs(shifted.0 - origin.0) <= 1e-10 * scale
+                    && fabs(shifted.1 - origin.1) <= 1e-10 * scale,
+                "at n = {n} the integral moved by {:+.3e}{:+.3e}i across a reciprocal lattice vector",
+                shifted.0 - origin.0,
+                shifted.1 - origin.1
+            );
+        }
+    }
+
+    /// **A broken order is refused, not a panic.** `Split`'s fields are public, so a caller can build an order the
+    /// Legendre rule cannot be built for, and `gauss_legendre` panics on it. The refusal is here, before the sum.
+    #[test]
+    fn an_order_the_rule_cannot_build_is_refused() {
+        let side = 5.0;
+        let [a, b, c, d] = quadruple();
+        let good = split(side, 1.4, 4.0);
+        for order in [0usize, MAX_QUADRATURE + 1] {
+            let broken = Split { order, ..good };
+            assert!(
+                matches!(
+                    ewald_eri_at(&a, &b, &c, &d, side, broken, [0.0; 3]).err(),
+                    Some(EwaldError::Order { .. })
+                ),
+                "order {order} was not refused"
+            );
+        }
+        assert!(
+            ewald_eri_at(&a, &b, &c, &d, side, good, [0.0; 3]).is_ok(),
+            "a good split was refused"
+        );
+    }
+
+    /// **A primitive the tables cannot hold is refused.** Four `s` functions are the case every gate above uses, and
+    /// the failure mode this replaces is a slice panic (`i + j` past `MAX_MOMENT`) or a silent `NaN` (an exponent of
+    /// zero, which makes `γ` zero before any check could see it).
+    #[test]
+    fn a_primitive_the_tables_cannot_hold_is_refused() {
+        let side = 5.0;
+        let split = split(side, 1.4, 4.0);
+        let good = Primitive::s([0.0; 3], 1.0);
+        let zero_exponent = Primitive::s([0.0; 3], 0.0);
+        let out_of_table = Primitive {
+            centre: [0.0; 3],
+            alpha: 1.0,
+            i: 7,
+            j: 0,
+            k: 0,
+        };
+        for broken in [zero_exponent, out_of_table] {
+            assert!(
+                matches!(
+                    ewald_eri_at(&good, &good, &broken, &good, side, split, [0.0; 3]).err(),
+                    Some(EwaldError::Primitive { .. })
+                ),
+                "a primitive with α = {} and powers {:?} was not refused",
+                broken.alpha,
+                [broken.i, broken.j, broken.k]
+            );
+        }
+    }
+
     /// **The integral is `α`-free off the zone centre too.** B3.16 gated the split at `k = 0`; the phases are the new
     /// arithmetic, and a phase that mixed `k` into one half and not the other would leave an `α`-dependence that has
     /// nowhere to cancel.
@@ -5339,4 +5481,562 @@ mod bloch_eri_tests {
             );
         }
     }
+}
+
+/// A uniform cubic Monkhorst–Pack grid in reciprocal bohr, with lexicographic point order.
+/// Odd orders contain Γ, even orders are shifted by half a grid spacing.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkhorstPack {
+    order: usize,
+    scale: f64,
+}
+
+impl MonkhorstPack {
+    /// Construct a mesh with 1–4 points along each axis, for a finite positive side in bohr.
+    pub fn new(order: usize, side: f64) -> Option<Self> {
+        let scale = 2.0 * PI / side;
+        if (1..=4).contains(&order) && side.is_finite() && side > 0.0 && scale.is_finite() {
+            Some(Self { order, scale })
+        } else {
+            None
+        }
+    }
+
+    /// Number of points, before any symmetry reduction.
+    pub const fn points(self) -> usize {
+        self.order * self.order * self.order
+    }
+
+    /// Wavevector in reciprocal bohr and its integration weight, or `None` outside the mesh.
+    pub fn point(self, index: usize) -> Option<([f64; 3], f64)> {
+        if index >= self.points() {
+            return None;
+        }
+        let n = self.order;
+        let digits = [index / (n * n), index / n % n, index % n];
+        let k = digits.map(|i| (2.0 * i as f64 + 1.0 - n as f64) / (2.0 * n as f64) * self.scale);
+        Some((k, 1.0 / self.points() as f64))
+    }
+
+    /// The transfer grid is unshifted even when the underlying MP grid is shifted. By reducing the
+    /// integer difference before multiplying by the reciprocal scale, identical grid transfers are
+    /// identical in bits, and Γ is exactly zero, including on even meshes.
+    pub fn transfer(self, destination: usize, source: usize) -> Option<[f64; 3]> {
+        if destination >= self.points() || source >= self.points() {
+            return None;
+        }
+        let n = self.order;
+        let digits = |i| [i / (n * n), i / n % n, i % n];
+        let a = digits(destination);
+        let b = digits(source);
+        let n = n as i32;
+        Some(core::array::from_fn(|axis| {
+            let mut d = a[axis] as i32 - b[axis] as i32;
+            if 2 * d > n {
+                d -= n;
+            } else if 2 * d < -n {
+                d += n;
+            }
+            d as f64 / n as f64 * self.scale
+        }))
+    }
+}
+
+/// Home-cell contracted pair-density kernel at one momentum transfer. The orbital images of
+/// either pair and two-wavevector momentum conservation are not part of this kernel.
+#[allow(clippy::too_many_arguments)] // four contracted functions and the Ewald parameters
+pub fn home_cell_pair_kernel(
+    a: &Function,
+    b: &Function,
+    c: &Function,
+    d: &Function,
+    side: f64,
+    split: Split,
+    transfer: [f64; 3],
+) -> Result<BlochEri, EwaldError> {
+    let mut sum = BlochEri {
+        real: (0.0, 0.0),
+        reciprocal: (0.0, 0.0),
+        background: 0.0,
+    };
+    for i in 0..a.count() {
+        for j in 0..b.count() {
+            for k in 0..c.count() {
+                for l in 0..d.count() {
+                    let value = ewald_eri_at(
+                        a.primitive(i),
+                        b.primitive(j),
+                        c.primitive(k),
+                        d.primitive(l),
+                        side,
+                        split,
+                        transfer,
+                    )?;
+                    let weight =
+                        a.coefficient(i) * b.coefficient(j) * c.coefficient(k) * d.coefficient(l);
+                    sum.real.0 += weight * value.real.0;
+                    sum.real.1 += weight * value.real.1;
+                    sum.reciprocal.0 += weight * value.reciprocal.0;
+                    sum.reciprocal.1 += weight * value.reciprocal.1;
+                    sum.background += weight * value.background;
+                }
+            }
+        }
+    }
+    Ok(sum)
+}
+
+#[cfg(test)]
+mod mesh_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn mesh_weights_and_inversion() {
+        for order in 1..=4 {
+            let mesh = MonkhorstPack::new(order, 6.0).unwrap();
+            let mut sum = 0.0;
+            for i in 0..mesh.points() {
+                let (k, weight) = mesh.point(i).unwrap();
+                let (opposite, _) = mesh.point(mesh.points() - 1 - i).unwrap();
+                sum += weight;
+                for (a, b) in k.into_iter().zip(opposite) {
+                    let residue = fabs(a + b);
+                    assert!(residue < 1e-15, "mesh inversion residue {residue:.3e}");
+                }
+                let zero = mesh.transfer(i, i).unwrap();
+                let residue = zero.into_iter().map(fabs).fold(0.0, helicity_dmath::fmax);
+                assert!(residue == 0.0, "self-transfer residue {residue:.3e}");
+            }
+            let residue = fabs(sum - 1.0);
+            assert!(residue < 1e-14, "mesh weight residue {residue:.3e}");
+        }
+    }
+
+    #[test]
+    fn mesh_background_support_has_one_source_per_destination() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.8,
+            images: 2,
+            harmonics: 5,
+            order: QUADRATURE_ORDER,
+        };
+        let primitive = Primitive::s([0.0; 3], 1.0);
+        let s = Function::new(&[primitive], &[1.0]);
+        let gamma = home_cell_pair_kernel(&s, &s, &s, &s, side, split, [0.0; 3])
+            .unwrap()
+            .background;
+        assert!(fabs(gamma) > 1e-3, "Γ background {gamma:.3e}");
+        for order in 1..=4 {
+            let mesh = MonkhorstPack::new(order, side).unwrap();
+            let mut background = 0.0;
+            for source in 0..mesh.points() {
+                let (_, w) = mesh.point(source).unwrap();
+                let transfer = mesh.transfer(0, source).unwrap();
+                let value = home_cell_pair_kernel(&s, &s, &s, &s, side, split, transfer).unwrap();
+                background += w * value.background;
+            }
+            let residue = fabs(background * mesh.points() as f64 - gamma);
+            assert!(
+                residue < 1e-14,
+                "weighted background scaling residue {residue:.3e}"
+            );
+        }
+    }
+
+    /// Two shells, one tight and one diffuse, so the contraction is not a single number in disguise.
+    fn pair_basis() -> [Function; 2] {
+        [
+            Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]),
+            Function::new(&[Primitive::s([1.3, 0.0, 0.0], 0.7)], &[1.0]),
+        ]
+    }
+
+    /// A density that is complex and **not** symmetric, with the closed-shell factor already in it: a dropped
+    /// imaginary part, a transposed contraction and a missing factor of two all move it.
+    fn pair_density() -> HomeCellMatrix {
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let real = [[0.7, 0.15], [0.25, 0.4]];
+        for i in 0..2 {
+            for j in 0..2 {
+                density[i][j] = (real[i][j], 0.3 * real[j][i]);
+            }
+        }
+        density
+    }
+
+    /// **One mesh point is B3.20's assembly.** At `order = 1` the mesh holds a single point, every transfer is zero,
+    /// and the interaction must equal the Fock contraction of `lattice_eri` — the contracted `k = 0` integral, a
+    /// different entry point on the same kernel. The two routes share that integral and nothing else: no phases, no
+    /// mesh weights, no direct/exchange bookkeeping, so what the agreement measures is the assembly.
+    ///
+    /// Both halves are compared *including the background*, which is the term a mesh at one point cannot drop, and
+    /// the value is asserted non-vacuous first.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+    #[test]
+    fn the_one_point_mesh_is_the_k_zero_assembly() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 2,
+            harmonics: 5,
+            order: QUADRATURE_ORDER,
+        };
+        let basis = pair_basis();
+        let points = [pair_density()];
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let got = home_cell_interaction(&basis, &points, mesh, 0, side, split).unwrap();
+        let mut want = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..2 {
+            for j in 0..2 {
+                let mut whole = (0.0, 0.0);
+                for l in 0..2 {
+                    for s in 0..2 {
+                        let direct =
+                            lattice_eri(&basis[i], &basis[j], &basis[l], &basis[s], side, split);
+                        let exchange =
+                            lattice_eri(&basis[i], &basis[l], &basis[j], &basis[s], side, split);
+                        whole.0 += points[0][l][s].0 * (direct - 0.5 * exchange);
+                        whole.1 += points[0][l][s].1 * (direct - 0.5 * exchange);
+                    }
+                }
+                want[i][j] = whole;
+            }
+        }
+        assert!(
+            fabs(want[0][0].0) > 1e-3,
+            "the reference assembly is {:.3e}, which is too small for the agreement to mean anything",
+            want[0][0].0
+        );
+        for i in 0..2 {
+            for j in 0..2 {
+                let mine = (
+                    got.regular[i][j].0 + got.background[i][j].0,
+                    got.regular[i][j].1 + got.background[i][j].1,
+                );
+                let scale = fabs(want[i][j].0) + fabs(want[i][j].1) + 1.0;
+                assert!(
+                    fabs(mine.0 - want[i][j].0) <= 1e-12 * scale
+                        && fabs(mine.1 - want[i][j].1) <= 1e-12 * scale,
+                    "at ({i}, {j}) the mesh gives {:+.15}{:+.15}i against the assembly {:+.15}{:+.15}i",
+                    mine.0,
+                    mine.1,
+                    want[i][j].0,
+                    want[i][j].1
+                );
+            }
+        }
+    }
+
+    /// **The direct term is one matrix and the exchange is not.** [`home_cell_direct`] takes no destination because
+    /// it does not depend on one — that independence is the whole of the 64× saving in #333's review — while the
+    /// exchange differs from point to point, which is what makes the two halves worth separating.
+    #[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+    #[test]
+    fn the_direct_term_does_not_know_the_destination() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 2,
+            harmonics: 4,
+            order: QUADRATURE_ORDER,
+        };
+        let basis = pair_basis();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        // One density per mesh point, and a different one at each: with the *same* density at every point the
+        // exchange is destination-independent too, because the set of transfers `destination − q` is the same set
+        // for every destination and the sum over a constant density cannot tell them apart. The gate is about the
+        // arrangement, so the density has to have one.
+        let mut points = [pair_density(); 8];
+        for (q, d) in points.iter_mut().enumerate() {
+            let weight = 1.0 + 0.25 * q as f64;
+            for row in d.iter_mut().take(2) {
+                for entry in row.iter_mut().take(2) {
+                    *entry = (entry.0 * weight, entry.1 * weight);
+                }
+            }
+        }
+        let direct = home_cell_direct(&basis, &points, mesh, side, split).unwrap();
+        assert!(
+            fabs(direct.regular[0][0].0) > 1e-3,
+            "the direct matrix is {:.3e}, too small to measure against",
+            direct.regular[0][0].0
+        );
+        let mut first = [[(0.0, 0.0); 2]; 2];
+        let mut magnitude = 0.0;
+        let mut spread = 0.0;
+        for destination in 0..mesh.points() {
+            let exchange =
+                home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();
+            for i in 0..2 {
+                for j in 0..2 {
+                    let here = exchange.regular[i][j];
+                    if destination == 0 {
+                        first[i][j] = here;
+                        let abs = fabs(here.0) + fabs(here.1);
+                        if abs > magnitude {
+                            magnitude = abs;
+                        }
+                    } else {
+                        let step = fabs(here.0 - first[i][j].0) + fabs(here.1 - first[i][j].1);
+                        if step > spread {
+                            spread = step;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            magnitude > 1e-6,
+            "the exchange matrix is {magnitude:.3e} at the first point, too empty to measure"
+        );
+        assert!(
+            spread > 1e-9,
+            "the exchange moved by {spread:.3e} between mesh points, so the destination does nothing"
+        );
+    }
+
+    /// **A mesh the density does not match is refused, not reported as nothing to do.** The four cases a caller can
+    /// get wrong are a density of the wrong length, a destination outside the mesh, a side that disagrees with the
+    /// mesh's scale, and — the one that used to panic — any of them reaching a kernel with an index out of range.
+    #[test]
+    fn a_mesh_the_density_does_not_match_is_refused() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.9,
+            images: 1,
+            harmonics: 2,
+            order: 8,
+        };
+        let basis = pair_basis();
+        let short = [pair_density()];
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        assert!(
+            matches!(
+                home_cell_direct(&basis, &short, mesh, side, split),
+                Err(EwaldError::Mesh { .. })
+            ),
+            "a density of the wrong length was accepted"
+        );
+        let full = [pair_density(); 8];
+        assert!(
+            matches!(
+                home_cell_exchange(&basis, &full, mesh, mesh.points(), side, split),
+                Err(EwaldError::Mesh { .. })
+            ),
+            "a destination outside the mesh was accepted"
+        );
+        assert!(
+            matches!(
+                home_cell_direct(&basis, &full, mesh, side * 1.001, split),
+                Err(EwaldError::Mesh { .. })
+            ),
+            "a side that disagrees with the mesh's scale was accepted"
+        );
+    }
+}
+
+/// Complex home-cell matrix, with each element stored as `(real, imaginary)`.
+pub type HomeCellMatrix = [[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+
+/// Interaction contribution to one mesh point's Fock matrix. The background is separate from the
+/// regular contraction so the diagonal-in-transfer term can be audited without subtracting totals.
+pub struct HomeCellInteraction {
+    /// `J − K/2` from the real and non-singular reciprocal sums.
+    pub regular: HomeCellMatrix,
+    /// `J − K/2` from the named background piece of the integrals.
+    pub background: HomeCellMatrix,
+}
+
+/// Whether a mesh, a density and a destination describe the same cell.
+///
+/// These are caller errors, not cases to report as "nothing to do", so they are refused. The side is compared
+/// against the mesh's scale with a band rather than an exact equality: `2π/side` computed by the caller and by the
+/// mesh agree to the last bit only by luck, and an equality test would refuse a correct caller for a reason that
+/// has nothing to do with the cell.
+fn mesh_agrees(
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+) -> Result<(), EwaldError> {
+    let scale = 2.0 * PI / side;
+    let disagrees = !scale.is_finite() || fabs(scale - mesh.scale) > 1e-12 * mesh.scale;
+    if density.len() != mesh.points() || destination >= mesh.points() || disagrees {
+        return Err(EwaldError::Mesh {
+            points: mesh.points(),
+            density: density.len(),
+            destination,
+            scale,
+        });
+    }
+    Ok(())
+}
+
+/// The empty interaction, so the two halves start from the same place.
+fn no_interaction() -> HomeCellInteraction {
+    HomeCellInteraction {
+        regular: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+        background: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+    }
+}
+
+/// The direct half of the home-cell interaction: `Σ_q D(q)` against the zero-transfer kernel.
+///
+/// **It does not depend on the destination**, so a mesh build computes it once and adds it to every point's
+/// matrix. The first version of this arithmetic sat inside a per-destination loop and recomputed it for each of
+/// the `mesh.points()` calls that build one Fock matrix — 64 identical `n⁴` convolutions at order 4, for a matrix
+/// that is the same 64 times over.
+///
+/// The summed density keeps its imaginary part. `Σ_q D(q)` is complex for any density that is not symmetric over
+/// the mesh, and contracting only the real part with the direct kernel is a wrong number rather than a saving.
+#[allow(clippy::needless_range_loop)] // four matrix indices in the Coulomb contraction
+pub fn home_cell_direct(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+) -> Result<HomeCellInteraction, EwaldError> {
+    let n = basis.len();
+    if n == 0 {
+        return Err(EwaldError::Empty);
+    }
+    if n > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells: n });
+    }
+    mesh_agrees(density, mesh, 0, side)?;
+    let mut parted = no_interaction();
+    let mut summed = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for d in density {
+        for l in 0..n {
+            for s in 0..n {
+                summed[l][s].0 += d[l][s].0;
+                summed[l][s].1 += d[l][s].1;
+            }
+        }
+    }
+    for i in 0..n {
+        for j in 0..n {
+            let mut regular = (0.0, 0.0);
+            let mut background = (0.0, 0.0);
+            for l in 0..n {
+                for s in 0..n {
+                    let direct = home_cell_pair_kernel(
+                        &basis[i], &basis[j], &basis[l], &basis[s], side, split, [0.0; 3],
+                    )?;
+                    let value = (
+                        direct.real.0 + direct.reciprocal.0,
+                        direct.real.1 + direct.reciprocal.1,
+                    );
+                    let term = complex_product(summed[l][s], value);
+                    regular.0 += term.0;
+                    regular.1 += term.1;
+                    background.0 += summed[l][s].0 * direct.background;
+                    background.1 += summed[l][s].1 * direct.background;
+                }
+            }
+            parted.regular[i][j] = regular;
+            parted.background[i][j] = background;
+        }
+    }
+    Ok(parted)
+}
+
+/// The exchange half at one mesh point: `−½` the transfer-weighted contraction, which is the one piece of the
+/// interaction that does depend on the destination.
+///
+/// The transfer is `destination − source` and it attaches to the second pair, which is where momentum conservation
+/// puts it: `J` is invariant under the transfer and `K` is not, and that pair of facts is what the gate
+/// `the_exchange_is_not_the_direct_term` measures rather than asserts.
+#[allow(clippy::needless_range_loop)] // four matrix indices in the exchange contraction
+pub fn home_cell_exchange(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+) -> Result<HomeCellInteraction, EwaldError> {
+    let n = basis.len();
+    if n == 0 {
+        return Err(EwaldError::Empty);
+    }
+    if n > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells: n });
+    }
+    mesh_agrees(density, mesh, destination, side)?;
+    let mut parted = no_interaction();
+    for i in 0..n {
+        for j in 0..n {
+            let mut regular = (0.0, 0.0);
+            let mut background = (0.0, 0.0);
+            for l in 0..n {
+                for s in 0..n {
+                    for (q, d) in density.iter().enumerate() {
+                        let rho = d[l][s];
+                        // Exactly zero, not nearly: a zero entry contributes nothing, unlike a summed zero which
+                        // may be a cancellation and must not be skipped.
+                        if rho == (0.0, 0.0) {
+                            continue;
+                        }
+                        let transfer = mesh.transfer(destination, q).ok_or(EwaldError::Mesh {
+                            points: mesh.points(),
+                            density: density.len(),
+                            destination,
+                            scale: mesh.scale,
+                        })?;
+                        let exchange = home_cell_pair_kernel(
+                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, transfer,
+                        )?;
+                        let value = (
+                            exchange.real.0 + exchange.reciprocal.0,
+                            exchange.real.1 + exchange.reciprocal.1,
+                        );
+                        let term = complex_product(rho, value);
+                        regular.0 -= 0.5 * term.0;
+                        regular.1 -= 0.5 * term.1;
+                        background.0 -= 0.5 * rho.0 * exchange.background;
+                        background.1 -= 0.5 * rho.1 * exchange.background;
+                    }
+                }
+            }
+            parted.regular[i][j] = regular;
+            parted.background[i][j] = background;
+        }
+    }
+    Ok(parted)
+}
+
+/// Contract the home-cell interaction at one mesh point. `density[q]` already contains the mesh weight and the
+/// closed-shell factor of two. The direct term uses zero transfer, exchange uses the transfer from the source `q`
+/// to `destination`. No orbital or occupation solve is done here.
+///
+/// This is [`home_cell_direct`] plus [`home_cell_exchange`], and it is the convenience for a caller that wants one
+/// point. **A mesh Fock build should call the halves itself**: the direct term is the same matrix at every point,
+/// so calling this per destination pays for it `mesh.points()` times.
+///
+/// # Errors
+///
+/// [`EwaldError::Empty`], [`EwaldError::Basis`], and [`EwaldError::Mesh`] for a density of the wrong length, a
+/// destination outside the mesh, or a side that disagrees with the mesh's scale.
+pub fn home_cell_interaction(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+) -> Result<HomeCellInteraction, EwaldError> {
+    let mut whole = home_cell_direct(basis, density, mesh, side, split)?;
+    let exchange = home_cell_exchange(basis, density, mesh, destination, side, split)?;
+    for i in 0..MAX_FUNCTIONS {
+        for j in 0..MAX_FUNCTIONS {
+            whole.regular[i][j].0 += exchange.regular[i][j].0;
+            whole.regular[i][j].1 += exchange.regular[i][j].1;
+            whole.background[i][j].0 += exchange.background[i][j].0;
+            whole.background[i][j].1 += exchange.background[i][j].1;
+        }
+    }
+    Ok(whole)
 }
