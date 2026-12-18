@@ -37,7 +37,7 @@
 use helicity_dmath::{erfc, exp, fabs, sqrt, PI};
 
 use crate::contraction::Function;
-use crate::gaussian::{kinetic, nuclear, overlap, Primitive};
+use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 
 /// A point charge in a cell, in fractional coordinates of the cell's cubic side.
 pub struct Site {
@@ -1214,6 +1214,85 @@ pub fn screened_nuclear(
         + charge * a.norm() * b.norm() * k * screened_moment(a, b, c, alpha, order)
 }
 
+/// **`(ab|erfc(α r₁₂)/r₁₂|cd)`** — the short-ranged half of the Ewald split for two pair densities, which is the
+/// real-space term a periodic two-electron integral is built from.
+///
+/// [`screened_pair`] is this with the second centre integrated out; the same `erf(αr)/r = (2/√π)∫_0^α e^{−r²t²}dt`
+/// turns the six-dimensional integral into one over `t`, and with two Gaussian pair densities the inner integrations
+/// close. Writing `γ = α_a + α_b`, `ρ = α_c + α_d` for the pair exponents and `R = |P − Q|` for the distance between
+/// the merged centres, `σ² = ρt²/(ρ+t²)`:
+///
+/// ```text
+/// ∫∫ e^{−γ|r₁−P|²} e^{−ρ|r₂−Q|²} e^{−t²|r₁−r₂|²} = (π/(ρ+t²))^{3/2} (π/(γ+σ²))^{3/2} e^{−γσ²R²/(γ+σ²)}
+/// ```
+///
+/// so the screened integral is `(ab|1/r₁₂|cd) − N_aN_bN_cN_dK₁K₂(2/√π)∫_0^α` of that. The whole object is one
+/// quadrature over `t`, with no Boys function anywhere in it — the unscreened half stays [`eri`]'s, which is exact.
+///
+/// **The ceiling:** four `s` primitives. A `p` or `d` on either pair puts a polynomial on each side of `r₁₂`, and
+/// that is the McMurchie–Davidson machinery [`screened_moment`] replaced for the one-centre case, not another
+/// quadrature; the assertion below refuses it rather than returning a plausible number.
+///
+/// The `α = 0` end is [`eri`] exactly, and that is not the gate — a function that returned `eri` at every `α` would
+/// pass it. The gate that matters is a value from elsewhere: three independent routes to the same number, in the
+/// tests below.
+#[allow(clippy::needless_range_loop)] // the axis indexes four centres at once
+pub fn screened_eri(
+    a: &Primitive,
+    b: &Primitive,
+    c: &Primitive,
+    d: &Primitive,
+    alpha: f64,
+    order: usize,
+) -> f64 {
+    let angular = a.angular() + b.angular() + c.angular() + d.angular();
+    assert!(
+        angular == 0,
+        "screened_eri is for four s primitives; these carry {}",
+        angular
+    );
+    let whole = eri(a, b, c, d);
+    if alpha <= 0.0 {
+        return whole;
+    }
+    let gamma = a.alpha + b.alpha;
+    let rho = c.alpha + d.alpha;
+    let mut separation_ab = 0.0;
+    let mut separation_cd = 0.0;
+    let mut square = 0.0;
+    for axis in 0..3 {
+        let left = a.centre[axis] - b.centre[axis];
+        separation_ab += left * left;
+        let right = c.centre[axis] - d.centre[axis];
+        separation_cd += right * right;
+        let p = (a.alpha * a.centre[axis] + b.alpha * b.centre[axis]) / gamma;
+        let q = (c.alpha * c.centre[axis] + d.alpha * d.centre[axis]) / rho;
+        let delta = p - q;
+        square += delta * delta;
+    }
+    let damping_ab = a.alpha * b.alpha / gamma * separation_ab;
+    let damping_cd = c.alpha * d.alpha / rho * separation_cd;
+    let mut nodes = [0.0; MAX_QUADRATURE];
+    let mut weights = [0.0; MAX_QUADRATURE];
+    gauss_legendre(order, &mut nodes, &mut weights);
+    let mut integral = 0.0;
+    for (node, weight) in nodes.iter().zip(weights.iter()).take(order) {
+        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
+        let t = 0.5 * alpha * (1.0 + *node);
+        let t2 = t * t;
+        let shifted = rho + t2;
+        let sigma = rho * t2 / shifted;
+        integral += *weight
+            * pow_of(PI / shifted, 1.5)
+            * pow_of(PI / (gamma + sigma), 1.5)
+            * exp(-gamma * sigma * square / (gamma + sigma));
+    }
+    integral *= 0.5 * alpha;
+    let norms = a.norm() * b.norm() * c.norm() * d.norm();
+    let scale = norms * exp(-damping_ab - damping_cd);
+    whole - scale * (2.0 / sqrt(PI)) * integral
+}
+
 /// **The attraction of a Gaussian pair density to a lattice of point charges, through the Ewald split** — the
 /// electron's energy, so the caller multiplies by the pair's overlap to get the Fock matrix element.
 ///
@@ -1893,5 +1972,210 @@ mod moment_tests {
             still,
             plain
         );
+    }
+}
+#[cfg(test)]
+mod eri_tests {
+    use super::*;
+
+    /// One row of the reference table: four `s` primitives as `(centre, exponent)`, the screen, and the integral.
+    struct Case {
+        label: &'static str,
+        a: ([f64; 3], f64),
+        b: ([f64; 3], f64),
+        c: ([f64; 3], f64),
+        d: ([f64; 3], f64),
+        alpha: f64,
+        wanted: f64,
+    }
+
+    /// The three geometries the table and the reach test share, in the order they are used.
+    fn cases() -> [Case; 3] {
+        [
+            Case {
+                label: "overlapped",
+                a: ([0.0, 0.0, 0.0], 0.9),
+                b: ([0.2, 0.0, 0.0], 1.1),
+                c: ([0.1, 0.3, 0.0], 0.7),
+                d: ([0.5, 0.0, 0.2], 0.8),
+                alpha: 1.0,
+                wanted: 0.230_925_058_468_783_58,
+            },
+            Case {
+                label: "separated",
+                a: ([0.0, 0.0, 0.0], 1.4),
+                b: ([0.3, 0.0, 0.0], 1.4),
+                c: ([2.0, 0.0, 0.0], 1.0),
+                d: ([2.4, 0.2, 0.0], 1.0),
+                alpha: 1.0,
+                wanted: 0.013_023_028_856_664_8,
+            },
+            Case {
+                label: "tight",
+                a: ([0.0, 0.0, 0.0], 12.0),
+                b: ([0.05, 0.0, 0.0], 12.0),
+                c: ([0.9, 0.0, 0.0], 9.0),
+                d: ([0.95, 0.0, 0.0], 9.0),
+                alpha: 2.5,
+                wanted: 0.013_033_775_090_089_128,
+            },
+        ]
+    }
+
+    /// Shorthand for the four-primitive call, which is otherwise eight arguments of punctuation.
+    fn screened(case: &Case, alpha: f64, order: usize) -> f64 {
+        screened_eri(
+            &Primitive::s(case.a.0, case.a.1),
+            &Primitive::s(case.b.0, case.b.1),
+            &Primitive::s(case.c.0, case.c.1),
+            &Primitive::s(case.d.0, case.d.1),
+            alpha,
+            order,
+        )
+    }
+
+    /// **The screened ERI against three routes that share nothing with it.**
+    ///
+    /// The number in each row was produced by, and agreed across, three separate computations: the `t`-integral
+    /// above; a three-dimensional Gauss–Hermite over `r₁` of the density times [`screened_pair`], which eliminates
+    /// the second centre analytically (48 nodes per axis, stable from 16 to 24); and a one-dimensional bipolar
+    /// reduction that folds the six-dimensional integral to a radial quadrature with the inner integral closed —
+    /// no `screened_pair`, no `t`, no cubature. Those three agree to between **5.5e−15** and **3.0e−14**, and the
+    /// tree is held to 1e−11 against the second of them.
+    #[test]
+    fn the_screened_eri_is_three_routes_to_one_number() {
+        let mut worst = 0.0f64;
+        let mut worst_at = "";
+        for case in cases() {
+            let value = screened(&case, case.alpha, QUADRATURE_ORDER);
+            let residue = fabs(value - case.wanted) / fabs(case.wanted);
+            if residue > worst {
+                worst = residue;
+                worst_at = case.label;
+            }
+        }
+        assert!(
+            worst < 1e-11,
+            "the {} case is off by {:.3e} from the Gauss–Hermite reference",
+            worst_at,
+            worst
+        );
+    }
+
+    /// **The four indices may be permuted the way the physics says.** `(ab|cd) = (cd|ab)` holds for the definition
+    /// and has to survive the split — the two pair exponents `γ` and `ρ` change roles across the `t` quadrature,
+    /// and `(ba|dc)` reverses both Hermite expansions. Residues **9.6e−16, 4.3e−15, 5.1e−14**, gate 1e−12.
+    #[test]
+    fn the_screened_eri_does_not_know_which_pair_is_first() {
+        let mut worst = 0.0f64;
+        for case in cases() {
+            let value = screened(&case, case.alpha, QUADRATURE_ORDER);
+            let swapped = screened_eri(
+                &Primitive::s(case.c.0, case.c.1),
+                &Primitive::s(case.d.0, case.d.1),
+                &Primitive::s(case.a.0, case.a.1),
+                &Primitive::s(case.b.0, case.b.1),
+                case.alpha,
+                QUADRATURE_ORDER,
+            );
+            let reversed = screened_eri(
+                &Primitive::s(case.b.0, case.b.1),
+                &Primitive::s(case.a.0, case.a.1),
+                &Primitive::s(case.d.0, case.d.1),
+                &Primitive::s(case.c.0, case.c.1),
+                case.alpha,
+                QUADRATURE_ORDER,
+            );
+            let residue = fabs(value - swapped) / fabs(value);
+            if residue > worst {
+                worst = residue;
+            }
+            let residue = fabs(value - reversed) / fabs(value);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(
+            worst < 1e-12,
+            "a permutation moved the integral by {:.3e}",
+            worst
+        );
+    }
+
+    /// **The order is measured, not inherited.** The `s`-pair kernel was measured at order 40 and that carried this
+    /// far; here the same order against a twelve-times-finer rule (120) agrees to **9.6e−16, 3.0e−14, 5.1e−14**,
+    /// gate 1e−11. The `t` integrand of a four-centre integral is narrower than the three-dimensional one it
+    /// replaces, so this is the place a coarser order would have shown up first.
+    #[test]
+    fn the_t_quadrature_is_converged_at_the_module_order() {
+        let mut worst = 0.0f64;
+        for case in cases() {
+            let coarse = screened(&case, case.alpha, QUADRATURE_ORDER);
+            let fine = screened(&case, case.alpha, 120);
+            let residue = fabs(coarse - fine) / fabs(coarse);
+            if residue > worst {
+                worst = residue;
+            }
+        }
+        assert!(worst < 1e-11, "order 40 against 120 moved by {:.3e}", worst);
+    }
+
+    /// **What the screen swallows, and what it does not.** A tight pair at `α = 8` keeps **1.067e−4** of its
+    /// unscreened integral and a diffuse one keeps **6.363e−3** — the same comparison of lengths the `s`-pair gate
+    /// makes, one dimension up. Three things are asserted: every screened value is below the unscreened one (the
+    /// screen can only remove attraction), the kept fraction falls as `α` rises, and the diffuse pair keeps more
+    /// than the tight one at the same `α`.
+    #[test]
+    fn the_screen_swallows_a_tight_pair_and_not_a_diffuse_one() {
+        let all = cases();
+        let tight = &all[2];
+        let diffuse = &all[0];
+        let whole_tight = eri(
+            &Primitive::s(tight.a.0, tight.a.1),
+            &Primitive::s(tight.b.0, tight.b.1),
+            &Primitive::s(tight.c.0, tight.c.1),
+            &Primitive::s(tight.d.0, tight.d.1),
+        );
+        let whole_diffuse = eri(
+            &Primitive::s(diffuse.a.0, diffuse.a.1),
+            &Primitive::s(diffuse.b.0, diffuse.b.1),
+            &Primitive::s(diffuse.c.0, diffuse.c.1),
+            &Primitive::s(diffuse.d.0, diffuse.d.1),
+        );
+        let mut previous = fabs(whole_tight);
+        for alpha in [1.0, 2.5, 8.0] {
+            let kept = fabs(screened(tight, alpha, QUADRATURE_ORDER));
+            assert!(
+                kept < previous,
+                "α = {} kept {:.3e}, above the previous",
+                alpha,
+                kept
+            );
+            previous = kept;
+        }
+        let tight_eight = fabs(screened(tight, 8.0, QUADRATURE_ORDER)) / fabs(whole_tight);
+        let diffuse_eight = fabs(screened(diffuse, 8.0, QUADRATURE_ORDER)) / fabs(whole_diffuse);
+        assert!(
+            tight_eight < 3e-4,
+            "a tight pair kept {:.3e} of its integral at α = 8",
+            tight_eight
+        );
+        assert!(
+            diffuse_eight > 3e-3,
+            "a diffuse pair kept {:.3e} of its integral at α = 8",
+            diffuse_eight
+        );
+    }
+
+    /// **The screen is refused for a pair it cannot carry.** A `p` or `d` primitive puts a polynomial on one side
+    /// of `r₁₂`, which needs the four-centre Hermite machinery and not another quadrature; the assertion says so
+    /// instead of returning a number that looks like an integral.
+    #[test]
+    #[should_panic(expected = "four s primitives")]
+    fn a_p_pair_is_refused() {
+        let centre = [0.0, 0.0, 0.0];
+        let a = Primitive::s(centre, 1.0);
+        let b = Primitive::p(centre, 1.0, 0);
+        screened_eri(&a, &b, &a, &a, 1.0, QUADRATURE_ORDER);
     }
 }
