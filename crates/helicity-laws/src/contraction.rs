@@ -284,6 +284,9 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
         }
     }
 
+    #[cfg(test)]
+    crate::gaussian_rhf::rebuild_trace::one_electron();
+
     let mut nuclear_repulsion = 0.0;
     for a in 0..nuclei.len() {
         for b in 0..a {
@@ -329,6 +332,9 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
             }
         }
     }
+
+    #[cfg(test)]
+    crate::gaussian_rhf::rebuild_trace::eri();
 
     Integrals {
         s,
@@ -1114,6 +1120,8 @@ fn descend<const N: usize>(
         // Backtracking: accept the first `t` that both stays inside the bracket and satisfies Armijo's condition.
         // `t = 1` is the quasi-Newton step itself and on the surfaces this is for it is accepted first time; the
         // halving is there for the first step, before the inverse Hessian has any information in it.
+        #[cfg(test)]
+        crate::gaussian_rhf::rebuild_trace::next_step();
         let mut t = 1.0;
         let mut accepted = None;
         for _ in 0..40 {
@@ -1423,3 +1431,152 @@ pub fn scan<const N: usize>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod performance_baseline {
+    extern crate std;
+
+    use super::{gradient, minimise_by_gradient, placement, Function, Primitive, MAX_FUNCTIONS};
+    use crate::basis::{read, BasisSource};
+    use crate::gaussian_rhf::rebuild_trace;
+    use crate::nuclear::Licenced;
+
+    struct OfflineBasis(std::string::String);
+
+    impl Licenced for OfflineBasis {
+        fn redistributable(&self) -> bool {
+            false
+        }
+    }
+
+    impl BasisSource for OfflineBasis {
+        fn dataset(&self) -> &'static str {
+            "bse-offline-gate"
+        }
+        fn revision(&self) -> &'static str {
+            "2018-06-19"
+        }
+        fn text(&self) -> &str {
+            &self.0
+        }
+    }
+
+    #[test]
+    #[ignore = "offline measurement: set HELICITY_BASIS_DIR to inspect screening headroom"]
+    #[should_panic(expected = "Schwarz screening headroom")]
+    fn water_dense_schwarz_headroom() {
+        use helicity_dmath::{fabs, fmax, fmin, sqrt};
+
+        let dir = std::env::var("HELICITY_BASIS_DIR").expect("set HELICITY_BASIS_DIR");
+        let mut results = std::vec::Vec::new();
+        // Same Cartesian geometry as the offline water energy gate (95.72 pm, 104.45°).
+        let r = 95.72 / 52.917_721_054_4;
+        let angle = 104.45 * core::f64::consts::PI / 360.0;
+        let (sin, cos) = helicity_dmath::sin_cos(angle);
+        let nuclei = [
+            ([0.0; 3], 8.0),
+            ([r * sin, -r * cos, 0.0], 1.0),
+            ([-r * sin, -r * cos, 0.0], 1.0),
+        ];
+        for name in ["sto-3g", "6-31g"] {
+            let path = std::format!("{dir}/{name}.json");
+            let source = OfflineBasis(std::fs::read_to_string(path).expect("verified local basis"));
+            let oxygen = read(&source, 8).expect("oxygen").basis;
+            let hydrogen = read(&source, 1).expect("hydrogen").basis;
+            let seed = Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]);
+            let mut functions = [seed; MAX_FUNCTIONS];
+            let mut used = 0;
+            for (i, &(centre, _)) in nuclei.iter().enumerate() {
+                let basis = if i == 0 { &oxygen } else { &hydrogen };
+                used += placement(centre, basis, &mut functions[used..]).expect("place basis");
+            }
+            let integrals = super::assemble(&functions[..used], &nuclei);
+            // pair_index uses the maximum basis width, leaving holes for small bases.
+            let pairs: std::vec::Vec<_> = (0..used)
+                .flat_map(|i| (0..=i).map(move |j| crate::rhf::pair_index(i, j)))
+                .collect();
+            let mut peak = 0.0;
+            let mut min_bound = f64::INFINITY;
+            let mut max_violation = 0.0;
+            let mut exact_zeros = 0;
+            for (i, &p) in pairs.iter().enumerate() {
+                for &q in &pairs[..=i] {
+                    let entry = fabs(integrals.eri[p][q]);
+                    let bound = sqrt(fabs(integrals.eri[p][p])) * sqrt(fabs(integrals.eri[q][q]));
+                    peak = fmax(peak, entry);
+                    min_bound = fmin(min_bound, bound);
+                    max_violation = fmax(max_violation, entry - bound);
+                    exact_zeros += usize::from(entry == 0.0);
+                }
+            }
+            assert!(
+                max_violation <= 1e-13 * peak,
+                "{name}: bound violation {max_violation:e}"
+            );
+            results.push((name, peak, min_bound, max_violation, exact_zeros));
+        }
+        panic!("Schwarz screening headroom (basis, peak, minimum bound, violation, exact zeros): {results:?}");
+    }
+
+    #[test]
+    #[ignore = "offline measurement: set HELICITY_BASIS_DIR; the final assertion prints the baseline"]
+    #[should_panic(expected = "integral rebuild baseline (S,T,V,ERI,SCF)")]
+    fn water_gradient_and_bfgs_rebuild_counts() {
+        let dir = std::env::var("HELICITY_BASIS_DIR").expect("set HELICITY_BASIS_DIR");
+        let mut results = std::vec::Vec::new();
+        for name in ["sto-3g", "6-31g"] {
+            let path = std::format!("{dir}/{name}.json");
+            let source = OfflineBasis(std::fs::read_to_string(path).expect("verified local basis"));
+            let oxygen = read(&source, 8).expect("oxygen").basis;
+            let hydrogen = read(&source, 1).expect("hydrogen").basis;
+            // Fixed angle, vary the symmetric stretch. Both hydrogens move; their
+            // Cartesian gradients project onto the same internal coordinate.
+            let value = |[r]: [f64; 1]| {
+                let directions = [
+                    [0.0; 3],
+                    [0.77, -0.638_043_885_637_049, 0.0],
+                    [-0.77, -0.638_043_885_637_049, 0.0],
+                ];
+                let mut nuclei = [([0.0; 3], 8.0), ([0.0; 3], 1.0), ([0.0; 3], 1.0)];
+                let seed = Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]);
+                let mut functions = [seed; MAX_FUNCTIONS];
+                let mut used = 0;
+                for (i, direction) in directions.iter().enumerate() {
+                    nuclei[i].0 = direction.map(|x| x * r);
+                    let basis = if i == 0 { &oxygen } else { &hydrogen };
+                    used +=
+                        placement(nuclei[i].0, basis, &mut functions[used..]).expect("place basis");
+                }
+                let mut derivatives = [[0.0; 3]; 3];
+                let solution = gradient(&functions[..used], &nuclei, 10, 200, &mut derivatives);
+                let projected = (1..3)
+                    .map(|i| {
+                        (0..3)
+                            .map(|j| derivatives[i][j] * directions[i][j])
+                            .sum::<f64>()
+                    })
+                    .sum();
+                (solution.energy, [projected])
+            };
+            rebuild_trace::start();
+            value([2.0]);
+            let gradient = rebuild_trace::finish();
+            assert_eq!(&gradient[..], &[[1; 5]], "{name}: single analytic gradient");
+
+            rebuild_trace::start();
+            let minimum = minimise_by_gradient(value, [2.0], [[1.5, 2.3]], 1e-6);
+            let optimisation = rebuild_trace::finish();
+            assert!(
+                minimum.is_some(),
+                "{name}: stretch did not relax: {optimisation:?}"
+            );
+            assert_eq!(
+                optimisation[0], [2; 5],
+                "{name}: initial value and scale probe"
+            );
+            assert!(optimisation.len() > 1, "{name}: no BFGS steps");
+            results.push((name, gradient, optimisation));
+        }
+        panic!("integral rebuild baseline (S,T,V,ERI,SCF): {results:?}; first BFGS bin is setup");
+    }
+}
