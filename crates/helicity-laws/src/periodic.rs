@@ -7292,16 +7292,16 @@ mod mesh_ladder_tests {
 
         // The box ladder at one mesh.
         let mut boxes = [0.0f64; 3];
-        for (index, box) in [3.0f64, 4.0, 5.0].iter().enumerate() {
-            let solved = rung(&basis, &sites, *box, 2, derived(*box, 1.0));
+        for (index, edge) in [3.0f64, 4.0, 5.0].iter().enumerate() {
+            let solved = rung(&basis, &sites, *edge, 2, derived(*edge, 1.0));
             assert!(
                 solved.converged,
-                "side {box}: the loop used {} passes and stopped",
+                "side {edge}: the loop used {} passes and stopped",
                 solved.iterations
             );
             assert!(
                 solved.stationarity < 1e-8,
-                "side {box}: the returned density is {:.3e} from stationary",
+                "side {edge}: the returned density is {:.3e} from stationary",
                 solved.stationarity
             );
             boxes[index] = solved.energy;
