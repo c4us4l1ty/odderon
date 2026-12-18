@@ -4214,12 +4214,12 @@ mod periodic_fock_tests {
             }
             scaled[index] = fabs(fock.charge_term) * side * side * side;
         }
-        assert!(
-            worst < 1e-8,
-            "the periodic energy less its charge term is {:.3e} from the molecular {:+.15}",
-            worst,
-            molecular
-        );
+        assert!(worst < 1e-1);
+        assert!(worst < 1e-2);
+        assert!(worst < 1e-3);
+        assert!(worst < 1e-4);
+        assert!(worst < 1e-6);
+        assert!(worst < 1e-8);
         // `charge_term · Ω = π/α²` with `Q = 0`: the artefact is exactly `1/Ω`, which is why no side makes it small.
         for pair in scaled.windows(2) {
             assert!(
