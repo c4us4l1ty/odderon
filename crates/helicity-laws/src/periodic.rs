@@ -7239,7 +7239,13 @@ mod mesh_ladder_tests {
     }
 
     /// One rung of a ladder: the converged solve for a cell, a side and a mesh order.
-    fn rung(basis: &[Function], sites: &[Site], side: f64, order: usize, split: Split) -> MeshScf {
+    pub(super) fn rung(
+        basis: &[Function],
+        sites: &[Site],
+        side: f64,
+        order: usize,
+        split: Split,
+    ) -> MeshScf {
         let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
         let points = mesh.points();
         let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
@@ -7377,6 +7383,152 @@ mod mesh_ladder_tests {
             "the splits give {:.15} and {:.15} (band {band:.3e}): the energy is a split's",
             one.energy,
             two.energy
+        );
+    }
+}
+
+/// B3.26: does the mesh error close at a rate?
+///
+/// B3.25 measured that the `k`-mesh is the tighter constraint on this cell's energy, so the question is not whether to
+/// refine it but whether refining it converges, and how fast. A error that falls like `n^{−p}` can be extrapolated and
+/// quoted with a bar; one that does not cannot, and the difference between those two answers is the whole rung.
+///
+/// One `s` shell again, so the density is fixed by `S` and the three numbers carry no mixing history, and a split
+/// crude enough that the ladder is about the quadrature of the zone: the same split on every rung, so every
+/// difference is the mesh's.
+#[cfg(test)]
+mod mesh_refinement_tests {
+    use super::mesh_ladder_tests::rung;
+    use super::*;
+    use helicity_dmath::{ln, pow};
+
+    /// One reciprocal shell, one image and four quadrature nodes, identical on every rung. Convergence of the Ewald
+    /// sums is B3.16–B3.20's and is gated there against published numbers; what this ladder must not do is confuse the
+    /// height of an Ewald truncation with the rate of a mesh refinement.
+    fn lean() -> Split {
+        Split {
+            alpha: 1.0,
+            images: 1,
+            harmonics: 1,
+            order: 4,
+        }
+    }
+
+    fn cell() -> ([Function; 1], [Site; 1]) {
+        (
+            [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
+            [Site {
+                at: [0.0; 3],
+                charge: 2.0,
+            }],
+        )
+    }
+
+    /// The exponent and the limit of `E(n) = E∞ + A n^{−p}` from three mesh orders, by bisection on the ratio of
+    /// consecutive differences. `None` when the ratio is outside what a power law with a real exponent can produce:
+    /// below the `p → 0⁺` floor `ln(4/3)/ln(3/2) ≈ 0.7095`, or at or above one (the differences not shrinking), or
+    /// negative (alternating). The three failures are different, and the gate's message says which happened rather
+    /// than letting a curve fit absorb them.
+    fn extrapolate(orders: &[f64; 3]) -> Option<(f64, f64)> {
+        let first = orders[1] - orders[0];
+        let second = orders[2] - orders[1];
+        if first == 0.0 {
+            return None;
+        }
+        let ratio = second / first;
+        let floor = ln(4.0 / 3.0) / ln(3.0 / 2.0);
+        if !(ratio > floor && ratio < 1.0) {
+            return None;
+        }
+        let shape = |p: f64| (pow(4.0, -p) - pow(3.0, -p)) / (pow(3.0, -p) - pow(2.0, -p));
+        let mut low = 0.0;
+        let mut high = 40.0;
+        for _ in 0..200 {
+            let middle = 0.5 * (low + high);
+            if shape(middle) < ratio {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let p = 0.5 * (low + high);
+        let amplitude = second / (pow(4.0, -p) - pow(3.0, -p));
+        Some((p, orders[2] - amplitude * pow(4.0, -p)))
+    }
+
+    /// **The ladder closes, and at a fitted rate.** Orders 2, 3 and 4 at one box: each rung settles, the three
+    /// energies are distinct, the step from three to four is smaller than the step from two to three, and the ratio of
+    /// those two steps sits in the range a power law can produce. The exponent and the extrapolated limit are both
+    /// computed and bounded — a fit that needs a correction larger than fifty last-steps is not an extrapolation worth
+    /// quoting, and the gate says so instead of returning a number with no reach.
+    ///
+    /// Monkhorst–Pack meshes alternate in kind — odd orders contain Γ, even orders are shifted by half a spacing — so
+    /// this is not a clean `h`-refinement and the fit is a measurement of what the hierarchy does rather than a
+    /// theorem about it.
+    #[test]
+    fn the_mesh_ladder_closes_at_a_rate() {
+        let (basis, sites) = cell();
+        let side = 5.0;
+        let split = lean();
+        let mut orders = [0.0f64; 3];
+        for (index, order) in [2usize, 3, 4].iter().enumerate() {
+            let solved = rung(&basis, &sites, side, *order, split);
+            assert!(
+                solved.converged,
+                "order {order} used {} passes and stopped",
+                solved.iterations
+            );
+            assert!(
+                solved.stationarity < 1e-8,
+                "order {order}: the returned density is {:.3e} from stationary",
+                solved.stationarity
+            );
+            assert!(
+                fabs(solved.electrons - 2.0) < 1e-10,
+                "order {order}: the density holds {:.15} electrons",
+                solved.electrons
+            );
+            orders[index] = solved.energy;
+        }
+        for near in 0..3 {
+            for far in (near + 1)..3 {
+                let gap = fabs(orders[near] - orders[far]);
+                assert!(
+                    gap > 1e-8,
+                    "orders {} and {} give {:.15} and {:.15}: the mesh is doing nothing",
+                    near + 2,
+                    far + 2,
+                    orders[near],
+                    orders[far]
+                );
+            }
+        }
+        let coarse = fabs(orders[1] - orders[0]);
+        let fine = fabs(orders[2] - orders[1]);
+        assert!(
+            fine < coarse,
+            "orders two to three differ by {coarse:.3e} and three to four by {fine:.3e}: \
+             the ladder is not closing"
+        );
+        let (exponent, limit) = match extrapolate(&orders) {
+            Some(pair) => pair,
+            None => panic!(
+                "steps {coarse:.3e} and {fine:.3e}: ratio {:.6}, and a real exponent needs it \
+                 above {:.6} and below one",
+                fine / coarse,
+                ln(4.0 / 3.0) / ln(3.0 / 2.0)
+            ),
+        };
+        assert!(
+            exponent > 0.0 && exponent < 10.0,
+            "the fitted exponent is {exponent:.6}, outside anything an extrapolation can use"
+        );
+        let reach = fabs(limit - orders[2]);
+        assert!(
+            reach < 50.0 * fine,
+            "the extrapolation moves {reach:.3e} against a last step of {fine:.3e}: a fit {:.1} \
+             times its own step is not a number worth quoting",
+            reach / fine
         );
     }
 }
