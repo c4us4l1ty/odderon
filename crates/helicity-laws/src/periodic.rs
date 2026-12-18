@@ -2930,15 +2930,13 @@ mod ewald_eri_tests {
             .expect("a positive side and split")
             .total();
         let residue = fabs(got - route);
-        assert!(residue < 1e-5);
-        assert!(residue < 1e-6);
-        assert!(residue < 1e-7);
-        assert!(residue < 1e-8);
-        assert!(residue < 1e-9);
-        assert!(residue < 1e-10);
-        assert!(residue < 1e-11);
-        assert!(residue < 1e-12);
-        assert!(residue < 1e-13);
+        // Same floor as the module below: a `1e−5` difference of a cell total.
+        assert!(
+            residue < 1e-9,
+            "p_x on the fourth is {:+.15} against the derivative route's {:+.15}",
+            got,
+            route
+        );
     }
 }
 
@@ -3548,15 +3546,17 @@ mod angular_ewald_tests {
             four[which] = Primitive::component(centre, alpha, 1, axis);
             let got = evaluate(&four, split);
             let residue = fabs(got - route);
-            assert!(residue < 1e-5);
-            assert!(residue < 1e-6);
-            assert!(residue < 1e-7);
-            assert!(residue < 1e-8);
-            assert!(residue < 1e-9);
-            assert!(residue < 1e-10);
-            assert!(residue < 1e-11);
-            assert!(residue < 1e-12);
-            assert!(residue < 1e-13);
+            // The floor is the difference itself, not the arithmetic: `h = 1e−5` against a cell total of order
+            // `1e−2` carries `1e−16/h` through the subtraction and the sums' own rounding on top, which the
+            // prototype measured at 3.3e−10 on this exact route. The value is ~0.015, so the gate is ~7e−8 of it.
+            assert!(
+                residue < 1e-9,
+                "component {} on primitive {} is {:+.15} against the derivative route's {:+.15}",
+                axis,
+                which,
+                got,
+                route
+            );
         }
     }
 

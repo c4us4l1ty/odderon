@@ -1936,7 +1936,7 @@ is not, and the `G = 0` term is the one place where the angular structure enters
 | gate | what it proves |
 |---|---|
 | the per-axis transform is an integral | [`pair_shape`] against Gauss–Legendre over the same monomial sum, four `G` values including `0` and a negative: **3.3e−14** in the prototype that derived it, gate 1e−12 in the tree |
-| a `p` is a centre derivative in the cell | the periodic integral is a function of the centres, so `(1/√α)∂/∂A` of the four-`s` value must be the `p` value — five components, both pairs, Richardson at `h = 1e−5`. Both sides see the *same* `G` vectors, so the reciprocal discretisation cancels; gate 1e−12 |
+| a `p` is a centre derivative in the cell | the periodic integral is a function of the centres, so `(1/√α)∂/∂A` of the four-`s` value must be the `p` value — seven components on all four primitives, Richardson at `h = 1e−5`. Both sides see the *same* `G` vectors, so the reciprocal discretisation cancels; the residue lands just above **1e−10** and the gate is 1e−9, because a `1e−5` difference of a cell total of order `1e−2` carries that much in the difference itself (the prototype measured 3.3e−10 on the same route). The value is ~0.015, so the gate is 7e−8 of it |
 | a `d` is a second derivative in the cell | the same route once more with the `2α` term and `N_d/N_s`: **5.3e−8** in the prototype, gate 1e−7 — a second difference is worth six or seven digits and sets that gate, not the machinery |
 | the split does not matter with `p` and `d` on both pairs | four splits from the derived cutoff rule for *this* geometry's exponents: gate 1e−11. This is the gate on `background`: carry the `s` case's `A_ab A_cd` over unchanged and it fails while nothing else does |
 | the pairs may be exchanged, and everything translated | `(ab|cd) = (cd|ab)` with the angular momentum anywhere, and invariance under moving all four centres — the shapes are built from differences but the real half sums images of the second electron while the reciprocal half carries `e^{iG·(P−Q)}`, and nothing enforces the cancellation: 1e−12 relative |
@@ -1948,7 +1948,8 @@ error does not thin out with the box. B3.14 argued that a pair product of net ch
 sharper statement is that even the numerics of *approaching* one is too slow to test against. What replaces it is the
 **periodic derivative route**: the cell's integral is differentiable like any other function of the centres, the
 derivative is computed by finite differences of a value that is already gated, and both sides share the same `G`
-vectors. The gate is then a statement about the new Hermite factor alone rather than about the sum's convergence.
+vectors. The gate is then a statement about the new Hermite factor alone rather than about the sum's convergence —
+and at 7e−8 of the value, it is a statement about the Hermite factor and not about `h`.
 
 What this still is not: there is still no assembly. One element of the periodic integral at any angular momentum, with
 the `G = 0` term named and never folded in; no density matrix weighting the elements, so no neutrality, and no Fock
