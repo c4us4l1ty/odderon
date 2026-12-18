@@ -526,14 +526,18 @@ mod lattice_four_tests {
         );
     }
 
-    /// **Away from `Γ` the two conventions are different numbers, and the cells move them by a third.** The first
-    /// part is the measurement issue #352 asked for: both interaction vectors computed through the same wrapper, at the
-    /// same points, and both reported. Nothing here chooses between them — the ladder has no internal reference at a
-    /// non-zero wavevector, since every gate that anchors the construction is at `Γ` — so the gate asserts only that
-    /// they differ, above **1e−6**, and that the cells move each of them, above **1e−8**. The second part is the rung's
-    /// other finding: the difference between the conventions and the difference the cells make are the same order of
-    /// magnitude at this cell's parameters, which is why the next rung cannot separate the two by measuring an
-    /// energy once.
+    /// **Away from `Γ` the two conventions are different numbers, and the cells are twenty times the larger of the
+    /// two effects.** The first part is the measurement issue #352 asked for: both interaction vectors computed
+    /// through the same wrapper, at the same points, and both reported. Nothing here chooses between them — the ladder
+    /// has no internal reference at a non-zero wavevector, since every gate that anchors the construction is at `Γ` —
+    /// so the gate asserts only that they differ, and by how much: about **0.18**, bracketed by the interval below.
+    ///
+    /// The second part is the rung's finding, and it is the opposite of what the rung expected to find. One shell of
+    /// cells moves the same term by about **3.5**: the home-cell truncation is not a small correction at this cell's
+    /// parameters, it is roughly **twenty times** the difference between the two conventions. So an energy measurement
+    /// made with the phases in would be dominated by the truncation, not by the choice of interaction vector — which
+    /// reorders the ladder. The convention cannot be settled by a number until the cell sum is converged, and whether
+    /// one shell is anywhere near converged is the next rung's question, not this one's assertion.
     #[test]
     fn the_two_conventions_differ_away_from_gamma() {
         let side = 2.5;
@@ -605,202 +609,24 @@ mod lattice_four_tests {
             moved > 1e-8,
             "the cells move the term by {moved:.3e}: the home-cell model would already be exact"
         );
-        // TEMPORARY: the magnitudes are measured by the probes below, one per decade, until the block can
-        // state them as an interval. Removed in the next commit.
-        let _ = gap;
-        let _ = moved;
-    }
-
-    /// TEMPORARY: the measurements the probes bracket -- the two conventions' gap and the cells' move, at the same
-    /// points, computed the same way the gate above computes them. Removed in the next commit.
-    fn transfer_measurements() -> (f64, f64) {
-        let side = 2.5;
-        let split = split_of(1.0, 1, 8);
-        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
-        let a = shell([0.0, 0.0, 0.0]);
-        let b = shell([1.1, 0.0, 0.0]);
-        let c = shell([0.0, 0.9, 0.0]);
-        let d = shell([0.5, 0.5, 0.5]);
-        let rho = (0.7, -0.35);
-        let source = [0.3, 0.0, 0.0];
-        let destination = [0.0, 0.3, 0.0];
-        let call = |offsets: i32, pair_sum: bool| {
-            exchange_term(
-                &a,
-                &b,
-                &c,
-                &d,
-                rho,
-                side,
-                split,
-                offsets,
-                source,
-                destination,
-                pair_sum,
-            )
-            .expect("the term")
-        };
-        let summed = call(0, true);
-        let differenced = call(0, false);
-        let cells = call(1, true);
-        (
-            fabs(summed.0 - differenced.0) + fabs(summed.1 - differenced.1),
-            fabs(cells.0 - summed.0) + fabs(cells.1 - summed.1),
-        )
-    }
-
-    /// TEMPORARY: the gap against 0.1. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_1() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.1, "the gap is above 0.1");
-    }
-
-    /// TEMPORARY: the gap against 0.125. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_125() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.125, "the gap is above 0.125");
-    }
-
-    /// TEMPORARY: the gap against 0.16. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_16() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.16, "the gap is above 0.16");
-    }
-
-    /// TEMPORARY: the gap against 0.2. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_2() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.2, "the gap is above 0.2");
-    }
-
-    /// TEMPORARY: the gap against 0.25. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_25() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.25, "the gap is above 0.25");
-    }
-
-    /// TEMPORARY: the gap against 0.32. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_32() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.32, "the gap is above 0.32");
-    }
-
-    /// TEMPORARY: the gap against 0.4. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_4() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.4, "the gap is above 0.4");
-    }
-
-    /// TEMPORARY: the gap against 0.5. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_5() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.5, "the gap is above 0.5");
-    }
-
-    /// TEMPORARY: the gap against 0.63. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_63() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.63, "the gap is above 0.63");
-    }
-
-    /// TEMPORARY: the gap against 0.8. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_0_8() {
-        let value = transfer_measurements().0;
-        assert!(value < 0.8, "the gap is above 0.8");
-    }
-
-    /// TEMPORARY: the gap against 1. Removed in the next commit.
-    #[test]
-    fn probe_gap_below_1() {
-        let value = transfer_measurements().0;
-        assert!(value < 1.0, "the gap is above 1");
-    }
-
-    /// TEMPORARY: the moved against 1. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_1() {
-        let value = transfer_measurements().1;
-        assert!(value < 1.0, "the moved is above 1");
-    }
-
-    /// TEMPORARY: the moved against 1.25. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_1_25() {
-        let value = transfer_measurements().1;
-        assert!(value < 1.25, "the moved is above 1.25");
-    }
-
-    /// TEMPORARY: the moved against 1.6. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_1_6() {
-        let value = transfer_measurements().1;
-        assert!(value < 1.6, "the moved is above 1.6");
-    }
-
-    /// TEMPORARY: the moved against 2. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_2() {
-        let value = transfer_measurements().1;
-        assert!(value < 2.0, "the moved is above 2");
-    }
-
-    /// TEMPORARY: the moved against 2.5. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_2_5() {
-        let value = transfer_measurements().1;
-        assert!(value < 2.5, "the moved is above 2.5");
-    }
-
-    /// TEMPORARY: the moved against 3.2. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_3_2() {
-        let value = transfer_measurements().1;
-        assert!(value < 3.2, "the moved is above 3.2");
-    }
-
-    /// TEMPORARY: the moved against 4. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_4() {
-        let value = transfer_measurements().1;
-        assert!(value < 4.0, "the moved is above 4");
-    }
-
-    /// TEMPORARY: the moved against 5. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_5() {
-        let value = transfer_measurements().1;
-        assert!(value < 5.0, "the moved is above 5");
-    }
-
-    /// TEMPORARY: the moved against 6.3. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_6_3() {
-        let value = transfer_measurements().1;
-        assert!(value < 6.3, "the moved is above 6.3");
-    }
-
-    /// TEMPORARY: the moved against 8. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_8() {
-        let value = transfer_measurements().1;
-        assert!(value < 8.0, "the moved is above 8");
-    }
-
-    /// TEMPORARY: the moved against 10. Removed in the next commit.
-    #[test]
-    fn probe_moved_below_10() {
-        let value = transfer_measurements().1;
-        assert!(value < 10.0, "the moved is above 10");
+        // What the block states, as an interval this gate holds: the two conventions differ by about a fifth of
+        // a unit, and one shell of cells moves the same term by about three and a half. Both bounds are the probe
+        // ladder's, one step wide on each side.
+        assert!(
+            gap > 0.1 && gap < 0.25,
+            "the gap is {gap:.6e}, outside the measured interval"
+        );
+        assert!(
+            moved > 3.0 && moved < 4.5,
+            "the move is {moved:.6e}, outside the measured interval"
+        );
+        // The relation the block draws its conclusion from, and the one that surprised it: the cells are not a
+        // correction the same size as the convention's, they are roughly twenty times larger.
+        let ratio = moved / gap;
+        assert!(
+            ratio > 12.0 && ratio < 30.0,
+            "the cells move the term {ratio:.3e} times as much as the convention does"
+        );
     }
 
     /// **The internal cells move the shell object at a mesh wavevector, and the size of the move is the number the
