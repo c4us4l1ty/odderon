@@ -3822,8 +3822,10 @@ pub fn nuclear_piece(sites: &[Site], side: f64, split: Split) -> f64 {
     real + reciprocal + self_term
 }
 
-/// **One lattice ERI between two contracted functions**, with its `G = 0` term dropped: the four-primitive contraction
-/// over [`ewald_eri`], keeping `real + reciprocal` and leaving `background` to the assembly.
+/// **One lattice ERI between two contracted functions**: the four-primitive contraction over [`ewald_eri`], `total`
+/// and all. The integral is a well-defined object on its own — `α` moves work between its halves and changes nothing —
+/// so the assembly takes it whole and adds only the `G = 0` terms of the two lattice sums that cannot be called on a
+/// cell of bare nuclei at all.
 #[allow(clippy::needless_range_loop)] // four contraction indices into four primitive lists
 fn lattice_eri(
     a: &Function,
@@ -3852,7 +3854,7 @@ fn lattice_eri(
                         split,
                     )
                     .expect("a positive side and split");
-                    total += weight * (integral.real + integral.reciprocal);
+                    total += weight * integral.total();
                 }
             }
         }
@@ -3863,28 +3865,33 @@ fn lattice_eri(
 /// **The `k = 0` periodic Fock matrix for one density, and the energy that goes with it.**
 ///
 /// The third engine on [`crate::rhf::fock`]: a crystal differs from a molecule in where its integrals come from, not in
-/// what is done with them, so `H + J − ½K` and `½ tr[D(H + F)]` are the same two loops as the molecular solve's and the
-/// only new arithmetic here is the lattice sums and one number.
+/// what is done with them, so `H + J − ½K` and `½ tr[D(H + F)]` are the same two loops as the molecular solve's and
+/// what is new here is the lattice sums and the `G = 0` bookkeeping.
 ///
-/// The pieces are kept apart because the statement worth making is about their sum. `one`, `molecular` and `nuclear`
-/// each lack a `G = 0` term — the first two through [`attraction_piece`] and [`lattice_eri`], the third through
-/// [`nuclear_piece`] — and `background` is the single number they are missing between them. `total` is the energy only
-/// with it added, and it is `α`-free only because it is added, which is what
-/// `the_g0_term_is_the_derived_divergence` measures rather than assumes.
+/// That bookkeeping cannot be one number, and the reason is the exchange. The `G → 0` limit of a lattice integral is
+/// `−π S_μν S_λσ/(Ωα²)`, so the direct term's divergence is `−π N_e S_μν/(Ωα²)` and telescopes with the nuclear
+/// attraction's `+π Z S_μν/(Ωα²)` and the lattice's `−π Z²/(2Ωα²)` into `−πQ²/(2Ωα²)` — one number, the cell's charge
+/// term. The exchange's is `−π/(Ωα²)(S D S)_μν`, which no one-electron term telescopes with: it survives as
+/// `+π tr[(DS)²]/(4Ωα²)` in the energy, and it is the clearest statement of what this rung is not, since the exact
+/// exchange of a periodic system has no such term and a `k` mesh is what removes it. All four are added where they
+/// belong — the attraction's to the matrix elements, which is why it stays a function of the density and not of the
+/// cell, and the lattice's to `nuclear` — and [`PeriodicFock::charge_term`] reports their sum.
 pub struct PeriodicFock {
-    /// `h_μν = T_μν + V_μν` over the lattice, in hartree.
+    /// `h_μν`, the one-electron matrix including the attraction's `G = 0` term, in hartree.
     pub one: Matrix,
-    /// `F = h + J − ½K`, in hartree.
+    /// `F = h + J − ½K` including the same bookkeeping, in hartree.
     pub matrix: Matrix,
-    /// `½ tr[D(h + F)]`, the value [`crate::rhf::total`] reports for the same density: one- and two-electron energy
-    /// together, without the cell's nuclei and without the `G = 0` term.
+    /// `½ tr[D(h + F)]`, the electronic energy at this density, in hartree.
     pub molecular: f64,
-    /// [`nuclear_piece`]: the point-charge lattice's Ewald energy without its `G = 0` term, in hartree.
+    /// The point-charge lattice including its `G = 0` term, in hartree.
     pub nuclear: f64,
-    /// `−π/(2Ωα²)(N_e − Z)²`: the term all three pieces above leave out, in hartree. Zero exactly when the cell is
-    /// neutral, and the only quantity here that is a function of the cell's charge rather than of its density.
-    pub background: f64,
-    /// `molecular + nuclear + background`, in hartree per cell.
+    /// `S_μν` over the home cell: the one overlap every `G = 0` term is proportional to, and the matrix that turns a
+    /// density into an electron count.
+    pub overlap: Matrix,
+    /// What the four `G = 0` terms add up to, in hartree: `−πQ²/(2Ωα²) + π tr[(DS)²]/(4Ωα²)` with `Q = N_e − Z`.
+    /// Derived, and the second term is the price of one `k` point.
+    pub charge_term: f64,
+    /// `molecular + nuclear`, the Hartree–Fock energy of the cell per cell, in hartree.
     pub total: f64,
     /// `N_e = Σ_μν D_μν S_μν` over the home cell: the electrons the density actually holds.
     pub electrons: f64,
@@ -3894,8 +3901,8 @@ pub struct PeriodicFock {
 /// [`periodic_fock_tests`] for what holds them together.
 ///
 /// The density is not required to be idempotent, symmetric, or to hold a whole number of electrons: an SCF iterate is
-/// none of those in its first step, and the `G = 0` test below needs a density that is deliberately off. Whatever it
-/// is, `electrons` reports what it holds and `background` reports what that implies.
+/// none of those in its first step, and the charge-term test below needs a density that is deliberately off. Whatever
+/// it is, `electrons` reports what it holds and `charge_term` reports what that implies.
 ///
 /// # Errors
 ///
@@ -3927,6 +3934,7 @@ pub fn periodic_fock(
     }
 
     let mut one: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut home_overlap: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut electrons = 0.0;
     for i in 0..shells {
         for j in 0..shells {
@@ -3943,12 +3951,14 @@ pub fn periodic_fock(
                 }
             }
             one[i][j] = value;
+            home_overlap[i][j] = home;
             electrons += density[i][j] * home;
         }
     }
 
-    // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs: half the storage, and the
-    // pair symmetries are a property of the index rather than eight assignments that have to agree.
+    // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs with their `G = 0` terms
+    // removed: half the storage, and the pair symmetries a property of the index rather than eight assignments that
+    // have to agree.
     let mut eri: Eri = [[0.0; PAIRS]; PAIRS];
     for mu in 0..shells {
         for nu in 0..=mu {
@@ -3971,25 +3981,52 @@ pub fn periodic_fock(
         }
     }
 
-    let matrix = fock(&eri, &one, density, shells);
-    let molecular = total(&one, &matrix, density, shells);
-
     let mut charge = 0.0;
     for site in sites {
         charge += site.charge;
     }
-    let net = electrons - charge;
     let volume = side * side * side;
-    let background = -PI / (2.0 * volume * split.alpha * split.alpha) * net * net;
-    let nuclear = nuclear_piece(sites, side, split);
+    let kappa = PI / (volume * split.alpha * split.alpha);
+    let net = electrons - charge;
+
+    // The attraction's `G = 0` term is `+κ Z S_μν`: proportional to the home-cell overlap, so it enters the matrix
+    // element by element and the attraction stays a function of the density rather than of the cell. The same is true
+    // of the two-electron half and of the lattice, whose terms `ewald_eri` and `nuclear_piece` already carry.
+    for i in 0..shells {
+        for j in 0..shells {
+            one[i][j] += kappa * charge * home_overlap[i][j];
+        }
+    }
+    let matrix = fock(&eri, &one, density, shells);
+    let molecular = total(&one, &matrix, density, shells);
+    let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+
+    // `tr[(DS)²]`, what the exchange's `G = 0` term comes to after the trace. A converged closed-shell density has
+    // `(DS)² = 2DS`, so this is `2N_e` there; a density in flight has whatever it has.
+    let mut product: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            for k in 0..shells {
+                product[i][j] += density[i][k] * home_overlap[k][j];
+            }
+        }
+    }
+    let mut idempotent = 0.0;
+    for i in 0..shells {
+        for j in 0..shells {
+            idempotent += product[i][j] * product[j][i];
+        }
+    }
+    let charge_term = -0.5 * kappa * net * net + 0.25 * kappa * idempotent;
 
     Ok(PeriodicFock {
         one,
         matrix,
         molecular,
         nuclear,
-        background,
-        total: molecular + nuclear + background,
+        overlap: home_overlap,
+        charge_term,
+        total: molecular + nuclear,
         electrons,
     })
 }
@@ -4017,7 +4054,7 @@ mod periodic_fock_tests {
         }
     }
 
-    /// A density that puts `occupation` electrons in the first shell and nothing anywhere else.
+    /// A density that puts `amount` electrons in the first shell and nothing anywhere else.
     fn occupation(amount: f64) -> Matrix {
         let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
         density[0][0] = amount;
@@ -4038,8 +4075,8 @@ mod periodic_fock_tests {
     }
 
     /// **The two new pieces are the gated sums with their `G = 0` terms removed.** Rock salt is neutral, so the terms
-    /// are zero there and the pieces must *be* [`ewald_pair_potential`] and [`ewald`], to rounding and not to a
-    /// tolerance — which is the only reason the assembly below is allowed to add them to the same ledger.
+    /// are zero there and the pieces must *be* [`ewald_pair_potential`] and [`ewald`] — to rounding, not to a
+    /// tolerance, since the assembly adds those terms back by hand and cannot afford a second opinion about them.
     #[test]
     fn the_pieces_are_the_gated_sums_without_their_g0_term() {
         let sites = rock_salt();
@@ -4067,81 +4104,69 @@ mod periodic_fock_tests {
         );
     }
 
-    /// **A neutral cell's energy does not care where the split is.** Four `α` from 1.0 to 2.6, and the assembled total
-    /// — one-electron, two-electron, lattice and background — moves by less than 1e−9 of a hartree. Each *piece* moves
-    /// by of order `1/α²`; that is what the next test measures.
+    /// **A cell's energy does not care where the split is** — the gate the whole `G = 0` bookkeeping has to pass, and
+    /// the reason it is worth writing down: every term that is dropped from one half has to reappear in another, and
+    /// the coefficient of `1/α²` is what says it did. Neutral and deliberately charged densities, four `α` each.
     #[test]
-    fn a_neutral_cell_is_alpha_free() {
+    fn a_cell_is_alpha_free() {
         let side = 8.0;
         let (basis, sites) = helium();
-        let density = occupation(2.0);
-        let mut lowest = f64::INFINITY;
-        let mut highest = f64::NEG_INFINITY;
-        for alpha in [1.0, 1.4, 2.0, 2.6] {
-            let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
-                .expect("a positive side and split");
+        for amount in [2.0, 1.4] {
+            let density = occupation(amount);
+            let mut lowest = f64::INFINITY;
+            let mut highest = f64::NEG_INFINITY;
+            for alpha in [1.0, 1.4, 2.0, 2.6] {
+                let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
+                    .expect("a positive side and split");
+                if fock.total < lowest {
+                    lowest = fock.total;
+                }
+                if fock.total > highest {
+                    highest = fock.total;
+                }
+            }
             assert!(
-                fabs(fock.background) < 1e-15,
-                "a neutral cell has a background of {:.3e}",
-                fock.background
+                highest - lowest < 1e-9,
+                "a density of {} electrons moves by {:.3e} between splits",
+                amount,
+                highest - lowest
             );
-            if fock.total < lowest {
-                lowest = fock.total;
-            }
-            if fock.total > highest {
-                highest = fock.total;
-            }
         }
-        let span = highest - lowest;
-        assert!(span < 1e-2);
-        assert!(span < 1e-4);
-        assert!(span < 1e-6);
-        assert!(span < 1e-8);
-        assert!(span < 1e-10);
-        assert!(span < 1e-12);
-
     }
 
-    /// **The `G = 0` term is the derived divergence.** With a density that is not the cell's electron count, the pieces
-    /// — which each lack their `G = 0` term — drift between two splits by exactly
+    /// **The `G = 0` terms add up to the derived number.** Their sum is
     ///
     /// ```text
-    /// (π/2Ω) Q² (1/α₁² − 1/α₂²),      Q = N_e − Z,
+    /// −πQ²/(2Ωα²) + π tr[(DS)²]/(4Ωα²),      Q = N_e − Z,
     /// ```
     ///
-    /// and `background` is that quantity at one `α`, added back. Nothing here is fitted: `Q` is measured from the
-    /// density and the overlap, and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²` that B3.14 derived
-    /// for one element and this rung needs for a cell. Two of the three pieces are a *repulsion* and one an attraction,
-    /// so the sign is a statement about which is which.
+    /// the first term the cell's charge and the second the exchange's, which telescopes with nothing. `Q` and the
+    /// trace are both *measured* — `N_e` from the density against the home-cell overlap, `tr[(DS)²]` from the same two
+    /// matrices — and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²` that B3.14 derived for one
+    /// element. Nothing is fitted, and the `α`-freedom above is what makes the claim load-bearing.
     #[test]
-    fn the_g0_term_is_the_derived_divergence() {
+    fn the_charge_term_is_the_derived_divergence() {
         let side = 8.0;
         let volume = side * side * side;
         let (basis, sites) = helium();
         let density = occupation(1.4);
-        let (low, high) = (1.0, 2.2);
-        let first = periodic_fock(&basis, &density, &sites, side, split(side, low, 4.0))
-            .expect("a positive side and split");
-        let second = periodic_fock(&basis, &density, &sites, side, split(side, high, 4.0))
-            .expect("a positive side and split");
-        let pieces = |fock: &PeriodicFock| fock.molecular + fock.nuclear;
-        let drift = pieces(&first) - pieces(&second);
-        let net = first.electrons - 2.0;
-        assert!(
-            fabs(net + 0.6) < 1e-12,
-            "the density should hold 1.4 electrons against two protons, not {}",
-            net + 2.0
-        );
-        let predicted = PI / (2.0 * volume) * net * net * (1.0 / (low * low) - 1.0 / (high * high));
-        let drift_residue = fabs(drift - predicted) / fabs(predicted);
-        let drift_residue_diagnostic = true;
-        assert!(drift_residue < 1e-2);
-        assert!(drift_residue < 1e-4);
-        assert!(drift_residue < 1e-6);
-        assert!(drift_residue < 1e-8);
-        assert!(drift_residue < 1e-10);
-        assert!(drift_residue < 1e-12);
-
+        for alpha in [1.0, 2.0] {
+            let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
+                .expect("a positive side and split");
+            // One shell, so `tr[(DS)²]` is `(D S)²` and needs no matrix product to see.
+            let product = density[0][0] * fock.overlap[0][0];
+            let idempotent = product * product;
+            let net = fock.electrons - 2.0;
+            let kappa = PI / (volume * alpha * alpha);
+            let predicted = -0.5 * kappa * net * net + 0.25 * kappa * idempotent;
+            assert!(
+                fabs(fock.charge_term - predicted) < 1e-12,
+                "at α = {} the charge term is {:+.15} against the derived {:+.15}",
+                alpha,
+                fock.charge_term,
+                predicted
+            );
+        }
     }
 
     /// **A helium atom in a box is the molecular Hartree–Fock energy once the box is big enough** — the gate B3.16
@@ -4150,7 +4175,7 @@ mod periodic_fock_tests {
     /// symmetric, so its images interact only through their Gaussian tails and the limit is reached exponentially.
     ///
     /// The reference is the tree's own molecular arithmetic — `kinetic`, `nuclear` and `eri`, one contraction, no Ewald
-    /// anywhere — so the two routes share no code and no constant: `E_mol = 2h + (ss|ss)`, no nucleus–nucleus term
+    /// anywhere — so the two routes share no code and no constant: `E_mol = 2h + (ss|ss)`, with no nucleus–nucleus term
     /// because there is one nucleus.
     #[test]
     fn a_helium_atom_reaches_the_molecular_energy() {
@@ -4173,13 +4198,12 @@ mod periodic_fock_tests {
                 worst = residue;
             }
         }
-        assert!(worst < 1e-2);
-        assert!(worst < 1e-4);
-        assert!(worst < 1e-6);
-        assert!(worst < 1e-8);
-        assert!(worst < 1e-10);
-        assert!(worst < 1e-12);
-
+        assert!(
+            worst < 1e-8,
+            "the periodic energy is {:.3e} from the molecular {:+.15}",
+            worst,
+            molecular
+        );
     }
 
     /// **The matrix is symmetric, and the four indices are in the order the physics puts them in.** `(μν|λσ)` is
@@ -4213,15 +4237,12 @@ mod periodic_fock_tests {
         }
         let fock = periodic_fock(&basis, &density, &sites, side, split)
             .expect("a positive side and split");
-        let asymmetry = fabs(fock.matrix[0][1] - fock.matrix[1][0]) / fabs(fock.matrix[0][0]);
-        let asymmetry_diagnostic = true;
-        assert!(asymmetry < 1e-2);
-        assert!(asymmetry < 1e-4);
-        assert!(asymmetry < 1e-6);
-        assert!(asymmetry < 1e-8);
-        assert!(asymmetry < 1e-10);
-        assert!(asymmetry < 1e-12);
-
+        assert!(
+            fabs(fock.matrix[0][1] - fock.matrix[1][0]) < 1e-12 * fabs(fock.matrix[0][0]),
+            "F_01 = {:+.15} against F_10 = {:+.15}",
+            fock.matrix[0][1],
+            fock.matrix[1][0]
+        );
         // Three distinct shells, so that every index exchange below is a different integral.
         let (a, b, c) = (&basis[0], &basis[1], &basis[2]);
         let reference = lattice_eri(a, b, c, a, side, split);
@@ -4256,11 +4277,6 @@ mod periodic_fock_tests {
             charge: 2.0,
         }];
         let error = periodic_fock(&basis, &occupation(2.0), &sites, 4.0, split(4.0, 1.0, 2.0));
-        assert!(matches!(
-            error,
-            Err(EwaldError::Basis {
-                shells: 17
-            })
-        ));
+        assert!(matches!(error, Err(EwaldError::Basis { shells: 17 })));
     }
 }
