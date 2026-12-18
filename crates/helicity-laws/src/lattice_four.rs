@@ -70,6 +70,7 @@
 
 use helicity_dmath::{cos, sin};
 
+use crate::contraction::Function;
 use crate::gaussian::Primitive;
 use crate::periodic::{ewald_eri_at, screened_eri, EwaldError, Split};
 
@@ -204,6 +205,74 @@ impl FourCentre {
     }
 }
 
+/// The same object for **shells** rather than primitives: the contraction of [`lattice_four`] over each function's
+/// own primitives and coefficients.
+///
+/// `lattice_four` is primitive-level because B3.22's gates are about cells and phases, and an `s` primitive keeps them
+/// cheap. The assembly that will consume this object is shell-level — a Fock matrix is indexed by basis functions — so
+/// the two layers have to meet somewhere, and this is the smallest place they can: the same four nested sums
+/// [`crate::periodic::home_cell_pair_kernel`] does over `ewald_eri_at`, one level down.
+///
+/// At `offsets = 0` this must be [`crate::periodic::home_cell_pair_kernel`] **bit for bit** and not merely close: at
+/// zero offsets the phase is `e^0 = 1`, `times` against `(1, 0)` is exact, the primitive loop runs in the same order,
+/// and each term is the same call. That is the gate below, and it is what makes this function a wrapper rather than a
+/// second implementation.
+pub fn lattice_four_shells(
+    mu: &Function,
+    nu: &Function,
+    lambda: &Function,
+    sigma: &Function,
+    side: f64,
+    split: Split,
+    offsets: i32,
+    k2: [f64; 3],
+    k4: [f64; 3],
+    total: [f64; 3],
+) -> Result<FourCentre, EwaldError> {
+    let mut sum = FourCentre {
+        real: (0.0, 0.0),
+        reciprocal: (0.0, 0.0),
+        background: (0.0, 0.0),
+    };
+    for i in 0..mu.count() {
+        for j in 0..nu.count() {
+            for k in 0..lambda.count() {
+                for l in 0..sigma.count() {
+                    let value = lattice_four(
+                        mu.primitive(i),
+                        nu.primitive(j),
+                        lambda.primitive(k),
+                        sigma.primitive(l),
+                        side,
+                        split,
+                        offsets,
+                        k2,
+                        k4,
+                        total,
+                    )?;
+                    let weight = mu.coefficient(i)
+                        * nu.coefficient(j)
+                        * lambda.coefficient(k)
+                        * sigma.coefficient(l);
+                    sum.real = (
+                        sum.real.0 + weight * value.real.0,
+                        sum.real.1 + weight * value.real.1,
+                    );
+                    sum.reciprocal = (
+                        sum.reciprocal.0 + weight * value.reciprocal.0,
+                        sum.reciprocal.1 + weight * value.reciprocal.1,
+                    );
+                    sum.background = (
+                        sum.background.0 + weight * value.background.0,
+                        sum.background.1 + weight * value.background.1,
+                    );
+                }
+            }
+        }
+    }
+    Ok(sum)
+}
+
 /// `(a + ib)(c + id)`.
 fn times(left: (f64, f64), right: (f64, f64)) -> (f64, f64) {
     (
@@ -282,7 +351,131 @@ pub fn lattice_four(
 #[cfg(test)]
 mod lattice_four_tests {
     use super::*;
+    use crate::periodic::home_cell_pair_kernel;
     use helicity_dmath::{fabs, sqrt};
+
+    /// A shell with two primitives, so the contraction is not the primitive path in disguise.
+    fn two_primitive_shell(centre: [f64; 3]) -> Function {
+        Function::new(
+            &[Primitive::s(centre, 1.1), Primitive::s(centre, 0.45)],
+            &[1.0, 0.6],
+        )
+    }
+
+    /// **At zero offsets the shell wrapper is the home-cell kernel, bit for bit.** This is the gate that makes
+    /// [`lattice_four_shells`] a wrapper and not a second implementation: with `a = d = 0` the phase is `e^0`, `times`
+    /// against `(1, 0)` is exact, the primitive loops run in the same order, and every term is the same
+    /// [`ewald_eri_at`](crate::periodic::ewald_eri_at) call. So the comparison is `==` on all five numbers and not a
+    /// tolerance — the two nonzero wavevectors are passed precisely because at zero offsets they cannot matter.
+    #[test]
+    fn the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets() {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        let a = two_primitive_shell([0.0, 0.0, 0.0]);
+        let b = two_primitive_shell([1.1, 0.0, 0.0]);
+        let c = two_primitive_shell([0.0, 0.9, 0.0]);
+        let d = two_primitive_shell([0.5, 0.5, 0.5]);
+        let total = [0.7, -0.4, 0.25];
+        let wrapped = lattice_four_shells(
+            &a,
+            &b,
+            &c,
+            &d,
+            side,
+            split,
+            0,
+            [0.9, 0.2, -0.6],
+            [-1.1, 0.3, 0.8],
+            total,
+        )
+        .expect("the wrapper at zero offsets");
+        let home = home_cell_pair_kernel(&a, &b, &c, &d, side, split, total)
+            .expect("the home-cell kernel");
+        assert!(
+            fabs(home.real.0) + fabs(home.reciprocal.0) > 1e-6,
+            "the object is {:.3e}, too small for `==` to mean anything",
+            fabs(home.real.0) + fabs(home.reciprocal.0)
+        );
+        assert!(
+            wrapped.real.0 == home.real.0 && wrapped.real.1 == home.real.1,
+            "the real half is ({:+.17},{:+.17}) against ({:+.17},{:+.17})",
+            wrapped.real.0,
+            wrapped.real.1,
+            home.real.0,
+            home.real.1
+        );
+        assert!(
+            wrapped.reciprocal.0 == home.reciprocal.0 && wrapped.reciprocal.1 == home.reciprocal.1,
+            "the reciprocal half is ({:+.17},{:+.17}) against ({:+.17},{:+.17})",
+            wrapped.reciprocal.0,
+            wrapped.reciprocal.1,
+            home.reciprocal.0,
+            home.reciprocal.1
+        );
+        assert!(
+            wrapped.background.0 == home.background && wrapped.background.1 == 0.0,
+            "the background is ({:+.17},{:+.17}) against {:+.17}",
+            wrapped.background.0,
+            wrapped.background.1,
+            home.background
+        );
+    }
+
+    /// **The internal cells move the shell object at a mesh wavevector, and the size of the move is the number the
+    /// home-cell model has been described by for four rungs.** B3.22 measured it at the primitive level on a 2.5-bohr
+    /// cell; this is the same measurement one layer up, through the wrapper the assembly will call, at wavevectors a
+    /// two-point mesh would actually hold. One offset shell, one primitive per shell — the point is the size and not
+    /// the contraction, which the gate above already covered.
+    #[test]
+    fn the_internal_offsets_move_the_shell_object() {
+        let side = 2.5;
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([1.0, 0.0, 0.0]);
+        let c = shell([0.0, 0.0, 0.0]);
+        let d = shell([0.0, 1.0, 0.0]);
+        let wave = 0.6;
+        // `K = k₁ + k₂` is the pair's sum: the source's wavevector enters both phases and the destination's the
+        // interaction, so the two are passed apart and the object depends on both.
+        let total = [wave, 0.0, 0.0];
+        let here = lattice_four_shells(
+            &a,
+            &b,
+            &c,
+            &d,
+            side,
+            split,
+            0,
+            [-wave, 0.0, 0.0],
+            [wave, 0.0, 0.0],
+            total,
+        )
+        .expect("the home cell");
+        let cells = lattice_four_shells(
+            &a,
+            &b,
+            &c,
+            &d,
+            side,
+            split,
+            1,
+            [-wave, 0.0, 0.0],
+            [wave, 0.0, 0.0],
+            total,
+        )
+        .expect("one offset shell");
+        assert!(
+            fabs(here.real.0) > 1e-6,
+            "the home-cell object is {:.3e}: the measurement would be of nothing",
+            here.real.0
+        );
+        let step = fabs(cells.real.0 - here.real.0) + fabs(cells.real.1 - here.real.1);
+        assert!(
+            step > 1e-8,
+            "the cells move the real half by {step:.3e}: the home-cell model would already be right"
+        );
+    }
 
     /// The split the comparison integral takes: same `β`, same image shells, and a quadrature order high enough that
     /// the `t` rule is not what the two sums disagree about.
