@@ -1697,10 +1697,41 @@ converges here when a point lattice does not.
 | and it is the same number | the screened value sits **2.8e−6** from the unscreened six-shell sum — which is that sum's own truncation, already measured against `M/d` |
 | and its reach is a comparison of lengths | at `α = 12` a core-tight cloud at `β = 0.5` keeps **1.1e−8** of its unscreened potential while a valence-shell cloud keeps **3.4e−3** — because the second is wider (0.85 bohr) than the screening length (0.083) and its tail reaches in to where `erfc` has not bitten. A screen does not screen a cloud that is fatter than it is |
 
-**The ceiling, stated rather than implied:** this is a two-centre integral. A `p` or `d` pair is a product with
-polynomial factors and needs the three-centre Hermite expansion and its own recursion, so the function takes exponents
-and a distance rather than functions and cannot be called on one. That is the next rung, and it is the only place the
-periodic ladder touches machinery this tree has not built.
+**And the ceiling the screen had is gone.** `screened_pair` takes exponents and a distance, so it can be called on
+two `s` functions and on nothing else; a `p` or `d` pair is a product with polynomial factors, and that was the one
+place the periodic ladder needed machinery the tree had not built. It does not need a recursion. The polynomial is
+expanded about the merged centre in **monomials** — `(x−A)^i (x−B)^j = Σ_s a_s (x−P)^s`, two binomial expansions
+multiplied together — the same `t`-representation then puts the Gaussian at `C` in the exponent, and with
+`q = γ + t²`, `D = P − C` the per-axis integral is closed form:
+
+```text
+∫ e^{−γ|r−P|²} (x−P)^t e^{−t²(x−D)²} dx = √(π/q) Σ_{j even} C(t,j) (−D t²/q)^{t−j} (j−1)!!/(2q)^{j/2}
+```
+
+so the three axes separate, the Gaussian factor is `e^{−γ t² β²/q}`, and the whole moment is one quadrature over
+`t ∈ [0, α]` — `screened_moment`, with `screened_nuclear = nuclear + charge·N_a N_b K·screened_moment` keeping
+`nuclear`'s exact Boys function as the unscreened half instead of recomputing it.
+
+| gate | what it proves |
+|---|---|
+| the expansion is the polynomial | both sides evaluated off the centres, eight shapes up to `f`, worst residue **4.8e−13** (`f`–`p`, where terms cancel by two orders), gate 1e−11. A wrong expansion produces a moment that is still a smooth function of `α`, so no limit test would see it |
+| the `s` case is the one already gated | for two `s` functions the moment must be `(π/γ)^{3/2}` times the removed term of `screened_pair` — **3.8e−16, 1.3e−16, 3.6e−16** on three parameter sets, gate 1e−13. `screened_pair` was verified against a cylindrical-coordinate quadrature, so this is the composition checked against a different derivation rather than against itself |
+| a `p` or `d` pair against a quadrature with no arithmetic in common | 3-D Gauss–Hermite in the cloud frame, at 24 and 30 nodes (agreeing to between **3e−15** and **1.4e−13**, so the numbers are the integral and not the rule): `s`–`p_x` **−0.276 037 924 455 356 46**, `p_x`–`p_x` **0.342 494 541 384 366 9**, `d_xx`–`d_xx` **0.254 850 146 920 926 4**, and two off-axis cases with different exponents on the two centres (**−0.006 945 708 570 278 394** and **0.014 250 944 499 666**). Residues 1.7e−14 to 3.0e−14, gate 1e−11 |
+| the screen still vanishes with its parameter | `moment(α)/α` stops moving: at `α = 1e−4` and `1e−6` the quotients agree to **9.1e−10** (gate 1e−8), while at `1e−3` the drift is **9.1e−8**, a hundred times larger — the limit is approached quadratically, not fitted |
+| a shift moves nothing | all three centres translated by `(0.37, −0.22, 0.61)`: the moment moves by at most **1.7e−16**. This is the gate for `D = P − C`, the one line of the derivation with a centre in it that can be the wrong centre |
+
+**The first version of that table was wrong, and the way it was wrong is the point.** It was produced by combining
+`gaussian::hermite`'s coefficients with the moment formula above, and an independent quadrature built the same way
+agreed with it to 1e−14. But `hermite` returns coefficients of the *Hermite Gaussians* `Λ_t`, which carry a `1/2γ`
+inside them; the moment is of plain monomials. Each side of that agreement was integrating the same wrong object, and
+the residue being 1e−14 measured only that both were written correctly. Writing the expansion out as monomials moved
+`s`–`p_x` from −0.2579 to −0.2760 and `p_xy`–`d_yz` from 0.0226 to 0.0143: 7 and 37 per cent. What caught it was
+transcribing the Rust by hand and finding that it disagreed with the prototype — the two implementations were now
+*different* implementations, which is the only arrangement in which agreement is evidence.
+
+What this still is not: there is no basis here and no SCF, and no lattice in the moment — `screened_moment` is two
+centres, so the lattice sum over images and the periodic Fock matrix are still the next slice. What it is, is the
+integral that slice was blocked on.
 
 What this is not: there is no basis here and no SCF. These are point charges, which is enough to build and gate the
 machinery and **not** enough for either of B3's numbers. Ice's density needs a density, so it needs periodic Gaussian
