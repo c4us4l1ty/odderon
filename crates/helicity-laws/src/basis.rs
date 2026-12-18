@@ -280,7 +280,10 @@ impl fmt::Display for BasisError {
         match self {
             BasisError::Syntax(at) => write!(f, "not JSON this reader understands, at byte {at}"),
             BasisError::NotANumber(at) => {
-                write!(f, "the number at byte {at} is malformed or has a bad mantissa")
+                write!(
+                    f,
+                    "the number at byte {at} is malformed or has a bad mantissa"
+                )
             }
             BasisError::BadNumberExponent(at) => {
                 write!(f, "the number at byte {at} has a bad exponent")
