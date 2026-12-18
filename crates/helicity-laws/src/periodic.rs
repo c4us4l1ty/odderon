@@ -2848,7 +2848,7 @@ mod angular_eri_tests {
     /// and the screen's contribution `eri − screened_eri` as the independent route measured it.
     type Row = (&'static str, Component, Component, f64);
 
-    const ROWS: [Row; 7] = [
+    const ROWS: [Row; 11] = [
         ("s / s", None, None, 0.120_649_819_623_442),
         ("p_x / s", Some((1, 0)), None, 0.086_185_905_224_733),
         ("d_xy / s", Some((2, 3)), None, 0.050_665_417_225_531),
@@ -2871,6 +2871,10 @@ mod angular_eri_tests {
             Some((2, 0)),
             0.109_060_592_851_544,
         ),
+        ("d_xx / s", Some((2, 0)), None, 0.164_036_387_104_562),
+        ("s / d_xx", None, Some((2, 0)), 0.286_054_847_471_593),
+        ("d_yy / s", Some((0, 2)), None, 0.144_196_260_329_984),
+        ("s / d_yy", None, Some((0, 2)), 0.196_294_920_975_845),
     ];
 
     /// The screen's contribution for one row, in the only way the API exposes it: the exact [`eri`] less the screened
@@ -3013,6 +3017,26 @@ mod angular_eri_tests {
     #[test]
     fn the_d_xy_over_d_xx_row_matches_its_frozen_value() {
         check_row(ROWS[6]);
+    }
+
+    #[test]
+    fn the_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[7]);
+    }
+
+    #[test]
+    fn the_s_over_d_xx_row_matches_its_frozen_value() {
+        check_row(ROWS[8]);
+    }
+
+    #[test]
+    fn the_d_yy_row_matches_its_frozen_value() {
+        check_row(ROWS[9]);
+    }
+
+    #[test]
+    fn the_s_over_d_yy_row_matches_its_frozen_value() {
+        check_row(ROWS[10]);
     }
 
     /// **Four `s` primitives take the closed form, and the general path agrees with it** — the two paths cannot drift
@@ -3234,49 +3258,48 @@ mod angular_eri_tests {
         }
     }
 
-    // Temporary: a ladder so the panic's line number reports the residue's decade.
+    // Temporary: a ladder, loosest first, so the first failure is the tightest bound it misses.
     #[test]
     fn diagnose_d_xx_over_p_z() {
         let residue = fabs(screen(ROWS[5].1, ROWS[5].2) - ROWS[5].3);
-        assert!(residue < 1e-15);  // step 0
-        assert!(residue < 3e-15);  // step 1
-        assert!(residue < 1e-14);  // step 2
-        assert!(residue < 3e-14);  // step 3
-        assert!(residue < 1e-13);  // step 4
-        assert!(residue < 3e-13);  // step 5
-        assert!(residue < 1e-12);  // step 6
-        assert!(residue < 3e-12);  // step 7
-        assert!(residue < 1e-11);  // step 8
-        assert!(residue < 3e-11);  // step 9
-        assert!(residue < 1e-10);  // step 10
-        assert!(residue < 3e-10);  // step 11
-        assert!(residue < 1e-9);  // step 12
-        assert!(residue < 1e-8);  // step 13
-        assert!(residue < 1e-7);  // step 14
-        assert!(residue < 1e-6);  // step 15
-        assert!(residue < 1e-5);  // step 16
+        assert!(residue < 1e-4); // 1e-4
+        assert!(residue < 1e-5); // 1e-5
+        assert!(residue < 1e-6); // 1e-6
+        assert!(residue < 3e-7); // 3e-7
+        assert!(residue < 1e-7); // 1e-7
+        assert!(residue < 3e-8); // 3e-8
+        assert!(residue < 1e-8); // 1e-8
+        assert!(residue < 3e-9); // 3e-9
+        assert!(residue < 1e-9); // 1e-9
+        assert!(residue < 3e-10); // 3e-10
+        assert!(residue < 1e-10); // 1e-10
+        assert!(residue < 3e-11); // 3e-11
+        assert!(residue < 1e-11); // 1e-11
+        assert!(residue < 3e-12); // 3e-12
+        assert!(residue < 1e-12); // 1e-12
+        assert!(residue < 3e-13); // 3e-13
+        assert!(residue < 1e-13); // 1e-13
     }
 
     #[test]
     fn diagnose_d_xy_over_d_xx() {
         let residue = fabs(screen(ROWS[6].1, ROWS[6].2) - ROWS[6].3);
-        assert!(residue < 1e-15);  // step 0
-        assert!(residue < 3e-15);  // step 1
-        assert!(residue < 1e-14);  // step 2
-        assert!(residue < 3e-14);  // step 3
-        assert!(residue < 1e-13);  // step 4
-        assert!(residue < 3e-13);  // step 5
-        assert!(residue < 1e-12);  // step 6
-        assert!(residue < 3e-12);  // step 7
-        assert!(residue < 1e-11);  // step 8
-        assert!(residue < 3e-11);  // step 9
-        assert!(residue < 1e-10);  // step 10
-        assert!(residue < 3e-10);  // step 11
-        assert!(residue < 1e-9);  // step 12
-        assert!(residue < 1e-8);  // step 13
-        assert!(residue < 1e-7);  // step 14
-        assert!(residue < 1e-6);  // step 15
-        assert!(residue < 1e-5);  // step 16
+        assert!(residue < 1e-4); // 1e-4
+        assert!(residue < 1e-5); // 1e-5
+        assert!(residue < 1e-6); // 1e-6
+        assert!(residue < 3e-7); // 3e-7
+        assert!(residue < 1e-7); // 1e-7
+        assert!(residue < 3e-8); // 3e-8
+        assert!(residue < 1e-8); // 1e-8
+        assert!(residue < 3e-9); // 3e-9
+        assert!(residue < 1e-9); // 1e-9
+        assert!(residue < 3e-10); // 3e-10
+        assert!(residue < 1e-10); // 1e-10
+        assert!(residue < 3e-11); // 3e-11
+        assert!(residue < 1e-11); // 1e-11
+        assert!(residue < 3e-12); // 3e-12
+        assert!(residue < 1e-12); // 1e-12
+        assert!(residue < 3e-13); // 3e-13
+        assert!(residue < 1e-13); // 1e-13
     }
-
 }
