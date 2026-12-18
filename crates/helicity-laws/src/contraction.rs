@@ -2042,14 +2042,21 @@ mod integral_speed {
     #[test]
     #[ignore = "serial controlled benchmark: set HELICITY_BASIS_DIR and use --test-threads=1"]
     fn interleaved_water_gradients() {
-        use std::time::Instant;
+        use std::io::{stdin, stdout, Write};
         std::println!(
             "cargo test -q -p helicity-laws --lib interleaved_water_gradients -- \
                        --ignored --nocapture --test-threads=1"
         );
-        std::println!(
-            "Profile: test (opt-level 1); timer includes assembly, SCF and analytic derivatives."
-        );
+        let external_timer = std::env::var_os("HELICITY_EXTERNAL_TIMER").is_some();
+        let signal = |event: &str, name: &str, round: usize, mode: &str| {
+            if external_timer {
+                std::println!("timer | {event} | {name} | {round} | {mode}");
+                stdout().flush().expect("flush timing marker");
+                let mut ack = std::string::String::new();
+                stdin().read_line(&mut ack).expect("timer acknowledgement");
+                assert_eq!(ack.trim(), "ok");
+            }
+        };
         // Each mode occupies each ordinal position twice. Warm the cache from
         // the undisplaced geometry outside the interval; report steady-state
         // displacement cost, not a cold or end-to-end optimisation speedup.
@@ -2069,7 +2076,6 @@ mod integral_speed {
             let initial_functions = place(&initial, &oxygen, &hydrogen);
             let functions = place(&displaced, &oxygen, &hydrogen);
             let pairs = functions.len() * (functions.len() + 1) / 2;
-            let mut seconds = [[0.0_f64; 6]; 3];
             let mut work = [None; 3];
             let mut expected_bits = None;
             for (round, order) in orders.into_iter().enumerate() {
@@ -2080,7 +2086,7 @@ mod integral_speed {
                     }
                     let mut force = [[0.0; 3]; 3];
                     rebuild_trace::start();
-                    let start = Instant::now();
+                    signal("start", name, round, modes[mode]);
                     let (integrals, skips) = assemble_with_screen(
                         &functions,
                         &displaced,
@@ -2090,7 +2096,7 @@ mod integral_speed {
                     let solution = gradient_from_integrals(
                         &functions, &displaced, 10, 200, &mut force, &integrals,
                     );
-                    let elapsed = start.elapsed().as_secs_f64();
+                    signal("stop", name, round, modes[mode]);
                     let trace = rebuild_trace::finish();
                     assert_eq!(
                         trace.as_slice(),
@@ -2110,9 +2116,8 @@ mod integral_speed {
                     let hits = cache.hits;
                     let expected_work = (skips, hits);
                     assert_eq!(*work[mode].get_or_insert(expected_work), expected_work);
-                    seconds[mode][round] = elapsed;
                     std::println!(
-                        "raw | {name} | {round} | {} | {elapsed:.6} s | {skips} skipped | {hits:?} hits |",
+                        "raw | {name} | {round} | {} | {skips} skipped | {hits:?} hits |",
                         modes[mode]
                     );
                 }
@@ -2124,13 +2129,10 @@ mod integral_speed {
             let fixed = functions.len() - hydrogen.functions();
             assert_eq!((cached, hits), (screened, [fixed * (fixed + 1) / 2, 0]));
             for mode in 0..3 {
-                let mut times = seconds[mode];
-                times.sort_by(f64::total_cmp);
-                let median = (times[2] + times[3]) / 2.0;
                 let (skips, [st, v]) = work[mode].expect("sampled mode");
-                std::println!("summary | {name} | {} | min {:.6} s | median {median:.6} s | max {:.6} s | \
+                std::println!("summary | {name} | {} | \
                                {}/{} quartets evaluated | S/T {st}/{pairs} reused | V {v}/{pairs} reused |",
-                               modes[mode], times[0], times[5], pairs*pairs-skips, pairs*pairs);
+                               modes[mode], pairs*pairs-skips, pairs*pairs);
             }
         }
     }
