@@ -2305,6 +2305,44 @@ ran on an eight-point mesh and the tests' split used the production quadrature o
 `ewald_eri_at` calls, and each one rebuilds its Legendre nodes (#338). Moving the occupation gate to Γ and dropping
 the tests' order to eight is what the difference was.
 
+**B3.25 — the two ladders, and a prediction the gate refuted.** B3.24 produces one number for one cell on one
+mesh, and a number alone cannot say whether it is converged. This model has two independent axes: the `k`-mesh, which
+is a quadrature of the zone, and the box, which is a physical change of the cell. The rung ran both — orders 1, 2, 3
+at a fixed side, and sides 3, 4, 5 bohr at a fixed mesh — and then asserted a comparison between them.
+
+The comparison was wrong, and that is the rung's result. The claim on #330 was that the box step between consecutive
+sides would be the *larger* error, on the reasoning that a box is a physical change and a mesh is a quadrature. The
+gate printed both numbers and rejected it: between orders two and three the mesh moves this cell's energy by more
+than sides four to five do. So for a later rung that wants one number worth quoting, **the mesh is the thing to
+refine first**, and the section says that instead of what was planned. Writing the comparison as an assertion rather
+than as a remark is what made it possible for the plan to be the thing that failed.
+
+The second gate is about the *number* rather than the trend. Two splits derived from B3.14's rule at `α = 1.0` and
+`α = 0.8` differ in every count — reciprocal shells, real-space images, quadrature order — and the converged mesh
+energy has to agree, because `α` is a way of writing one sum and not a property of the cell. It is the gate that
+would catch a background term in the wrong place, a missing `κZS`, or the `charge_term` folded into the energy: each
+of those leaves an `α`-dependence with nothing to cancel it.
+
+| gate | what it proves |
+|---|---|
+| `the_mesh_step_is_the_larger_error` | three mesh orders at a fixed side and three sides at a fixed mesh all settle (`converged`, stationary below **1e−8**, `tr[DS] = 2` to **1e−10**); every consecutive `k` step and every pair of sides differs by more than **1e−8**, so neither axis is inert; and the mesh step between orders two and three is **larger** than the box step between sides four and five — the assertion this rung planned the other way round |
+| `the_converged_energy_does_not_depend_on_the_split` | the two derived splits differ in images, harmonics and order (asserted first, so the comparison is not two identical runs), the energy is above `1e−2` in magnitude, and the two agree to **1e−6** |
+
+Every rung of a ladder uses one `s` shell, and that is not a shortcut: with one shell the density is fixed by `S`
+alone, so the self-consistent part settles in a single pass and the numbers carry no mixing history. A density that
+actually moves is B3.24's gate, and this rung does not repeat it. The two ladders run on the tests' cheap split —
+what they measure is a comparison between rungs, not the convergence of a lattice sum — and only the `α` gate uses
+the derived split, because that gate is about the split. The difference is not cosmetic: the first version of these
+two gates ran everything on derived splits and added six and a half minutes to `test (laws)`, because a derived
+`α = 1.0` is eleven reciprocal shells, three images and the full forty-node quadrature against the cheap split's two,
+one and eight, and a pass at mesh order three is 729 calls.
+
+**Ceilings, unchanged and not lifted by a ladder.** One occupation for every point, so no partly filled band and no
+metal. The home-cell model of B3.21, whose omission B3.22 measured. Eight functions, because the Hermitian embedding
+doubles the matrix. No molecular limit: a box ladder is what such a limit would eventually need, and this rung is the
+ladder rather than the limit — three sides converging towards a value is evidence about the model, and a measured
+lattice constant would need the momentum-conserving term that B3.22 priced.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
