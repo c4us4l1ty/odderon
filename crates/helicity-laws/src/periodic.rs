@@ -5339,3 +5339,254 @@ mod bloch_eri_tests {
         }
     }
 }
+
+/// A uniform cubic Monkhorst–Pack grid in reciprocal bohr, with lexicographic point order.
+/// Odd orders contain Γ, even orders are shifted by half a grid spacing.
+#[derive(Clone, Copy, Debug)]
+pub struct MonkhorstPack {
+    order: usize,
+    scale: f64,
+}
+
+impl MonkhorstPack {
+    /// Construct a mesh with 1–4 points along each axis, for a finite positive side in bohr.
+    pub fn new(order: usize, side: f64) -> Option<Self> {
+        let scale = 2.0 * PI / side;
+        if (1..=4).contains(&order) && side.is_finite() && side > 0.0 && scale.is_finite() {
+            Some(Self { order, scale })
+        } else {
+            None
+        }
+    }
+
+    /// Number of points, before any symmetry reduction.
+    pub const fn points(self) -> usize {
+        self.order * self.order * self.order
+    }
+
+    /// Wavevector in reciprocal bohr and its integration weight, or `None` outside the mesh.
+    pub fn point(self, index: usize) -> Option<([f64; 3], f64)> {
+        if index >= self.points() {
+            return None;
+        }
+        let n = self.order;
+        let digits = [index / (n * n), index / n % n, index % n];
+        let k = digits.map(|i| (2.0 * i as f64 + 1.0 - n as f64) / (2.0 * n as f64) * self.scale);
+        Some((k, 1.0 / self.points() as f64))
+    }
+
+    /// The transfer grid is unshifted even when the underlying MP grid is shifted. By reducing the
+    /// integer difference before multiplying by the reciprocal scale, identical grid transfers are
+    /// identical in bits, and Γ is exactly zero, including on even meshes.
+    pub fn transfer(self, destination: usize, source: usize) -> Option<[f64; 3]> {
+        if destination >= self.points() || source >= self.points() {
+            return None;
+        }
+        let n = self.order;
+        let digits = |i| [i / (n * n), i / n % n, i % n];
+        let a = digits(destination);
+        let b = digits(source);
+        let n = n as i32;
+        Some(core::array::from_fn(|axis| {
+            let mut d = a[axis] as i32 - b[axis] as i32;
+            if 2 * d > n {
+                d -= n;
+            } else if 2 * d < -n {
+                d += n;
+            }
+            d as f64 / n as f64 * self.scale
+        }))
+    }
+}
+
+/// Home-cell contracted pair-density kernel at one momentum transfer. The orbital images of
+/// either pair and two-wavevector momentum conservation are not part of this kernel.
+#[allow(clippy::too_many_arguments)] // four contracted functions and the Ewald parameters
+pub fn home_cell_pair_kernel(
+    a: &Function,
+    b: &Function,
+    c: &Function,
+    d: &Function,
+    side: f64,
+    split: Split,
+    transfer: [f64; 3],
+) -> Result<BlochEri, EwaldError> {
+    let mut sum = BlochEri {
+        real: (0.0, 0.0),
+        reciprocal: (0.0, 0.0),
+        background: 0.0,
+    };
+    for i in 0..a.count() {
+        for j in 0..b.count() {
+            for k in 0..c.count() {
+                for l in 0..d.count() {
+                    let value = ewald_eri_at(
+                        a.primitive(i),
+                        b.primitive(j),
+                        c.primitive(k),
+                        d.primitive(l),
+                        side,
+                        split,
+                        transfer,
+                    )?;
+                    let weight =
+                        a.coefficient(i) * b.coefficient(j) * c.coefficient(k) * d.coefficient(l);
+                    sum.real.0 += weight * value.real.0;
+                    sum.real.1 += weight * value.real.1;
+                    sum.reciprocal.0 += weight * value.reciprocal.0;
+                    sum.reciprocal.1 += weight * value.reciprocal.1;
+                    sum.background += weight * value.background;
+                }
+            }
+        }
+    }
+    Ok(sum)
+}
+
+#[cfg(test)]
+mod mesh_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn mesh_weights_and_inversion() {
+        for order in 1..=4 {
+            let mesh = MonkhorstPack::new(order, 6.0).unwrap();
+            let mut sum = 0.0;
+            for i in 0..mesh.points() {
+                let (k, weight) = mesh.point(i).unwrap();
+                let (opposite, _) = mesh.point(mesh.points() - 1 - i).unwrap();
+                sum += weight;
+                for (a, b) in k.into_iter().zip(opposite) {
+                    let residue = fabs(a + b);
+                    assert!(residue < 1e-15, "mesh inversion residue {residue:.3e}");
+                }
+                let zero = mesh.transfer(i, i).unwrap();
+                let residue = zero.into_iter().map(fabs).fold(0.0, helicity_dmath::fmax);
+                assert!(residue == 0.0, "self-transfer residue {residue:.3e}");
+            }
+            let residue = fabs(sum - 1.0);
+            assert!(residue < 1e-14, "mesh weight residue {residue:.3e}");
+        }
+    }
+
+    #[test]
+    fn mesh_background_support_has_one_source_per_destination() {
+        let side = 4.0;
+        let split = Split {
+            alpha: 0.8,
+            images: 2,
+            harmonics: 5,
+            order: QUADRATURE_ORDER,
+        };
+        let primitive = Primitive::s([0.0; 3], 1.0);
+        let s = Function::new(&[primitive], &[1.0]);
+        let gamma = home_cell_pair_kernel(&s, &s, &s, &s, side, split, [0.0; 3])
+            .unwrap()
+            .background;
+        assert!(fabs(gamma) > 1e-3, "Γ background {gamma:.3e}");
+        for order in 1..=4 {
+            let mesh = MonkhorstPack::new(order, side).unwrap();
+            let mut background = 0.0;
+            for source in 0..mesh.points() {
+                let (_, w) = mesh.point(source).unwrap();
+                let transfer = mesh.transfer(0, source).unwrap();
+                let value = home_cell_pair_kernel(&s, &s, &s, &s, side, split, transfer).unwrap();
+                background += w * value.background;
+            }
+            let residue = fabs(background * mesh.points() as f64 - gamma);
+            assert!(residue < 1e-14, "weighted background scaling residue {residue:.3e}");
+        }
+    }
+}
+
+/// Complex home-cell matrix, with each element stored as `(real, imaginary)`.
+pub type HomeCellMatrix = [[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+
+/// Interaction contribution to one mesh point's Fock matrix. The background is separate from the
+/// regular contraction so the diagonal-in-transfer term can be audited without subtracting totals.
+pub struct HomeCellInteraction {
+    /// `J − K/2` from the real and non-singular reciprocal sums.
+    pub regular: HomeCellMatrix,
+    /// `J − K/2` from the named background piece of the integrals.
+    pub background: HomeCellMatrix,
+}
+
+/// Contract the home-cell interaction at one mesh point. `density[q]` already contains the mesh
+/// weight and the closed-shell factor of two. The direct term uses zero transfer; exchange uses
+/// the transfer from the source `q` to `destination`. No orbital or occupation solve is done here.
+///
+/// `mesh` must describe the same `side` as the Ewald integral. Returns `Ok(None)` for a mesh shape
+/// mismatch or a destination outside the mesh.
+#[allow(clippy::needless_range_loop)] // four matrix indices in the Coulomb and exchange contractions
+pub fn home_cell_interaction(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+) -> Result<Option<HomeCellInteraction>, EwaldError> {
+    let n = basis.len();
+    if n == 0 {
+        return Err(EwaldError::Empty);
+    }
+    if n > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells: n });
+    }
+    if density.len() != mesh.points() || destination >= mesh.points() || 2.0 * PI / side != mesh.scale {
+        return Ok(None);
+    }
+    let mut interaction = HomeCellInteraction {
+        regular: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+        background: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+    };
+    let mut summed = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for d in density {
+        for l in 0..n {
+            for s in 0..n {
+                summed[l][s] += d[l][s].0;
+            }
+        }
+    }
+    for i in 0..n {
+        for j in 0..n {
+            let mut regular = (0.0, 0.0);
+            let mut background = (0.0, 0.0);
+            for l in 0..n {
+                for s in 0..n {
+                    let ii = &basis[i];
+                    let jj = &basis[j];
+                    let ll = &basis[l];
+                    let ss = &basis[s];
+                    if summed[l][s] != 0.0 {
+                        let direct = home_cell_pair_kernel(ii, jj, ll, ss, side, split, [0.0; 3])?;
+                        regular.0 += summed[l][s] * (direct.real.0 + direct.reciprocal.0);
+                        background.0 += summed[l][s] * direct.background;
+                    }
+                    for (q, d) in density.iter().enumerate() {
+                        let rho = d[l][s];
+                        if rho == (0.0, 0.0) {
+                            continue;
+                        }
+                        let k = mesh.transfer(destination, q).expect("validated mesh index");
+                        let exchange = home_cell_pair_kernel(ii, ll, jj, ss, side, split, k)?;
+                        let term = complex_product(
+                            rho,
+                            (
+                                exchange.real.0 + exchange.reciprocal.0,
+                                exchange.real.1 + exchange.reciprocal.1,
+                            ),
+                        );
+                        regular.0 -= 0.5 * term.0;
+                        regular.1 -= 0.5 * term.1;
+                        background.0 -= 0.5 * rho.0 * exchange.background;
+                        background.1 -= 0.5 * rho.1 * exchange.background;
+                    }
+                }
+            }
+            interaction.regular[i][j] = regular;
+            interaction.background[i][j] = background;
+        }
+    }
+    Ok(Some(interaction))
+}
