@@ -2053,6 +2053,24 @@ energy per cell under a background convention: the loop makes the *equations* se
 *limit* correct. Convergence is damping plus extrapolation with a fixed iteration cap and no guarantee; the gates are
 statements at the parameters they use.
 
+**B3.19 — Cartesian nuclear attraction in the `k = 0` assembly.** The real sum uses `screened_nuclear`
+for each site image; the reciprocal sum uses the same monomial Fourier factors as `ewald_eri`, with one
+Gaussian pair envelope and the point-site phase. The envelope is not the pair's net charge. An `s–p`
+pair can have zero overlap but a nonzero finite-`G` transform; multiplying the latter by its overlap
+would remove a real coupling. The true home-cell overlap still enters `+κ Z S` element by element,
+and the lattice and exchange background terms are unchanged. The `s–s` branch retains the old arithmetic,
+including the contraction's multiplication order.
+
+The gates compare the old `s` bits, and the nonzero `s–p` attraction against a centre derivative of the
+old `s` sum at zero overlap. A cubic site checks the diagonal equality and the parity zeros of a `p` triple
+at 1e−12; exchanged primitive order checks Hermiticity. An `sp` density tests the assembled energy span
+at 1e−9 across three derived splits, with the bare `p–p` attraction moving by its predicted `1/α²` term.
+A corrected `s–d` element tests the same split freedom. Moving the basis off the site lets `s` and `p` mix:
+the enlarged basis must converge, give a recomputed stationarity below 1e−9 and strictly lower the energy.
+
+This is not a molecular-limit gate. The one-`k` attraction inherits B3.17's background convention; a larger
+image cutoff does not resolve the documented 0.5–1.0 Ha gap at side 8.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

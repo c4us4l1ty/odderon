@@ -4030,7 +4030,8 @@ pub fn periodic_fock(
                     if first.angular() == 0 && second.angular() == 0 {
                         // Keep the old multiplication order for contracted s pairs as well.
                         let (centre, gamma, envelope) = pair_density(first, second);
-                        value += weight * envelope * s_attraction_piece(centre, gamma, sites, side, split);
+                        value +=
+                            weight * envelope * s_attraction_piece(centre, gamma, sites, side, split);
                     } else {
                         value += weight * attraction_piece(first, second, sites, side, split);
                     }
@@ -4930,16 +4931,25 @@ mod angular_attraction_tests {
                 + kappa * SITE[0].charge * overlap(&s, &d);
         }
         let span = |values: [f64; 3]| {
-            values.into_iter().fold(f64::NEG_INFINITY, helicity_dmath::fmax)
+            values
+                .into_iter()
+                .fold(f64::NEG_INFINITY, helicity_dmath::fmax)
                 - values.into_iter().fold(f64::INFINITY, helicity_dmath::fmin)
         };
-        assert!(span(energies) < 1e-9, "energy span {:.3e}: {energies:?}", span(energies));
+        assert!(
+            span(energies) < 1e-9,
+            "energy span {:.3e}: {energies:?}",
+            span(energies)
+        );
         assert!(span(corrected_d) < 1e-9, "s-d attraction: {corrected_d:?}");
         let [lo, _, hi] = alphas;
         let predicted = PI * SITE[0].charge * overlap(&p, &p) / (SIDE * SIDE * SIDE)
             * (1.0 / (lo * lo) - 1.0 / (hi * hi));
         assert!(predicted > 0.1);
-        assert!(fabs(span(bare) - predicted) < 1e-9, "uncorrected p-p: {bare:?}");
+        assert!(
+            fabs(span(bare) - predicted) < 1e-9,
+            "uncorrected p-p: {bare:?}"
+        );
     }
 
     #[test]
@@ -4954,9 +4964,18 @@ mod angular_attraction_tests {
         let cut = split(SIDE, 1.0, 3.2);
         let small = periodic_scf(&basis[..1], &SITE, SIDE, cut, 2, 60).unwrap();
         let large = periodic_scf(&basis, &SITE, SIDE, cut, 2, 60).unwrap();
-        assert!(small.converged && large.converged, "residual {:.3e}", large.stationarity);
+        assert!(
+            small.converged && large.converged,
+            "residual {:.3e}",
+            large.stationarity
+        );
         assert!(stationarity(&large.matrix, &large.density, &large.overlap, 2) < 1e-9);
-        assert!(large.energy < small.energy, "{} vs {}", large.energy, small.energy);
+        assert!(
+            large.energy < small.energy,
+            "{} vs {}",
+            large.energy,
+            small.energy
+        );
     }
 
     #[test]
@@ -4964,14 +4983,26 @@ mod angular_attraction_tests {
         let basis = [shell(Primitive::component([0.0; 3], 1.6, 1, 0)); MAX_FUNCTIONS + 1];
         let density = periodic_fock_tests::occupation(2.0);
         let cut = split(SIDE, 1.0, 3.2);
-        assert!(matches!(periodic_fock(&[], &density, &SITE, SIDE, cut), Err(EwaldError::Empty)));
-        assert!(matches!(periodic_fock(&basis, &density, &SITE, SIDE, cut), Err(EwaldError::Basis { .. })));
+        assert!(matches!(
+            periodic_fock(&[], &density, &SITE, SIDE, cut),
+            Err(EwaldError::Empty)
+        ));
+        assert!(matches!(
+            periodic_fock(&basis, &density, &SITE, SIDE, cut),
+            Err(EwaldError::Basis { .. })
+        ));
         assert!(matches!(
             periodic_fock(&basis[..1], &density, &SITE, 0.0, cut),
             Err(EwaldError::Split { .. })
         ));
         assert!(matches!(
-            periodic_fock(&basis[..1], &density, &SITE, SIDE, Split { images: 0, ..cut }),
+            periodic_fock(
+                &basis[..1],
+                &density,
+                &SITE,
+                SIDE,
+                Split { images: 0, ..cut }
+            ),
             Err(EwaldError::NoImages)
         ));
         assert!(matches!(
