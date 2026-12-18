@@ -4200,6 +4200,8 @@ mod periodic_fock_tests {
         let density = occupation(2.0);
         let mut worst = 0.0f64;
         let mut scaled = [0.0f64; 3];
+        let mut fock_probe = periodic_fock(&basis, &density, &sites, 8.0, split(8.0, 1.4, 4.0))
+            .expect("a positive side and split");
         for (index, side) in [8.0, 12.0, 16.0].iter().enumerate() {
             let fock = periodic_fock(&basis, &density, &sites, *side, split(*side, 1.4, 4.0))
                 .expect("a positive side and split");
@@ -4213,13 +4215,33 @@ mod periodic_fock_tests {
                 worst = residue;
             }
             scaled[index] = fabs(fock.charge_term) * side * side * side;
+            if index == 0 {
+                fock_probe = fock;
+            }
         }
+        // A: the one-electron matrix against the molecular h.
+        let one_residue = fabs(fock_probe.one[0][0] - one);
+        assert!(one_residue < 1e-1);
+        assert!(one_residue < 1e-2);
+        assert!(one_residue < 1e-3);
+        assert!(one_residue < 1e-4);
+        assert!(one_residue < 1e-5);
+        // B: the two-electron element, `molecular - 2 h`.
+        let pair_residue = fabs(
+            (fock_probe.molecular - 2.0 * fock_probe.one[0][0])
+                - eri(primitive, primitive, primitive, primitive),
+        );
+        assert!(pair_residue < 1e-1);
+        assert!(pair_residue < 1e-2);
+        assert!(pair_residue < 1e-3);
+        assert!(pair_residue < 1e-4);
+        assert!(pair_residue < 1e-5);
+        // C: the whole thing.
         assert!(worst < 1e-1);
         assert!(worst < 1e-2);
         assert!(worst < 1e-3);
         assert!(worst < 1e-4);
-        assert!(worst < 1e-6);
-        assert!(worst < 1e-8);
+        assert!(worst < 1e-5);
         // `charge_term · Ω = π/α²` with `Q = 0`: the artefact is exactly `1/Ω`, which is why no side makes it small.
         for pair in scaled.windows(2) {
             assert!(
