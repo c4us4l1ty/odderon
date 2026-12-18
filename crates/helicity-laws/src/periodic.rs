@@ -7857,7 +7857,15 @@ mod smearing_tests {
         );
         let mut density = fresh();
         let scf = mesh_scf_smeared(
-            &basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6,
+            &basis,
+            &mut density,
+            &sites,
+            mesh,
+            side,
+            split,
+            2,
+            200,
+            1e-6,
         )
         .unwrap();
         assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
