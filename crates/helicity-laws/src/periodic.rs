@@ -6245,6 +6245,430 @@ pub fn home_cell_interaction(
     Ok(whole)
 }
 
+/// The most mesh points a solve will hold on the stack: `4³`, the largest a [`MonkhorstPack`] builds.
+pub const MAX_MESH_POINTS: usize = 64;
+
+/// What a self-consistent mesh solve leaves behind.
+#[derive(Debug)]
+pub struct MeshScf {
+    /// Per cell, in hartree: `Σ_d ½ tr[P_d (h + F_d)] + nuclear`, at the **returned** density and not at the last
+    /// iterate -- the same rule [`PeriodicScf::energy`] follows at one point.
+    pub energy: f64,
+    /// The point-charge lattice plus the attraction's `G = 0` term, in hartree.
+    pub nuclear: f64,
+    /// `−½κ net² + ¼κ Σ_d w_d tr[(D_d S)²]`, in hartree. Reported, never folded into [`MeshScf::energy`], exactly as
+    /// [`PeriodicScf::charge_term`] is: it is the price of the four `G = 0` terms and not part of the model's energy.
+    pub charge_term: f64,
+    /// `Σ_d tr[P_d S]`, measured from the returned density.
+    pub electrons: f64,
+    /// `N_e/2`: the levels occupied at **every** point. One occupation for the whole mesh is why no band here can be
+    /// partly filled, and therefore why this cell cannot be described as a metal.
+    pub occupied: usize,
+    /// Points on the mesh.
+    pub points: usize,
+    /// Passes actually used.
+    pub iterations: u32,
+    /// `max_d ‖F_d D_d S − S D_d F_d‖` at the returned density, recomputed after the loop from the density itself.
+    pub stationarity: f64,
+    /// Whether the energy and the defect both settled before the pass count ran out.
+    pub converged: bool,
+}
+
+/// What a density is worth on a mesh: the energy, the stationarity defect, and the two trace numbers behind the
+/// charge report. Everything here is computed **from the density**, never carried along by a loop.
+#[derive(Debug)]
+pub struct MeshReport {
+    /// Per cell, in hartree: `Σ_d ½ tr[P_d (h + F_d)] + nuclear`.
+    pub energy: f64,
+    /// `max_d ‖F_d D_d S − S D_d F_d‖`, with `D_d = P_d / w_d` so the number is the density's own defect and not the
+    /// weighted one.
+    pub stationarity: f64,
+    /// `Σ_d tr[P_d S]`.
+    pub electrons: f64,
+    /// `−½κ net² + ¼κ Σ_d w_d tr[(D_d S)²]`.
+    pub charge_term: f64,
+}
+
+/// `A B` for two complex home-cell matrices.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+fn complex_multiply(a: &HomeCellMatrix, b: &HomeCellMatrix, shells: usize) -> HomeCellMatrix {
+    let mut product: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            let mut acc = (0.0, 0.0);
+            for m in 0..shells {
+                acc.0 += a[i][m].0 * b[m][j].0 - a[i][m].1 * b[m][j].1;
+                acc.1 += a[i][m].0 * b[m][j].1 + a[i][m].1 * b[m][j].0;
+            }
+            product[i][j] = acc;
+        }
+    }
+    product
+}
+
+/// The largest element of `A − B`, in the sum of the two component magnitudes.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+fn complex_distance(a: &HomeCellMatrix, b: &HomeCellMatrix, shells: usize) -> f64 {
+    let mut worst = 0.0;
+    for i in 0..shells {
+        for j in 0..shells {
+            let size = fabs(a[i][j].0 - b[i][j].0) + fabs(a[i][j].1 - b[i][j].1);
+            if size > worst {
+                worst = size;
+            }
+        }
+    }
+    worst
+}
+
+/// `Re tr(A B)`: the only trace these matrices need, and the imaginary half is zero for Hermitian factors.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+fn trace_product(a: &HomeCellMatrix, b: &HomeCellMatrix, shells: usize) -> f64 {
+    let mut trace = 0.0;
+    for i in 0..shells {
+        for j in 0..shells {
+            trace += a[i][j].0 * b[j][i].0 - a[i][j].1 * b[j][i].1;
+        }
+    }
+    trace
+}
+
+/// A real matrix as a complex one, which is how the overlap enters the complex products.
+fn real_to_complex(a: &Matrix, shells: usize) -> HomeCellMatrix {
+    let mut lifted: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            lifted[i][j] = (a[i][j], 0.0);
+        }
+    }
+    lifted
+}
+
+/// `‖F D S − S D F‖_max`: zero exactly at a stationary point, and the number [`MeshScf::stationarity`] reports.
+fn share_defect(
+    fock: &HomeCellMatrix,
+    density: &HomeCellMatrix,
+    overlap: &HomeCellMatrix,
+    shells: usize,
+) -> f64 {
+    let left = complex_multiply(fock, &complex_multiply(density, overlap, shells), shells);
+    let right = complex_multiply(overlap, &complex_multiply(density, fock, shells), shells);
+    complex_distance(&left, &right, shells)
+}
+
+/// The Fock matrix at one mesh point, from a density that already carries its mesh weight: `h + J − ½K_d`.
+#[allow(clippy::too_many_arguments)] // the cell, the mesh point, and the two halves of the interaction
+fn point_fock(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+    one: &Matrix,
+    direct: &HomeCellInteraction,
+) -> Result<HomeCellMatrix, EwaldError> {
+    let shells = basis.len();
+    let exchange = home_cell_exchange(basis, density, mesh, destination, side, split)?;
+    let mut fock: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..shells {
+        for j in 0..shells {
+            fock[i][j] = (
+                one[i][j]
+                    + direct.regular[i][j].0
+                    + direct.background[i][j].0
+                    + exchange.regular[i][j].0
+                    + exchange.background[i][j].0,
+                direct.regular[i][j].1
+                    + direct.background[i][j].1
+                    + exchange.regular[i][j].1
+                    + exchange.background[i][j].1,
+            );
+        }
+    }
+    Ok(fock)
+}
+
+/// **The energy and the stationarity defect at a density, recomputed from the density itself.**
+///
+/// This is the function the loop and the gates share, so that the number a solve reports is the number the assembly
+/// gives at the density it returns. It is also the public way to ask what a density is worth: a density in flight, a
+/// guess, or another solver's answer.
+///
+/// # Errors
+///
+/// [`EwaldError::Empty`], [`EwaldError::Basis`], [`EwaldError::Mesh`] (a density of the wrong length, or a side that
+/// disagrees with the mesh's scale), [`EwaldError::Split`] and [`EwaldError::NoImages`].
+pub fn mesh_report(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+) -> Result<MeshReport, EwaldError> {
+    let shells = basis.len();
+    if shells == 0 || sites.is_empty() {
+        return Err(EwaldError::Empty);
+    }
+    if shells > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells });
+    }
+    if shells > MAX_COMPLEX_FUNCTIONS {
+        return Err(EwaldError::Complex { shells });
+    }
+    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split {
+            side,
+            alpha: split.alpha,
+        });
+    }
+    if split.images < 1 || split.harmonics < 1 {
+        return Err(EwaldError::NoImages);
+    }
+    mesh_agrees(density, mesh, 0, side)?;
+
+    let (one, home_overlap, charge) = home_one_electron(basis, sites, side, split);
+    let volume = side * side * side;
+    let kappa = PI / (volume * split.alpha * split.alpha);
+    let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+    let overlap = real_to_complex(&home_overlap, shells);
+    let direct = home_cell_direct(basis, density, mesh, side, split)?;
+
+    let mut energy = nuclear;
+    let mut stationarity = 0.0;
+    let mut electrons = 0.0;
+    let mut background = 0.0;
+    for d in 0..mesh.points() {
+        let weight = match mesh.point(d) {
+            Some((_, weight)) if weight > 0.0 => weight,
+            _ => {
+                return Err(EwaldError::Mesh {
+                    points: mesh.points(),
+                    density: density.len(),
+                    destination: d,
+                    scale: mesh.scale,
+                })
+            }
+        };
+        let fock = point_fock(basis, density, mesh, d, side, split, &one, &direct)?;
+        // `h + F`, which is what `½ tr[D(h + F)]` needs: `F` already carries `h` once.
+        let mut half = fock;
+        for i in 0..shells {
+            for j in 0..shells {
+                half[i][j].0 += one[i][j];
+            }
+        }
+        energy += 0.5 * trace_product(&half, &density[d], shells);
+        electrons += trace_product(&overlap, &density[d], shells);
+        let local = share_defect(&fock, &density[d], &overlap, shells) / weight;
+        if local > stationarity {
+            stationarity = local;
+        }
+        let weighted = complex_multiply(&density[d], &overlap, shells);
+        let square = complex_multiply(&weighted, &weighted, shells);
+        let trace = (0..shells).fold(0.0, |acc, i| acc + square[i][i].0);
+        background += trace / weight;
+    }
+    let net = electrons - charge;
+    Ok(MeshReport {
+        energy,
+        stationarity,
+        electrons,
+        charge_term: -0.5 * kappa * net * net + 0.25 * kappa * background,
+    })
+}
+
+/// `max_d ‖F_d D_d S − S D_d F_d‖` at a density, rebuilt from the density itself. [`mesh_report`]'s defect, on its
+/// own, for a caller that has no use for the energy.
+///
+/// # Errors
+///
+/// As [`mesh_report`].
+pub fn mesh_stationarity(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+) -> Result<f64, EwaldError> {
+    Ok(mesh_report(basis, density, sites, mesh, side, split)?.stationarity)
+}
+
+/// **The self-consistent mesh solve: B3.24.**
+///
+/// The pass is the whole loop, and it is one sentence long: `J` does not know the destination, so it is built once;
+/// the exchange carries the transfer, so it is built per point; `F_d = h + J − ½K_d` is diagonalised by B3.23's
+/// Hermitian embedding; the lowest `N_e/2` levels are occupied **at every point**; the resulting weighted densities
+/// are damped and the mix goes back into `density`.
+///
+/// `density` is the caller's: it enters as the guess and leaves as the converged one, one matrix per mesh point with
+/// the mesh weight and the closed-shell factor of two already in it — the convention [`home_cell_direct`] documents,
+/// so `Σ_d tr[P_d S]` is the electron count and no weight appears twice.
+///
+/// Three ceilings are structural rather than conventional, and all three are stated as refusals or as fields:
+///
+/// - **One occupation for the whole mesh.** Every point fills the same number of levels, so no band can be partly
+///   filled and this cell cannot be a metal. A metal needs an occupation that depends on `k`, which is a different
+///   solve and not a switch here.
+/// - **The home-cell model of B3.21.** The orbital images of both pairs and momentum conservation between two
+///   independent wavevectors are absent, and B3.22's measured offset size is the size of that omission.
+/// - **Eight functions**, because the Hermitian embedding doubles the matrix and [`MAX_FUNCTIONS`] is 16.
+///
+/// # Errors
+///
+/// [`EwaldError::Empty`], [`EwaldError::Basis`], [`EwaldError::Complex`], [`EwaldError::Occupation`] (an odd electron
+/// count, or more occupied orbitals than the basis holds), [`EwaldError::Split`], [`EwaldError::NoImages`], and
+/// [`EwaldError::Mesh`] for a density slice that is not one matrix per mesh point or a side that disagrees with the
+/// mesh's scale.
+#[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation and the caller's density
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
+pub fn mesh_scf(
+    basis: &[Function],
+    density: &mut [HomeCellMatrix],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    side: f64,
+    split: Split,
+    electrons: usize,
+    iterations: usize,
+) -> Result<MeshScf, EwaldError> {
+    let shells = basis.len();
+    let occupied = electrons / 2;
+    if shells == 0 || sites.is_empty() {
+        return Err(EwaldError::Empty);
+    }
+    if shells > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells });
+    }
+    if shells > MAX_COMPLEX_FUNCTIONS {
+        return Err(EwaldError::Complex { shells });
+    }
+    if electrons % 2 != 0 || occupied < 1 || occupied > shells {
+        return Err(EwaldError::Occupation { electrons });
+    }
+    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split {
+            side,
+            alpha: split.alpha,
+        });
+    }
+    if split.images < 1 || split.harmonics < 1 {
+        return Err(EwaldError::NoImages);
+    }
+    mesh_agrees(density, mesh, 0, side)?;
+
+    let (one, home_overlap, charge) = home_one_electron(basis, sites, side, split);
+    let volume = side * side * side;
+    let kappa = PI / (volume * split.alpha * split.alpha);
+    let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+    let overlap = real_to_complex(&home_overlap, shells);
+    let x = orthonormaliser(&home_overlap, shells);
+    let points = mesh.points();
+    let mut next = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut previous = f64::MAX;
+    let mut converged = false;
+    let mut used = 0u32;
+
+    for iteration in 0..iterations {
+        let direct = home_cell_direct(basis, density, mesh, side, split)?;
+        let mut energy = nuclear;
+        let mut defect = 0.0;
+        for d in 0..points {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) if weight > 0.0 => weight,
+                _ => {
+                    return Err(EwaldError::Mesh {
+                        points,
+                        density: density.len(),
+                        destination: d,
+                        scale: mesh.scale,
+                    })
+                }
+            };
+            let fock = point_fock(basis, density, mesh, d, side, split, &one, &direct)?;
+            let mut half = fock;
+            let mut re = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            let mut im = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            for i in 0..shells {
+                for j in 0..shells {
+                    half[i][j].0 += one[i][j];
+                    re[i][j] = fock[i][j].0;
+                    im[i][j] = fock[i][j].1;
+                }
+            }
+            // The energy and the defect are the *input* density's: they are the numbers that decide whether this pass
+            // moved, and the loop reports them from the density it returns only at the end.
+            energy += 0.5 * trace_product(&half, &density[d], shells);
+            let local = share_defect(&fock, &density[d], &overlap, shells) / weight;
+            if local > defect {
+                defect = local;
+            }
+            let (_, vectors) = complex_eigen(&re, &im, &x, shells);
+            let mut built: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+            for i in 0..shells {
+                for j in 0..shells {
+                    let mut acc = (0.0, 0.0);
+                    for o in 0..occupied {
+                        // The column is `2 o`, not `o`: the embedding returns every level **twice**, so the occupied
+                        // orbitals are the first of each pair and taking the first `occupied` columns would occupy
+                        // the same level twice. The wide column is `(p, q)` and the orbital is `p + i q`; the pair is
+                        // `z` and `iz`, so which of the two columns came first does not matter for `c c†`.
+                        let column = 2 * o;
+                        let left = (vectors[i][column], vectors[shells + i][column]);
+                        let right = (vectors[j][column], vectors[shells + j][column]);
+                        acc.0 += left.0 * right.0 + left.1 * right.1;
+                        acc.1 += left.1 * right.0 - left.0 * right.1;
+                    }
+                    built[i][j] = (2.0 * weight * acc.0, 2.0 * weight * acc.1);
+                }
+            }
+            next[d] = built;
+        }
+        used = iteration as u32 + 1;
+        // Damping, and never on the first pass: the first pass turns the guess into a density built from `h` alone,
+        // which is the core guess the molecular loop opens with and for the same reason.
+        for d in 0..points {
+            for i in 0..shells {
+                for j in 0..shells {
+                    let built = next[d][i][j];
+                    let old = density[d][i][j];
+                    density[d][i][j] = if iteration == 0 {
+                        built
+                    } else {
+                        (
+                            MIX * built.0 + (1.0 - MIX) * old.0,
+                            MIX * built.1 + (1.0 - MIX) * old.1,
+                        )
+                    };
+                }
+            }
+        }
+        let change = fabs(energy - previous);
+        previous = energy;
+        if iteration > 0 && change < CONVERGED && defect < STATIONARY {
+            converged = true;
+            break;
+        }
+    }
+
+    // The reported numbers are the returned density's, recomputed by the assembly rather than carried out of the
+    // loop: a loop that broke on a stale matrix would pass its own check and fail the gate that recomputes.
+    let report = mesh_report(basis, density, sites, mesh, side, split)?;
+    Ok(MeshScf {
+        energy: report.energy,
+        nuclear,
+        charge_term: report.charge_term,
+        electrons: report.electrons,
+        occupied,
+        points,
+        iterations: used,
+        stationarity: report.stationarity,
+        converged,
+    })
+}
+
 /// B3.23: the Fock spectrum on a mesh, at a fixed density.
 ///
 /// The interaction of B3.21 is gated; this rung puts the interaction's eigenproblem on the mesh. What it does *not*
@@ -6471,6 +6895,303 @@ mod mesh_band_tests {
             other => {
                 panic!("a one-point buffer for an eight-point mesh should be refused: {other:?}")
             }
+        }
+    }
+}
+
+/// B3.24: the self-consistent mesh solve.
+///
+/// The gates are written against the two things a loop can fake: settling and converging to the right place. Every
+/// reported number is recomputed from the returned density by [`mesh_report`], and the single-point case is compared
+/// against [`periodic_scf`] — a different loop on the same assembly — rather than against a stored number, because
+/// the split these tests use is deliberately cheap and its energy is not a physical one. What the split has to be is
+/// the *same* on both sides, which is what makes the comparison a comparison of loops.
+#[cfg(test)]
+mod mesh_scf_tests {
+    use super::*;
+
+    /// A split small enough to run a hundred passes in a test, and identical on both sides of every comparison.
+    /// Convergence of the lattice sum is B3.16–B3.20's, gated there against published numbers; a gate here that
+    /// compared one crude split against another would be measuring the wrong thing, so it compares routes instead.
+    fn cheap() -> Split {
+        Split {
+            alpha: 1.0,
+            images: 1,
+            harmonics: 2,
+            order: QUADRATURE_ORDER,
+        }
+    }
+
+    /// Helium in a box: one `s` shell, so the cell is the smallest that has a charge and an energy at all.
+    fn cell() -> ([Function; 1], [Site; 1]) {
+        (
+            [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
+            [Site {
+                at: [0.0; 3],
+                charge: 2.0,
+            }],
+        )
+    }
+
+    /// Two `s` shells on the same centre, with different exponents: the Fock matrix mixes them differently at every
+    /// point, so the converged density is a genuinely point-dependent object and the variation gate is not vacuous.
+    fn pair() -> [Function; 2] {
+        [
+            Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
+            Function::new(&[Primitive::s([0.0; 3], 1.7)], &[1.0]),
+        ]
+    }
+
+    /// **One mesh point is the zone-centre solve.** `order = 1` has a single point, every transfer is zero, and the
+    /// mesh loop must land on the fixed point of `periodic_scf` — a different loop (DIIS, molecular mixing, a real
+    /// eigensolver) on the same assembly. The energy is asserted non-vacuous first, and the band is printed either
+    /// way.
+    #[test]
+    fn the_single_point_mesh_is_the_zero_wavevector_solve() {
+        let side = 5.0;
+        let split = cheap();
+        let (basis, sites) = cell();
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        let mesh = MonkhorstPack::new(1, side).unwrap();
+        let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 60).unwrap();
+        assert!(
+            scf.converged,
+            "the mesh loop used {} passes and stopped",
+            scf.iterations
+        );
+        let reference = periodic_scf(&basis, &sites, side, split, 2, 60).unwrap();
+        assert!(
+            reference.converged,
+            "the zone-centre loop used {} iterations and stopped",
+            reference.iterations
+        );
+        assert!(
+            fabs(scf.energy) > 1e-2,
+            "the energy is {:.3e}, too small for the comparison to mean anything",
+            scf.energy
+        );
+        let band = fabs(scf.energy - reference.energy);
+        assert!(
+            band < 1e-8,
+            "the mesh gives {:.15} against the zone-centre solve {:.15} (band {band:.3e})",
+            scf.energy,
+            reference.energy
+        );
+        assert!(
+            fabs(scf.electrons - 2.0) < 1e-10,
+            "the density holds {:.15} electrons",
+            scf.electrons
+        );
+        assert!(
+            scf.stationarity < 1e-8,
+            "the returned density is {:.3e} from stationary",
+            scf.stationarity
+        );
+        assert_eq!(scf.points, 1);
+        assert_eq!(scf.occupied, 1);
+    }
+
+    /// **The eight-point mesh is not the zone centre.** A mesh whose energy equals the `k = 0` energy is a mesh that
+    /// is not carrying the wavevector: this asserts the difference and prints it, so the next rung can see how much
+    /// the mesh is worth rather than being told that it is worth something.
+    #[test]
+    fn the_eight_point_mesh_is_not_the_zone_centre() {
+        let side = 5.0;
+        let split = cheap();
+        let (basis, sites) = cell();
+        let mut one = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        let gamma = mesh_scf(
+            &basis,
+            &mut one,
+            &sites,
+            MonkhorstPack::new(1, side).unwrap(),
+            side,
+            split,
+            2,
+            60,
+        )
+        .unwrap();
+        let mut eight = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let whole = mesh_scf(&basis, &mut eight, &sites, mesh, side, split, 2, 60).unwrap();
+        assert!(gamma.converged && whole.converged, "a loop stopped early");
+        let gap = fabs(whole.energy - gamma.energy);
+        assert!(
+            gap > 1e-6,
+            "the mesh {:.15} against the zone centre {:.15} (gap {gap:.3e})",
+            whole.energy,
+            gamma.energy
+        );
+        assert!(
+            fabs(whole.electrons - 2.0) < 1e-10,
+            "the mesh density holds {:.15} electrons",
+            whole.electrons
+        );
+        assert_eq!(whole.points, 8);
+    }
+
+    /// **The converged density is stationary, and the gate builds the number rather than reading it.** The loop's own
+    /// convergence test looks at the density at the start of the pass that broke; this calls [`mesh_report`] on the
+    /// returned density, which is the claim a caller would like to trust, and it also checks that the density is not
+    /// the same matrix at every point — otherwise "self-consistent on a mesh" would mean "self-consistent at Γ, eight
+    /// times".
+    #[allow(clippy::needless_range_loop)] // the indices run over the mesh and over matrix positions
+    #[test]
+    fn the_converged_density_is_stationary_and_point_dependent() {
+        let side = 5.0;
+        let split = cheap();
+        let basis = pair();
+        let sites = [Site {
+            at: [0.0; 3],
+            charge: 2.0,
+        }];
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 80).unwrap();
+        assert!(
+            scf.converged,
+            "the loop used {} passes and stopped",
+            scf.iterations
+        );
+        let reported = mesh_report(&basis, &density, &sites, mesh, side, split).unwrap();
+        let residue = fabs(reported.stationarity - scf.stationarity);
+        assert!(
+            residue < 1e-15,
+            "the loop reported {:.3e} and the assembly gives {:.3e}",
+            scf.stationarity,
+            reported.stationarity
+        );
+        assert!(
+            reported.stationarity < 1e-8,
+            "the returned density is {:.3e} from stationary",
+            reported.stationarity
+        );
+        let band = fabs(reported.energy - scf.energy);
+        assert!(
+            band < 1e-14,
+            "the loop reported {:.15} and the assembly gives {:.15}",
+            scf.energy,
+            reported.energy
+        );
+        assert!(
+            fabs(reported.electrons - 2.0) < 1e-10,
+            "the density holds {:.15} electrons",
+            reported.electrons
+        );
+        let mut spread = 0.0;
+        for q in 1..mesh.points() {
+            for i in 0..2 {
+                for j in 0..2 {
+                    let size = fabs(density[q][i][j].0 - density[0][i][j].0)
+                        + fabs(density[q][i][j].1 - density[0][i][j].1);
+                    if size > spread {
+                        spread = size;
+                    }
+                }
+            }
+        }
+        assert!(
+            spread > 1e-6,
+            "the density differs by {spread:.3e}: one matrix eight times"
+        );
+    }
+
+    /// **Four electrons occupy two levels, and the occupation is what makes the density idempotent.** This is the
+    /// gate for the embedding's doubling meeting the occupation rule: the solve returns every level twice, so the
+    /// occupied orbitals are columns `0, 2, 4, …` — taking the first `occupied` columns would fill one level twice.
+    /// The number that catches it is `tr[(DS)²]`, which is `2 N_e = 8` for a two-level closed shell and **16** for one
+    /// level filled with four electrons. Two helium sites, four electrons, a neutral cell.
+    #[allow(clippy::needless_range_loop)] // the indices run over the mesh and over matrix positions
+    #[test]
+    fn two_sites_occupy_two_levels() {
+        let side = 6.0;
+        let split = cheap();
+        let basis = [
+            Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
+            Function::new(&[Primitive::s([0.5 * side, 0.0, 0.0], 0.8)], &[1.0]),
+        ];
+        let sites = [
+            Site {
+                at: [0.0; 3],
+                charge: 2.0,
+            },
+            Site {
+                at: [0.5, 0.0, 0.0],
+                charge: 2.0,
+            },
+        ];
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let mut density = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 4, 80).unwrap();
+        assert!(
+            scf.converged,
+            "the loop used {} passes and stopped",
+            scf.iterations
+        );
+        assert_eq!(scf.occupied, 2);
+        assert!(
+            fabs(scf.electrons - 4.0) < 1e-10,
+            "the density holds {:.15} electrons against four protons",
+            scf.electrons
+        );
+        assert!(
+            scf.stationarity < 1e-8,
+            "the returned density is {:.3e} from stationary",
+            scf.stationarity
+        );
+        let (_, home_overlap, _) = home_one_electron(&basis, &sites, side, split);
+        let overlap = real_to_complex(&home_overlap, 2);
+        let mut idempotency = 0.0;
+        for d in 0..mesh.points() {
+            let weight = mesh.point(d).unwrap().1;
+            let weighted = complex_multiply(&density[d], &overlap, 2);
+            let square = complex_multiply(&weighted, &weighted, 2);
+            let trace = (0..2).fold(0.0, |acc, i| acc + square[i][i].0);
+            idempotency += trace / weight;
+        }
+        let residue = fabs(idempotency - 8.0);
+        assert!(
+            residue < 1e-8,
+            "tr[(DS)²] is {idempotency:.12} against 8 for two levels: {residue:.3e}"
+        );
+    }
+
+    /// **The ceilings that are refusals.** An odd electron count has no closed shell; more occupied orbitals than the
+    /// basis holds cannot be filled; a density slice that is not one matrix per point describes a cell the mesh does
+    /// not; and nine shells will not fit the Hermitian embedding. Each is a number the caller gets instead of a
+    /// matrix of nonsense.
+    #[test]
+    fn the_ceilings_are_refusals() {
+        let side = 5.0;
+        let split = cheap();
+        let (basis, sites) = cell();
+        let mesh = MonkhorstPack::new(2, side).unwrap();
+        let mut one = [[(0.0, 0.0); MAX_FUNCTIONS]; 1];
+        match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 3, 10) {
+            Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 3),
+            other => panic!("three electrons should be refused, got {other:?}"),
+        }
+        let wide = [
+            Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
+            Function::new(&[Primitive::s([0.0; 3], 1.7)], &[1.0]),
+        ];
+        match mesh_scf(&wide, &mut one, &sites, mesh, side, split, 6, 10) {
+            Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 6),
+            other => panic!("three orbitals in two shells should be refused: {other:?}"),
+        }
+        match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 2, 10) {
+            Err(EwaldError::Mesh { points, density, .. }) => {
+                assert_eq!(points, 8);
+                assert_eq!(density, 1);
+            }
+            other => panic!("a one-matrix slice for eight points should be refused: {other:?}"),
+        }
+        let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
+        let tall = [shell; 9];
+        let mut eight = [[(0.0, 0.0); MAX_FUNCTIONS]; 8];
+        match mesh_scf(&tall, &mut eight, &sites, mesh, side, split, 2, 10) {
+            Err(EwaldError::Complex { shells }) => assert_eq!(shells, 9),
+            other => panic!("nine shells should be refused, got {other:?}"),
         }
     }
 }
