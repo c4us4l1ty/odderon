@@ -489,14 +489,10 @@ mod lattice_four_tests {
         let d = two_primitive_shell([0.5, 0.5, 0.5]);
         let rho = (0.7, -0.35);
         let zero = [0.0; 3];
-        let summed = exchange_term(
-            &a, &b, &c, &d, rho, side, split, 0, zero, zero, true,
-        )
-        .expect("the pair sum");
-        let differenced = exchange_term(
-            &a, &b, &c, &d, rho, side, split, 0, zero, zero, false,
-        )
-        .expect("the difference");
+        let summed = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, true)
+            .expect("the pair sum");
+        let differenced = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, false)
+            .expect("the difference");
         // The home-cell loop's own term, from the kernel it contracts.
         let home = home_cell_pair_kernel(&a, &b, &c, &d, side, split, zero).expect("the kernel");
         let whole = (
