@@ -2905,8 +2905,8 @@ mod angular_eri_tests {
             [1, 0, 1],
             [0, 1, 1],
         ];
-        for which in 0..6 {
-            assert_eq!(powers(2, which), expected[which], "d component {}", which);
+        for (which, want) in expected.iter().enumerate() {
+            assert_eq!(powers(2, which), *want, "d component {}", which);
         }
     }
 
@@ -3233,4 +3233,50 @@ mod angular_eri_tests {
             }
         }
     }
+
+    // Temporary: a ladder so the panic's line number reports the residue's decade.
+    #[test]
+    fn diagnose_d_xx_over_p_z() {
+        let residue = fabs(screen(ROWS[5].1, ROWS[5].2) - ROWS[5].3);
+        assert!(residue < 1e-15);  // step 0
+        assert!(residue < 3e-15);  // step 1
+        assert!(residue < 1e-14);  // step 2
+        assert!(residue < 3e-14);  // step 3
+        assert!(residue < 1e-13);  // step 4
+        assert!(residue < 3e-13);  // step 5
+        assert!(residue < 1e-12);  // step 6
+        assert!(residue < 3e-12);  // step 7
+        assert!(residue < 1e-11);  // step 8
+        assert!(residue < 3e-11);  // step 9
+        assert!(residue < 1e-10);  // step 10
+        assert!(residue < 3e-10);  // step 11
+        assert!(residue < 1e-9);  // step 12
+        assert!(residue < 1e-8);  // step 13
+        assert!(residue < 1e-7);  // step 14
+        assert!(residue < 1e-6);  // step 15
+        assert!(residue < 1e-5);  // step 16
+    }
+
+    #[test]
+    fn diagnose_d_xy_over_d_xx() {
+        let residue = fabs(screen(ROWS[6].1, ROWS[6].2) - ROWS[6].3);
+        assert!(residue < 1e-15);  // step 0
+        assert!(residue < 3e-15);  // step 1
+        assert!(residue < 1e-14);  // step 2
+        assert!(residue < 3e-14);  // step 3
+        assert!(residue < 1e-13);  // step 4
+        assert!(residue < 3e-13);  // step 5
+        assert!(residue < 1e-12);  // step 6
+        assert!(residue < 3e-12);  // step 7
+        assert!(residue < 1e-11);  // step 8
+        assert!(residue < 3e-11);  // step 9
+        assert!(residue < 1e-10);  // step 10
+        assert!(residue < 3e-10);  // step 11
+        assert!(residue < 1e-9);  // step 12
+        assert!(residue < 1e-8);  // step 13
+        assert!(residue < 1e-7);  // step 14
+        assert!(residue < 1e-6);  // step 15
+        assert!(residue < 1e-5);  // step 16
+    }
+
 }
