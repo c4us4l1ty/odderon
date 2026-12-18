@@ -33,6 +33,18 @@
 //! and none has measured; the last gate below reports its size at the parameters it uses and asserts only that it is
 //! not vacuous.
 //!
+//! # The cost of a lattice sum, and where it actually goes
+//!
+//! These gates are the first thing in the tree to call [`crate::periodic::screened_eri`] hundreds of thousands of
+//! times, and they showed what that costs: `screened_eri` builds its Gauss–Legendre nodes **on every call**, by Newton
+//! iteration on the Legendre recurrence, so one four-centre integral carries `order/2` node constructions. The first
+//! version of these gates took the laws suite from 3m44s to 9m52s doing almost nothing but that, and the second —
+//! with the angular primitive removed and the node count halved — to 8m14s, which is how the cause was identified.
+//! The gates below therefore run at `order = 40`: every comparison is between two sums at the *same* order, so the
+//! quadrature error cancels inside the comparison, and the quadrature never has to be accurate in absolute terms.
+//! Caching the nodes would speed up every image sum since B3.14 by an order of magnitude; it is not done here because
+//! it changes a file another rung is holding.
+//!
 //! # A formula that looked right and was not
 //!
 //! The first draft of the plan for this rung wrote the object as `Σ_{R,S} e^{ik·R}e^{iq·S}(μ₀ν_R|λ₀σ_S)` — one phase
@@ -170,6 +182,18 @@ mod lattice_four_tests {
         }
     }
 
+    /// Four `s` primitives. The gates about *cells and phases* do not need angular momentum, and
+    /// `screened_eri`'s closed form is an order of magnitude cheaper than the general path — the first version of these
+    /// gates carried a `p` through every one of ~400k calls and cost the laws suite six minutes of CI.
+    fn plain() -> [Primitive; 4] {
+        [
+            Primitive::s([0.10, 0.0, 0.0], 1.4),
+            Primitive::s([0.0, 0.0, 0.0], 1.1),
+            Primitive::s([0.0, 0.20, 0.0], 0.9),
+            Primitive::s([0.0, 0.0, 0.15], 0.8),
+        ]
+    }
+
     fn dense() -> [Primitive; 4] {
         [
             Primitive::p([0.10, 0.0, 0.0], 0.9, 0),
@@ -188,7 +212,7 @@ mod lattice_four_tests {
         let side = 4.0;
         let [mu, nu, lambda, sigma] = dense();
         let beta = 1.2;
-        let images = 3;
+        let images = 2;
         let order = 80;
         for (k2, k4, total) in [
             ([0.7, -0.2, 0.4], [0.15, 0.9, -0.3], [0.3, 0.2, 0.1]),
@@ -217,11 +241,11 @@ mod lattice_four_tests {
     #[test]
     fn the_absolute_and_relative_cell_sums_agree() {
         let side = 3.0;
-        let [mu, nu, lambda, sigma] = dense();
+        let [mu, nu, lambda, sigma] = plain();
         let beta = 1.1;
-        let images = 2;
+        let images = 1;
         let offsets = 1;
-        let order = 80;
+        let order = 40;
         let k2 = [0.4, 0.3, -0.2];
         let k4 = [-0.1, 0.5, 0.25];
         let total = [0.2, -0.3, 0.6];
@@ -280,11 +304,11 @@ mod lattice_four_tests {
     #[test]
     fn each_wavevector_is_periodic() {
         let side = 3.5;
-        let [mu, nu, lambda, sigma] = dense();
+        let [mu, nu, lambda, sigma] = plain();
         let beta = 1.0;
-        let images = 2;
+        let images = 1;
         let offsets = 1;
-        let order = 60;
+        let order = 40;
         let k2 = [0.4, 0.3, -0.2];
         let k4 = [-0.1, 0.5, 0.25];
         let total = [0.2, -0.3, 0.6];
@@ -365,8 +389,8 @@ mod lattice_four_tests {
         let lambda = Primitive::s([0.3, 0.0, 0.0], 0.25);
         let sigma = Primitive::s([0.0, 0.2, 0.0], 0.25);
         let beta = 1.2;
-        let images = 3;
-        let order = 80;
+        let images = 2;
+        let order = 40;
         let k2 = [0.4, 0.3, 0.2];
         let k4 = [-0.2, 0.5, 0.1];
         let total = [0.2, 0.8, -0.3];
