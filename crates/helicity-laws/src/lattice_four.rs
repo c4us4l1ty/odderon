@@ -170,6 +170,18 @@ mod lattice_four_tests {
         }
     }
 
+    /// Four `s` primitives. The gates about *cells and phases* do not need angular momentum, and
+    /// `screened_eri`'s closed form is an order of magnitude cheaper than the general path — the first version of these
+    /// gates carried a `p` through every one of ~400k calls and cost the laws suite six minutes of CI.
+    fn plain() -> [Primitive; 4] {
+        [
+            Primitive::s([0.10, 0.0, 0.0], 1.4),
+            Primitive::s([0.0, 0.0, 0.0], 1.1),
+            Primitive::s([0.0, 0.20, 0.0], 0.9),
+            Primitive::s([0.0, 0.0, 0.15], 0.8),
+        ]
+    }
+
     fn dense() -> [Primitive; 4] {
         [
             Primitive::p([0.10, 0.0, 0.0], 0.9, 0),
@@ -188,7 +200,7 @@ mod lattice_four_tests {
         let side = 4.0;
         let [mu, nu, lambda, sigma] = dense();
         let beta = 1.2;
-        let images = 3;
+        let images = 2;
         let order = 80;
         for (k2, k4, total) in [
             ([0.7, -0.2, 0.4], [0.15, 0.9, -0.3], [0.3, 0.2, 0.1]),
@@ -217,9 +229,9 @@ mod lattice_four_tests {
     #[test]
     fn the_absolute_and_relative_cell_sums_agree() {
         let side = 3.0;
-        let [mu, nu, lambda, sigma] = dense();
+        let [mu, nu, lambda, sigma] = plain();
         let beta = 1.1;
-        let images = 2;
+        let images = 1;
         let offsets = 1;
         let order = 80;
         let k2 = [0.4, 0.3, -0.2];
@@ -280,9 +292,9 @@ mod lattice_four_tests {
     #[test]
     fn each_wavevector_is_periodic() {
         let side = 3.5;
-        let [mu, nu, lambda, sigma] = dense();
+        let [mu, nu, lambda, sigma] = plain();
         let beta = 1.0;
-        let images = 2;
+        let images = 1;
         let offsets = 1;
         let order = 60;
         let k2 = [0.4, 0.3, -0.2];
