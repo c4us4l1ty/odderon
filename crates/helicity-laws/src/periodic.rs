@@ -6704,8 +6704,7 @@ fn mesh_solve(
     let points = mesh.points();
     let mut next = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
     let mut levels = [[0.0f64; MAX_FUNCTIONS]; MAX_MESH_POINTS];
-    let mut coefficients =
-        [[[(0.0, 0.0); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    let mut coefficients = [[[(0.0, 0.0); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
     let mut chemical = 0.0;
     let mut fractional = 0.0;
     let mut previous = f64::MAX;
@@ -6757,8 +6756,7 @@ fn mesh_solve(
                 levels[d][o] = values[2 * o];
                 let column = 2 * o;
                 for i in 0..shells {
-                    coefficients[d][o][i] =
-                        (vectors[i][column], vectors[shells + i][column]);
+                    coefficients[d][o][i] = (vectors[i][column], vectors[shells + i][column]);
                 }
             }
         }
@@ -6784,7 +6782,11 @@ fn mesh_solve(
                 } else {
                     0.0
                 };
-                let distance = if filling < 0.5 { filling } else { 1.0 - filling };
+                let distance = if filling < 0.5 {
+                    filling
+                } else {
+                    1.0 - filling
+                };
                 if distance > fractional {
                     fractional = distance;
                 }
