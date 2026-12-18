@@ -1694,8 +1694,8 @@ pub struct BlochEri {
     /// `(4π/Ω) Σ_{G} (e^{−|G+k|²/4α²}/|G+k|²) T_ab(−(G+k)) T_cd(G+k)`: the long-ranged half, as the two components of
     /// a complex number.
     pub reciprocal: (f64, f64),
-    /// The `G + k = 0` limit: `−π/(Ωα²) T_ab(0) T_cd(0)` at `k = 0`, and **zero** at any other wavevector, where no
-    /// point of the sum reaches it.
+    /// The `|G + k| = 0` limit, `−π/(Ωα²) T_ab(0) T_cd(0)`: nonzero exactly at the reciprocal lattice vectors, where
+    /// that point is in the sum, and **zero** at every other wavevector.
     pub background: f64,
 }
 
@@ -1809,10 +1809,11 @@ pub fn ewald_eri(
 ///   in `±G` pairs.
 /// * **Time reversal.** `I(−k) = conj I(k)`: the real sum's phases invert and the reciprocal sum's index is relabelled
 ///   by the same shift, so the two halves conjugate. A basis of real functions is what makes that true.
-/// * **The `G = 0` term is a `k = 0` statement.** `background` is the limit of the summand at `G + k = 0`; at any other
-///   wavevector no point of the sum reaches it — the smallest `|G + k|` is `|k|` — so there is nothing to remove and
-///   [`BlochEri::background`] is zero. The background convention that B3.17 had to derive and then defend is an
-///   artefact of the one point in the zone where `G = 0` is in the sum.
+/// * **The `G = 0` term belongs to the point, not to the parameter.** `background` is the limit of the summand where
+///   `|G + k| = 0`, and that point is in the window exactly at the reciprocal lattice vectors — all of them the same
+///   point as the zone centre. Tying the term to `k == 0` instead makes `I(k + G) = I(k)` fail by exactly the
+///   background; the periodicity gate is what pins it to the point. At any other wavevector the summand is finite at
+///   the smallest `|G + k| = |k|`, so there is nothing to remove and `background` is zero.
 ///
 /// What this does not do is sample anything: one wavevector in, one integral out. The mesh, `D(k)` and the summed
 /// energy are the next rung, and until they land every ceiling recorded in B3.17–B3.19 stands where it was.
@@ -1907,6 +1908,16 @@ pub fn ewald_eri_at(
     }
 
     let volume = side * side * side;
+    // `T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing there and what
+    // survives is the pair's net charge against the even part of its expansion. Needed at the one point where
+    // `|G + k| = 0`, if the window contains it.
+    let mut zero_ab = charge_ab;
+    let mut zero_cd = charge_cd;
+    for axis in 0..3 {
+        zero_ab *= pair_shape(count_ab[axis], &coef_ab[axis], gamma, 0.0).0;
+        zero_cd *= pair_shape(count_cd[axis], &coef_cd[axis], rho, 0.0).0;
+    }
+    let mut background = 0.0;
     let mut reciprocal = (0.0, 0.0);
     for mx in -split.harmonics..=split.harmonics {
         for my in -split.harmonics..=split.harmonics {
@@ -1928,9 +1939,13 @@ pub fn ewald_eri_at(
                         pair_shape(count_cd[axis], &coef_cd[axis], rho, -g),
                     );
                 }
-                // `G + k = 0` is a point of this sum only at `k = 0`, and only for `m = 0`: at any other wavevector the
-                // smallest `|G + k|` is `|k|` and the summand is finite there.
+                // Where `|G + k| = 0` the summand has no `1/g²` to carry it, and its limit is `−1/(4α²)` times the two
+                // transforms at zero: the term the reciprocal sum structurally cannot include. This point is in the sum
+                // exactly at the reciprocal lattice vectors, every one of which is the zone centre — which is why
+                // `a_reciprocal_lattice_vector_changes_nothing` is a gate about this line. Tying the term to `k == 0`
+                // instead fails that gate by exactly the background.
                 if g2 == 0.0 {
+                    background -= PI / (volume * alpha * alpha) * zero_ab * zero_cd;
                     continue;
                 }
                 // `(a + ib)e^{iφ} = (a cos φ − b sin φ) + i(a sin φ + b cos φ)`, and `(1, 0)` for four `s` primitives
@@ -1950,28 +1965,12 @@ pub fn ewald_eri_at(
     reciprocal.0 *= scale;
     reciprocal.1 *= scale;
 
-    // The finite part of the term the reciprocal sum cannot include: the limit of `(e^{−g²/4α²} − 1)/g²` as `g → 0`.
-    // `T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing there and what
-    // survives is the pair's net charge against the even part of its expansion. The term is in *this* sum only at
-    // `k = 0`.
-    let mut background = 0.0;
-    if k[0] == 0.0 && k[1] == 0.0 && k[2] == 0.0 {
-        let mut zero_ab = charge_ab;
-        let mut zero_cd = charge_cd;
-        for axis in 0..3 {
-            zero_ab *= pair_shape(count_ab[axis], &coef_ab[axis], gamma, 0.0).0;
-            zero_cd *= pair_shape(count_cd[axis], &coef_cd[axis], rho, 0.0).0;
-        }
-        background = -PI / (volume * alpha * alpha) * zero_ab * zero_cd;
-    }
-
     Ok(BlochEri {
         real,
         reciprocal,
         background,
     })
 }
-
 
 #[cfg(test)]
 mod screen_tests {
@@ -5137,9 +5136,10 @@ mod bloch_eri_tests {
         ]
     }
 
-    /// **`k = 0` is [`ewald_eri`], term for term.** The general path is the one the assembly now takes, so the only
-    /// honest way to keep B3.16's frozen numbers frozen is to show the degenerate case is the old arithmetic — real
-    /// parts equal, imaginary parts cancelling in `±G` pairs to nothing.
+    /// **`k = 0` is the degenerate case of the general one.** The three halves are real there — every phase is zero and
+    /// the imaginary parts cancel in `±G` pairs — and they are what [`ewald_eri`] returns, which is now this call. The
+    /// arithmetic itself is B3.16's business and stays frozen by its own tests, which run through this path; what this
+    /// gate adds is that the phases switch off exactly where they should.
     #[test]
     fn the_zero_wavevector_is_the_old_integral() {
         let side = 5.0;
@@ -5213,10 +5213,7 @@ mod bloch_eri_tests {
         let origin = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
             .expect("a positive side and split")
             .total();
-        for k in [
-            [2.0 * PI / side, 0.0, 0.0],
-            [0.0, 0.0, -2.0 * PI / side],
-        ] {
+        for k in [[2.0 * PI / side, 0.0, 0.0], [0.0, 0.0, -2.0 * PI / side]] {
             let shifted = ewald_eri_at(&a, &b, &c, &d, side, split, k)
                 .expect("a positive side and split")
                 .total();
@@ -5260,24 +5257,32 @@ mod bloch_eri_tests {
         );
     }
 
-    /// **The `G = 0` term is a `k = 0` statement.** Not "small at other `k`" — absent: the summand's `g → 0` limit is
-    /// a point of the sum only when `k = 0`, and at every other wavevector the smallest `|G + k|` is `|k|` and there is
-    /// no divergence to remove.
+    /// **The background belongs to the point where `|G + k|` vanishes.** Nonzero at the zone centre, the *same* number
+    /// at a reciprocal lattice vector — that is the point being in the window again — and **exactly zero** elsewhere,
+    /// including at `k = 10⁻⁶`, where the term is not small but absent.
     #[test]
-    fn the_background_is_a_zero_wavevector_statement() {
+    fn the_background_belongs_to_the_point_where_g_vanishes() {
         let side = 5.0;
         let split = split(side, 1.4, 4.0);
         let [a, b, c, d] = quadruple();
-        let centre = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
-            .expect("a positive side and split");
+        let centre = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3]);
+        let centre = centre.expect("a positive side and split");
         assert!(
             fabs(centre.background) > 1e-6,
             "the background at the zone centre is {:.3e}, too small to gate",
             centre.background
         );
+        let alias = ewald_eri_at(&a, &b, &c, &d, side, split, [2.0 * PI / side, 0.0, 0.0]);
+        let alias = alias.expect("a positive side and split");
+        assert!(
+            fabs(alias.background - centre.background) <= 1e-15 * fabs(centre.background),
+            "the alias carried {:.3e} against the centre's {:.3e}",
+            alias.background,
+            centre.background
+        );
         for k in [[0.3, 0.2, 0.1], [1e-6, 0.0, 0.0]] {
-            let off = ewald_eri_at(&a, &b, &c, &d, side, split, k)
-                .expect("a positive side and split");
+            let off = ewald_eri_at(&a, &b, &c, &d, side, split, k);
+            let off = off.expect("a positive side and split");
             assert_eq!(
                 off.background, 0.0,
                 "a wavevector of {:?} still carried a background of {:.3e}",
@@ -5286,9 +5291,10 @@ mod bloch_eri_tests {
         }
     }
 
-    /// **The two pairs and the wavevector transpose.** `(ab|cd)_k = conj (cd|ab)_{−k}`, which is one integration by
-    /// parts and one relabelling of the image sum — and the gate that catches a pair whose phases were attached to the
-    /// wrong side of the kernel.
+    /// **The pairs transpose without conjugating.** `I_k(ab, cd) = I_{−k}(cd, ab)`: one integration by parts and one
+    /// relabelling of the image sum, and the two signs cancel exactly. The conjugation lives in time reversal,
+    /// `I_{−k}(ab, cd) = conj I_k(ab, cd)`, which is a different statement — asserting both at once is a contradiction,
+    /// and this gate caught that it had been.
     #[test]
     fn the_two_pairs_and_the_wavevector_transpose() {
         let side = 5.0;
@@ -5303,12 +5309,15 @@ mod bloch_eri_tests {
             .total();
         let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
         assert!(
-            fabs(forward.0 - swapped.0) <= 1e-13 * scale
-                && fabs(forward.1 + swapped.1) <= 1e-13 * scale,
-            "(ab|cd)_k = {:+.15}{:+.15}i against conj (cd|ab)_(−k) = {:+.15}{:+.15}i",
+            fabs(forward.0 - swapped.0) <= 1e-13 * scale,
+            "(ab|cd)_k has a real part of {:+.15} against (cd|ab)_(−k)'s {:+.15}",
             forward.0,
+            swapped.0
+        );
+        assert!(
+            fabs(forward.1 - swapped.1) <= 1e-13 * scale,
+            "(ab|cd)_k has an imaginary part of {:+.15} against (cd|ab)_(−k)'s {:+.15}",
             forward.1,
-            swapped.0,
             swapped.1
         );
     }
