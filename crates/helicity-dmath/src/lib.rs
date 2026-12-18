@@ -486,6 +486,11 @@ mod tests {
             per_atan2
         );
     }
+
+    #[test]
+    fn annotation_probe() {
+        panic!("probe 987654321");
+    }
 }
 
 #[cfg(test)]
