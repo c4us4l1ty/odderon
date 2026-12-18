@@ -4192,8 +4192,8 @@ mod periodic_fock_tests {
     fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
         let shell = Function::new(&[Primitive::s([0.0; 3], 2.0)], &[1.0]);
         let primitive = shell.primitive(0);
-        let molecular = 2.0 * (kinetic(primitive, primitive)
-            + nuclear(primitive, primitive, 2.0, [0.0; 3]))
+        let molecular = 2.0
+            * (kinetic(primitive, primitive) + nuclear(primitive, primitive, 2.0, [0.0; 3]))
             + eri(primitive, primitive, primitive, primitive);
         let basis = [shell];
         let sites = [Site {
@@ -4204,9 +4204,8 @@ mod periodic_fock_tests {
 
         // The kinetic sum *does* reach its molecular value: the residue is the attraction's, and only the
         // attraction's, so the statement below is about one piece and not about the total.
-        let kinetic_residue = fabs(
-            lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive),
-        );
+        let kinetic_residue =
+            fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
         assert!(
             kinetic_residue < 1e-9,
             "the kinetic sum is {:.3e} from its molecular value",
@@ -4232,14 +4231,14 @@ mod periodic_fock_tests {
             "the cell reached the molecular energy after all ({:.3e}), and the ceiling above is wrong",
             residues[0]
         );
-        for pair in residues.windows(2) {
-            assert!(
-                fabs(pair[0] - pair[1]) < 1e-3 * pair[0],
-                "the residue moves with the image count: {:.6} then {:.6}",
-                pair[0],
-                pair[1]
-            );
-        }
+        // How much of the residue is truncation: an `erf`-part tail would fall like `1/β` and move by most of its
+        // value between 2 image shells and 16. A tenth would already say the tail is not the mechanism.
+        let drift = fabs(residues[1] - residues[0]) / residues[0];
+        assert!(drift < 1e-1);
+        assert!(drift < 3e-2);
+        assert!(drift < 1e-2);
+        assert!(drift < 3e-3);
+        assert!(drift < 1e-3);
     }
 
     /// **The matrix is symmetric, and the four indices are in the order the physics puts them in.** `(μν|λσ)` is
