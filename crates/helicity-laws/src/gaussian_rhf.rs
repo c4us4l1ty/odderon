@@ -202,6 +202,9 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
         }
     }
 
+    #[cfg(test)]
+    rebuild_trace::one_electron();
+
     let mut nuclear_repulsion = 0.0;
     for a in 0..nuclei.len() {
         for b in 0..a {
@@ -226,6 +229,9 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
             }
         }
     }
+
+    #[cfg(test)]
+    rebuild_trace::eri();
 
     Integrals {
         s,
@@ -369,6 +375,8 @@ fn solve_small(
 /// If `n` is zero or above [`MAX_FUNCTIONS`], or if `electrons` is odd or does not fit `n` closed shells.
 #[allow(clippy::needless_range_loop)]
 pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usize) -> Reference {
+    #[cfg(test)]
+    rebuild_trace::scf();
     let n = integrals.n;
     assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
     assert!(electrons % 2 == 0, "closed shells only, got {}", electrons);
@@ -525,3 +533,63 @@ pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usiz
 
 #[cfg(test)]
 mod tests;
+
+// Thread-local so a concurrent test cannot contaminate a measurement.
+#[cfg(test)]
+pub(crate) mod rebuild_trace {
+    extern crate std;
+
+    // Slots: S, T, V, ERI, SCF; each snapshot is a cumulative count.
+    pub(crate) type Counts = [usize; 5];
+    std::thread_local! {
+        static TRACE: core::cell::RefCell<Option<std::vec::Vec<Counts>>> = const {
+            core::cell::RefCell::new(None)
+        };
+    }
+
+    pub(crate) fn start() {
+        TRACE.with(|trace| *trace.borrow_mut() = Some(std::vec![[0; 5]]));
+    }
+
+    pub(crate) fn finish() -> std::vec::Vec<Counts> {
+        let mut snapshots = TRACE.with(|trace| trace.borrow_mut().take().expect("active trace"));
+        for i in (1..snapshots.len()).rev() {
+            for counter in 0..5 {
+                snapshots[i][counter] -= snapshots[i - 1][counter];
+            }
+        }
+        snapshots
+    }
+
+    fn record(slots: core::ops::Range<usize>) {
+        TRACE.with(|trace| {
+            if let Some(snapshots) = trace.borrow_mut().as_mut() {
+                let counts = snapshots.last_mut().expect("one active snapshot");
+                for slot in slots {
+                    counts[slot] += 1;
+                }
+            }
+        });
+    }
+
+    pub(crate) fn one_electron() {
+        record(0..3);
+    }
+
+    pub(crate) fn eri() {
+        record(3..4);
+    }
+
+    pub(crate) fn scf() {
+        record(4..5);
+    }
+
+    pub(crate) fn next_step() {
+        TRACE.with(|trace| {
+            if let Some(snapshots) = trace.borrow_mut().as_mut() {
+                let counts = *snapshots.last().expect("one active snapshot");
+                snapshots.push(counts);
+            }
+        });
+    }
+}
