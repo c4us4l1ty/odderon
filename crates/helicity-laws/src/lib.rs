@@ -28,6 +28,7 @@ pub mod gaussian_rhf;
 pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;
+pub mod lattice_four;
 pub mod mp2;
 pub mod nuclear;
 pub mod periodic;
