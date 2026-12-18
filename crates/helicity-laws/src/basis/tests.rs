@@ -247,19 +247,82 @@ fn a_shell_arrives_with_its_exponents_and_one_column_per_angular_momentum() {
 #[test]
 fn the_three_number_shapes_the_exchange_writes_are_all_numbers() {
     // An exponent with a sign and a power of ten, the way every exponent is written.
-    assert_eq!(parse_number("0.2500000E+01"), Some(2.5));
-    assert_eq!(parse_number("-0.9996723E-01"), Some(-0.09996723));
+    assert_eq!(parse_number("0.2500000E+01", 0), Ok(2.5));
+    assert_eq!(parse_number("-0.9996723E-01", 0), Ok(-0.09996723));
     // A coefficient with no exponent at all — 6-31G's hydrogen valence function is written this way.
-    assert_eq!(parse_number("1.0000000"), Some(1.0));
-    assert_eq!(parse_number("0"), Some(0.0));
-    assert_eq!(parse_number("+3"), Some(3.0));
-    assert_eq!(parse_number("12"), Some(12.0));
-    // And everything else is not a number, rather than a number read as far as it goes.
-    for text in [
-        "", "-", ".", "1.0.0", "0x10", "1e", "1e+", "1 ", " 1", "one", "1,0", "1E",
-    ] {
-        assert_eq!(parse_number(text), None, "{text:?} was read as a number");
+    assert_eq!(parse_number("1.0000000", 0), Ok(1.0));
+    assert_eq!(parse_number("0", 0), Ok(0.0));
+    assert_eq!(parse_number("+3", 0), Ok(3.0));
+    assert_eq!(parse_number("12", 0), Ok(12.0));
+    // A malformed mantissa is not read as far as it goes.
+    for text in ["", "-", ".", "1.0.0", "0x10", "1 ", " 1", "one", "1,0"] {
+        assert_eq!(
+            parse_number(text, 0),
+            Err(BasisError::NotANumber(0)),
+            "{text:?} was read as a number"
+        );
     }
+    // A missing exponent is specifically an exponent refusal, not a generic mantissa failure.
+    for text in ["1e", "1e+", "1E"] {
+        assert_eq!(
+            parse_number(text, 0),
+            Err(BasisError::BadNumberExponent(0)),
+            "{text:?} was not named as an exponent refusal"
+        );
+    }
+}
+
+#[test]
+fn long_exponents_are_refused_without_wrapping_or_saturating() {
+    for text in [
+        "1.0e99999999999",
+        "1.0e-99999999999",
+        "1.0e-2147483648",
+        "1.0e400",
+        "1.0e-400",
+        "1.0e401",
+    ] {
+        assert_eq!(
+            parse_number(text, 0),
+            Err(BasisError::BadNumberExponent(0)),
+            "{text:?} must be refused"
+        );
+    }
+    // The public reader carries the same named refusal, rather than collapsing it to `None` or `NotANumber`.
+    let broken = OWN.replacen("\"0.2500000E+01\"", "\"1.0e99999999999\"", 1);
+    assert!(matches!(
+        basis(&broken, 1),
+        Err(BasisError::BadNumberExponent(_))
+    ));
+}
+
+#[test]
+fn a_huge_mantissa_is_refused_as_a_mantissa() {
+    let huge = "9".repeat(400);
+    assert_eq!(
+        parse_number(&huge, 0),
+        Err(BasisError::NotANumber(0)),
+        "an infinite mantissa is not a coefficient"
+    );
+}
+
+#[test]
+fn the_unit_mantissa_boundary_is_explicit() {
+    // For `1.0`, 308 is the largest positive exponent that still produces a finite value. Repeated
+    // multiplication by ten has a deterministic rounding error here, so the expected value is the exact
+    // result of that algorithm, not a clamped `1e308` literal.
+    assert_eq!(parse_number("1.0e308", 0), Ok(9.999999999999998e307));
+    assert_eq!(
+        parse_number("1.0e309", 0),
+        Err(BasisError::BadNumberExponent(0))
+    );
+
+    // For the same mantissa, -323 is the largest negative exponent that remains nonzero. -324 underflows.
+    assert_eq!(parse_number("1.0e-323", 0), Ok(1e-323));
+    assert_eq!(
+        parse_number("1.0e-324", 0),
+        Err(BasisError::BadNumberExponent(0))
+    );
 }
 
 #[test]
