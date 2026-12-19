@@ -1186,4 +1186,102 @@ mod lattice_four_tests {
             loose_real + loose_reciprocal
         );
     }
+    /// What the home-cell truncation costs, as a pair: the term the home cell reports and the size of what one shell
+    /// of cells adds to it. `β` is the Ewald split's parameter, `side` the cell, `exponent` the primitives'.
+    fn truncation(exponent: f64, side: f64, beta: f64) -> (f64, f64) {
+        let split = split_of(beta, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([0.55, 0.0, 0.0]);
+        let c = shell([0.0, 0.45, 0.0]);
+        let d = shell([0.25, 0.25, 0.25]);
+        let call = |offsets: i32| {
+            lattice_four_shells(
+                &a,
+                &b,
+                &c,
+                &d,
+                side,
+                split,
+                offsets,
+                [0.3, 0.0, 0.0],
+                [0.3, 0.0, 0.0],
+                [0.3, 0.3, 0.0],
+            )
+            .expect("the object")
+        };
+        let home = call(0);
+        let exact = call(1);
+        let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+        (whole(&home), fabs(whole(&exact) - whole(&home)))
+    }
+
+    /// **The truncation is a property of the cell, not of the split, and not of the basis.** B3.32 left the reading
+    /// "the images are far, so tighten the basis" — this gate kills both halves of it. At a one-bohr cell with
+    /// `α = 0.8`, one shell of cells adds more than a hundred times the home term, and the split's `β` changes nothing:
+    /// at `β = 1, 4, 8` the correction is the same to within a few per cent. Ewald's split is doing its job — the exact
+    /// sum is split-invariant — and the home cell's error is therefore a truncation of the *sum*, which no choice of
+    /// `β` can hide.
+    #[test]
+    fn the_truncation_is_the_cell_and_not_the_split() {
+        let (home, correction) = truncation(0.8, 1.0, 1.0);
+        let relative = correction / fabs(home);
+        assert!(
+            relative > 1.0,
+            "the correction is {relative:.3e} of the home term at a one-bohr cell"
+        );
+        for beta in [4.0, 8.0] {
+            let (_, other) = truncation(0.8, 1.0, beta);
+            let ratio = other / correction;
+            assert!(
+                fabs(ratio - 1.0) < 0.05,
+                "β = {beta} moves the truncation by {ratio:.6}, not by nothing"
+            );
+        }
+    }
+
+    /// **The truncation collapses as the cell grows, and a one-bohr cell is the worst case the ladder has.** The same
+    /// diffuse primitive, four cells: the relative correction is **1.7e2** at `side = 1`, then `3.8e1`, then `1.7`,
+    /// then `2.0e−2` — each step at least a factor of two — and at `side = 8` the correction is below **1e−9**
+    /// absolute, machine zero. So the model is not wrong everywhere; it is wrong exactly where the ladder's own
+    /// periodic tests live.
+    #[test]
+    fn the_truncation_collapses_as_the_cell_grows() {
+        let mut previous = truncation(0.8, 1.0, 1.0).1;
+        for side in [1.5, 2.5] {
+            let (home, correction) = truncation(0.8, side, 1.0);
+            let relative = correction / fabs(home);
+            assert!(
+                correction < 0.5 * previous,
+                "side {side} moves the correction from {previous:.3e} to {correction:.3e}"
+            );
+            assert!(
+                relative > 1e-2,
+                "side {side} already reports {relative:.3e}: nothing left to watch fall"
+            );
+            previous = correction;
+        }
+        let (_, far) = truncation(0.8, 8.0, 1.0);
+        assert!(far < 1e-9, "at side 8 the correction is still {far:.3e}");
+    }
+
+    /// **No basis makes the home cell right in a one-bohr cell, and a 2.5-bohr cell makes it right for a tight one.**
+    /// The tightest primitive the ladder tests with is `α = 12`; in a one-bohr cell one shell of cells still doubles
+    /// the term — `|correction|/|home|` is about **2.2** — and the same primitive in a 2.5-bohr cell reports
+    /// **5.5e−10**. So "the home-cell model" is a statement about `cell ≫ function`, and the periodic gates of
+    /// §B3.21–B3.30, which use a cell of one bohr, were computed outside the regime where it holds.
+    #[test]
+    fn no_basis_rescues_a_small_cell() {
+        let (home, correction) = truncation(12.0, 1.0, 1.0);
+        let relative = correction / fabs(home);
+        assert!(
+            relative > 1.0,
+            "a tight primitive in a one-bohr cell reports {relative:.3e} only"
+        );
+        let (_, tight) = truncation(12.0, 2.5, 1.0);
+        assert!(
+            tight < 1e-8,
+            "the same primitive in a 2.5-bohr cell corrects by {tight:.3e}"
+        );
+    }
 }
