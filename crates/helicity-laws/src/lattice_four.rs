@@ -1186,12 +1186,13 @@ mod lattice_four_tests {
             loose_real + loose_reciprocal
         );
     }
-    /// TEMPORARY: the truncation over both axes, one report. Removed in the next commit.
+    /// TEMPORARY: the truncation against the split's β, at a fixed cell. Removed in the next commit.
     #[test]
-    fn probe_the_truncation_over_both_axes() {
-        let measure = |exponent: f64, side: f64| {
-            let split = split_of(1.0, 1, 8);
-            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+    fn probe_the_truncation_against_the_split() {
+        let measure = |beta: f64| {
+            let split = split_of(beta, 1, 8);
+            let side = 1.0;
+            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
             let a = shell([0.0, 0.0, 0.0]);
             let b = shell([0.55, 0.0, 0.0]);
             let c = shell([0.0, 0.45, 0.0]);
@@ -1214,29 +1215,19 @@ mod lattice_four_tests {
             let home = call(0);
             let exact = call(1);
             let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
-            (
-                whole(&home),
-                fabs(whole(&exact) - whole(&home)),
-                fabs(exact.real.0 - home.real.0),
-                fabs(exact.reciprocal.0 - home.reciprocal.0),
-            )
+            (whole(&home), fabs(whole(&exact) - whole(&home)))
         };
-        let (h1, c1, _, _) = measure(0.8, 1.0);
-        let (h2, c2, _, _) = measure(2.5, 1.0);
-        let (h3, c3, _, _) = measure(12.0, 1.0);
-        let (h4, c4, _, _) = measure(0.8, 8.0);
-        let (h5, c5, _, _) = measure(12.0, 4.0);
-        let (h6, c6, _, _) = measure(12.0, 2.5);
+        let (h1, c1) = measure(1.0);
+        let (h2, c2) = measure(2.0);
+        let (h3, c3) = measure(4.0);
+        let (h4, c4) = measure(8.0);
         panic!(
-            "a0.8/s1 {h1:+.4e}/{c1:+.3e}/{:+.2e} | a2.5/s1 {h2:+.4e}/{c2:+.3e}/{:+.2e} | \
-             a12/s1 {h3:+.4e}/{c3:+.3e}/{:+.2e} | a0.8/s8 {h4:+.4e}/{c4:+.3e}/{:+.2e} | \
-             a12/s4 {h5:+.4e}/{c5:+.3e}/{:+.2e} | a12/s2.5 {h6:+.4e}/{c6:+.3e}/{:+.2e}",
+            "b1 {h1:+.4e}/{c1:+.3e}/{:+.2e} | b2 {h2:+.4e}/{c2:+.3e}/{:+.2e} | b4 {h3:+.4e}/{c3:+.3e}/{:+.2e} \
+             | b8 {h4:+.4e}/{c4:+.3e}/{:+.2e}",
             fabs(c1 / h1),
             fabs(c2 / h2),
             fabs(c3 / h3),
             fabs(c4 / h4),
-            fabs(c5 / h5),
-            fabs(c6 / h6),
         );
     }
 }
