@@ -2934,6 +2934,42 @@ Added: the assembly-level measurement is one function and one nonzero density en
 and is gated term for term at `Γ`, but a real `n` and a real mesh are unmeasured at these cells — the cost, not the
 physics, is the reason.
 
+**B3.40 — the internal sum converges, and two shells are enough.** Nine rungs measured a truncation and could not say
+whether what they were truncating converges. The obstacle was never physics but cost: `offsets` bounds *both* internal
+sums, so the next shell is `(2n+1)⁶` integrals — `offsets = 2` was about an hour of CI for one configuration, `offsets = 3`
+an afternoon. But the two sums are structurally the same sum — `Σ_a e^{−ik₂·a}(μ₀ν_a|f|…)` and `Σ_d e^{ik₄·d}(…|λ₀σ_d)` —
+so bounding one at a time costs `(2n+1)³`: at `n = 3`, **9300** integrals against **3.2e6**.
+
+`lattice_four_split` and `lattice_four_shells_split` take the two bounds separately; `lattice_four` and
+`lattice_four_shells` delegate to them with `offsets_a == offsets_d`, so nothing earlier changes. At `side = 2.5` with
+`α = 0.8`, first sum only, second sum held at zero:
+
+| shell | increment, relative to the term |
+|---|---|
+| 1 | **+6.7e−1** |
+| 2 | +6.5e−4 |
+| 3 | +3.5e−9 |
+
+The increments fall by about three orders per shell: the sum converges, and `offsets = 2` is converged to nine digits. So
+every truncation number in §B3.31–§B3.39 is a truncation and not a divergence — the assurance those rungs had to do
+without. And the first row is the finding: one shell is a **67 %** correction in this cell, which is why §B3.31's "twenty
+times the convention" was never a small correction to leave unstated.
+
+**The cross-check that the path is the same object.** At `offsets = (1, 1)` the separate-bound entry point moves the term
+by **1.70** of itself, which is the figure §B3.33 reported as `1.7` from the joint path. A separate implementation that
+merely resembled the old one would pass every convergence assertion above and fail this one, so it is a gate.
+
+**What this changes about the ladder's remaining questions.** Two of them were cost-blocked and are now not: the
+convergence of each internal sum is a five-second measurement, and the *pair* of them can be checked by the product
+structure rather than by `(2n+1)⁶`. What remains expensive is the assembly — `n⁴ × mesh` four-index terms — and that is a
+different kind of cost, not one a smarter bound removes. §B3.39 measured one assembly term; a converged assembly is now
+the only thing between this block and a number with no stated error.
+
+**Ceilings, after this rung.** Unchanged in the model. Lifted: the truncation is measured, and the thing it truncates is
+shown to converge with a stated rate. Added: the convergence was measured for one exponent, one cell and one geometry —
+`α = 0.8` at `side = 2.5` — and the rate is expected to be *faster* at larger cells for the same reason §B3.34's crossing
+exists, though that is an expectation and not a gate.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
