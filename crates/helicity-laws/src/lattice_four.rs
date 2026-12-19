@@ -1538,6 +1538,9 @@ mod lattice_four_tests {
             tight < 1e-4 && diffuse < 2e-3,
             "at five bohr the pair basis carries {tight:.3e} and {diffuse:.3e}"
         );
-        assert!(far < 1e-9, "at eight bohr the diffuse primitive carries {far:.3e}");
+        assert!(
+            far < 1e-9,
+            "at eight bohr the diffuse primitive carries {far:.3e}"
+        );
     }
 }
