@@ -411,8 +411,8 @@ pub fn exact_exchange(
 
 /// **The same assembly with the two internal sums bounded separately** — [`exact_exchange`] above
 /// [`lattice_four_shells_split`]. §B3.40 showed that one internal sum costs `(2n+1)³` integrals rather than `(2n+1)⁶`,
-/// so a cell-converged assembly is reachable here for seconds: `offsets = (2, 0)` and `(0, 2)` bound twenty-five cells
-/// each where `(2, 2)` bounds six hundred and twenty-five. The brackets §B3.39 reported were measured at one shell;
+/// so a cell-converged assembly is reachable here for seconds: `offsets = (2, 0)` and `(0, 2)` bound `5³ = 125` cells
+/// each where `(2, 2)` bounds `5⁶ = 15 625`. The brackets §B3.39 reported were measured at one shell;
 /// this is the entry point that says what they become with a shell of each sum in.
 #[allow(clippy::too_many_arguments)] // basis, density, mesh, point, side, split, two bounds, convention
 pub fn exact_exchange_split(
