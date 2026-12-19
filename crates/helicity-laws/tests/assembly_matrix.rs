@@ -66,7 +66,7 @@ fn split() -> Split {
 /// The exchange matrix at one destination point, `[mu][lambda]`.
 fn exchange(
     destination: usize,
-    points: u8,
+    points: usize,
     offsets: (i32, i32),
     dense: bool,
 ) -> Vec<[(f64, f64); 2]> {
