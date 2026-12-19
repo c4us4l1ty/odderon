@@ -3055,6 +3055,27 @@ which is why §B3.31 declined to choose between them on numerical grounds.
 **Ceiling, restated.** Both files measure one four-index term. A converged *assembly* — `n⁴ × mesh` terms — is still the
 thing this block cannot afford, and no bound trick removes that cost.
 
+**B3.43 — the first complete assembly, and the matrix is Hermitian.** Every number in §B3.31–§B3.42 is *one* four-index
+term: one density entry, one mesh point, one element. This rung computes a whole exchange matrix — two `s` functions
+(α 0.8 and 1.3), a two-point mesh with a density nonzero at **both** points, both destinations, all four density entries,
+`side = 6.0`, `offsets = (2, 2)` — 32 terms, about five minutes, and asks the two questions an element cannot answer.
+
+*The anchor.* At `Γ` with one point and no cells, every element of the matrix equals `home_cell_exchange`'s **bit for bit** —
+B3.39's anchor lifted from one element to a matrix, which is also the statement that the contraction's bookkeeping (the
+transposed `[μ][λ]` indexing, the `−½`, the background's sign) is the home cell's.
+
+*The question that mattered.* An exchange matrix built from a Hermitian density through integrals obeying
+`I_k(ab, cd) = I_{−k}(cd, ab)` has to be Hermitian. Every gate in this block until now compares an element against *itself*,
+so a sign error in the transfer convention or a transposed index could pass all of them. The matrix is Hermitian to
+`1e−8` of its diagonal scale at both destinations: **the convention's sign is right**, and that is a statement no earlier
+rung could make.
+
+**Ceiling, unchanged and now measured rather than estimated.** One assembly of two functions on two points is 32 terms; a
+converged assembly at four functions and four points is `256 × 2` of them — hours, not minutes. So the block's honest
+endpoint is an exchange matrix whose *element* is converged and whose *assembly* is the smallest that exhibits the
+contraction's structure. Growing it is a matter of machine time, not of physics; what remains unclear is not the answer but
+who pays for it.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
