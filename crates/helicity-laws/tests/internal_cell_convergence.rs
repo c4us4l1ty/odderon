@@ -32,32 +32,30 @@ fn total(offsets: i32, order: usize) -> f64 {
     value.real.0 + value.reciprocal.0 + value.background.0
 }
 
+/// Order four is a deliberate cost fallback, not the quadrature order used by the ladder's other gates.
+/// The offset-pair counts grow as `(2o + 1)^6`: 1, 729, 15,625, and 117,649 for offsets 0 through 3.
 #[test]
-fn probe_convergence_through_offset_two_at_order_four() {
+fn order_four_internal_cell_increment_is_small_by_offset_two() {
     let order = 4;
     let t0 = total(0, order);
     let t1 = total(1, order);
     let t2 = total(2, order);
-    let correction1 = (t1 - t0) / fabs(t0);
-    let correction2 = (t2 - t0) / fabs(t0);
-    let increment1 = (t1 - t0) / fabs(t0);
-    let increment2 = (t2 - t1) / fabs(t0);
-    let ratio = fabs(increment2) / fabs(increment1);
-    std::println!(
-        concat!(
-            "::notice title=internal-cell convergence (order 4)::side 4.0; ",
-            "totals offsets 0/1/2 = {:.15e}/{:.15e}/{:.15e}; ",
-            "relative corrections = {:.15e}/{:.15e}; ",
-            "successive relative increments = {:.15e}/{:.15e}; ratio = {:.15e}"
-        ),
-        t0,
-        t1,
-        t2,
-        correction1,
-        correction2,
-        increment1,
-        increment2,
-        ratio,
+    let denominator = fabs(t0);
+    let correction1 = fabs(t1 - t0) / denominator;
+    let correction2 = fabs(t2 - t0) / denominator;
+    let increment1 = fabs(t1 - t0) / denominator;
+    let increment2 = fabs(t2 - t1) / denominator;
+    let ratio = increment2 / increment1;
+    assert!(
+        correction1 > 2.0e-2 && correction1 < 2.1e-2,
+        "order 4 offset-1 correction is {correction1:.12e}"
     );
-    panic!("temporary order-four convergence measurement");
+    assert!(
+        correction2 > 2.0e-2 && correction2 < 2.1e-2,
+        "order 4 offset-2 correction is {correction2:.12e}"
+    );
+    assert!(
+        ratio > 1.0e-9 && ratio < 1.0e-7,
+        "order 4 offset-2 increment / offset-1 increment is {ratio:.12e}"
+    );
 }
