@@ -1504,4 +1504,17 @@ mod lattice_four_tests {
             "the zone boundary runs {four:.3e}, {half:.3e}, {six:.3e} at 4, 4.5 and 6 bohr"
         );
     }
+    /// TEMPORARY: the truncation each of the periodic ladder's own test bases carries. Removed in the next commit.
+    #[test]
+    fn probe_the_ladder_own_bases() {
+        let a = relative_truncation(1.1, 4.0);
+        let b = relative_truncation(0.7, 4.0);
+        let c = relative_truncation(1.1, 5.0);
+        let d = relative_truncation(0.7, 5.0);
+        let e = relative_truncation(0.7, 8.0);
+        panic!(
+            "pair a1.1 s4 {a:+.3e} | a0.7 s4 {b:+.3e} | a1.1 s5 {c:+.3e} | a0.7 s5 {d:+.3e} \
+             | a0.7 s8 {e:+.3e}"
+        );
+    }
 }
