@@ -1430,4 +1430,49 @@ mod lattice_four_tests {
             "the gap runs {loose_gap:.3e}, {medium_gap:.3e}, {tight_gap:.3e}"
         );
     }
+    /// TEMPORARY: the truncation at the zone boundary, four cells. Removed in the next commit.
+    #[test]
+    fn probe_the_truncation_at_the_zone_boundary() {
+        let measure = |side: f64| {
+            // Half the zone-boundary wavevector on each phase, so the transfer is the mesh's largest: |K| = pi/side.
+            let half = core::f64::consts::PI / (2.0 * side);
+            let split = split_of(1.0, 1, 8);
+            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+            let a = shell([0.0, 0.0, 0.0]);
+            let b = shell([0.55, 0.0, 0.0]);
+            let c = shell([0.0, 0.45, 0.0]);
+            let d = shell([0.25, 0.25, 0.25]);
+            let call = |offsets: i32| {
+                lattice_four_shells(
+                    &a,
+                    &b,
+                    &c,
+                    &d,
+                    side,
+                    split,
+                    offsets,
+                    [half, 0.0, 0.0],
+                    [half, 0.0, 0.0],
+                    [2.0 * half, 0.0, 0.0],
+                )
+                .expect("the object")
+            };
+            let home = call(0);
+            let exact = call(1);
+            let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+            (whole(&home), fabs(whole(&exact) - whole(&home)))
+        };
+        let (h1, c1) = measure(2.5);
+        let (h2, c2) = measure(4.0);
+        let (h3, c3) = measure(4.5);
+        let (h4, c4) = measure(6.0);
+        panic!(
+            "s2.5 {h1:+.4e}/{c1:+.3e}/{:+.3e} | s4 {h2:+.4e}/{c2:+.3e}/{:+.3e} | s4.5 {h3:+.4e}/{c3:+.3e}/{:+.3e} \
+             | s6 {h4:+.4e}/{c4:+.3e}/{:+.3e}",
+            c1 / fabs(h1),
+            c2 / fabs(h2),
+            c3 / fabs(h3),
+            c4 / fabs(h4),
+        );
+    }
 }
