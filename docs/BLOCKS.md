@@ -2993,6 +2993,37 @@ an expectation, not a gate); the assembly has been measured at one four-index te
 transfer convention is still a choice — nothing in the ladder says which one a mesh solve should have been using, which
 is §B3.31's open edge and not something these ten rungs closed.
 
+**B3.41 — the assembly's correction is a two-sum sector, and it is converged.** §B3.39 published the exchange element
+moving by 5.5e−2 when the cells came in, measured with one bound over both internal sums, and could not say whether that
+bracket was truncation. §B3.40's split bounds make the question cost seconds, so `exact_exchange_split` takes `offsets_a`
+and `offsets_d` and `exact_exchange` delegates with them equal — nothing earlier moves. The B3.39 inputs, `side = 2.5`,
+pair sum, `regular[0][0]`:
+
+| bounds | element |
+|---|---|
+| `(0, 0)` | −2.0918e−1 |
+| `(2, 0)` | −2.092024e−1 |
+| `(0, 2)` | −2.092024e−1 |
+| `(1, 1)` | −2.207429e−1 |
+| `(2, 2)` | −2.207827e−1 |
+
+**One sum two shells deep moves nothing** — 1.2e−4, and `(2, 0)` equals `(0, 2)` to every digit printed, which is the
+transpose symmetry showing up as an equality. So the correction is not two one-sided corrections added together; it is a
+**two-cell sector** that needs a shift in each pair at once. That is a structural statement about the assembly rather than
+a number, and it was invisible while both sums shared a bound.
+
+**And a second shell of each moves the element by 1.8e−4**, so §B3.39's five per cent was converged to two parts in ten
+thousand: the published bracket is the number it claimed to be. The difference convention behaves identically — its
+element is `−3.59e−1` against the pair sum's `−2.21e−1`, one-sided bounds do nothing there either, and its two-shell drift
+is 1.9e−4. That second gate is not decoration: had the difference convention converged differently, §B3.39's convention gap
+would have been an artefact of truncation rather than a statement about the gauge.
+
+**What this closes and what it does not.** The ladder's assembly figures no longer carry an unstated truncation error, and
+the per-cell energy path (§B3.31's subject) is consistent with the assembly's own object. It does not close §B3.31's open
+edge — nothing here says which convention a mesh solve should use, only that the choice is not a numerical artefact. Nor is
+the assembly converged as a *quantity*: one four-index term at one mesh point, still, and `n⁴ × mesh` terms remain the cost
+of a real one.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

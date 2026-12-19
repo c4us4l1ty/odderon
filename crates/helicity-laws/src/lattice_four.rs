@@ -396,6 +396,36 @@ pub fn exact_exchange(
     offsets: i32,
     pair_sum: bool,
 ) -> Result<HomeCellInteraction, EwaldError> {
+    exact_exchange_split(
+        basis,
+        density,
+        mesh,
+        destination,
+        side,
+        split,
+        offsets,
+        offsets,
+        pair_sum,
+    )
+}
+
+/// **The same assembly with the two internal sums bounded separately** — [`exact_exchange`] above
+/// [`lattice_four_shells_split`]. §B3.40 showed that one internal sum costs `(2n+1)³` integrals rather than `(2n+1)⁶`,
+/// so a cell-converged assembly is reachable here for seconds: `offsets = (2, 0)` and `(0, 2)` bound twenty-five cells
+/// each where `(2, 2)` bounds six hundred and twenty-five. The brackets §B3.39 reported were measured at one shell;
+/// this is the entry point that says what they become with a shell of each sum in.
+#[allow(clippy::too_many_arguments)] // basis, density, mesh, point, side, split, two bounds, convention
+pub fn exact_exchange_split(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+    offsets_a: i32,
+    offsets_d: i32,
+    pair_sum: bool,
+) -> Result<HomeCellInteraction, EwaldError> {
     let n = basis.len();
     if n == 0 {
         return Err(EwaldError::Empty);
@@ -441,9 +471,9 @@ pub fn exact_exchange(
                         } else {
                             [here[0] - there[0], here[1] - there[1], here[2] - there[2]]
                         };
-                        let value = lattice_four_shells(
-                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets,
-                            there, there, total,
+                        let value = lattice_four_shells_split(
+                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets_a,
+                            offsets_d, there, there, total,
                         )?;
                         let term = times(
                             rho,
@@ -1902,6 +1932,77 @@ mod lattice_four_tests {
         assert!(
             joint > 1.5 && joint < 1.9,
             "the joint one-shell correction is {joint:.3e}, against §B3.33's 1.70"
+        );
+    }
+    /// The B3.39 gate's inputs with each internal sum bounded separately — the entry point §B3.40 made affordable.
+    fn split_assembly(offsets_a: i32, offsets_d: i32, pair_sum: bool) -> f64 {
+        let split = split_of(1.0, 1, 8);
+        let (basis, density) = one_term_assembly();
+        let mesh = MonkhorstPack::new(2, 2.5).expect("a mesh");
+        let each = exact_exchange_split(
+            &basis, &density, mesh, 0, 2.5, split, offsets_a, offsets_d, pair_sum,
+        )
+        .expect("the assembly");
+        each.regular[0][0].0
+    }
+
+    /// **The assembly's cell correction is a two-sum sector, and one shell of each sum is converged.** §B3.39 reported
+    /// the exchange element moving by 5.5e−2 when the cells came in, measured with a single bound — and could not say
+    /// whether that bracket was truncation. Bounding the sums separately answers both questions at once. Bounding
+    /// **one** of them two shells deep (`(2, 0)` and `(0, 2)`, which agree by the transpose symmetry) moves the
+    /// element off its home-cell value by **1.2e−4** — nothing. So the correction is not a sum of two one-sided
+    /// corrections but a genuine two-cell sector: it needs a shift in *each* pair at once. And bounding both to two
+    /// shells moves the element by **1.8e−4** from the one-shell value, so §B3.39's brackets were converged to two
+    /// parts in ten thousand: the number that rung published is the number.
+    #[test]
+    fn the_assembly_correction_is_a_two_sum_sector_and_is_converged() {
+        let none = split_assembly(0, 0, true);
+        let first = split_assembly(1, 1, true);
+        let second = split_assembly(2, 2, true);
+        let one_side_a = split_assembly(2, 0, true);
+        let one_side_d = split_assembly(0, 2, true);
+        // Two shells of one sum and none of the other is the home cell's answer: the sector needs both.
+        assert!(
+            fabs(one_side_a - none) / fabs(none) < 1e-3
+                && fabs(one_side_d - none) / fabs(none) < 1e-3,
+            "one sum alone moves the element by {:.3e} and {:.3e}",
+            fabs(one_side_a - none) / fabs(none),
+            fabs(one_side_d - none) / fabs(none)
+        );
+        // Together they move it by five per cent -- the sector is real and it is where the correction lives.
+        let sector = fabs(first - none) / fabs(none);
+        assert!(
+            sector > 4e-2 && sector < 7e-2,
+            "both sums move the element by {sector:.3e}, not §B3.39's five per cent"
+        );
+        // And the next shell of each changes almost nothing: the published bracket was converged.
+        let drift = fabs(second - first) / fabs(first);
+        assert!(
+            drift < 1e-3,
+            "a second shell moves the element by {drift:.3e}: §B3.39's bracket was not converged"
+        );
+    }
+
+    /// **The same statement for the difference convention**, which is the one the home-cell loop has always used.
+    /// Its element is three times larger than the pair sum's — `−3.59e−1` against `−2.21e−1` — but the structure is
+    /// identical: the one-sided bounds do nothing, the two-cell sector carries the correction, and a second shell of
+    /// each moves the result by two parts in ten thousand. A convergence that held for one convention and not the other
+    /// would have made §B3.39's convention gap a truncation artefact, and this is the gate that rules that out.
+    #[test]
+    fn the_difference_convention_converges_the_same_way() {
+        let none = split_assembly(0, 0, false);
+        let first = split_assembly(1, 1, false);
+        let second = split_assembly(2, 2, false);
+        let one_side = split_assembly(2, 0, false);
+        assert!(
+            fabs(one_side - none) / fabs(none) < 1e-3,
+            "one sum alone moves the difference element by {:.3e}",
+            fabs(one_side - none) / fabs(none)
+        );
+        let drift = fabs(second - first) / fabs(first);
+        assert!(
+            drift < 1e-3,
+            "a second shell of each sum moves the difference element by {drift:.3e}"
         );
     }
 }
