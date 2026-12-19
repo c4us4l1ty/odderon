@@ -3057,8 +3057,11 @@ thing this block cannot afford, and no bound trick removes that cost.
 
 **B3.43 — the first complete assembly, and the matrix is Hermitian.** Every number in §B3.31–§B3.42 is *one* four-index
 term: one density entry, one mesh point, one element. This rung computes a whole exchange matrix — two `s` functions
-(α 0.8 and 1.3), a two-point mesh with a density nonzero at **both** points, both destinations, all four density entries,
-`side = 6.0`, `offsets = (2, 2)` — 32 terms, about five minutes, and asks the two questions an element cannot answer.
+(α 0.8 and 1.3), a mesh of order two (eight points, so `MAX_MESH_POINTS` is not the constraint) with the density nonzero at
+**two** of them, both destinations, all four density entries, `side = 6.0`, `offsets = (2, 2)` — 32 four-index terms and
+`15 625` cell pairs each, about five minutes, and asks the two questions an element cannot answer. The cell count is the
+point of the arithmetic: `(2n+1)³` for one sum at `n = 2` is `125`, and both sums together is `15 625`, which is why
+§B3.40's split bounds are what made this reachable at all.
 
 *The anchor.* At `Γ` with one point and no cells, every element of the matrix equals `home_cell_exchange`'s **bit for bit** —
 B3.39's anchor lifted from one element to a matrix, which is also the statement that the contraction's bookkeeping (the
@@ -3070,8 +3073,8 @@ so a sign error in the transfer convention or a transposed index could pass all 
 `1e−8` of its diagonal scale at both destinations: **the convention's sign is right**, and that is a statement no earlier
 rung could make.
 
-**Ceiling, unchanged and now measured rather than estimated.** One assembly of two functions on two points is 32 terms; a
-converged assembly at four functions and four points is `256 × 2` of them — hours, not minutes. So the block's honest
+**Ceiling, unchanged and now measured rather than estimated.** One assembly of two functions with two occupied mesh points
+is 32 terms; a converged assembly at four functions and four occupied points is `256 × 2` of them — hours, not minutes. So the block's honest
 endpoint is an exchange matrix whose *element* is converged and whose *assembly* is the smallest that exhibits the
 contraction's structure. Growing it is a matter of machine time, not of physics; what remains unclear is not the answer but
 who pays for it.
