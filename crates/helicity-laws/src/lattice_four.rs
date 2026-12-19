@@ -1341,4 +1341,47 @@ mod lattice_four_tests {
             "at 1.5 bohr: tight {tight_at_side:.3e}, loose {loose_at_side:.3e}"
         );
     }
+    /// TEMPORARY: the convention's gap and the cells' move, at three cells. Removed in the next commit.
+    #[test]
+    fn probe_the_convention_where_the_truncation_is_small() {
+        let measure = |side: f64| {
+            let split = split_of(1.0, 1, 8);
+            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+            let a = shell([0.0, 0.0, 0.0]);
+            let b = shell([1.1, 0.0, 0.0]);
+            let c = shell([0.0, 0.9, 0.0]);
+            let d = shell([0.5, 0.5, 0.5]);
+            let call = |offsets: i32, pair_sum: bool| {
+                exchange_term(
+                    &a,
+                    &b,
+                    &c,
+                    &d,
+                    (0.7, -0.35),
+                    side,
+                    split,
+                    offsets,
+                    [0.3, 0.0, 0.0],
+                    [0.0, 0.3, 0.0],
+                    pair_sum,
+                )
+                .expect("the term")
+            };
+            let summed = call(0, true);
+            let differenced = call(0, false);
+            let cells = call(1, true);
+            (
+                fabs(summed.0 - differenced.0) + fabs(summed.1 - differenced.1),
+                fabs(cells.0 - summed.0) + fabs(cells.1 - summed.1),
+                fabs(summed.0) + fabs(summed.1),
+            )
+        };
+        let (g1, m1, t1) = measure(2.5);
+        let (g2, m2, t2) = measure(4.0);
+        let (g3, m3, t3) = measure(6.0);
+        panic!(
+            "s2.5 gap {g1:+.3e} moved {m1:+.3e} term {t1:+.3e} || s4 gap {g2:+.3e} moved {m2:+.3e} \
+             term {t2:+.3e} || s6 gap {g3:+.3e} moved {m3:+.3e} term {t3:+.3e}"
+        );
+    }
 }
