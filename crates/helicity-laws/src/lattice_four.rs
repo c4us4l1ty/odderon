@@ -396,6 +396,28 @@ pub fn exact_exchange(
     offsets: i32,
     pair_sum: bool,
 ) -> Result<HomeCellInteraction, EwaldError> {
+    exact_exchange_split(
+        basis, density, mesh, destination, side, split, offsets, offsets, pair_sum,
+    )
+}
+
+/// **The same assembly with the two internal sums bounded separately** — [`exact_exchange`] above
+/// [`lattice_four_shells_split`]. §B3.40 showed that one internal sum costs `(2n+1)³` integrals rather than `(2n+1)⁶`,
+/// so a cell-converged assembly is reachable here for seconds: `offsets = (2, 0)` and `(0, 2)` bound twenty-five cells
+/// each where `(2, 2)` bounds six hundred and twenty-five. The brackets §B3.39 reported were measured at one shell;
+/// this is the entry point that says what they become with a shell of each sum in.
+#[allow(clippy::too_many_arguments)] // basis, density, mesh, point, side, split, two bounds, convention
+pub fn exact_exchange_split(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+    offsets_a: i32,
+    offsets_d: i32,
+    pair_sum: bool,
+) -> Result<HomeCellInteraction, EwaldError> {
     let n = basis.len();
     if n == 0 {
         return Err(EwaldError::Empty);
@@ -441,9 +463,9 @@ pub fn exact_exchange(
                         } else {
                             [here[0] - there[0], here[1] - there[1], here[2] - there[2]]
                         };
-                        let value = lattice_four_shells(
-                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets,
-                            there, there, total,
+                        let value = lattice_four_shells_split(
+                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets_a,
+                            offsets_d, there, there, total,
                         )?;
                         let term = times(
                             rho,
@@ -1902,6 +1924,30 @@ mod lattice_four_tests {
         assert!(
             joint > 1.5 && joint < 1.9,
             "the joint one-shell correction is {joint:.3e}, against §B3.33's 1.70"
+        );
+    }
+    /// TEMPORARY: the converged assembly, four bounds and both conventions. Removed in the next commit.
+    #[test]
+    fn probe_converged_assembly() {
+        let split = split_of(1.0, 1, 8);
+        let (basis, density) = one_term_assembly();
+        let mesh = MonkhorstPack::new(2, 2.5).expect("a mesh");
+        let element = |oa: i32, od: i32, pair: bool| {
+            let v = exact_exchange_split(&basis, &density, mesh, 0, 2.5, split, oa, od, pair)
+                .expect("the assembly");
+            v.regular[0][0].0
+        };
+        let mut out = [0.0f64; 8];
+        let bounds = [(1, 1), (2, 0), (0, 2), (2, 2)];
+        for (k, &(oa, od)) in bounds.iter().enumerate() {
+            let pair = element(oa, od, true);
+            let differ = element(oa, od, false);
+            out[2 * k] = pair;
+            out[2 * k + 1] = differ;
+        }
+        panic!(
+            "p11 {:.6e} d11 {:.6e} p20 {:.6e} d20 {:.6e} p02 {:.6e} d02 {:.6e} p22 {:.6e} d22 {:.6e}",
+            out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7]
         );
     }
 }
