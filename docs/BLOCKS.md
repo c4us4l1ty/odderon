@@ -2705,6 +2705,50 @@ and it is dominated by the half that tightening the basis does not remove (this 
 is whether the cell sum, run far enough, converges to something finite at these parameters — the `(2·offsets+1)⁶` cost
 is what stops it, and #338's node cache is what would stop the cost.
 
+**B3.33 — the truncation is the cell, and the ladder's periodic tests live in the worst cell there is.** B3.31 and
+B3.32 measured the home cell's truncation and guessed twice about what controls it — first that the two effects were
+comparable, then that it was a long-ranged leftover of the reciprocal half that a tighter basis would not remove. This
+rung measures it against all three axes at once, and the answer is simpler and worse.
+
+Relative correction — one shell of cells over the home term, same four centres, same wavevectors:
+
+| primitives | `side = 1` | `side = 1.5` | `side = 2.5` | `side = 4` | `side = 8` |
+|---|---|---|---|---|---|
+| `α = 0.8` (diffuse) | **1.7e2** | 3.8e1 | 1.7 | 2.0e−2 | 1.7e−11 |
+| `α = 2.5` | 2.4e1 | — | — | — | — |
+| `α = 12` (tight) | **2.2** | — | 5.5e−10 | 0 | — |
+
+Two things fall out, and both are gates.
+
+1. **The split's `β` does not enter.** At `side = 1` and `α = 0.8` the correction is `9.33e3` at `β = 1`, `9.48e3` at
+   `β = 4` and `9.47e3` at `β = 8` — the same to within two per cent. That is Ewald's split-invariance showing through:
+   the real and reciprocal halves rebalance exactly as `β` moves, so the error is a truncation of the *lattice sum*, not
+   an artifact of the screening. No choice of split can hide it, and the exact object is split-independent — which is
+   worth having as a gate in its own right.
+2. **No basis rescues a small cell.** Even `α = 12`, whose function is a quarter of a bohr wide, reports a correction
+   *twice* the term in a one-bohr cell. The home cell is legitimate where `cell ≫ function`, and there is no exponent
+   that makes it legitimate in the cell the ladder has been using.
+
+**The ceiling this adds.** The periodic gates of §B3.21–B3.30 use `side = 1`. They are not wrong — they measure what
+they say they measure, every anchor among them still collapses, and no number in them is retracted — but they were
+computed outside the regime in which the home-cell model is a truncation of anything small. The block has been describing
+that model as "the interaction of one cell with itself, the images being far" since §B3.21; at a one-bohr cell with
+diffuse functions the images are not far and contribute a hundred times as much as the home cell does. So the model's
+justification is now a *measured condition* — `cell` large compared with the functions it holds — rather than a
+sentence, and the numbers of §B3.24–B3.30 carry it as a stated error source rather than an unstated assumption.
+
+**What remains open.** The size of the error at a cell the assembly would actually use, at the exponents that assembly
+would actually have: the table above is one geometry, one wavevector triple, four exponents and five cells, and the
+crossing point (where the correction falls below a per cent) sits between `side = 2.5` and `side = 4` for a diffuse
+function. Locating that crossing at the assembly's own parameters is the next rung, and it is cheap now that the
+measurement path exists.
+
+**Method, worth recording.** The numbers above were read from a single failing CI job: PR #354 landed this session, and
+with it a Rust panic's message survives into the check-run annotation. Before that, a magnitude had to be recovered from
+which *tests* failed; §B3.31 and §B3.32 both did that with ladders of tests whose names were their bounds. The ladder is
+no longer needed for a single quantity, only for a set, and the two rungs that paid for it are the reason the technique
+is documented rather than assumed.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
