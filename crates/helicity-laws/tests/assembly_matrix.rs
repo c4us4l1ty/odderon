@@ -116,9 +116,9 @@ fn the_whole_matrix_reduces_to_the_home_cell_at_gamma() {
     let home =
         home_cell_exchange(&basis, &[sparse], mesh, 0, SIDE, split()).expect("the home cell");
     let assembled = exchange(0, 1, (0, 0), false);
-    for mu in 0..2 {
-        for lambda in 0..2 {
-            let (a, b) = (assembled[mu][lambda], home.regular[mu][lambda]);
+    for (mu, row) in assembled.iter().enumerate() {
+        for (lambda, cell) in row.iter().enumerate() {
+            let (a, b) = (*cell, home.regular[mu][lambda]);
             assert!(
                 fabs(a.0 - b.0) == 0.0 && fabs(a.1 - b.1) == 0.0,
                 "at Gamma the [{mu}][{lambda}] element is {a:?} against the home cell's {b:?}"
