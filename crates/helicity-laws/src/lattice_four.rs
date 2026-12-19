@@ -1284,4 +1284,23 @@ mod lattice_four_tests {
             "the same primitive in a 2.5-bohr cell corrects by {tight:.3e}"
         );
     }
+    /// TEMPORARY: where the correction crosses a per cent, three exponents. Removed in the next commit.
+    #[test]
+    fn probe_the_crossing() {
+        let mut line = |exponent: f64, side: f64| -> (f64, f64) {
+            let (home, correction) = truncation(exponent, side, 1.0);
+            (correction / fabs(home), correction)
+        };
+        let (r1, _) = line(0.8, 4.5);
+        let (r2, _) = line(0.8, 5.0);
+        let (r3, _) = line(0.8, 6.0);
+        let (r4, _) = line(2.5, 2.5);
+        let (r5, _) = line(2.5, 3.0);
+        let (r6, _) = line(12.0, 1.25);
+        let (r7, _) = line(12.0, 1.5);
+        panic!(
+            "a0.8 s4.5 {r1:+.3e} s5 {r2:+.3e} s6 {r3:+.3e} || a2.5 s2.5 {r4:+.3e} s3 {r5:+.3e} || \
+             a12 s1.25 {r6:+.3e} s1.5 {r7:+.3e}"
+        );
+    }
 }
