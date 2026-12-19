@@ -36,7 +36,12 @@ fn function(centre: [f64; 3]) -> Function {
 }
 
 fn split() -> Split {
-    Split::new(1.0, 1, 1, 8).expect("a split")
+    Split {
+        alpha: 1.0,
+        images: 1,
+        harmonics: 1,
+        order: 8,
+    }
 }
 
 ///  The term's real total under one convention: `pair_sum` builds `k_dest ± k_src`, and the difference convention is
@@ -81,11 +86,11 @@ fn each_convention_is_converged_by_two_shells() {
         let drift = fabs(two - one) / fabs(one);
         assert!(
             first > 1e-2,
-            "the cells move the {label} convention by only {first:.3e}: nothing to converge"
+            "the cells move the {label} convention by only {first}: nothing to converge"
         );
         assert!(
             drift < 2e-3,
-            "the {label} convention moves by {drift:.3e} between one shell and two"
+            "the {label} convention moves by {drift} between one shell and two"
         );
     }
 }
@@ -110,10 +115,10 @@ fn the_convention_gap_is_the_gauge_and_not_the_truncation() {
     let ratio_two = fabs(two.1 / two.0);
     assert!(
         ratio_one > 1.5 && ratio_one < 3.0,
-        "at one shell the corrections sit in a {ratio_one:.3f} ratio, not §B3.39's 2.05"
+        "at one shell the corrections sit in a {ratio_one} ratio, not §B3.39's 2.05"
     );
     assert!(
         fabs(ratio_two - ratio_one) / ratio_one < 1e-2,
-        "the ratio moves from {ratio_one:.4} to {ratio_two:.4}: the gap is truncation"
+        "the ratio moves from {ratio_one} to {ratio_two}: the gap is truncation"
     );
 }
