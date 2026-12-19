@@ -1543,4 +1543,57 @@ mod lattice_four_tests {
             "at eight bohr the diffuse primitive carries {far:.3e}"
         );
     }
+    /// The truncation for a primitive of arbitrary angular momentum, at the geometry the crossing gates use: four
+    /// centres at the same offsets, one primitive each, exponent `0.8`. `angular` is `s`, `p` or `d` and `component`
+    /// its Cartesian index.
+    fn shell_truncation(angular: u8, component: usize, side: f64) -> f64 {
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| {
+            Function::new(&[Primitive::component(centre, 0.8, angular, component)], &[1.0])
+        };
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([0.55, 0.0, 0.0]);
+        let c = shell([0.0, 0.45, 0.0]);
+        let d = shell([0.25, 0.25, 0.25]);
+        let call = |offsets: i32| {
+            lattice_four_shells(
+                &a,
+                &b,
+                &c,
+                &d,
+                side,
+                split,
+                offsets,
+                [0.3, 0.0, 0.0],
+                [0.3, 0.0, 0.0],
+                [0.3, 0.3, 0.0],
+            )
+            .expect("the object")
+        };
+        let home = call(0);
+        let exact = call(1);
+        let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+        fabs(whole(&exact) - whole(&home)) / fabs(whole(&home))
+    }
+
+    /// **Angular momentum costs a cell, and six bohr is enough for all three at once.** The crossing measurements of
+    /// §B3.34 and of the integration test that followed them (`crates/helicity-laws/tests/cell_crossing.rs`, PR #365)
+    /// give `s` crossing at four to four and a half bohr and `p` and `d` between four and a half and six and a half.
+    /// This gate is the join between the two: at six bohr the three corrections are ordered strictly `s`, `p`, `d` and
+    /// the largest of them is still under a per cent — so a cell that satisfies §B3.35's converged-convention
+    /// measurement satisfies the higher angular momenta too, without a second table.
+    #[test]
+    fn six_bohr_covers_s_p_and_d_at_once() {
+        let s = shell_truncation(0, 0, 6.0);
+        let p = shell_truncation(1, 0, 6.0);
+        let d = shell_truncation(2, 0, 6.0);
+        assert!(
+            s < p && p < d,
+            "at six bohr the corrections are s {s:.3e}, p {p:.3e}, d {d:.3e}: not ordered"
+        );
+        assert!(
+            d < 1e-2,
+            "at six bohr the largest of the three is {d:.3e}, above the per-cent line"
+        );
+    }
 }
