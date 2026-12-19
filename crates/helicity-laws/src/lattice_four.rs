@@ -1186,10 +1186,9 @@ mod lattice_four_tests {
             loose_real + loose_reciprocal
         );
     }
-    /// TEMPORARY: one report of the truncation against the cell, read from a failing annotation. Removed in the next
-    /// commit.
+    /// TEMPORARY: the truncation over both axes, one report. Removed in the next commit.
     #[test]
-    fn probe_the_truncation_against_the_cell() {
+    fn probe_the_truncation_over_both_axes() {
         let measure = |exponent: f64, side: f64| {
             let split = split_of(1.0, 1, 8);
             let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
@@ -1222,20 +1221,23 @@ mod lattice_four_tests {
                 fabs(exact.reciprocal.0 - home.reciprocal.0),
             )
         };
-        let (h1, c1, r1, i1) = measure(0.8, 1.0);
-        let (h2, c2, r2, i2) = measure(0.8, 1.5);
-        let (h3, c3, r3, i3) = measure(0.8, 2.5);
-        let (h4, c4, r4, i4) = measure(0.8, 4.0);
+        let (h1, c1, _, _) = measure(0.8, 1.0);
+        let (h2, c2, _, _) = measure(2.5, 1.0);
+        let (h3, c3, _, _) = measure(12.0, 1.0);
+        let (h4, c4, _, _) = measure(0.8, 8.0);
+        let (h5, c5, _, _) = measure(12.0, 4.0);
+        let (h6, c6, _, _) = measure(12.0, 2.5);
         panic!(
-            "side 1.0 home {h1:+.4e} corr {c1:+.3e} real {r1:+.3e} recip {i1:+.3e} \
-             rel {:+.3e} || 1.5 home {h2:+.4e} corr {c2:+.3e} real {r2:+.3e} recip {i2:+.3e} \
-             rel {:+.3e} || 2.5 home {h3:+.4e} corr {c3:+.3e} real {r3:+.3e} recip {i3:+.3e} \
-             rel {:+.3e} || 4.0 home {h4:+.4e} corr {c4:+.3e} real {r4:+.3e} recip {i4:+.3e} \
-             rel {:+.3e}",
+            "a0.8/s1 home {h1:+.4e} corr {c1:+.3e} rel {:+.3e} || a2.5/s1 home {h2:+.4e} corr {c2:+.3e} \
+             rel {:+.3e} || a12/s1 home {h3:+.4e} corr {c3:+.3e} rel {:+.3e} || a0.8/s8 home {h4:+.4e} \
+             corr {c4:+.3e} rel {:+.3e} || a12/s4 home {h5:+.4e} corr {c5:+.3e} rel {:+.3e} || a12/s2.5 \
+             home {h6:+.4e} corr {c6:+.3e} rel {:+.3e}",
             fabs(c1 / h1),
             fabs(c2 / h2),
             fabs(c3 / h3),
             fabs(c4 / h4),
+            fabs(c5 / h5),
+            fabs(c6 / h6),
         );
     }
 }
