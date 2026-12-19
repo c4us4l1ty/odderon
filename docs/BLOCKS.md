@@ -3024,6 +3024,37 @@ edge — nothing here says which convention a mesh solve should use, only that t
 the assembly converged as a *quantity*: one four-index term at one mesh point, still, and `n⁴ × mesh` terms remain the cost
 of a real one.
 
+**B3.42 — the convention gap is the gauge, and the two-cell sector saturates by six bohr.** §B3.39 left two readings of its
+`5.5e−2` against `2.7e−2`: the conventions see different truncations, or one was less converged. Two independent
+measurements now settle it, at term level and at assembly level, and they agree on the shape rather than on a number.
+
+*Term level, `side = 2.5`, order 8, both bounds* — each convention must be where its own one-shell value put it (two parts
+in a thousand), and the ratio of their corrections must be the same at one shell and at two (a per cent). Both hold, and
+the one-shell ratio sits near `2.05`, which is §B3.39's asymmetry. A gauge difference is scale-free in that ratio; a
+truncation artefact drifts. It does not drift. That file is
+`crates/helicity-laws/tests/convention_under_convergence.rs`; the gates are relational on purpose and no expected value
+appears in them.
+
+*Assembly level, the moves relative to `Γ`, measured side by side (PR #376, superseded but kept as the source of this
+table)* — the shared `Γ` references are `−0.1614972881` at `side = 2.5` and `−0.2705313971` at `6.0`:
+
+| side | convention | `(2, 0)` | `(0, 2)` | `(1, 1)` | `(1,1)/(2,0)` |
+|---:|---|---:|---:|---:|---:|
+| 2.5 | pair sum | 0.2953928451 | 0.2953928451 | 0.3668521297 | 1.2419 |
+| 2.5 | difference | 1.1614038607 | 1.1614038607 | 1.2207569241 | 1.0511 |
+| 6.0 | pair sum | 0.3241835697 | 0.3241835697 | 0.3241834978 | 0.99999978 |
+| 6.0 | difference | 0.5589763522 | 0.5589763522 | 0.5589763899 | 1.00000007 |
+
+Three readings. `(2, 0)` equals `(0, 2)` to ten digits in every row — §B3.41's transpose symmetry, now at the assembly and on
+both sides of the crossing. The two-cell sector is **not** saturated at `2.5` bohr (one bound alone reaches 80 % of the joint
+move in the pair-sum convention and 95 % in the difference) but it is **fully** saturated at `6.0`, where the ratios are one
+to seven digits: past the crossing the sector is a two-cell object and nothing else. And the difference convention's moves are
+four times the pair sum's at `2.5` and 1.7 times at `6.0` — the gauge is not a small perturbation of the answer at either cell,
+which is why §B3.31 declined to choose between them on numerical grounds.
+
+**Ceiling, restated.** Both files measure one four-index term. A converged *assembly* — `n⁴ × mesh` terms — is still the
+thing this block cannot afford, and no bound trick removes that cost.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
