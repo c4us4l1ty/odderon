@@ -3,7 +3,6 @@ use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
 use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
-use std::io::Write;
 
 fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, gamma: bool) -> f64 {
     let basis = [
@@ -61,28 +60,31 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
             let gamma = assembly_element(side, 0, 0, pair_sum, true);
             let values = configurations.map(|(a, d)| assembly_element(side, a, d, pair_sum, false));
             let moves = values.map(|value| fabs(value - gamma) / fabs(gamma));
-            let annotation = format!(
-                concat!(
-                    "::notice title=assembly-convergence::side={:.1} ",
-                    "convention={} gamma={:.16e} ",
-                    "moves(2,0)={:.16e} (0,2)={:.16e} (1,1)={:.16e} ",
-                    "ratios(1,1)/(2,0)={:.16e} (1,1)/(0,2)={:.16e}"
-                ),
-                side,
-                if pair_sum { "sum" } else { "difference" },
-                gamma,
-                moves[0],
-                moves[1],
-                moves[2],
-                moves[2] / moves[0],
-                moves[2] / moves[1],
+            eprintln!(
+                "side={side} convention={} gamma={gamma:.16e}",
+                if pair_sum { "sum" } else { "difference" }
             );
-            std::io::stderr()
-                .write_all(annotation.as_bytes())
-                .expect("write measurement annotation");
-            std::io::stderr().write_all(b"\n").expect("newline");
+            eprintln!(
+                "relative moves (2,0)={:.16e} (0,2)={:.16e} (1,1)={:.16e}",
+                moves[0], moves[1], moves[2]
+            );
+            eprintln!(
+                "ratios (1,1)/(2,0)={:.16e} (1,1)/(0,2)={:.16e}",
+                moves[2] / moves[0],
+                moves[2] / moves[1]
+            );
             assert!(gamma.is_finite() && gamma != 0.0);
             assert!(moves.iter().all(|movement| movement.is_finite()));
+            assert!(
+                moves.iter().all(|movement| *movement > 0.2 && *movement < 1.5),
+                "relative exchange moves are {moves:?} at side {side}"
+            );
+            let ratio_a = moves[2] / moves[0];
+            let ratio_d = moves[2] / moves[1];
+            assert!(
+                (0.9..1.3).contains(&ratio_a) && (0.9..1.3).contains(&ratio_d),
+                "two-shell/one-shell ratios are {ratio_a:.8e} and {ratio_d:.8e} at side {side}"
+            );
         }
     }
 }
