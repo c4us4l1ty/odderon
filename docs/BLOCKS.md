@@ -2902,6 +2902,38 @@ and six bohr buys it for `s`, `p` and `d`; and past that cell the transfer conve
 `6.7e−4` of the cells' contribution. Three of the nine corrected an earlier assertion of the same stretch, which is the
 part worth keeping.
 
+**B3.39 — the assembly's own exchange, at the home cell and with the cells in.** Nine rungs measured terms. This rung
+measures the object a mesh solve would read. `exact_exchange` is `home_cell_exchange`'s loops — the four basis indices,
+the mesh's density matrices, the `−½` and the complex product — with two changes that are the whole point: every term is
+`lattice_four_shells` at the given `offsets`, and the interaction vector is built from the pair's *two* wavevectors as
+`k_destination ± k_source`, so the transfer convention is a parameter and nothing else.
+
+| configuration | the exchange element `regular[0][0]` |
+|---|---|
+| `Γ`-only mesh, `offsets = 0`, either convention | equal to `home_cell_exchange` **to the last bit** |
+| pair sum, `side = 2.5`, cells in | `−2.0918e−1 → −2.2074e−1`, a move of **5.5e−2** |
+| difference, `side = 2.5`, cells in | a move of **2.7e−2** |
+| pair sum, `side = 6.0`, cells in | a move of **1.1e−7** |
+| difference, `side = 6.0`, cells in | a move of **4.8e−8** |
+
+The per-term picture survives the contraction. At the ladder's own cell the assembly's exchange element moves by five per
+cent when the cells come in; at six bohr it moves by a hundred-billionth. And a sharper fact than §B3.35 had: the two
+conventions do not even see the *same* truncation — `5.5e−2` against `2.7e−2` at the same cell — so varying the convention
+at a cell where the cells are still moving would have measured a property of the truncation, not of the gauge. That is the
+argument for the ladder's order, made on the assembly's own object instead of on a term.
+
+**The cost of the assembly, which is what sets the ceiling.** The probe and the gates use a density that is nonzero at
+exactly one mesh point, so each configuration is *one* four-index term: `1.1e−7` at six bohr is one `lattice_four_shells`
+call with 19 683 screened integrals. A real assembly has `n⁴ × mesh` terms — sixteen functions on a four-point mesh is
+`16² × 16² × 64 = 4.2e6` of them — and the arithmetic is why §B3.36's debt (`offsets ≥ 2`, and #338's node cache) is the
+thing standing between this rung and a converged number rather than a converged term.
+
+**Ceilings, after this rung.** Unchanged in the model. Lifted: the truncation and the convention are now measured on the
+assembly's return value, so a mesh solve built on `exact_exchange` inherits every number above rather than an analogy.
+Added: the assembly-level measurement is one function and one nonzero density entry; the contraction is `home_cell_exchange`'s
+and is gated term for term at `Γ`, but a real `n` and a real mesh are unmeasured at these cells — the cost, not the
+physics, is the reason.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
