@@ -2970,6 +2970,29 @@ shown to converge with a stated rate. Added: the convergence was measured for on
 `α = 0.8` at `side = 2.5` — and the rate is expected to be *faster* at larger cells for the same reason §B3.34's crossing
 exists, though that is an expectation and not a gate.
 
+**B3 in one table — the mechanical block, summarized.** Ten rungs (B3.31–B3.40) on one question: how far out and how
+exactly does the home cell have to sum the lattice exchange, and what does it cost to know. Read top to bottom, the
+block's claims are these, each with the gate that carries it.
+
+| what B3 settled | the number | where |
+|---|---|---|
+| the home cell truncates the exchange | per cent corrections, not rounding | §B3.31, §B3.35 |
+| the truncation is the **cell**, not the split or the wavevector | β-invariant to 2 %; worst at *small* transfer | §B3.32, §B3.34, §B3.36 |
+| four and a half bohr buys a per cent for `s`, six for `s`/`p`/`d` | 2.5003e−7, 6.4668e−6, 6.9287e−5 at 6.5 | §B3.37, §B3.38 |
+| a **six**-bohr cell covers all three angular momenta at once | `s < p < d`, largest under 1e−2 | §B3.38 |
+| the internal sum **converges**, ~3 orders per shell | 6.7e−1, 6.5e−4, 3.5e−9 | §B3.40 |
+| so two shells are enough | offsets 2 converged to nine digits | §B3.40 |
+| past that cell the transfer convention is the only difference left | 5.5e−2 vs 2.7e−2 at 2.5 bohr, 1.1e−7 at 6 | §B3.35, §B3.39 |
+| the two conventions see **different** truncations | 5.5e−2 against 2.7e−2 at one cell | §B3.39 |
+| the assembly's own object is measured, not a proxy | `exact_exchange`, bit-equal at Γ | §B3.39 |
+| bounding one internal sum at a time is 340× cheaper | 9300 against 3.2e6 integrals | §B3.40 |
+
+**What the table does not claim.** The truncation figures are for one exponent, one cell geometry and one density per
+mesh point; the convergence rate is measured at `α = 0.8`, `side = 2.5` and expected to be faster when larger (which is
+an expectation, not a gate); the assembly has been measured at one four-index term, never converged; and the choice of
+transfer convention is still a choice — nothing in the ladder says which one a mesh solve should have been using, which
+is §B3.31's open edge and not something these ten rungs closed.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
