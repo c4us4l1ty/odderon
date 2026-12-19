@@ -62,11 +62,16 @@ fn probe_cell_crossings() {
     let d_order_at_65 = relative_correction(2, 0, 6.5);
     std::println!(
         concat!(
-            "::notice title=cell-crossing measurement::p@4.5={p_lower:?}; ",
-            "p@6.5={p_upper:?}; d_xx@6.5={d_at_65:.12e}; ",
-            "ordering@6.5 s={s_at_65:.12e}, p_x={p_at_65:.12e}, ",
-            "d_xx={d_order_at_65:.12e}"
-        )
+            "::notice title=cell-crossing measurement::p@4.5={:?}; ",
+            "p@6.5={:?}; d_xx@6.5={:.12e}; ",
+            "ordering@6.5 s={:.12e}, p_x={:.12e}, d_xx={:.12e}"
+        ),
+        p_lower,
+        p_upper,
+        d_at_65,
+        s_at_65,
+        p_at_65,
+        d_order_at_65,
     );
     panic!("temporary measurement probe");
 }
