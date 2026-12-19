@@ -63,12 +63,14 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
             let moves = values.map(|value| fabs(value - gamma) / fabs(gamma));
             let annotation = format!(
                 concat!(
-                    "::notice title=assembly-convergence::side={side} ",
-                    "convention={} gamma={gamma:.16e} ",
+                    "::notice title=assembly-convergence::side={:.1} ",
+                    "convention={} gamma={:.16e} ",
                     "moves(2,0)={:.16e} (0,2)={:.16e} (1,1)={:.16e} ",
                     "ratios(1,1)/(2,0)={:.16e} (1,1)/(0,2)={:.16e}"
                 ),
+                side,
                 if pair_sum { "sum" } else { "difference" },
+                gamma,
                 moves[0],
                 moves[1],
                 moves[2],
