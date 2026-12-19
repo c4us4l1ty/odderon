@@ -1331,10 +1331,14 @@ mod lattice_four_tests {
             tight_in < 1e-1 && tight_out < 1e-8,
             "the crossing at α = 12 is not between 1.5 and 2.5: {tight_in:.3e} and {tight_out:.3e}"
         );
-        // The order the two brackets state, as one assertion: a tighter basis crosses sooner.
+        // The same cell, two exponents: the brackets place the crossings in the order 12, 2.5, 0.8, and this is the
+        // statement at a fixed cell -- a tighter basis truncates less. Comparing the crossings directly would compare
+        // two different cells, which is what the first version of this assertion did and what it got wrong.
+        let loose_at_side = relative_truncation(0.8, 1.5);
+        let tight_at_side = relative_truncation(12.0, 1.5);
         assert!(
-            medium_in < relative_truncation(0.8, 2.5) && tight_in < medium_in,
-            "at 1.5 bohr and 2.5 bohr the corrections do not fall with the exponent"
+            tight_at_side < loose_at_side,
+            "at 1.5 bohr a tight basis reports {tight_at_side:.3e} and a loose one {loose_at_side:.3e}"
         );
     }
 }
