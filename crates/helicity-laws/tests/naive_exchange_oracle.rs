@@ -38,8 +38,8 @@ fn function(centre: [f64; 3]) -> Function {
 
 fn shifted(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
     let mut moved = *primitive;
-    for axis in 0..3 {
-        moved.centre[axis] = primitive.centre[axis] + n[axis] as f64 * side;
+    for (axis, shift) in n.iter().enumerate() {
+        moved.centre[axis] = primitive.centre[axis] + *shift as f64 * side;
     }
     moved
 }
@@ -131,7 +131,12 @@ fn fused(side: f64, offsets: (i32, i32), order: usize) -> f64 {
 /// own check), and a second cell — at a different quadrature order, so a cached node cannot go stale behind it.
 #[test]
 fn the_fused_term_is_the_definition() {
-    let cases = [(2.5, (0, 0), 8), (2.5, (1, 0), 8), (2.5, (0, 1), 8), (4.0, (1, 1), 4)];
+    let cases = [
+        (2.5, (0, 0), 8),
+        (2.5, (1, 0), 8),
+        (2.5, (0, 1), 8),
+        (4.0, (1, 1), 4),
+    ];
     for (side, offsets, order) in cases {
         let straight = naive(side, offsets, order);
         let fast = fused(side, offsets, order);
