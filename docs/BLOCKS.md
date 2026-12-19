@@ -2811,6 +2811,36 @@ same reason nothing else can (B3.33). Added: the numbers above are `s` functions
 `p` and `d` shells is expected to be larger, and that measurement is the one an independent agent can take without
 touching this file, since `lattice_four_shells` and `exchange_term` are public and an integration test can reach them.
 
+**B3.36 — the worst wavevector is a small transfer, and the per-cent cell survives it.** Every gate from §B3.32 to
+§B3.35 used one wavevector triple, `|K| = 0.42`. The objection worth meeting is that a mesh weights the zone boundary
+too, where the transfer is `π/side`, and that a larger wavevector might truncate worse. It does not — it truncates
+*better* — and the reason is the one this stretch keeps finding: convergence comes from the phases `e^{−ik·a}` over the
+internal cells, so a larger `K` makes them oscillate faster and the sum converge sooner.
+
+| `side` | relative correction at `|K| = π/side` | at `|K| = 0.42` |
+|---|---|---|
+| 2.5 | 8.98e−1 | 1.7 |
+| 4.0 | 9.63e−3 | 2.0e−2 |
+| 4.5 | 1.58e−3 | — |
+| 6.0 | 2.15e−6 | — |
+
+So the cells a mesh weights most heavily — those near `Γ` — are the ones this truncation cares about, and §B3.34's
+per-cent cell for a small transfer satisfies the zone-boundary case with room to spare. The conclusion does not depend on
+which wavevector the assembly happens to weight.
+
+**The five measurement rungs, in one sentence.** The home cell truncates the lattice exchange (B3.31); the truncation is
+the cell, not the Ewald split and not the basis (B3.32, B3.33); the split's `β` is invariant to two per cent, so no choice
+of split hides it (B3.33); a cell of four and a half bohr buys a per-cent model for the diffuse end of a real basis, and
+for a one-bohr cell no basis does (B3.34); the worst wavevector is the smallest one, so the per-cent cell holds for every
+point a mesh weights (this rung); and past that cell the transfer convention is the only difference left, at `6.7e−4` of
+the cells' contribution (B3.35).
+
+**Ceilings, after this rung.** Unchanged in the model. Sharpened: the ladder can now state, for any periodic assembly it
+has run, which of its two approximations dominates — the cell, below four and a half bohr, or the convention, above it —
+and it can say that neither is a matter of taste. Added: all six rungs are `s` functions at one geometry; the `p` and `d`
+case is measured in an integration test by a parallel agent, and this block will cite it when it lands rather than
+assume it.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
