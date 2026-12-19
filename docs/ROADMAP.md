@@ -93,7 +93,8 @@ solver stack "large *once*"). Its rungs, each landed with a gate:
 | **B3.10b** | the m-summed ERI (`m = 0, 1, 2`) | six one-centre π Coulomb integrals to **3e−6** of the spherical channel sum |
 | **B3.10c** | the π virtual in MP2 | **D_e 411.6 kJ/mol** of 458.1 (89.9 %); the π channel is 24.8 of the missing 71 |
 
-The ladder against the exact answer, which is the honest scoreboard for the whole block:
+The molecular ladder against the exact answer, which is the honest scoreboard for the molecular part of the block;
+the periodic home-cell model is a cell truncation whose accuracy depends on cell size (§B3.33):
 
 ```
 D_e    0.128 → 336.6 → 349.3 → 386.8 → 411.6 │ 458.1   kJ/mol   (89.9 % of exact)
