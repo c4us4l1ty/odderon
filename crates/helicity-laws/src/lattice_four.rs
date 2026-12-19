@@ -1731,18 +1731,15 @@ mod lattice_four_tests {
             (
                 home.regular[0][0].0,
                 exact.regular[0][0].0,
-                fabs(exact.regular[0][0].0 - home.regular[0][0].0)
-                    / fabs(home.regular[0][0].0),
+                fabs(exact.regular[0][0].0 - home.regular[0][0].0) / fabs(home.regular[0][0].0),
             )
         };
         let (h1, e1, r1) = report(2.5, true);
-        let (h2, e2, r2) = report(2.5, false);
-        let (h3, e3, r3) = report(6.0, true);
-        let (h4, e4, r4) = report(6.0, false);
+        let (_h2, _e2, r2) = report(2.5, false);
+        let (_h3, _e3, r3) = report(6.0, true);
+        let (_h4, _e4, r4) = report(6.0, false);
         panic!(
-            "anchor {apart:+.3e} | s2.5 sum {h1:+.4e}->{e1:+.4e} rel {r1:+.3e} \\
-             rel {r2:+.3e} | s6.0 sum {h3:+.4e}->{e3:+.4e} rel {r3:+.3e} diff {h4:+.4e}->{e4:+.4e} \
-             rel {r4:+.3e}"
+            "anchor {apart:+.0e} s2.5 {h1:+.4e}>{e1:+.4e} r {r1:+.2e} | d2.5 {r2:+.2e} s6 {r3:+.2e} d6 {r4:+.2e}"
         );
     }
 }
