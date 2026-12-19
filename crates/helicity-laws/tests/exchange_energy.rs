@@ -75,11 +75,11 @@ fn exchange_energy(offsets_a: i32, offsets_d: i32) -> f64 {
             true,
         )
         .expect("the assembly");
-        for mu in 0..2 {
-            for lambda in 0..2 {
+        for (mu, row) in parted.regular.iter().enumerate().take(2) {
+            for (lambda, element) in row.iter().enumerate().take(2) {
                 // d_{λμ} K_{μλ}, real part: the density is Hermitian and K is too, so this is real by construction.
-                let (here, there) = (matrix[lambda][mu], parted.regular[mu][lambda]);
-                total += 0.5 * (here.0 * there.0 - here.1 * there.1);
+                let here = matrix[lambda][mu];
+                total += 0.5 * (here.0 * element.0 - here.1 * element.1);
             }
         }
     }
