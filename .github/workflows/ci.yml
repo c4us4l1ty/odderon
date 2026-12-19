@@ -113,21 +113,34 @@ jobs:
           }
 
           if ! grep -qE "^test result: ok" /tmp/test.log; then
-            grep -E "^test result|FAILED|panicked at|^error(\[|:)|^[[:space:]]+-->" /tmp/test.log \
-              || tail -40 /tmp/test.log
-          else
-            true
-          fi > "$SUMMARY" || true
-
-          if [ ! -s "$SUMMARY" ] && grep -qE "\.\.\. FAILED|panicked at|^error(\[|:)" /tmp/test.log; then
-            grep -A1 -E "^test .* FAILED|panicked at|^error(\[|:)|^[[:space:]]+-->" /tmp/test.log > "$SUMMARY" || true
-            [ -s "$SUMMARY" ] || true
+            # Keep the line following each panic location: Rust prints the assertion message there.
+            # Cap at 80 lines so the %0A-encoded check annotation stays useful; the full log is uploaded below.
+            awk '
+              BEGIN { panic_next = 0; count = 0 }
+              {
+                matched = ($0 ~ /^test result|FAILED|panicked at|^error(\[|:)|^[[:space:]]+-->/)
+                if (matched || panic_next) {
+                  if (count < 80) print
+                  count++
+                }
+                panic_next = ($0 ~ /panicked at/)
+              }
+            ' /tmp/test.log > "$SUMMARY"
+            [ -s "$SUMMARY" ] || tail -40 /tmp/test.log > "$SUMMARY"
           fi
 
           if [ -s "$SUMMARY" ]; then
             fail_with "cargo test"
           fi
           grep -E "^test result" /tmp/test.log
+
+      - name: upload failing test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log-${{ matrix.shard }}
+          path: /tmp/test.log
+          if-no-files-found: warn
 
       - name: determinism hash (always readable)
         if: matrix.shard == 'dmath'
