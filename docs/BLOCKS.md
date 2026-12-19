@@ -2749,6 +2749,35 @@ which *tests* failed; §B3.31 and §B3.32 both did that with ladders of tests wh
 no longer needed for a single quantity, only for a set, and the two rungs that paid for it are the reason the technique
 is documented rather than assumed.
 
+**B3.34 — where the cell stops being the problem.** B3.33 established that the home cell's truncation is a property of
+the cell rather than of the split or the basis, and left the operational question: how large must a cell be for the
+home-cell model to be a per-cent approximation? This rung answers it by bracketing the one-per-cent crossing at three
+exponents, the same four centres and wavevectors throughout.
+
+| primitives | relative correction at the bracket | crossing |
+|---|---|---|
+| `α = 0.8` (diffuse) | `2.0e−2` at 4.0 bohr, `3.2e−3` at 4.5 | **4.0 – 4.5 bohr** |
+| `α = 2.5` | `1.7e−2` at 2.5, `7.8e−4` at 3.0 | **2.5 – 3.0 bohr** |
+| `α = 12` (tight) | `2.6e−2` at 1.5, `5.5e−10` at 2.5 | **1.5 – 2.5 bohr** |
+
+The tail beyond the crossing keeps falling fast — `4.2e−4` at five bohr, `3.7e−6` at six, `1.7e−11` at eight for the
+diffuse primitive — so a cell past the crossing does not need to be past it by much. The brackets are disjoint and
+ordered, which is how the rung states that the crossing moves in as the basis tightens: no comparison of two values at
+two cells is needed, and the first version of that assertion made exactly that mistake and failed.
+
+**What the ladder now knows, in one sentence per line.** The home cell is a truncation of the lattice exchange; the
+truncation is a property of the cell (B3.33); its size at a one-bohr cell is a hundred times the term for a diffuse
+primitive and still twice the term for a tight one; and it falls below a per cent for the diffuse end of a real basis at
+about four and a half bohr. So a periodic calculation that wants the home cell to be its model has to be run in a cell of
+that size, and one run in a one-bohr cell has to report the truncation as its dominant error.
+
+**Ceilings, after this rung.** Unchanged in the model, and unchanged in every number of §B3.24–B3.33. Sharpened: the
+periodic ladder's one-bohr cells are now known to be four times too small for a per-cent claim at the diffuse end, and
+the block can say what cell would be enough. Added: the crossing was measured on one four-centre geometry at one
+wavevector triple and `s` functions only — a real basis's `p` and `d` shells and the assembly's own geometry are the next
+rung's business, and the number to expect is larger, not smaller, because a higher angular momentum spreads the same
+function further.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

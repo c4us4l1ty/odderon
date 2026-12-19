@@ -1284,4 +1284,61 @@ mod lattice_four_tests {
             "the same primitive in a 2.5-bohr cell corrects by {tight:.3e}"
         );
     }
+    /// The truncation as a fraction of the term, at one exponent and one cell.
+    fn relative_truncation(exponent: f64, side: f64) -> f64 {
+        let (home, correction) = truncation(exponent, side, 1.0);
+        correction / fabs(home)
+    }
+
+    /// **A cell of four and a half bohr makes the home cell a per-cent model of the exchange, and four is not enough.**
+    /// B3.33 said the truncation is the cell; this gate says where the cell stops being the problem, for the most
+    /// diffuse function a basis would carry. At `α = 0.8` the relative correction is still **2.0e−2** at a four-bohr
+    /// cell and **3.2e−3** at four and a half, so the one-per-cent crossing sits in between — and it keeps falling from
+    /// there (`4.2e−4` at five, `3.7e−6` at six).
+    #[test]
+    fn a_cell_of_four_and_a_half_bohr_makes_the_home_cell_a_per_cent_model() {
+        let four = relative_truncation(0.8, 4.0);
+        let four_and_a_half = relative_truncation(0.8, 4.5);
+        let five = relative_truncation(0.8, 5.0);
+        let six = relative_truncation(0.8, 6.0);
+        assert!(
+            four > 1e-2 && four_and_a_half < 1e-2,
+            "the per-cent crossing is not between four and four and a half: {four:.3e} and \
+             {four_and_a_half:.3e}"
+        );
+        assert!(
+            five < 1e-3 && six < 1e-5,
+            "at five the correction is {five:.3e} and at six {six:.3e}"
+        );
+    }
+
+    /// **The crossing moves in as the basis tightens, so a cell that suffices for one primitive is generous for the
+    /// next.** The same one-per-cent test at two more exponents, each bracketed: `α = 2.5` crosses between **2.5** and
+    /// **3** bohr (`1.7e−2` and `7.8e−4`), `α = 12` between **1.5** and **2.5** (`2.6e−2` and `5.5e−10`). So the
+    /// crossing is a function of the pair, not of the cell: four and a half bohr for the diffuse end of a real basis,
+    /// about one and a half for the tight end.
+    #[test]
+    fn the_crossing_moves_in_as_the_basis_tightens() {
+        let medium_in = relative_truncation(2.5, 2.5);
+        let medium_out = relative_truncation(2.5, 3.0);
+        assert!(
+            medium_in > 1e-2 && medium_out < 1e-2,
+            "the crossing at α = 2.5 is not between 2.5 and 3: {medium_in:.3e} and {medium_out:.3e}"
+        );
+        let tight_in = relative_truncation(12.0, 1.5);
+        let tight_out = relative_truncation(12.0, 2.5);
+        assert!(
+            tight_in < 1e-1 && tight_out < 1e-8,
+            "the crossing at α = 12 is not between 1.5 and 2.5: {tight_in:.3e} and {tight_out:.3e}"
+        );
+        // The same cell, two exponents: the brackets place the crossings in the order 12, 2.5, 0.8, and this is the
+        // statement at a fixed cell -- a tighter basis truncates less. Comparing the crossings directly would compare
+        // two different cells, which is what the first version of this assertion did and what it got wrong.
+        let loose_at_side = relative_truncation(0.8, 1.5);
+        let tight_at_side = relative_truncation(12.0, 1.5);
+        assert!(
+            tight_at_side < loose_at_side,
+            "at 1.5 bohr: tight {tight_at_side:.3e}, loose {loose_at_side:.3e}"
+        );
+    }
 }
