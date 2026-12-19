@@ -1831,45 +1831,77 @@ mod lattice_four_tests {
             "the assembly's cells still move the element by {tight:.3e} at six bohr"
         );
     }
-    /// TEMPORARY: the one-sum convergence study, five configurations. Removed in the next commit.
-    #[test]
-    fn probe_one_internal_sum_at_a_time() {
+    /// The full object at the four-centre test geometry, with the two internal sums bounded separately — the entry
+    /// point that makes one sum's convergence a measurement instead of an afternoon.
+    fn one_sum(side: f64, offsets_a: i32, offsets_d: i32) -> f64 {
         let split = split_of(1.0, 1, 8);
         let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
         let a = shell([0.0, 0.0, 0.0]);
         let b = shell([0.55, 0.0, 0.0]);
         let c = shell([0.0, 0.45, 0.0]);
         let d = shell([0.25, 0.25, 0.25]);
-        let call = |offsets_a: i32, offsets_d: i32| {
-            let v = lattice_four_shells_split(
-                &a,
-                &b,
-                &c,
-                &d,
-                2.5,
-                split,
-                offsets_a,
-                offsets_d,
-                [0.3, 0.0, 0.0],
-                [0.3, 0.0, 0.0],
-                [0.3, 0.3, 0.0],
-            )
-            .expect("the object");
-            v.real.0 + v.reciprocal.0 + v.background.0
-        };
-        let t00 = call(0, 0);
-        let t10 = call(1, 0);
-        let t20 = call(2, 0);
-        let t30 = call(3, 0);
-        let t11 = call(1, 1);
-        panic!(
-            "t00 {t00:+.6e} i1 {:+.3e} i2 {:+.3e} i3 {:+.3e} r21 {:+.2e} r32 {:+.2e} pair {:+.3e}",
-            (t10 - t00) / fabs(t00),
-            (t20 - t10) / fabs(t00),
-            (t30 - t20) / fabs(t00),
-            fabs((t30 - t20) / (t20 - t10)),
-            fabs((t20 - t10) / (t10 - t00)),
-            (t11 - t00) / fabs(t00)
+        let value = lattice_four_shells_split(
+            &a,
+            &b,
+            &c,
+            &d,
+            side,
+            split,
+            offsets_a,
+            offsets_d,
+            [0.3, 0.0, 0.0],
+            [0.3, 0.0, 0.0],
+            [0.3, 0.3, 0.0],
+        )
+        .expect("the object");
+        value.real.0 + value.reciprocal.0 + value.background.0
+    }
+
+    /// **The internal sum converges, and two shells are enough: this is the question the ladder could not ask.**
+    /// §B3.31–§B3.38 measured the truncation of a *one-shell* sum and could not say whether that sum converges at these
+    /// parameters — with both internal sums bounded together the next shell costs `(2n+1)⁶` integrals, so `offsets = 2`
+    /// was an hour of CI. Bounding one sum at a time costs `(2n+1)³`, and the answer arrives in five seconds. At
+    /// `side = 2.5` with `α = 0.8` the first shell adds **6.7e−1** of the term, the second **6.5e−4**, the third
+    /// **3.5e−9**: the increments fall by about three orders per shell, so the sum converges and `offsets = 2` is
+    /// converged to nine digits — which is what makes every truncation number in this stretch a *truncation* and not a
+    /// divergence.
+    #[test]
+    fn the_internal_sum_converges_and_two_shells_are_enough() {
+        let none = one_sum(2.5, 0, 0);
+        let one = one_sum(2.5, 1, 0);
+        let two = one_sum(2.5, 2, 0);
+        let three = one_sum(2.5, 3, 0);
+        let first = (one - none) / fabs(none);
+        let second = (two - one) / fabs(none);
+        let third = (three - two) / fabs(none);
+        assert!(
+            first > 0.1,
+            "the first shell adds {first:.3e}: there is no series to converge"
+        );
+        assert!(
+            fabs(second) < 1e-2 && fabs(third) < 1e-2,
+            "the increments run {first:.3e}, {second:.3e}, {third:.3e}"
+        );
+        // Each increment is at least a hundred times the next: convergence, not a plateau that happens to be small.
+        assert!(
+            fabs(second / first) < 1e-2 && fabs(third / second) < 1e-2,
+            "the ratios run {:.3e} and {:.3e}",
+            fabs(second / first),
+            fabs(third / second)
+        );
+    }
+
+    /// **Bounding the two sums separately is the same object, and it reproduces §B3.33's number.** `offsets = (1, 1)`
+    /// is what every earlier gate computed with one bound, and here it moves the term by **1.70** of itself — the
+    /// figure §B3.33 reported as `1.7`. A separate-bound path that did not reduce to the joint one would be a second
+    /// implementation, and this is the gate that says it is not.
+    #[test]
+    fn the_separate_bounds_reduce_to_the_joint_one() {
+        let none = one_sum(2.5, 0, 0);
+        let joint = (one_sum(2.5, 1, 1) - none) / fabs(none);
+        assert!(
+            joint > 1.5 && joint < 1.9,
+            "the joint one-shell correction is {joint:.3e}, against §B3.33's 1.70"
         );
     }
 }
