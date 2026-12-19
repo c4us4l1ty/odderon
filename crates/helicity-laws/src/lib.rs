@@ -12,6 +12,12 @@
 //! tables, and a one-zone network whose every link is a balanced reaction, so the inventory cannot be created
 //! or destroyed by a typo. It computes nothing it does not have a provenance for.
 //!
+//! [`stellar`] is an early B7 structure rung: a dimensionless Lane–Emden profile, conditionally scaled with explicit
+//! polytropic inputs and measured `G`, plus source-gated fully ionized ideal-gas and per-channel gross nuclear-power
+//! helpers. Radial power evaluation requires source-declared reaction mapping, low-energy behavior, and adequate
+//! upper-energy coverage. These helpers emit conditional `T = T_c θ` profiles and gross powers only; no stellar
+//! network, deposition/transport, calibration, or solar observable is supplied.
+//!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
 //! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
 //! solved and its integral held to `π⁴/15`, and [`ensemble`] is the histogram and KL machinery that turns draws
@@ -38,6 +44,7 @@ pub mod rng;
 pub mod scf;
 pub mod spheroid;
 pub mod state;
+pub mod stellar;
 pub mod two_slit;
 
 pub use basis::{
@@ -54,7 +61,10 @@ pub use nuclear::endf::{number, EndfError, Interp, Point, Region, Table};
 pub use nuclear::rate::{
     rate_constant, rate_nodes, rate_table_from, reduced_mass, thermal_average,
 };
-pub use nuclear::rate::{Average, CrossSectionSource, RateConstant, RateError, RateTable};
+pub use nuclear::rate::{
+    Average, CrossSectionSource, EndfCrossSectionSource, EndfSourceError, HighEnergyTail,
+    LowEnergyTail, RateConstant, RateError, RateTable, SectionMetadata, MAX_REDUCED_ENERGY,
+};
 pub use nuclear::{
     admits, decay_constant, link_rate, q_value, q_value_from, Branch, BuildProfile, Chain,
     DecayError, DecaySource, HalfLife, Licenced, Link, Mass, MassError, NuclideSource, Provenance,
@@ -65,3 +75,18 @@ pub use rhf::solve as solve_rhf;
 pub use rng::Rng;
 pub use scf::{solve as solve_scf, Solution};
 pub use state::Density;
+pub use stellar::{
+    dimensionalize as dimensionalize_lane_emden, gross_reaction_power,
+    gross_reaction_power_profile, ideal_gas_polytrope, ideal_gas_profile,
+    integrate as integrate_lane_emden,
+};
+pub use stellar::{
+    Composition as StellarComposition, DimensionalPoint as StellarDimensionalPoint,
+    DimensionalSolution as StellarDimensionalSolution, IdealGasPolytrope, IdealGasProfile,
+    ReactionChannel as StellarReactionChannel, ReactionPower as StellarReactionPower,
+    ReactionPowerProfile as StellarReactionPowerProfile,
+    ReactionPowerProfilePoint as StellarReactionPowerProfilePoint,
+    SourcedReactionChannel as SourcedStellarReactionChannel,
+    SpeciesFraction as StellarSpeciesFraction, ThermalPoint as StellarThermalPoint,
+};
+pub use stellar::{Error as StellarError, Point as StellarPoint, Solution as StellarSolution};

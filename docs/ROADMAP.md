@@ -38,7 +38,7 @@ written a week apart and never cross-referenced, so here is the mapping:
 
 | Milestone | What it is | Block(s) that deliver it | State |
 | --- | --- | --- | --- |
-| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **met for energy and angular momentum** — linear momentum has a mover and no law to test it |
+| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **energy and angular momentum met; isolated N-body linear momentum now tested** with nonzero initial momentum over 10,000 steps — the separate fixed-primary propagator does not claim barycentric momentum conservation |
 | **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
 | **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** |
 | **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |
@@ -63,7 +63,7 @@ of their own.
 | **B4** nuclear data | **partly landed** — ENDF ingestion, ⟨σv⟩ with the refinement error beside it, a `RateTable` that carries its dataset and revision, and `λ = n·⟨σv⟩`: the rate constant a chain steps; and **Q-values**, from six masses (¹H, ²H, ¹⁶⁻¹⁸O, n) through a `NuclideSource` that lives in a test because the evaluated table is GATED — n + p → ²H 2.224 566 MeV, the neutron's β decay 0.782 347, oxygen's two capture steps 4.143 080 and 8.045 370 | ²³⁸U 4.468×10⁹ a; D–T 17.59 MeV; the neutron-lifetime tension | **zero** of those three: each needs AME, NUBASE or REACLIB, which are GATED and arrive through the seam, and D–T needs ³H, which is not among the six. What landed is gated by closed forms and by identities (a reversal's sign, a chain's additivity, the deuteron's defect two ways), not by a published rate |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
 | **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **zero** |
-| **B7** gravity + star | **spec only** | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **zero** |
+| **B7** gravity + star | **structure rung advancing** — dimensionless Lane–Emden profiles, conditional SI scaling, source-gated ideal-gas thermal profiles, and channel-major gross nuclear-power profiles gated by source-declared MAT/MT mappings, both energy-tail assumptions, `40 kT` coverage, and a bounded omitted Maxwellian tail under constant-above-last behavior; a generic ENDF adapter derives MT=102 capture from section identity and ZA; analytic `n = 0`/`n = 1` gates; no stellar network, deposition/transport, collapse, or solar calibration | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **not yet** |
 | **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
 | **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
 

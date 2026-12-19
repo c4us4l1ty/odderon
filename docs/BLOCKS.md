@@ -167,10 +167,10 @@ became unavoidable:
 | **B1** ledger and propagator | **M0** | books, clock, symplectic step and expanding frame landed and audited at 1e−15; both propagators book through the books, the integrator at every accepted step; nine gravity rows printed, GPB's geodetic precession among them at 1.0σ with its reason, frame dragging a printed refusal; **gated on energy only — the angular book has no mover** | `helicity-state::ledger`, `::dynamics`, `::expand`; `helicity-closure::gravity`; `helicity-astro/tests/conservation.rs`, `integrate_zonal_observed` |
 | **B2** the quantum substrate | **M2** | B2.1 (spectrum: hydrogen, 21 cm, Planck), B2.2 (SplitMix64, Planck grid, ensembles with a KL gate) and B2.3 (the singlet, CHSH on it, the visibility threshold) landed | `helicity-laws`: `hydrogen.rs`, `hyperfine.rs`, `planck.rs`, `rng.rs`, `ensemble.rs`, `state.rs`, `bell.rs`, `two_slit.rs`; three rows in `helicity-closure::entanglement` |
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader and contraction layer landed** (the exchange's JSON, and a contracted basis the solver takes, both gated offline against the real files) with MP2 in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
-| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries. **`Q` is now computed**: six masses (¹H, ²H, ¹⁶⁻¹⁸O, n) from a public-domain AME2020 transcription, through a `NuclideSource` that lives in a *test* because the evaluated table is GATED — n + p → ²H at **2.224 566 MeV**, the neutron's β decay at **0.782 347 MeV**, oxygen's two capture steps at 4.143 080 and 8.045 370. **Decay and network data are not started**, and ³H, ¹⁴C and ⁵⁶Fe are not in the table | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`, `q_value_from` and its first backend; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
+| **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries. **`Q` is now computed**: six masses (¹H, ²H, ¹⁶⁻¹⁸O, n) from a public-domain AME2020 transcription, through a `NuclideSource` that lives in a *test* because the evaluated table is GATED — n + p → ²H at **2.224 566 MeV**, the neutron's β decay at **0.782 347 MeV**, oxygen's two capture steps at 4.143 080 and 8.045 370. **Decay and network data are not started**, and ³H, ¹⁴C and ⁵⁶Fe are not in the table. **The source API now requires an explicit build profile and refuses GATED inputs in Release before reading them**; no evaluated AME/NUBASE/REACLIB data ships | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`, `q_value_from` and its first backend; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
 | **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
-| **B7** gravity, structure, and the star | **M1** | not started | — |
+| **B7** gravity, structure, and the star | **M1** | Lane–Emden shape and conditional SI scaling; source-gated fully ionized ideal-gas temperature profiles and a gross single-channel nuclear-power kernel; analytic `n = 0`/`n = 1` gates; no stellar network, deposition/transport, collapse, or solar calibration yet | `helicity-laws::stellar` |
 | **B8** bulk matter and surfaces | **M3** (bulk), then **M5** (the room's surfaces) | not started | — |
 | **B9** instruments, the closure ledger, the player | **M6** | not started | — |
 
@@ -258,10 +258,13 @@ claiming to conserve angular momentum was claiming something the ledger could no
 case that must fail: the J2 field is axially symmetric, not spherically so, and booking the full vector under it
 is caught at 1e−5.
 
-**One caveat, stated rather than ticked.** M0's gate names *energy and momentum, including angular*. Energy and
-angular are now enforced. **Linear** momentum has a mover and no gate, because no law in the tree has a conserved
-linear momentum to test — the fixed-primary problem does not have one, and inventing a two-body system to give the
-book something to do would be building a test for the test rather than for the world.
+**Linear momentum, corrected 2026-12-19.** The fixed-primary *orbital propagator* does not conserve the
+barycentric momentum book, and makes no such claim. But `helicity-state::NewtonianGravity` is not a fixed-primary
+model: it advances every body and applies each pair's equal-and-opposite force. Its gate previously started with
+zero total momentum, which could hide a constant offset; `dynamics.rs` now also evolves an asymmetric three-body
+system with unequal masses and nonzero initial momentum for 10,000 steps, and bounds the vector residual relative
+to the summed momentum scale at 1e−12. This closes the isolated N-body linear-momentum test without pretending
+the separate fixed-primary approximation conserves a quantity it cannot.
 
 **Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
 the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
@@ -3073,6 +3076,12 @@ so a sign error in the transfer convention or a transposed index could pass all 
 `1e−8` of its diagonal scale at both destinations: **the convention's sign is right**, and that is a statement no earlier
 rung could make.
 
+**Fixture correction, 2026-12-19.** The original test data described as Hermitian had imaginary diagonal entries, and the
+Γ anchor compared a sparse density against a different, denser one. Both are invalid comparisons, not kernel physics.
+The fixture now uses real diagonals and conjugate off-diagonal pairs at each mesh point, and the anchor uses the same
+one-entry density on both paths. The two-destination Hermiticity test and the bit-exact Γ anchor both pass with those
+inputs; the full-matrix test no longer relies on a non-Hermitian state to claim a Hermitian result.
+
 **Ceiling, unchanged and now measured rather than estimated.** One assembly of two functions with two occupied mesh points
 is 32 terms; a converged assembly at four functions and four occupied points is `256 × 2` of them — hours, not minutes. So the block's honest
 endpoint is an exchange matrix whose *element* is converged and whose *assembly* is the smallest that exhibits the
@@ -3164,8 +3173,9 @@ lands on a boundary — and each piece takes its endpoint cross-sections from th
 `xs`, because at a repeated energy `xs` returns the value above the step, and using that as the left-hand piece's
 right end would put the discontinuity back inside a panel, where it never converges. The returned `Average`
 carries the *measured* relative change between refinements rather than an error formula that assumes a smooth
-integrand and data without steps, and the integral stops at x = 40, where the tail left behind is
-41·e⁻⁴⁰ = 1.7×10⁻¹⁶ of the integrand's own integral.
+integrand and data without steps. The finite integral stops at x = 40, but no longer treats the omitted contribution
+as zero: it reports a relative upper bound using the maximum tabulated cross-section at/above 40 kT and the analytic
+Maxwellian tail weight `41·e⁻⁴⁰`, conditional on a constant extension above the last point.
 
 **Two closed forms anchor the arithmetic, and both are tests**, because neither needs a table from outside the
 tree: a constant cross-section must average to σ·√(8kT/πμ), and a `1/v` cross-section — which `LogLog`
@@ -3264,6 +3274,16 @@ reading, not on the absence of one: AME and NUBASE publish no terms and their ma
 database right does not need a page to exist; REACLIB is a compilation whose maker is a university. Those three
 therefore arrive **through the seam** — a player-supplied dataset, the pattern §3.3 already defines — with a
 computed mass model as the shipped default and every value it feeds marked `Derived`.
+
+**The license gate is now enforced at each source-consuming entry point, 2026-12-19.** `mass_from`, `q_value_from`,
+`decay_constant`, `link_rate`, and `rate_table_from` all require a `BuildProfile`; Release refuses a GATED source before
+asking it for masses, branches, or reaction sections. Development may read a player's copy and preserves its source
+provenance. The low-level arithmetic over caller-provided values remains available, but constructing a production
+source path requires an explicit profile. In addition, `rate_table_from` now refuses a source section without
+semantic channel/tail metadata and rejects requested temperature nodes whose integration window extends beyond the
+tabulated maximum. `EndfCrossSectionSource` validates section identities and parses ZA, but intentionally maps only
+MT=102 capture; zero-below-first and constant-above-last behavior remain explicit caller/source claims.
+
 Decides it on: ²³⁸U 4.468×10⁹ a; ²³²Th 1.405×10¹⁰ a; ⁴⁰K 1.248×10⁹ a; ¹⁴C 5700 a; ²²²Rn 3.823 d; D–T Q =
 17.59 MeV; ~200 MeV per ²³⁵U fission; the **neutron-lifetime tension** (bottle ≈ 878.4 s against beam ≈ 888 s)
 reproduced as two numbers that disagree for the documented reasons.
@@ -3287,8 +3307,51 @@ Exit: the blackbody emerges from the thermal history, not from a constant.
 
 ### B7 — Gravity, structure, and the star
 
-Builds: gravitational instability, Jeans collapse, the stellar model with its closure parameters published,
-the nuclear network inside it.
+**First structural rung landed, 2026-12-19: `helicity-laws::stellar`.** `integrate_lane_emden` solves the dimensionless
+Lane–Emden equation for an explicitly supplied polytropic index `0 ≤ n < 5`, writing the centre-to-surface profile into
+a caller-owned buffer. The centre uses the regular series through `ξ⁶`; classical RK4 advances with the caller's fixed
+step; a cubic Hermite interpolant locates the first zero; and `−ξ₁² θ'(ξ₁)` gives the dimensionless mass. The result
+retains both `n` and the step so it can be replayed. Tests cover the analytic uniform-density sphere (`n = 0`), the
+`n = 1` sine solution (surface `π`, mass parameter `π`), refinement convergence, and typed refusals for invalid
+indices, steps, and undersized output. `dimensionalize_lane_emden` now accepts explicit `K` and central density for
+`0 < n < 5`, applies `a² = (n + 1)Kρ_c^((1−n)/n)/(4πG)`, returns `R = aξ₁` and `M = 4πa³ρ_cω_n`, and maps the
+caller-owned profile to SI radius and density samples. `G` is the measured CODATA 2022 value and its uncertainty and
+source travel with the result. The `n = 1` scales are checked against their closed forms and the carried `G`
+provenance; dimensional refusals are tested to leave the output buffer untouched. The incompressible `n = 0`
+limit remains dimensionless because this polytropic scaling is singular there. `ideal_gas_polytrope` now derives
+`μ⁻¹ = Σ X_i(1 + Z_i)/A_i` and `K = k_B T_c/(μm_uρ_c^(1/n))` from an explicit source-tagged composition and central
+state. It refuses a GATED composition in Release before reading its fractions, ships no default mixture, and carries
+the composition source, revision, redistribution status, and atomic-mass-unit provenance into the EOS result. Its stated approximations are full
+ionization, ideal-gas pressure only, constant `μ`, and `m_i ≈ A_i m_u`; there is no radiation pressure, degeneracy,
+Coulomb correction, mass-defect correction, or uncertainty propagation. `ideal_gas_profile` emits the conditional
+`T = T_c θ` temperature alongside the dimensioned radius and density; the central state remains caller-supplied.
+`gross_reaction_power` combines one balanced two-ion reaction, an explicitly gated cross-section section, a gated mass
+source for Q, and the gated composition to return gross W kg⁻¹ with all three provenances and the measured quadrature
+error. It applies the identical-reactant factor and treats endothermic Q as negative. This is a local single-channel
+source term, not a network; it does not model neutrino escape, deposition, transport, or depletion, and no evaluated
+stellar reaction data has been added. `gross_reaction_power_profile` now evaluates multiple explicitly sourced
+channels over the existing thermal profile in channel-major order, retaining per-radius/per-channel results and
+provenance. It checks channel composition provenance against the EOS inputs, requires stable sources for its
+validation-and-fill passes, represents the exact zero-density surface without inventing a zero-temperature rate, and
+leaves output untouched on refusal. Before integrating, it requires source-provided MAT/MT reaction metadata that
+matches the balanced channel, explicit zero-below-first and constant-above-last assumptions, and table coverage through
+`40 kT`. The finite integral's omitted tail is bounded using the maximum tabulated cross-section at/above the cutoff;
+the combined refinement estimate plus tail bound must pass the rate tolerance. This is conditional, not an independently
+validated physical extrapolation: a source needing energy-dependent behavior above its last point is refused. The
+`EndfCrossSectionSource` adapter requires both extension claims, validates an exact MF=3 section against its MAT/MF/MT
+records, derives the MT=102 capture channel from ZA plus the incident neutron supplied from evaluation context, and
+refuses other projectiles and MT mappings rather than guessing. This is a generic caller-data adapter, not a shipped dataset, and does not infer fusion channels. The profile does not sum channels into a deposited-heating
+claim or add network evolution.
+
+**Scope boundary:** dimensional outputs and local rates are conditional on caller-supplied sources and central-state
+inputs, not a solar model and not fitted values. No calibrated mass, radius, opacity, luminosity, or neutrino flux is
+inferred from observation. The full B7 exit remains open.
+
+Builds next: extend the adapter's deliberately narrow MT=102 mapping only with independently audited ENDF reaction
+semantics, then add caller-supplied sections and tests that validate each mapping, licensing claim, and thermal-window
+coverage. The current adapter does not map charged-particle fusion channels or supply evaluated stellar data. Only
+after those sources are audited should explicit deposition/transport laws be considered. Hydrostatic/thermal
+evolution, a stellar network, gravitational instability, and Jeans collapse remain later steps.
 Fixes: F3 — this is where a calibrated parameter is admitted in the open.
 Decides it on: L☉ = 3.828×10²⁶ W and T_eff = 5772 K from a cloud, not a placed object; solar neutrino fluxes
 pp 5.98×10¹⁰, ⁷Be 4.79×10⁹, pep 1.44×10⁸, ⁸B 5.25×10⁶ cm⁻²s⁻¹ against Borexino's 2.7 % ⁷Be and ⁸B
