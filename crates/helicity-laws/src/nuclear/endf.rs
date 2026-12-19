@@ -558,17 +558,11 @@ mod tests {
         // LinLin: the midpoint of (1,1)-(2,4) is 2.5.
         assert_eq!(Interp::LinLin.between(1.0, 1.0, 2.0, 4.0, 1.5), 2.5);
         // LinLog: (1,1)-(3,4) at 2 is sqrt(1*4) = 2, because the cross-section is logarithmic in energy.
-        assert!(
-            fabs(Interp::LinLog.between(1.0, 1.0, 3.0, 4.0, 2.0) / 2.0 - 1.0) < 1e-12
-        );
+        assert!(fabs(Interp::LinLog.between(1.0, 1.0, 3.0, 4.0, 2.0) / 2.0 - 1.0) < 1e-12);
         // LogLin: (1,1)-(100,3) at 10 is 2, because log10 is halfway between log1 and log100.
-        assert!(
-            fabs(Interp::LogLin.between(1.0, 1.0, 100.0, 3.0, 10.0) / 2.0 - 1.0) < 1e-12
-        );
+        assert!(fabs(Interp::LogLin.between(1.0, 1.0, 100.0, 3.0, 10.0) / 2.0 - 1.0) < 1e-12);
         // LogLog: (1,1)-(100,0.01) at 10 is 0.1, the geometric mean.
-        assert!(
-            fabs(Interp::LogLog.between(1.0, 1.0, 100.0, 0.01, 10.0) / 0.1 - 1.0) < 1e-12
-        );
+        assert!(fabs(Interp::LogLog.between(1.0, 1.0, 100.0, 0.01, 10.0) / 0.1 - 1.0) < 1e-12);
         // Histogram: the left value holds.
         assert_eq!(Interp::Histogram.between(1.0, 5.0, 3.0, 9.0, 2.5), 5.0);
     }

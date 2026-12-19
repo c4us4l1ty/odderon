@@ -958,7 +958,11 @@ pub fn gross_reaction_power_profile(
     }
     if stellar.points < 3 || thermal.len() < stellar.points {
         return Err(Error::ProfileTooShort {
-            needed: stellar.points.max(3),
+            needed: if stellar.points < 3 {
+                3
+            } else {
+                stellar.points
+            },
         });
     }
     validate_thermal_profile(stellar, &thermal[..stellar.points])?;
