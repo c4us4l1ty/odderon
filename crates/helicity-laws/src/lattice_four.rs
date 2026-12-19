@@ -1549,7 +1549,10 @@ mod lattice_four_tests {
     fn shell_truncation(angular: u8, component: usize, side: f64) -> f64 {
         let split = split_of(1.0, 1, 8);
         let shell = |centre: [f64; 3]| {
-            Function::new(&[Primitive::component(centre, 0.8, angular, component)], &[1.0])
+            Function::new(
+                &[Primitive::component(centre, 0.8, angular, component)],
+                &[1.0],
+            )
         };
         let a = shell([0.0, 0.0, 0.0]);
         let b = shell([0.55, 0.0, 0.0]);
