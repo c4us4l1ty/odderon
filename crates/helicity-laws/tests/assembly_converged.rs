@@ -55,7 +55,6 @@ fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, g
 #[test]
 fn split_internal_sums_move_the_assembled_exchange_element() {
     let configurations = [(2, 0), (0, 2), (1, 1)];
-    let mut measurements = Vec::new();
     for side in [2.5, 6.0] {
         for pair_sum in [true, false] {
             let gamma = assembly_element(side, 0, 0, pair_sum, true);
@@ -76,8 +75,6 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
             );
             assert!(gamma.is_finite() && gamma != 0.0);
             assert!(moves.iter().all(|movement| movement.is_finite()));
-            measurements.push((side, pair_sum, gamma, moves));
         }
     }
-    panic!("convergence measurements: {measurements:?}");
 }
