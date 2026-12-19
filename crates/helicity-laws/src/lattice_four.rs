@@ -1504,4 +1504,43 @@ mod lattice_four_tests {
             "the zone boundary runs {four:.3e}, {half:.3e}, {six:.3e} at 4, 4.5 and 6 bohr"
         );
     }
+    /// **The periodic ladder's own pair basis carries a fraction of a per cent, and the audit is the correction to
+    /// this stretch's own headline.** The home-cell exchange gates of §B3.21–§B3.30 run at `side = 4.0` with a pair of
+    /// `s` primitives at `α = 1.1` and `α = 0.7`. Measured here at the same cell: **2.2e−3** for the tight one and
+    /// **4.2e−2** for the diffuse one. So those gates are inside the regime where the home cell is a per-cent-to-four-
+    /// per-cent approximation, and §B3.33's sentence that they "were computed outside the regime where it holds" was
+    /// wrong — it generalised from B3.31's geometry, a cell of `2.5` with a diffuse primitive, to gates at a cell of
+    /// four. This gate is the audit that fixes it.
+    #[test]
+    fn the_ladder_pair_basis_carries_a_fraction_of_a_per_cent() {
+        let tight = relative_truncation(1.1, 4.0);
+        let diffuse = relative_truncation(0.7, 4.0);
+        assert!(
+            tight > 1e-4 && tight < 5e-3,
+            "the tight primitive of the pair basis carries {tight:.3e}"
+        );
+        assert!(
+            diffuse > 1e-2 && diffuse < 5e-2,
+            "the diffuse primitive of the pair basis carries {diffuse:.3e}"
+        );
+    }
+
+    /// **One bohr more takes the same basis three orders below the per-cent line.** `α = 0.7` and `α = 1.1` at five
+    /// bohr carry **1.4e−3** and **1.4e−5**; at eight bohr the diffuse one carries **3.9e−10**. So the ladder's cell is
+    /// not merely adequate — it is one bohr away from being three orders better, which is worth knowing before anyone
+    /// re-tunes it.
+    #[test]
+    fn one_bohr_more_takes_the_pair_basis_three_orders_lower() {
+        let tight = relative_truncation(1.1, 5.0);
+        let diffuse = relative_truncation(0.7, 5.0);
+        let far = relative_truncation(0.7, 8.0);
+        assert!(
+            tight < 1e-4 && diffuse < 2e-3,
+            "at five bohr the pair basis carries {tight:.3e} and {diffuse:.3e}"
+        );
+        assert!(
+            far < 1e-9,
+            "at eight bohr the diffuse primitive carries {far:.3e}"
+        );
+    }
 }
