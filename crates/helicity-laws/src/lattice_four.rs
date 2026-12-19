@@ -234,6 +234,29 @@ pub fn lattice_four_shells(
     k4: [f64; 3],
     total: [f64; 3],
 ) -> Result<FourCentre, EwaldError> {
+    lattice_four_shells_split(
+        mu, nu, lambda, sigma, side, split, offsets, offsets, k2, k4, total,
+    )
+}
+
+/// **The contracted object with the two internal sums bounded separately** — [`lattice_four_split`] under
+/// [`lattice_four_shells`]'s loop. The reason it exists is the cost: `offsets_a` alone is `(2n+1)³` integrals per
+/// interaction cell, so the convergence of one internal sum is a measurement a test can pay for, and this is the entry
+/// point that lets it.
+#[allow(clippy::too_many_arguments)] // four shells, side, split, two bounds and three wavevectors
+pub fn lattice_four_shells_split(
+    mu: &Function,
+    nu: &Function,
+    lambda: &Function,
+    sigma: &Function,
+    side: f64,
+    split: Split,
+    offsets_a: i32,
+    offsets_d: i32,
+    k2: [f64; 3],
+    k4: [f64; 3],
+    total: [f64; 3],
+) -> Result<FourCentre, EwaldError> {
     let mut sum = FourCentre {
         real: (0.0, 0.0),
         reciprocal: (0.0, 0.0),
@@ -243,14 +266,15 @@ pub fn lattice_four_shells(
         for j in 0..nu.count() {
             for k in 0..lambda.count() {
                 for l in 0..sigma.count() {
-                    let value = lattice_four(
+                    let value = lattice_four_split(
                         mu.primitive(i),
                         nu.primitive(j),
                         lambda.primitive(k),
                         sigma.primitive(l),
                         side,
                         split,
-                        offsets,
+                        offsets_a,
+                        offsets_d,
                         k2,
                         k4,
                         total,
@@ -458,18 +482,42 @@ pub fn lattice_four(
     k4: [f64; 3],
     total: [f64; 3],
 ) -> Result<FourCentre, EwaldError> {
+    lattice_four_split(
+        mu, nu, lambda, sigma, side, split, offsets, offsets, k2, k4, total,
+    )
+}
+
+/// **The same object with the two internal sums bounded separately** — `offsets_a` over the first pair's cells and
+/// `offsets_d` over the second pair's. They are structurally the same sum — `Σ_a e^{−ik₂·a}(μ₀ν_a|f|…)` and
+/// `Σ_d e^{ik₄·d}(…|λ₀σ_d)` — so a convergence study needs one of them at a time, and bounding them together costs
+/// `(2n+1)⁶` integrals where bounding one costs `(2n+1)³`. At `n = 3` that is 3.2e6 against 9300: the difference
+/// between a question this ladder cannot ask and one a test pays for.
+#[allow(clippy::too_many_arguments)] // four primitives, the two bounds, a split and three wavevectors
+pub fn lattice_four_split(
+    mu: &Primitive,
+    nu: &Primitive,
+    lambda: &Primitive,
+    sigma: &Primitive,
+    side: f64,
+    split: Split,
+    offsets_a: i32,
+    offsets_d: i32,
+    k2: [f64; 3],
+    k4: [f64; 3],
+    total: [f64; 3],
+) -> Result<FourCentre, EwaldError> {
     let mut sum = FourCentre {
         real: (0.0, 0.0),
         reciprocal: (0.0, 0.0),
         background: (0.0, 0.0),
     };
-    for ax in -offsets..=offsets {
-        for ay in -offsets..=offsets {
-            for az in -offsets..=offsets {
+    for ax in -offsets_a..=offsets_a {
+        for ay in -offsets_a..=offsets_a {
+            for az in -offsets_a..=offsets_a {
                 let first = shifted(nu, [ax, ay, az], side);
-                for dx in -offsets..=offsets {
-                    for dy in -offsets..=offsets {
-                        for dz in -offsets..=offsets {
+                for dx in -offsets_d..=offsets_d {
+                    for dy in -offsets_d..=offsets_d {
+                        for dz in -offsets_d..=offsets_d {
                             let second = shifted(sigma, [dx, dy, dz], side);
                             let phase = side
                                 * (-(ax as f64 * k2[0] + ay as f64 * k2[1] + az as f64 * k2[2])
@@ -1781,6 +1829,79 @@ mod lattice_four_tests {
         assert!(
             tight < 1e-5,
             "the assembly's cells still move the element by {tight:.3e} at six bohr"
+        );
+    }
+    /// The full object at the four-centre test geometry, with the two internal sums bounded separately — the entry
+    /// point that makes one sum's convergence a measurement instead of an afternoon.
+    fn one_sum(side: f64, offsets_a: i32, offsets_d: i32) -> f64 {
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([0.55, 0.0, 0.0]);
+        let c = shell([0.0, 0.45, 0.0]);
+        let d = shell([0.25, 0.25, 0.25]);
+        let value = lattice_four_shells_split(
+            &a,
+            &b,
+            &c,
+            &d,
+            side,
+            split,
+            offsets_a,
+            offsets_d,
+            [0.3, 0.0, 0.0],
+            [0.3, 0.0, 0.0],
+            [0.3, 0.3, 0.0],
+        )
+        .expect("the object");
+        value.real.0 + value.reciprocal.0 + value.background.0
+    }
+
+    /// **The internal sum converges, and two shells are enough: this is the question the ladder could not ask.**
+    /// §B3.31–§B3.38 measured the truncation of a *one-shell* sum and could not say whether that sum converges at these
+    /// parameters — with both internal sums bounded together the next shell costs `(2n+1)⁶` integrals, so `offsets = 2`
+    /// was an hour of CI. Bounding one sum at a time costs `(2n+1)³`, and the answer arrives in five seconds. At
+    /// `side = 2.5` with `α = 0.8` the first shell adds **6.7e−1** of the term, the second **6.5e−4**, the third
+    /// **3.5e−9**: the increments fall by about three orders per shell, so the sum converges and `offsets = 2` is
+    /// converged to nine digits — which is what makes every truncation number in this stretch a *truncation* and not a
+    /// divergence.
+    #[test]
+    fn the_internal_sum_converges_and_two_shells_are_enough() {
+        let none = one_sum(2.5, 0, 0);
+        let one = one_sum(2.5, 1, 0);
+        let two = one_sum(2.5, 2, 0);
+        let three = one_sum(2.5, 3, 0);
+        let first = (one - none) / fabs(none);
+        let second = (two - one) / fabs(none);
+        let third = (three - two) / fabs(none);
+        assert!(
+            first > 0.1,
+            "the first shell adds {first:.3e}: there is no series to converge"
+        );
+        assert!(
+            fabs(second) < 1e-2 && fabs(third) < 1e-2,
+            "the increments run {first:.3e}, {second:.3e}, {third:.3e}"
+        );
+        // Each increment is at least a hundred times the next: convergence, not a plateau that happens to be small.
+        assert!(
+            fabs(second / first) < 1e-2 && fabs(third / second) < 1e-2,
+            "the ratios run {:.3e} and {:.3e}",
+            fabs(second / first),
+            fabs(third / second)
+        );
+    }
+
+    /// **Bounding the two sums separately is the same object, and it reproduces §B3.33's number.** `offsets = (1, 1)`
+    /// is what every earlier gate computed with one bound, and here it moves the term by **1.70** of itself — the
+    /// figure §B3.33 reported as `1.7`. A separate-bound path that did not reduce to the joint one would be a second
+    /// implementation, and this is the gate that says it is not.
+    #[test]
+    fn the_separate_bounds_reduce_to_the_joint_one() {
+        let none = one_sum(2.5, 0, 0);
+        let joint = (one_sum(2.5, 1, 1) - none) / fabs(none);
+        assert!(
+            joint > 1.5 && joint < 1.9,
+            "the joint one-shell correction is {joint:.3e}, against §B3.33's 1.70"
         );
     }
 }
