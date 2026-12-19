@@ -2839,8 +2839,8 @@ the cells' contribution (B3.35).
 **Ceilings, after this rung.** Unchanged in the model. Sharpened: the ladder can now state, for any periodic assembly it
 has run, which of its two approximations dominates — the cell, below four and a half bohr, or the convention, above it —
 and it can say that neither is a matter of taste. Added: all six rungs are `s` functions at one geometry; the `p` and `d`
-case is measured in an integration test by a parallel agent, and this block will cite it when it lands rather than
-assume it.
+case was measured in an integration test by a parallel agent and this block cites it in §B3.38 rather than assuming
+it.
 
 **B3.37 — the audit: the ladder's own numbers carry a few parts in a thousand, and the block's own headline was too
 big.** Six rungs of measurement have been correcting this stretch's expectations; this one corrects the largest claim in
@@ -2873,6 +2873,34 @@ that needs the digits knows where they are.
 **Ceilings, after this rung.** Unchanged in the model, unchanged in every number of §B3.24–B3.36, and now stated with a
 measured error bar rather than a warning. Added: all seven of these rungs are `s` functions at one geometry; the
 `p`/`d` audit is an integration test by a parallel agent, and `docs/BLOCKS.md` cites it when it lands.
+
+**B3.38 — six bohr covers `s`, `p` and `d` at once, and the angular-momentum table is the integration test's.**
+§B3.36 recorded a debt: six rungs of measurement, all `s` functions at one geometry, with the higher angular momenta
+promised to a parallel agent rather than assumed. That agent's work landed as `crates/helicity-laws/tests/cell_crossing.rs`
+(PR #365, merge `eb60dc8`): the one-per-cent crossing bracketed between **4.5 and 6.5 bohr** for all three `p` axes and
+all six Cartesian `d` components, with `s`, `p-x` and `d-xx` at **2.5003e−7**, **6.4668e−6** and **6.9287e−5** at
+6.5 bohr — ordered the way the physics says, each angular momentum buying its own order of magnitude.
+
+This rung is the join between that file and this one, and it is a gate rather than a citation. At **six bohr** — the cell
+§B3.35 used to make the transfer convention measurable — the same four centres give corrections ordered strictly
+`s < p < d` with the largest under a per cent. So one table covers all three angular momenta, and a cell that satisfies
+the converged-convention measurement also satisfies the basis an assembly would carry. No second per-basis crossing study
+is needed before an assembly can be run there, and `docs/BLOCKS.md` did not have to take the agent's numbers on trust:
+the ordering and the per-cent line are asserted in this crate's own suite.
+
+**The ceiling, in its useful form.** Not "`s` functions only, unverified elsewhere", but: at six bohr the lattice
+truncation is below a per cent for `s`, `p` and `d` at exponent `0.8`; at four and a half it is below a per cent for `s`
+only; and the angular momentum adds roughly a decade per step, so a basis with `f` functions would need more. That last
+sentence is an extrapolation from three points and is labelled as one — the `f` case is `Primitive::component`'s
+`angular = 3`, which the crate does not implement, so it is beyond this ladder's ceiling rather than inside it.
+
+**Where this stretch ends.** Nine rungs, one subject: what the periodic ladder's home-cell model actually computes, and
+how far the numbers in §B3.21–§B3.30 can be trusted. The answer, with every step gated: the truncation is a property of
+the cell and of the function's reach, not of the Ewald split or the wavevector; it is a hundred times the term in a
+one-bohr cell and four per cent for the pair basis the ladder actually uses; four and a half bohr buys a per cent for `s`
+and six bohr buys it for `s`, `p` and `d`; and past that cell the transfer convention is the only difference left, at
+`6.7e−4` of the cells' contribution. Three of the nine corrected an earlier assertion of the same stretch, which is the
+part worth keeping.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
