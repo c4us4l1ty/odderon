@@ -4,13 +4,7 @@ use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
 use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
 
-fn assembly_element(
-    side: f64,
-    offsets_a: i32,
-    offsets_d: i32,
-    pair_sum: bool,
-    gamma: bool,
-) -> f64 {
+fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, gamma: bool) -> f64 {
     let basis = [
         Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
         Function::new(&[Primitive::s([0.35, 0.0, 0.0], 0.8)], &[1.0]),
@@ -39,22 +33,13 @@ fn assembly_element(
         ]
     };
     let density: HomeCellMatrix = {
-        let mut matrix = [[(0.0, 0.0); 8]; 8];
+        let mut matrix = [[(0.0, 0.0); 16]; 16];
         matrix[0][0] = (1.0, 0.3);
         matrix
     };
     let value = lattice_four_shells_split(
-        &basis[0],
-        &basis[0],
-        &basis[0],
-        &basis[0],
-        side,
-        split,
-        offsets_a,
-        offsets_d,
-        source,
-        source,
-        total,
+        &basis[0], &basis[0], &basis[0], &basis[0], side, split, offsets_a, offsets_d, source,
+        source, total,
     )
     .expect("split four-centre lattice sum");
     let product = (
@@ -73,9 +58,7 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
     for side in [2.5, 6.0] {
         for pair_sum in [true, false] {
             let gamma = assembly_element(side, 0, 0, pair_sum, true);
-            let values = configurations.map(|(a, d)| {
-                assembly_element(side, a, d, pair_sum, false)
-            });
+            let values = configurations.map(|(a, d)| assembly_element(side, a, d, pair_sum, false));
             let moves = values.map(|value| fabs(value - gamma) / fabs(gamma));
             eprintln!(
                 "side={side} convention={} gamma={gamma:.16e}",
