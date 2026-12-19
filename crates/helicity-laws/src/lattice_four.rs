@@ -72,7 +72,10 @@ use helicity_dmath::{cos, sin};
 
 use crate::contraction::Function;
 use crate::gaussian::Primitive;
-use crate::periodic::{ewald_eri_at, screened_eri, EwaldError, Split};
+use crate::periodic::{
+    ewald_eri_at, screened_eri, EwaldError, HomeCellInteraction, HomeCellMatrix, MonkhorstPack,
+    Split, MAX_FUNCTIONS,
+};
 
 /// A primitive moved by a whole number of cells along each axis.
 fn shifted(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
@@ -343,6 +346,99 @@ fn times(left: (f64, f64), right: (f64, f64)) -> (f64, f64) {
 ///
 /// # Errors
 ///
+/// **The home-cell exchange of [`crate::periodic::home_cell_exchange`], with the cells in and the transfer convention
+/// a parameter** — the assembly-level counterpart of [`exchange_term`], and the shape §B3.31 said the mesh solve would
+/// need.
+///
+/// The loops are `home_cell_exchange`'s: four indices over the basis, then the mesh's density matrices, the `−½` and
+/// the complex product. Two things differ, and both are the point. Each term is [`lattice_four_shells`] at the given
+/// `offsets`, so the internal cells are summed rather than truncated at the home cell; and the interaction vector is
+/// built from the pair's two wavevectors — `k_destination ± k_source` — so the convention is `pair_sum` and nothing
+/// else. At `offsets = 0` and a Γ-only mesh this reduces to `home_cell_exchange` term for term, which is its anchor.
+///
+/// # Errors
+///
+/// As [`lattice_four_shells`], and [`EwaldError::Empty`] or [`EwaldError::Basis`] for a basis outside the kernel's
+/// ceilings.
+#[allow(clippy::too_many_arguments)] // the loop's own parameters, plus the two knobs
+pub fn exact_exchange(
+    basis: &[Function],
+    density: &[HomeCellMatrix],
+    mesh: MonkhorstPack,
+    destination: usize,
+    side: f64,
+    split: Split,
+    offsets: i32,
+    pair_sum: bool,
+) -> Result<HomeCellInteraction, EwaldError> {
+    let n = basis.len();
+    if n == 0 {
+        return Err(EwaldError::Empty);
+    }
+    if n > MAX_FUNCTIONS {
+        return Err(EwaldError::Basis { shells: n });
+    }
+    let mut parted = HomeCellInteraction {
+        regular: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+        background: [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS],
+    };
+    let here = mesh
+        .point(destination)
+        .ok_or(EwaldError::Mesh {
+            points: mesh.points(),
+            density: density.len(),
+            destination,
+            scale: mesh.scale,
+        })?
+        .0;
+    for i in 0..n {
+        for j in 0..n {
+            let mut regular = (0.0, 0.0);
+            let mut background = (0.0, 0.0);
+            for l in 0..n {
+                for s in 0..n {
+                    for (q, d) in density.iter().enumerate() {
+                        let rho = d[l][s];
+                        if rho == (0.0, 0.0) {
+                            continue;
+                        }
+                        let there = mesh
+                            .point(q)
+                            .ok_or(EwaldError::Mesh {
+                                points: mesh.points(),
+                                density: density.len(),
+                                destination,
+                                scale: mesh.scale,
+                            })?
+                            .0;
+                        let total = if pair_sum {
+                            [here[0] + there[0], here[1] + there[1], here[2] + there[2]]
+                        } else {
+                            [here[0] - there[0], here[1] - there[1], here[2] - there[2]]
+                        };
+                        let value = lattice_four_shells(
+                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets,
+                            there, there, total,
+                        )?;
+                        let term = times(
+                            rho,
+                            (value.real.0 + value.reciprocal.0, value.real.1 + value.reciprocal.1),
+                        );
+                        regular.0 -= 0.5 * term.0;
+                        regular.1 -= 0.5 * term.1;
+                        let back = times(rho, (value.background.0, value.background.1));
+                        background.0 -= 0.5 * back.0;
+                        background.1 -= 0.5 * back.1;
+                    }
+                }
+            }
+            parted.regular[i][j] = regular;
+            parted.background[i][j] = background;
+        }
+    }
+    Ok(parted)
+}
+
 /// Whatever [`crate::periodic::ewald_eri_at`] refuses: a split that is not positive, no images, or a wavevector that is
 /// not finite.
 #[allow(clippy::too_many_arguments)] // four primitives, a split, an offset bound, three wavevectors
@@ -1597,6 +1693,52 @@ mod lattice_four_tests {
         assert!(
             d < 1e-2,
             "at six bohr the largest of the three is {d:.3e}, above the per-cent line"
+        );
+    }
+    /// TEMPORARY: the assembly-level exchange, both conventions, two cells. Removed in the next commit.
+    #[test]
+    fn probe_the_assembly_convention() {
+        let split = split_of(1.0, 1, 8);
+        let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
+        let basis = [shell];
+        // One nonzero density entry, at q = 1, so exactly one term is computed per configuration.
+        let mut sparse: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        sparse[0][0] = (1.0, 0.3);
+        let empty: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let density = [empty, sparse];
+        // The anchor: a Γ-only mesh at offsets 0 is the home cell, term for term.
+        let gamma = MonkhorstPack::new(1, 2.5).expect("a mesh");
+        let one = [sparse];
+        let home = crate::periodic::home_cell_exchange(&basis, &one, gamma, 0, 2.5, split)
+            .expect("the home cell");
+        let mut apart = 0.0;
+        for pair_sum in [true, false] {
+            let exact = exact_exchange(&basis, &one, gamma, 0, 2.5, split, 0, pair_sum)
+                .expect("the exact term");
+            apart += fabs(exact.regular[0][0].0 - home.regular[0][0].0)
+                + fabs(exact.background[0][0].0 - home.background[0][0].0);
+        }
+        let mut report = |side: f64, pair_sum: bool| -> (f64, f64, f64) {
+            let mesh = MonkhorstPack::new(2, side).expect("a mesh");
+            let home = exact_exchange(&basis, &density, mesh, 0, side, split, 0, pair_sum)
+                .expect("the home term");
+            let exact = exact_exchange(&basis, &density, mesh, 0, side, split, 1, pair_sum)
+                .expect("the exact term");
+            (
+                home.regular[0][0].0,
+                exact.regular[0][0].0,
+                fabs(exact.regular[0][0].0 - home.regular[0][0].0)
+                    / fabs(home.regular[0][0].0),
+            )
+        };
+        let (h1, e1, r1) = report(2.5, true);
+        let (h2, e2, r2) = report(2.5, false);
+        let (h3, e3, r3) = report(6.0, true);
+        let (h4, e4, r4) = report(6.0, false);
+        panic!(
+            "anchor {apart:+.3e} | s2.5 sum {h1:+.4e}->{e1:+.4e} rel {r1:+.3e} diff {h2:+.4e}->{e2:+.4e} \
+             rel {r2:+.3e} | s6.0 sum {h3:+.4e}->{e3:+.4e} rel {r3:+.3e} diff {h4:+.4e}->{e4:+.4e} \
+             rel {r4:+.3e}"
         );
     }
 }
