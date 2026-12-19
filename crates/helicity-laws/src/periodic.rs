@@ -5717,6 +5717,12 @@ impl MonkhorstPack {
         self.order * self.order * self.order
     }
 
+    /// The reciprocal scale `2π/side`, which is what a caller outside this module needs in order to describe a mesh it
+    /// has rejected.
+    pub const fn scale(self) -> f64 {
+        self.scale
+    }
+
     /// Wavevector in reciprocal bohr and its integration weight, or `None` outside the mesh.
     pub fn point(self, index: usize) -> Option<([f64; 3], f64)> {
         if index >= self.points() {

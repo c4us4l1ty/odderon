@@ -388,7 +388,7 @@ pub fn exact_exchange(
             points: mesh.points(),
             density: density.len(),
             destination,
-            scale: mesh.scale,
+            scale: mesh.scale(),
         })?
         .0;
     for i in 0..n {
@@ -408,7 +408,7 @@ pub fn exact_exchange(
                                 points: mesh.points(),
                                 density: density.len(),
                                 destination,
-                                scale: mesh.scale,
+                                scale: mesh.scale(),
                             })?
                             .0;
                         let total = if pair_sum {
@@ -1736,7 +1736,7 @@ mod lattice_four_tests {
         let (h3, e3, r3) = report(6.0, true);
         let (h4, e4, r4) = report(6.0, false);
         panic!(
-            "anchor {apart:+.3e} | s2.5 sum {h1:+.4e}->{e1:+.4e} rel {r1:+.3e} diff {h2:+.4e}->{e2:+.4e} \
+            "anchor {apart:+.3e} | s2.5 sum {h1:+.4e}->{e1:+.4e} rel {r1:+.3e} \\
              rel {r2:+.3e} | s6.0 sum {h3:+.4e}->{e3:+.4e} rel {r3:+.3e} diff {h4:+.4e}->{e4:+.4e} \
              rel {r4:+.3e}"
         );
