@@ -1338,7 +1338,7 @@ mod lattice_four_tests {
         let tight_at_side = relative_truncation(12.0, 1.5);
         assert!(
             tight_at_side < loose_at_side,
-            "at 1.5 bohr a tight basis reports {tight_at_side:.3e} and a loose one {loose_at_side:.3e}"
+            "at 1.5 bohr: tight {tight_at_side:.3e}, loose {loose_at_side:.3e}"
         );
     }
 }
