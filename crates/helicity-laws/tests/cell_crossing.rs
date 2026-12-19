@@ -44,34 +44,26 @@ fn relative_correction(angular: u8, component: usize, side: f64) -> f64 {
     fabs(cells_total - home_total) / fabs(home_total)
 }
 
-#[test]
-fn probe_cell_crossings() {
-    let p_lower = [
-        relative_correction(1, 0, 4.5),
-        relative_correction(1, 1, 4.5),
-        relative_correction(1, 2, 4.5),
-    ];
-    let p_upper = [
-        relative_correction(1, 0, 6.5),
-        relative_correction(1, 1, 6.5),
-        relative_correction(1, 2, 6.5),
-    ];
-    let d_at_65 = relative_correction(2, 0, 6.5);
-    let s_at_65 = relative_correction(0, 0, 6.5);
-    let p_at_65 = relative_correction(1, 0, 6.5);
-    let d_order_at_65 = relative_correction(2, 0, 6.5);
+fn emit_probe(components: core::ops::Range<usize>) {
+    let lower = components
+        .clone()
+        .map(|component| relative_correction(2, component, 4.5))
+        .collect::<std::vec::Vec<_>>();
+    let upper = components
+        .map(|component| relative_correction(2, component, 6.5))
+        .collect::<std::vec::Vec<_>>();
     std::println!(
-        concat!(
-            "::notice title=cell-crossing measurement::p@4.5={:?}; ",
-            "p@6.5={:?}; d_xx@6.5={:.12e}; ",
-            "ordering@6.5 s={:.12e}, p_x={:.12e}, d_xx={:.12e}"
-        ),
-        p_lower,
-        p_upper,
-        d_at_65,
-        s_at_65,
-        p_at_65,
-        d_order_at_65,
+        "::notice title=d-shell cell-crossing::{lower:?} at side 4.5; {upper:?} at side 6.5"
     );
-    panic!("temporary measurement probe");
+    panic!("temporary d-shell measurement probe");
+}
+
+#[test]
+fn probe_d_diagonal_components() {
+    emit_probe(0..3);
+}
+
+#[test]
+fn probe_d_mixed_components() {
+    emit_probe(3..6);
 }
