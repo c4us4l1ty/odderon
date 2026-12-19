@@ -74,8 +74,9 @@ use crate::contraction::Function;
 use crate::gaussian::Primitive;
 use crate::periodic::{
     ewald_eri_at, screened_eri, EwaldError, HomeCellInteraction, HomeCellMatrix, MonkhorstPack,
-    Split, MAX_FUNCTIONS,
+    Split,
 };
+use crate::rhf::MAX_FUNCTIONS;
 
 /// A primitive moved by a whole number of cells along each axis.
 fn shifted(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
@@ -422,7 +423,10 @@ pub fn exact_exchange(
                         )?;
                         let term = times(
                             rho,
-                            (value.real.0 + value.reciprocal.0, value.real.1 + value.reciprocal.1),
+                            (
+                                value.real.0 + value.reciprocal.0,
+                                value.real.1 + value.reciprocal.1,
+                            ),
                         );
                         regular.0 -= 0.5 * term.0;
                         regular.1 -= 0.5 * term.1;
