@@ -13,6 +13,9 @@ const CENTRES: [[f64; 3]; 4] = [
 const K2: [f64; 3] = [0.3, 0.0, 0.0];
 const K4: [f64; 3] = [0.3, 0.0, 0.0];
 const TOTAL: [f64; 3] = [0.3, 0.3, 0.0];
+const CROSSING: f64 = 1e-2;
+const LOWER_CELL: f64 = 4.5;
+const UPPER_CELL: f64 = 6.5;
 
 fn function(centre: [f64; 3], angular: u8, component: usize) -> Function {
     let primitive = match angular {
@@ -23,6 +26,7 @@ fn function(centre: [f64; 3], angular: u8, component: usize) -> Function {
     Function::new(&[primitive], &[1.0])
 }
 
+/// Relative change from adding the first internal-cell shell, using the real total of FourCentre.
 fn relative_correction(angular: u8, component: usize, side: f64) -> f64 {
     let shells = CENTRES.map(|centre| function(centre, angular, component));
     let split = Split {
@@ -44,26 +48,55 @@ fn relative_correction(angular: u8, component: usize, side: f64) -> f64 {
     fabs(cells_total - home_total) / fabs(home_total)
 }
 
-fn emit_probe(components: core::ops::Range<usize>) {
-    let lower = components
-        .clone()
-        .map(|component| relative_correction(2, component, 4.5))
-        .collect::<std::vec::Vec<_>>();
-    let upper = components
-        .map(|component| relative_correction(2, component, 6.5))
-        .collect::<std::vec::Vec<_>>();
-    std::println!(
-        "::notice title=d-shell cell-crossing::{lower:?} at side 4.5; {upper:?} at side 6.5"
+fn assert_bracket(angular: u8, component: usize) {
+    let below = relative_correction(angular, component, LOWER_CELL);
+    let above = relative_correction(angular, component, UPPER_CELL);
+    assert!(
+        below > CROSSING,
+        "angular {} component {}: side {} gives {:.12e}, must exceed {:.1e}",
+        angular,
+        component,
+        LOWER_CELL,
+        below,
+        CROSSING
     );
-    panic!("temporary d-shell measurement probe");
+    assert!(
+        above < CROSSING,
+        "angular {} component {}: side {} gives {:.12e}, must be below {:.1e}",
+        angular,
+        component,
+        UPPER_CELL,
+        above,
+        CROSSING
+    );
 }
 
 #[test]
-fn probe_d_diagonal_components() {
-    emit_probe(0..3);
+fn p_primitives_on_each_axis_bracket_the_one_percent_crossing() {
+    for axis in 0..3 {
+        assert_bracket(1, axis);
+    }
 }
 
 #[test]
-fn probe_d_mixed_components() {
-    emit_probe(3..6);
+fn diagonal_d_primitives_bracket_the_one_percent_crossing() {
+    for component in 0..3 {
+        assert_bracket(2, component);
+    }
+}
+
+#[test]
+fn mixed_d_primitives_bracket_the_one_percent_crossing() {
+    for component in 3..6 {
+        assert_bracket(2, component);
+    }
+}
+
+#[test]
+fn higher_angular_momentum_truncates_more_at_six_and_a_half_bohr() {
+    let s = relative_correction(0, 0, UPPER_CELL);
+    let p = relative_correction(1, 0, UPPER_CELL);
+    let d = relative_correction(2, 0, UPPER_CELL);
+    assert!(p > s, "p_x {p:.12e} must exceed s {s:.12e}");
+    assert!(d > p, "d_xx {d:.12e} must exceed p_x {p:.12e}");
 }
