@@ -1228,10 +1228,9 @@ mod lattice_four_tests {
         let (h5, c5, _, _) = measure(12.0, 4.0);
         let (h6, c6, _, _) = measure(12.0, 2.5);
         panic!(
-            "a0.8/s1 home {h1:+.4e} corr {c1:+.3e} rel {:+.3e} || a2.5/s1 home {h2:+.4e} corr {c2:+.3e} \
-             rel {:+.3e} || a12/s1 home {h3:+.4e} corr {c3:+.3e} rel {:+.3e} || a0.8/s8 home {h4:+.4e} \
-             corr {c4:+.3e} rel {:+.3e} || a12/s4 home {h5:+.4e} corr {c5:+.3e} rel {:+.3e} || a12/s2.5 \
-             home {h6:+.4e} corr {c6:+.3e} rel {:+.3e}",
+            "a0.8/s1 {h1:+.4e}/{c1:+.3e}/{:+.2e} | a2.5/s1 {h2:+.4e}/{c2:+.3e}/{:+.2e} | \
+             a12/s1 {h3:+.4e}/{c3:+.3e}/{:+.2e} | a0.8/s8 {h4:+.4e}/{c4:+.3e}/{:+.2e} | \
+             a12/s4 {h5:+.4e}/{c5:+.3e}/{:+.2e} | a12/s2.5 {h6:+.4e}/{c6:+.3e}/{:+.2e}",
             fabs(c1 / h1),
             fabs(c2 / h2),
             fabs(c3 / h3),
