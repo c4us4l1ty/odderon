@@ -1186,4 +1186,53 @@ mod lattice_four_tests {
             loose_real + loose_reciprocal
         );
     }
+    /// TEMPORARY: one report of the truncation against the cell, read from a failing annotation. Removed in the next
+    /// commit.
+    #[test]
+    fn probe_the_truncation_against_the_cell() {
+        let mut report = String::new();
+        for exponent in [0.8_f64] {
+            for side in [1.0_f64, 1.5, 2.5, 4.0] {
+                let split = split_of(1.0, 1, 8);
+                let shell = |centre: [f64; 3]| {
+                    Function::new(&[Primitive::s(centre, exponent)], &[1.0])
+                };
+                let a = shell([0.0, 0.0, 0.0]);
+                let b = shell([0.55, 0.0, 0.0]);
+                let c = shell([0.0, 0.45, 0.0]);
+                let d = shell([0.25, 0.25, 0.25]);
+                let call = |offsets: i32| {
+                    lattice_four_shells(
+                        &a,
+                        &b,
+                        &c,
+                        &d,
+                        side,
+                        split,
+                        offsets,
+                        [0.3, 0.0, 0.0],
+                        [0.3, 0.0, 0.0],
+                        [0.3, 0.3, 0.0],
+                    )
+                    .expect("the object")
+                };
+                let home = call(0);
+                let exact = call(1);
+                let total = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+                let correction = fabs(total(&exact) - total(&home));
+                let reciprocal = fabs(exact.reciprocal.0 - home.reciprocal.0);
+                let real = fabs(exact.real.0 - home.real.0);
+                report.push_str(&format!(
+                    "side {side}: home {:+.4e} correction {:+.3e} real {:+.3e} recip {:+.3e} \
+                     relative {:+.3e} | ",
+                    total(&home),
+                    correction,
+                    real,
+                    reciprocal,
+                    correction / fabs(total(&home))
+                ));
+            }
+        }
+        panic!("{report}");
+    }
 }
