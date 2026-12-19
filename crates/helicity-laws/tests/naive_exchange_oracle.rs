@@ -76,11 +76,11 @@ fn naive(side: f64, offsets: (i32, i32), order: usize) -> f64 {
     for ax in -offsets.0..=offsets.0 {
         for ay in -offsets.0..=offsets.0 {
             for az in -offsets.0..=offsets.0 {
-                let first = shifted(&b, [ax, ay, az], side);
+                let first = shifted(b, [ax, ay, az], side);
                 for dx in -offsets.1..=offsets.1 {
                     for dy in -offsets.1..=offsets.1 {
                         for dz in -offsets.1..=offsets.1 {
-                            let second = shifted(&d, [dx, dy, dz], side);
+                            let second = shifted(d, [dx, dy, dz], side);
                             let phase = side
                                 * (-(ax as f64 * K2[0] + ay as f64 * K2[1] + az as f64 * K2[2])
                                     + dx as f64 * K4[0]
@@ -88,7 +88,7 @@ fn naive(side: f64, offsets: (i32, i32), order: usize) -> f64 {
                                     + dz as f64 * K4[2]);
                             let turn = (phase.cos(), phase.sin());
                             let value =
-                                ewald_eri_at(&a, &first, &c, &second, side, split(order), TOTAL)
+                                ewald_eri_at(a, &first, c, &second, side, split(order), TOTAL)
                                     .expect("the cell's integral");
                             let spin = rotate(value.real, turn);
                             let back = rotate((value.background, 0.0), turn);
