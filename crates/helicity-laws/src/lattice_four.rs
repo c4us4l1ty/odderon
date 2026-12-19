@@ -1430,49 +1430,78 @@ mod lattice_four_tests {
             "the gap runs {loose_gap:.3e}, {medium_gap:.3e}, {tight_gap:.3e}"
         );
     }
-    /// TEMPORARY: the truncation at the zone boundary, four cells. Removed in the next commit.
-    #[test]
-    fn probe_the_truncation_at_the_zone_boundary() {
-        let measure = |side: f64| {
-            // Half the zone-boundary wavevector on each phase, so the transfer is the mesh's largest: |K| = pi/side.
-            let half = core::f64::consts::PI / (2.0 * side);
-            let split = split_of(1.0, 1, 8);
-            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
-            let a = shell([0.0, 0.0, 0.0]);
-            let b = shell([0.55, 0.0, 0.0]);
-            let c = shell([0.0, 0.45, 0.0]);
-            let d = shell([0.25, 0.25, 0.25]);
-            let call = |offsets: i32| {
-                lattice_four_shells(
-                    &a,
-                    &b,
-                    &c,
-                    &d,
-                    side,
-                    split,
-                    offsets,
-                    [half, 0.0, 0.0],
-                    [half, 0.0, 0.0],
-                    [2.0 * half, 0.0, 0.0],
-                )
-                .expect("the object")
-            };
-            let home = call(0);
-            let exact = call(1);
-            let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
-            (whole(&home), fabs(whole(&exact) - whole(&home)))
+    /// The truncation at the largest wavevector a mesh has, `|K| = pi/side`, with half of it on each of the two
+    /// phases so that the internal sums oscillate as they do in a real assembly.
+    fn zone_boundary_truncation(exponent: f64, side: f64) -> (f64, f64) {
+        let half = core::f64::consts::PI / (2.0 * side);
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([0.55, 0.0, 0.0]);
+        let c = shell([0.0, 0.45, 0.0]);
+        let d = shell([0.25, 0.25, 0.25]);
+        let call = |offsets: i32| {
+            lattice_four_shells(
+                &a,
+                &b,
+                &c,
+                &d,
+                side,
+                split,
+                offsets,
+                [half, 0.0, 0.0],
+                [half, 0.0, 0.0],
+                [2.0 * half, 0.0, 0.0],
+            )
+            .expect("the object")
         };
-        let (h1, c1) = measure(2.5);
-        let (h2, c2) = measure(4.0);
-        let (h3, c3) = measure(4.5);
-        let (h4, c4) = measure(6.0);
-        panic!(
-            "s2.5 {h1:+.4e}/{c1:+.3e}/{:+.3e} | s4 {h2:+.4e}/{c2:+.3e}/{:+.3e} \
-             | s4.5 {h3:+.4e}/{c3:+.3e}/{:+.3e} | s6 {h4:+.4e}/{c4:+.3e}/{:+.3e}",
-            c1 / fabs(h1),
-            c2 / fabs(h2),
-            c3 / fabs(h3),
-            c4 / fabs(h4),
+        let home = call(0);
+        let exact = call(1);
+        let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+        (whole(&home), fabs(whole(&exact) - whole(&home)))
+    }
+
+    /// **The truncation is worst at a small transfer, not at the zone boundary, and that is the reassuring way.**
+    /// The worry that motivated this rung is that a mesh's zone-boundary points might truncate worse than the small
+    /// wavevector every gate above used. They do not: at `side = 2.5` the zone boundary's relative correction is
+    /// **0.90** against **1.7** at `|K| = 0.42`, and at four bohr **9.6e−3** against **2.0e−2**. Convergence here comes
+    /// from the phases `e^{−ik·a}` over the internal cells, so a larger wavevector is *better* conditioned — and the
+    /// points a mesh weights most heavily, the ones near `Γ`, are the ones this truncation cares about.
+    #[test]
+    fn the_zone_boundary_truncates_less_than_a_small_transfer() {
+        for side in [2.5, 4.0] {
+            let (home, correction) = zone_boundary_truncation(0.8, side);
+            let boundary = correction / fabs(home);
+            let small = relative_truncation(0.8, side);
+            assert!(
+                boundary < small,
+                "at side {side}: zone boundary {boundary:.3e}, small transfer {small:.3e}"
+            );
+        }
+    }
+
+    /// **B3.34's crossing still holds at the worst wavevector, with room.** The per-cent crossing at `|K| = pi/side`:
+    /// **0.90** at 2.5 bohr, **9.6e−3** at four, **1.6e−3** at four and a half, **2.2e−6** at six. So a cell that
+    /// satisfies B3.34's bracket for a small transfer satisfies this one too, and the conclusion — four and a half
+    /// bohr buys a per-cent model for the diffuse end of a real basis — does not depend on which wavevector the
+    /// assembly happens to weight.
+    #[test]
+    fn the_per_cent_cell_holds_at_the_worst_wavevector() {
+        let (home, correction) = zone_boundary_truncation(0.8, 2.5);
+        assert!(
+            correction / fabs(home) > 0.1,
+            "the zone boundary at 2.5 bohr reports {:.3e} of the term",
+            correction / fabs(home)
+        );
+        let (four_home, four) = zone_boundary_truncation(0.8, 4.0);
+        let four = four / fabs(four_home);
+        let (half_home, half) = zone_boundary_truncation(0.8, 4.5);
+        let half = half / fabs(half_home);
+        let (six_home, six) = zone_boundary_truncation(0.8, 6.0);
+        let six = six / fabs(six_home);
+        assert!(
+            four < 2e-2 && half < 2e-3 && six < 1e-5,
+            "the zone boundary runs {four:.3e}, {half:.3e}, {six:.3e} at 4, 4.5 and 6 bohr"
         );
     }
 }
