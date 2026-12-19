@@ -397,7 +397,15 @@ pub fn exact_exchange(
     pair_sum: bool,
 ) -> Result<HomeCellInteraction, EwaldError> {
     exact_exchange_split(
-        basis, density, mesh, destination, side, split, offsets, offsets, pair_sum,
+        basis,
+        density,
+        mesh,
+        destination,
+        side,
+        split,
+        offsets,
+        offsets,
+        pair_sum,
     )
 }
 
