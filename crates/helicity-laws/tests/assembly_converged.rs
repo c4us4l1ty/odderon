@@ -76,7 +76,9 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
             assert!(gamma.is_finite() && gamma != 0.0);
             assert!(moves.iter().all(|movement| movement.is_finite()));
             assert!(
-                moves.iter().all(|movement| *movement > 0.2 && *movement < 1.5),
+                moves
+                    .iter()
+                    .all(|movement| *movement > 0.2 && *movement < 1.5),
                 "relative exchange moves are {moves:?} at side {side}"
             );
             let ratio_a = moves[2] / moves[0];
