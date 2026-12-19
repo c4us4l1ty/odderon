@@ -79,5 +79,5 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
             measurements.push((side, pair_sum, gamma, moves));
         }
     }
-    assert!(false, "convergence measurements: {measurements:?}");
+    panic!("convergence measurements: {measurements:?}");
 }
