@@ -78,3 +78,8 @@ fn split_internal_sums_move_the_assembled_exchange_element() {
         }
     }
 }
+
+#[test]
+fn emit_convergence_values_for_report() {
+    panic!("measurement-output-probe");
+}
