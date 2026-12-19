@@ -45,21 +45,22 @@
 use core::f64::consts::PI;
 
 use helicity_dmath::{exp, fabs, is_finite, sqrt};
-use helicity_state::Reaction;
+use helicity_state::{Nuclide, Reaction};
 use helicity_units::{ATOMIC_MASS_UNIT, ELEMENTARY_CHARGE};
 
-use super::endf::{EndfError, Interp, Point, Region, Table};
-use super::{Licenced, Link, Provenance};
+use super::endf::{cross_section, identity, EndfError, Interp, Point, Region, Table};
+use super::{admits, BuildProfile, Licenced, Link, Provenance};
 
 /// One barn in square metres.
 const BARN_M2: f64 = 1.0e-28;
 
 /// Where the integral stops, in units of `x = E/kT`.
 ///
-/// The tail left behind is `(1 + X_MAX)·e^{-X_MAX}` of the integrand's own integral — 41·e⁻⁴⁰ = 1.7e-16 at
-/// forty — which is below the rounding of the sum for any table whose cross-section does not grow faster than
-/// `e^x` at high energy, and a cross-section that did would not be one.
-const X_MAX: f64 = 40.0;
+/// Upper integration limit in units of `E/kT`; sourced sections must cover this for stellar power use. The
+/// omitted high-energy contribution is not silently ignored: `thermal_average` reports an explicit relative bound
+/// under a declared constant-above-last extension, and source-backed paths refuse unmodeled tails.
+pub const MAX_REDUCED_ENERGY: f64 = 40.0;
+const X_MAX: f64 = MAX_REDUCED_ENERGY;
 
 /// The relative change between refinements below which the answer is taken as converged.
 const TOLERANCE: f64 = 1.0e-12;
@@ -67,12 +68,12 @@ const TOLERANCE: f64 = 1.0e-12;
 /// How many doublings of the sampling the refinement is allowed before it reports what it has.
 const MAX_LEVEL: u32 = 8;
 
-/// The relative error above which a node is refused rather than tabulated.
+/// The relative quadrature error above which a rate node is refused rather than tabulated.
 ///
 /// Loose by four orders against anything the quadrature has been measured to deliver, because it is a policy
 /// rather than an accuracy claim: a rate table is only as good as its worst node, and a node the refinement
-/// did not converge is a number whose error nobody can quote.
-const NODE_TOLERANCE: f64 = 1.0e-9;
+/// did not converge is a number whose error nobody can quote. Stellar source terms use the same gate.
+pub const NODE_TOLERANCE: f64 = 1.0e-9;
 
 /// Why a thermal average was refused.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,7 +87,7 @@ pub enum RateError {
     /// A temperature outside the range a rate table covers. Refused rather than clamped: a clamped rate would
     /// change a star's luminosity without telling anyone.
     OutsideRange,
-    /// A node whose quadrature did not converge, so it would be a number with no quoted error behind it.
+    /// A node whose refinement estimate plus omitted-tail bound exceeds the accepted tolerance.
     NotConverged,
     /// A table refused by the file's own rules — decreasing temperatures, a log axis over a non-positive node,
     /// a region that does not land on the last point. Carried as [`EndfError`] rather than re-described, so a
@@ -94,6 +95,32 @@ pub enum RateError {
     BadTable(EndfError),
     /// A source that does not hold the section that was asked for.
     NoSuchSection,
+    /// A cross-section table contains a negative energy or value.
+    BadCrossSection,
+    /// A non-redistributable source was requested by a release build.
+    NotRedistributable(&'static str),
+    /// A section source did not provide a semantic mapping and explicit low-energy behavior.
+    MissingSectionMetadata,
+    /// The section source did not assert zero cross-section below the first tabulated point.
+    UnsupportedLowEnergyTail,
+    /// The section source did not assert a constant extension above the last tabulated point.
+    UnsupportedHighEnergyTail,
+    /// The section ends before the requested quadrature window.
+    InsufficientCoverage {
+        /// Temperature node in eV.
+        temperature_ev: f64,
+        /// Required upper integration energy in eV.
+        required_ev: f64,
+        /// Last tabulated energy in eV.
+        available_ev: f64,
+    },
+    /// All positive cross-section support lies above the finite `40 kT` integration cutoff.
+    SupportBeyondCutoff {
+        /// The finite integration cutoff in eV.
+        cutoff_ev: f64,
+        /// First tabulated energy with positive cross-section above that cutoff.
+        first_positive_ev: f64,
+    },
     /// A number density that is not positive and finite. Refused rather than carried as a zero rate, which is
     /// the same refusal [`ChainError::BadRate`](super::ChainError::BadRate) makes one multiplication later —
     /// here it can name the density, which is the input that was wrong.
@@ -105,10 +132,11 @@ pub enum RateError {
 pub struct Average {
     /// ⟨σv⟩ in m³ s⁻¹.
     pub sigma_v: f64,
-    /// The **relative** change between the last two refinements of the quadrature: the error this number
-    /// actually carries, measured rather than taken from an error formula that assumes the integrand is smooth
-    /// and the tabulated data has no steps.
+    /// Relative change between the final two quadrature refinements; this is an empirical quadrature estimate.
     pub error: f64,
+    /// Conservative relative bound for the omitted `E/kT > 40` tail, assuming constant extension above the last
+    /// tabulated point and using the maximum tabulated tail cross-section as its envelope.
+    pub relative_tail_bound: f64,
 }
 
 /// The reduced mass of two bodies, `m₁m₂/(m₁+m₂)`, in atomic mass units.
@@ -183,15 +211,21 @@ fn integral(table: &Table, kt_ev: f64, level: u32) -> f64 {
             break;
         }
         let edge = sqrt(point.e / kt_ev);
-        let high = if edge > u_max { u_max } else { edge };
+        let clipped = edge > u_max;
+        let high = if clipped { u_max } else { edge };
         let width = high - low;
+        let sigma_high = if clipped {
+            table.xs(X_MAX * kt_ev)
+        } else {
+            point.sigma
+        };
         total += simpson(
             table,
             kt_ev,
             low,
             high,
             previous.sigma,
-            point.sigma,
+            sigma_high,
             subdivisions(width, level),
         );
         previous = *point;
@@ -214,12 +248,88 @@ fn integral(table: &Table, kt_ev: f64, level: u32) -> f64 {
     2.0 * total
 }
 
+/// Validate cross-section domain and the actual support of the finite integration window.
+fn validate_rate_window(table: &Table, kt_ev: f64) -> Result<(), RateError> {
+    if !is_finite(kt_ev) || kt_ev <= 0.0 {
+        return Err(RateError::BadTemperature);
+    }
+    let points = table.points();
+    if points
+        .iter()
+        .any(|point| point.e < 0.0 || point.sigma < 0.0)
+    {
+        return Err(RateError::BadCrossSection);
+    }
+    let required_ev = MAX_REDUCED_ENERGY * kt_ev;
+    if !is_finite(required_ev) {
+        return Err(RateError::BadTemperature);
+    }
+    let available_ev = points[points.len() - 1].e;
+    if available_ev < required_ev {
+        return Err(RateError::InsufficientCoverage {
+            temperature_ev: kt_ev,
+            required_ev,
+            available_ev,
+        });
+    }
+    // A linearly interpolated threshold can begin between two knots: its positive endpoint may be above the
+    // cutoff even though the interpolant is already positive below it. Check the interpolated cutoff value as well
+    // as the knots so that such partial in-window support is not misclassified as entirely beyond the cutoff.
+    let has_support_inside = points
+        .iter()
+        .any(|point| point.e <= required_ev && point.sigma > 0.0)
+        || table.xs(required_ev) > 0.0;
+    if !has_support_inside {
+        if let Some(point) = points
+            .iter()
+            .find(|point| point.e > required_ev && point.sigma > 0.0)
+        {
+            return Err(RateError::SupportBeyondCutoff {
+                cutoff_ev: required_ev,
+                first_positive_ev: point.e,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Bound the omitted tail integral by the maximum cross-section at/above the cutoff and through the constant tail.
+fn relative_tail_bound(table: &Table, kt_ev: f64, integral_value: f64) -> f64 {
+    let cutoff_ev = MAX_REDUCED_ENERGY * kt_ev;
+    let mut max_sigma = table.xs(cutoff_ev);
+    if !is_finite(max_sigma) || max_sigma < 0.0 || !is_finite(integral_value) {
+        return f64::INFINITY;
+    }
+    for point in table.points() {
+        if point.e > cutoff_ev && point.sigma > max_sigma {
+            max_sigma = point.sigma;
+        }
+    }
+    let absolute_bound = max_sigma * (MAX_REDUCED_ENERGY + 1.0) * exp(-MAX_REDUCED_ENERGY);
+    if integral_value > 0.0 {
+        absolute_bound / integral_value
+    } else if absolute_bound == 0.0 {
+        0.0
+    } else {
+        f64::INFINITY
+    }
+}
+
 /// ⟨σv⟩ for a Maxwellian at `kt_ev`, from a table whose energies are in electronvolts.
+///
+/// The finite quadrature covers `[0, 40 kT]`; outside that interval this routine assumes zero below the first
+/// tabulated point and a constant extension above the last, matching [`Table::xs`]. It reports a relative upper
+/// bound on the omitted `E/kT > 40` contribution using the largest cross-section at/above the cutoff and the
+/// analytic Maxwellian tail integral. Source-backed paths additionally require explicit metadata for both
+/// extensions. If every positive tabulated point lies beyond the cutoff, it refuses rather than report a converged
+/// zero for a nonzero above-threshold channel.
 ///
 /// # Errors
 ///
 /// [`RateError::BadTemperature`] for a temperature that is not positive and finite,
-/// [`RateError::BadMass`] for a reduced mass that is not.
+/// [`RateError::BadMass`] for a reduced mass that is not, [`RateError::BadCrossSection`] for negative table
+/// energies or values, [`RateError::InsufficientCoverage`] when the table ends before `40 kT`, or
+/// [`RateError::SupportBeyondCutoff`] when all positive support begins beyond that cutoff.
 pub fn thermal_average(
     table: &Table,
     reduced_mass_u: f64,
@@ -231,6 +341,7 @@ pub fn thermal_average(
     if !is_finite(reduced_mass_u) || reduced_mass_u <= 0.0 {
         return Err(RateError::BadMass);
     }
+    validate_rate_window(table, kt_ev)?;
     let prefactor = mean_speed(kt_ev, reduced_mass_u);
     let mut last = integral(table, kt_ev, 0);
     let mut error = 1.0;
@@ -248,9 +359,11 @@ pub fn thermal_average(
             break;
         }
     }
+    let relative_tail_bound = relative_tail_bound(table, kt_ev, last);
     Ok(Average {
         sigma_v: BARN_M2 * prefactor * last,
         error,
+        relative_tail_bound,
     })
 }
 
@@ -349,9 +462,9 @@ impl<'a> RateTable<'a> {
 /// its bath wants a network with the bath in it, which is a different solve and a different block.
 ///
 /// **The error is the average's, or absent.** A positive density scales a value and its relative error together,
-/// so the error passes through unchanged; it is `None` when the ⟨σv⟩ came from a [`RateTable`], where the
-/// interpolation's error has not been measured here. A rate constant that guessed one would be the first number
-/// in this module with nothing behind it.
+/// so the measured refinement change plus the omitted-tail bound pass through unchanged; it is `None` when the
+/// ⟨σv⟩ came from a [`RateTable`], where interpolation error has not been measured here. A rate constant that
+/// guessed one would be the first number in this module with nothing behind it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RateConstant {
     /// The rate constant, per second.
@@ -386,7 +499,7 @@ pub fn rate_constant(
     provenance: Provenance,
 ) -> Result<RateConstant, RateError> {
     let mut constant = bathed(average.sigma_v, density_m3, provenance)?;
-    constant.relative_error = Some(average.error);
+    constant.relative_error = Some(average.error + average.relative_tail_bound);
     Ok(constant)
 }
 
@@ -406,6 +519,50 @@ fn bathed(
     })
 }
 
+/// How a sourced section defines energies below its first tabulated point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LowEnergyTail {
+    /// The source explicitly asserts that the cross-section is zero below the first tabulated energy.
+    ZeroBelowFirst,
+    /// The source does not provide a low-energy extension; use requires a separate model.
+    RequiresModel,
+}
+
+/// How a sourced section behaves above its last tabulated energy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HighEnergyTail {
+    /// The source explicitly accepts a constant extension above the final tabulated point.
+    ConstantAboveLast,
+    /// The source provides no high-energy extension model.
+    RequiresModel,
+}
+
+/// A cross-section section's declared reaction identity and low- and high-energy extension assumptions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionMetadata<'a> {
+    /// The balanced reaction represented by this section, as declared by its source adapter.
+    pub reaction: Reaction<'a>,
+    /// Source statement about energies below the first tabulated point.
+    pub low_energy_tail: LowEnergyTail,
+    /// Source statement about energies above the last tabulated point.
+    pub high_energy_tail: HighEnergyTail,
+}
+
+impl<'a> SectionMetadata<'a> {
+    /// Metadata accompanying one identified reaction section.
+    pub const fn new(
+        reaction: Reaction<'a>,
+        low_energy_tail: LowEnergyTail,
+        high_energy_tail: HighEnergyTail,
+    ) -> Self {
+        Self {
+            reaction,
+            low_energy_tail,
+            high_energy_tail,
+        }
+    }
+}
+
 /// A cross-section source: the files a rate can come from, behind the same gate as a mass.
 ///
 /// The shape is [`NuclideSource`](super::NuclideSource)'s, for the same reason: `DATA-LICENSING.md` §6.2 decided
@@ -420,6 +577,202 @@ pub trait CrossSectionSource: Licenced {
     fn revision(&self) -> &'static str;
     /// The section for `(mat, mt)` — the file's own identity numbers, `2631` and `102` for ⁵⁶Fe capture.
     fn section(&self, mat: i32, mt: i32) -> Option<Table<'_>>;
+    /// Semantic reaction mapping and low-energy assumption for a sourced section.
+    ///
+    /// `rate_table_from` requires this metadata to check low-energy behavior and temperature-window coverage; the
+    /// stellar power kernel additionally compares the mapped reaction against the caller's balanced channel.
+    /// Implementations should return the reaction identified by their own section index, not simply echo a caller's
+    /// requested reaction. The lower-level `rate_nodes` arithmetic has no source and leaves these assumptions to
+    /// its caller.
+    fn metadata(&self, _mat: i32, _mt: i32) -> Option<SectionMetadata<'_>> {
+        None
+    }
+}
+
+/// Why an ENDF section could not be promoted to a licensed cross-section source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EndfSourceError {
+    /// Dataset or revision provenance was empty.
+    BadProvenance,
+    /// A Release build attempted to parse a gated section.
+    NotRedistributable(&'static str),
+    /// The section's first record did not match the requested `(MAT, MF=3, MT)` identity.
+    BadIdentity,
+    /// This adapter currently accepts neutron-induced data only.
+    UnsupportedProjectile(Nuclide),
+    /// The ZA field could not identify one physical target nuclide.
+    BadTarget,
+    /// A parsed cross-section point had negative energy or cross-section.
+    BadCrossSection,
+    /// Only the MT=102 radiative-capture mapping is currently derived by this adapter.
+    UnsupportedReaction(i32),
+    /// The section's TAB1 data or interpolation structure was invalid.
+    BadTable(EndfError),
+}
+
+/// A parsed ENDF MF=3 section with source-bound identity, reaction mapping, and provenance.
+///
+/// This adapter does not embed evaluated data. The caller supplies the exact section bytes and caller-owned parse
+/// buffers; the first record's MAT/MF/MT and the TAB1 ZA are checked and used to construct its target mapping. The
+/// caller must also pass the
+/// incident particle from the enclosing evaluation context: this adapter accepts neutrons only, because MF=3/MT=102
+/// alone does not identify the projectile sublibrary. It derives only the standard MT=102 radiative-capture mapping
+/// `(n + target → compound nucleus)`; unsupported MTs are refused rather than guessed. Both below-first and
+/// above-last energy behavior are mandatory, explicit modeling claims from the caller.
+pub struct EndfCrossSectionSource<'a> {
+    mat: i32,
+    mt: i32,
+    dataset: &'static str,
+    revision: &'static str,
+    redistributable: bool,
+    table: Table<'a>,
+    reactants: [helicity_state::Nuclide; 2],
+    products: [helicity_state::Nuclide; 1],
+    low_energy_tail: LowEnergyTail,
+    high_energy_tail: HighEnergyTail,
+}
+
+impl<'a> EndfCrossSectionSource<'a> {
+    /// Validate and parse one exact ENDF MF=3 section into caller-owned buffers.
+    ///
+    /// Both tail policies are explicit because ENDF tabulation does not by itself justify extrapolation outside
+    /// the tabulated range. A Release build is refused before the section bytes are inspected if
+    /// `redistributable` is false; the stored claim is checked again by each later source-consuming API.
+    ///
+    /// # Errors
+    ///
+    /// [`EndfSourceError::BadProvenance`] for empty source names, [`EndfSourceError::NotRedistributable`] for a
+    /// gated Release input, [`EndfSourceError::UnsupportedProjectile`] for a non-neutron evaluation,
+    /// [`EndfSourceError::BadIdentity`] when the record identity differs from the requested section,
+    /// [`EndfSourceError::BadTarget`] for an invalid ZA, [`EndfSourceError::BadCrossSection`] for negative
+    /// energies or values, [`EndfSourceError::UnsupportedReaction`] for MT codes not mapped by this adapter, and
+    /// [`EndfSourceError::BadTable`] for an invalid ENDF section or caller buffer.
+    #[allow(clippy::too_many_arguments)] // section identity, provenance, tail claim, and caller-owned parse buffers
+    pub fn parse(
+        profile: BuildProfile,
+        section_text: &str,
+        incident_projectile: Nuclide,
+        mat: i32,
+        mt: i32,
+        dataset: &'static str,
+        revision: &'static str,
+        redistributable: bool,
+        low_energy_tail: LowEnergyTail,
+        high_energy_tail: HighEnergyTail,
+        points: &'a mut [Point],
+        regions: &'a mut [Region],
+    ) -> Result<Self, EndfSourceError> {
+        if dataset.is_empty() || revision.is_empty() {
+            return Err(EndfSourceError::BadProvenance);
+        }
+        if profile == BuildProfile::Release && !redistributable {
+            return Err(EndfSourceError::NotRedistributable(dataset));
+        }
+        if incident_projectile != Nuclide::NEUTRON {
+            return Err(EndfSourceError::UnsupportedProjectile(incident_projectile));
+        }
+        if mat <= 0 || mt <= 0 {
+            return Err(EndfSourceError::BadIdentity);
+        }
+        let mut has_record = false;
+        for line in section_text.lines().filter(|line| !line.trim().is_empty()) {
+            let id = identity(line).ok_or(EndfSourceError::BadIdentity)?;
+            if (id.mat, id.mf, id.mt) != (mat, 3, mt) {
+                return Err(EndfSourceError::BadIdentity);
+            }
+            has_record = true;
+        }
+        if !has_record {
+            return Err(EndfSourceError::BadIdentity);
+        }
+        let parsed =
+            cross_section(section_text, points, regions).map_err(EndfSourceError::BadTable)?;
+        if points[..parsed.points]
+            .iter()
+            .any(|point| point.e < 0.0 || point.sigma < 0.0)
+        {
+            return Err(EndfSourceError::BadCrossSection);
+        }
+        let za = parsed.za;
+        if !is_finite(za) || za <= 0.0 || za > 99_999.0 {
+            return Err(EndfSourceError::BadTarget);
+        }
+        let za_integer = za as u32;
+        if za_integer as f64 != za {
+            return Err(EndfSourceError::BadTarget);
+        }
+        let za = za_integer;
+        let proton_number = (za / 1_000) as u16;
+        let mass_number = (za % 1_000) as u16;
+        if mass_number == 0
+            || proton_number == 0
+            || proton_number > mass_number
+            || proton_number > i8::MAX as u16
+        {
+            return Err(EndfSourceError::BadTarget);
+        }
+        if mt != 102 {
+            return Err(EndfSourceError::UnsupportedReaction(mt));
+        }
+        let target = helicity_state::Nuclide::new(mass_number, proton_number as i8);
+        let compound = helicity_state::Nuclide::new(
+            mass_number
+                .checked_add(1)
+                .ok_or(EndfSourceError::BadTarget)?,
+            proton_number as i8,
+        );
+        let (table_points, _) = points.split_at_mut(parsed.points);
+        let (table_regions, _) = regions.split_at_mut(parsed.regions);
+        let table = Table::new(table_points, table_regions).map_err(EndfSourceError::BadTable)?;
+        Ok(Self {
+            mat,
+            mt,
+            dataset,
+            revision,
+            redistributable,
+            table,
+            reactants: [helicity_state::Nuclide::NEUTRON, target],
+            products: [compound],
+            low_energy_tail,
+            high_energy_tail,
+        })
+    }
+}
+
+impl Licenced for EndfCrossSectionSource<'_> {
+    fn redistributable(&self) -> bool {
+        self.redistributable
+    }
+}
+
+impl CrossSectionSource for EndfCrossSectionSource<'_> {
+    fn dataset(&self) -> &'static str {
+        self.dataset
+    }
+
+    fn revision(&self) -> &'static str {
+        self.revision
+    }
+
+    fn section(&self, mat: i32, mt: i32) -> Option<Table<'_>> {
+        if (mat, mt) == (self.mat, self.mt) {
+            Some(self.table)
+        } else {
+            None
+        }
+    }
+
+    fn metadata(&self, mat: i32, mt: i32) -> Option<SectionMetadata<'_>> {
+        if (mat, mt) != (self.mat, self.mt) {
+            return None;
+        }
+        let reaction = Reaction::new(&self.reactants, &self.products).ok()?;
+        Some(SectionMetadata::new(
+            reaction,
+            self.low_energy_tail,
+            self.high_energy_tail,
+        ))
+    }
 }
 
 /// A rate table from a source, with the source's own provenance attached.
@@ -430,9 +783,13 @@ pub trait CrossSectionSource: Licenced {
 ///
 /// # Errors
 ///
-/// [`RateError::NoSuchSection`] if the source does not hold `(mat, mt)`, plus everything [`rate_nodes`] and
-/// [`RateTable::new`] refuse.
+/// [`RateError::NotRedistributable`] if a release build asks for player-only data, [`RateError::NoSuchSection`] if
+/// the source does not hold `(mat, mt)`, [`RateError::MissingSectionMetadata`] if semantic mapping/tail metadata
+/// is absent, [`RateError::UnsupportedLowEnergyTail`] or [`RateError::InsufficientCoverage`] if its assumptions
+/// do not cover every requested `40 kT` window, plus everything [`rate_nodes`] and [`RateTable::new`] refuse.
+#[allow(clippy::too_many_arguments)] // profile, source, section, quadrature inputs, and the caller-owned output buffer
 pub fn rate_table_from<'a, S: CrossSectionSource + ?Sized>(
+    profile: BuildProfile,
     source: &S,
     mat: i32,
     mt: i32,
@@ -441,7 +798,36 @@ pub fn rate_table_from<'a, S: CrossSectionSource + ?Sized>(
     law: Interp,
     nodes: &'a mut [Point],
 ) -> Result<RateTable<'a>, RateError> {
+    if !admits(profile, source) {
+        return Err(RateError::NotRedistributable(source.dataset()));
+    }
     let section = source.section(mat, mt).ok_or(RateError::NoSuchSection)?;
+    let metadata = source
+        .metadata(mat, mt)
+        .ok_or(RateError::MissingSectionMetadata)?;
+    if metadata.low_energy_tail != LowEnergyTail::ZeroBelowFirst {
+        return Err(RateError::UnsupportedLowEnergyTail);
+    }
+    if metadata.high_energy_tail != HighEnergyTail::ConstantAboveLast {
+        return Err(RateError::UnsupportedHighEnergyTail);
+    }
+    let available_ev = section.points()[section.points().len() - 1].e;
+    for temperature_ev in temperatures_ev {
+        if !is_finite(*temperature_ev) || *temperature_ev <= 0.0 {
+            return Err(RateError::BadTemperature);
+        }
+        let required_ev = MAX_REDUCED_ENERGY * *temperature_ev;
+        if !is_finite(required_ev) {
+            return Err(RateError::BadTemperature);
+        }
+        if available_ev < required_ev {
+            return Err(RateError::InsufficientCoverage {
+                temperature_ev: *temperature_ev,
+                required_ev,
+                available_ev,
+            });
+        }
+    }
     let count = rate_nodes(&section, reduced_mass_u, temperatures_ev, nodes)?;
     let (written, _) = nodes.split_at_mut(count);
     RateTable::new(
@@ -449,6 +835,19 @@ pub fn rate_table_from<'a, S: CrossSectionSource + ?Sized>(
         law,
         Provenance::new(source.dataset(), source.revision()),
     )
+}
+
+/// Whether a computed average is finite and clears both its refinement and omitted-tail gates.
+fn acceptable_average(average: Average) -> bool {
+    let combined_error = average.error + average.relative_tail_bound;
+    is_finite(average.sigma_v)
+        && average.sigma_v >= 0.0
+        && is_finite(average.error)
+        && average.error >= 0.0
+        && is_finite(average.relative_tail_bound)
+        && average.relative_tail_bound >= 0.0
+        && is_finite(combined_error)
+        && combined_error <= NODE_TOLERANCE
 }
 
 /// Fill `nodes` with ⟨σv⟩ at `temperatures_ev`, in the order given, and return how many were written.
@@ -465,9 +864,10 @@ pub fn rate_table_from<'a, S: CrossSectionSource + ?Sized>(
 ///
 /// # Errors
 ///
-/// [`RateError::ShortBuffer`] if `nodes` cannot hold every temperature, [`RateError::BadTemperature`] or
-/// [`RateError::BadMass`] as [`thermal_average`] reports them, and [`RateError::NotConverged`] for a node above
-/// [`NODE_TOLERANCE`].
+/// [`RateError::ShortBuffer`] if `nodes` cannot hold every temperature, [`RateError::BadTemperature`],
+/// [`RateError::BadMass`], cross-section-domain/coverage refusals from [`thermal_average`], and
+/// [`RateError::NotConverged`] for a node above [`NODE_TOLERANCE`]. Domain and coverage inputs are checked for all
+/// nodes before the first output write.
 pub fn rate_nodes(
     section: &Table,
     reduced_mass_u: f64,
@@ -482,15 +882,18 @@ pub fn rate_nodes(
     }
     // Every temperature is checked before anything is written, so a refused call leaves the buffer untouched.
     for &kt in temperatures_ev {
-        if !is_finite(kt) || kt <= 0.0 {
-            return Err(RateError::BadTemperature);
+        validate_rate_window(section, kt)?;
+    }
+    // Validate every thermal average before writing, not just its inputs. A later node whose refinement or tail
+    // bound fails must not leave earlier nodes in the caller's buffer half updated.
+    for &kt in temperatures_ev {
+        let average = thermal_average(section, reduced_mass_u, kt)?;
+        if !acceptable_average(average) {
+            return Err(RateError::NotConverged);
         }
     }
     for (slot, &kt) in nodes.iter_mut().zip(temperatures_ev) {
         let average = thermal_average(section, reduced_mass_u, kt)?;
-        if average.error > NODE_TOLERANCE {
-            return Err(RateError::NotConverged);
-        }
         *slot = Point::new(kt, average.sigma_v);
     }
     Ok(temperatures_ev.len())
@@ -518,6 +921,8 @@ mod tests {
     /// The provenance every rate table in these tests carries: the dataset `src/classes.json` calls
     /// `endf-b-viii`, at the revision the archive names.
     const ENDF: Provenance = Provenance::new("endf-b-viii", "VIII.0");
+    const FE56_REACTANTS: [Nuclide; 2] = [Nuclide::NEUTRON, Nuclide::new(56, 26)];
+    const FE57_PRODUCT: [Nuclide; 1] = [Nuclide::new(57, 26)];
 
     fn fe56() -> ([Point; 200], [Region; 4], usize) {
         let text = section(FE56, 2631, 3, 102).expect("the capture section is in the file");
@@ -564,6 +969,82 @@ mod tests {
     }
 
     #[test]
+    fn a_thermal_average_refuses_negative_energy_or_cross_section_values() {
+        let regions = [Region::new(2, Interp::LinLin)];
+        let negative_energy = [Point::new(-1.0, 1.0), Point::new(1.0, 1.0)];
+        let table = Table::new(&negative_energy, &regions)
+            .expect("linear interpolation permits signed axes");
+        assert_eq!(
+            thermal_average(&table, 1.0, 1.0),
+            Err(RateError::BadCrossSection)
+        );
+
+        let negative_sigma = [Point::new(1.0, 1.0), Point::new(2.0, -1.0)];
+        let table = Table::new(&negative_sigma, &regions)
+            .expect("linear interpolation permits signed values");
+        assert_eq!(
+            thermal_average(&table, 1.0, 1.0),
+            Err(RateError::BadCrossSection)
+        );
+
+        let above_cutoff = [Point::new(45.0, 1.0), Point::new(100.0, 1.0)];
+        let table = Table::new(&above_cutoff, &regions).expect("valid positive-energy table");
+        assert_eq!(
+            thermal_average(&table, 1.0, 1.0),
+            Err(RateError::SupportBeyondCutoff {
+                cutoff_ev: MAX_REDUCED_ENERGY,
+                first_positive_ev: 45.0,
+            })
+        );
+        let mut output = [Point::new(7.0, 8.0)];
+        assert_eq!(
+            rate_nodes(&table, 1.0, &[1.0], &mut output),
+            Err(RateError::SupportBeyondCutoff {
+                cutoff_ev: MAX_REDUCED_ENERGY,
+                first_positive_ev: 45.0,
+            })
+        );
+        assert_eq!(output, [Point::new(7.0, 8.0)]);
+    }
+
+    #[test]
+    fn clipping_the_cutoff_interpolates_the_cross_section_at_the_cutoff() {
+        // The threshold ramps from zero at 39 kT to one barn at 41 kT. The finite integral must use the
+        // interpolated 0.5-barn value at its clipped endpoint (40 kT), not the 1-barn value at 41 kT.
+        let points = [
+            Point::new(1.0e-6, 0.0),
+            Point::new(39.0, 0.0),
+            Point::new(41.0, 1.0),
+            Point::new(100.0, 1.0),
+        ];
+        let regions = [Region::new(4, Interp::LinLin)];
+        let table = Table::new(&points, &regions).expect("a valid table");
+        let average =
+            thermal_average(&table, 1.0, 1.0).expect("the window has partial threshold support");
+        let independent = brute_force(&table, 1.0, 1.0);
+        assert!(average.sigma_v > 0.0);
+        assert!(
+            fabs(average.sigma_v / independent - 1.0) < 1.0e-6,
+            "{} against {independent}",
+            average.sigma_v
+        );
+        assert!(average.relative_tail_bound > 0.1);
+    }
+
+    #[test]
+    fn non_finite_rate_arithmetic_is_refused_without_writing_nodes() {
+        let points = [Point::new(1.0e-6, 1.0e308), Point::new(1.0e8, 1.0e308)];
+        let regions = [Region::new(2, Interp::LinLin)];
+        let table = Table::new(&points, &regions).expect("finite table inputs");
+        let mut output = [Point::new(7.0, 8.0)];
+        assert_eq!(
+            rate_nodes(&table, 1.0, &[1.0], &mut output),
+            Err(RateError::NotConverged)
+        );
+        assert_eq!(output, [Point::new(7.0, 8.0)]);
+    }
+
+    #[test]
     fn a_constant_cross_section_averages_to_its_mean_speed() {
         // σ = 5 barns at every energy, so ⟨σv⟩ = 5 barns × √(8kT/πμ) exactly.
         let points = [Point::new(1.0e-2, 5.0), Point::new(1.0e8, 5.0)];
@@ -577,6 +1058,46 @@ mod tests {
             average.sigma_v
         );
         assert!(average.error < 1e-10, "measured error {}", average.error);
+        // For a constant σ, the declared constant extension makes the analytic omitted tail exactly
+        // proportional to 41·exp(-40); the reported relative bound is conservative and tiny.
+        assert!(average.relative_tail_bound > 0.0);
+        assert!(average.relative_tail_bound < 2.0e-16);
+    }
+
+    #[test]
+    fn a_late_tail_bound_refusal_leaves_rate_nodes_untouched() {
+        let points = [
+            Point::new(1.0e-6, 0.0),
+            Point::new(39.0, 0.0),
+            Point::new(41.0, 1.0),
+            Point::new(1.0e3, 1.0),
+        ];
+        let regions = [Region::new(4, Interp::LinLin)];
+        let table = Table::new(&points, &regions).expect("a valid table");
+        let temperatures = [3.0, 1.0];
+        let mut output = [Point::new(7.0, 8.0); 2];
+        assert_eq!(
+            rate_nodes(&table, 1.0, &temperatures, &mut output),
+            Err(RateError::NotConverged)
+        );
+        assert_eq!(output, [Point::new(7.0, 8.0); 2]);
+    }
+
+    #[test]
+    fn the_omitted_tail_bound_uses_the_largest_tabulated_cross_section_above_cutoff() {
+        let points = [
+            Point::new(1.0e-6, 1.0),
+            Point::new(40.0, 1.0),
+            Point::new(41.0, 100.0),
+            Point::new(1.0e8, 100.0),
+        ];
+        let regions = [Region::new(4, Interp::LinLin)];
+        let table = Table::new(&points, &regions).expect("a valid table");
+        let average = thermal_average(&table, 1.0, 1.0).expect("the table covers 40 kT");
+        // The bound must use 100 barns, not the 1 barn value exactly at the cutoff; otherwise this would be
+        // smaller by two orders of magnitude and would not enclose the declared constant tail after 41 kT.
+        assert!(average.relative_tail_bound > 1.0e-14);
+        assert!(average.relative_tail_bound < 2.0e-14);
     }
 
     #[test]
@@ -789,6 +1310,8 @@ mod tests {
         regions: [Region; 4],
         count: usize,
         distributable: bool,
+        low_energy_tail: LowEnergyTail,
+        high_energy_tail: HighEnergyTail,
     }
 
     impl Licenced for Fixture {
@@ -812,6 +1335,18 @@ mod tests {
             }
             Table::new(&self.points[..self.count], &self.regions[..1]).ok()
         }
+
+        fn metadata(&self, mat: i32, mt: i32) -> Option<SectionMetadata<'_>> {
+            if (mat, mt) != (2631, 102) {
+                return None;
+            }
+            let reaction = Reaction::new(&FE56_REACTANTS, &FE57_PRODUCT).ok()?;
+            Some(SectionMetadata::new(
+                reaction,
+                self.low_energy_tail,
+                self.high_energy_tail,
+            ))
+        }
     }
 
     fn fixture(distributable: bool) -> Fixture {
@@ -821,7 +1356,160 @@ mod tests {
             regions,
             count,
             distributable,
+            low_energy_tail: LowEnergyTail::ZeroBelowFirst,
+            high_energy_tail: HighEnergyTail::ConstantAboveLast,
         }
+    }
+
+    #[test]
+    fn the_endf_adapter_derives_capture_mapping_from_section_identity_and_za() {
+        let raw = section(FE56, 2631, 3, 102).expect("the Fe-56 capture section exists");
+        let mut points = [Point::new(0.0, 0.0); 200];
+        let mut regions = [Region::new(0, Interp::LinLin); 4];
+        let source = EndfCrossSectionSource::parse(
+            BuildProfile::Release,
+            raw,
+            Nuclide::NEUTRON,
+            2631,
+            102,
+            ENDF.dataset,
+            ENDF.revision,
+            true,
+            LowEnergyTail::ZeroBelowFirst,
+            HighEnergyTail::ConstantAboveLast,
+            &mut points,
+            &mut regions,
+        )
+        .expect("the exact MF=3/MT=102 section parses");
+        let metadata = source.metadata(2631, 102).expect("mapping is derived");
+        assert_eq!(metadata.low_energy_tail, LowEnergyTail::ZeroBelowFirst);
+        assert_eq!(
+            metadata.reaction.reactants(),
+            &[Nuclide::NEUTRON, Nuclide::new(56, 26)]
+        );
+        assert_eq!(metadata.reaction.products(), &[Nuclide::new(57, 26)]);
+        assert_eq!(source.dataset(), ENDF.dataset);
+        assert_eq!(source.revision(), ENDF.revision);
+        let mut rates = [Point::new(0.0, 0.0); 2];
+        let rate_table = rate_table_from(
+            BuildProfile::Release,
+            &source,
+            2631,
+            102,
+            reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+            &[1.0e4, 3.0e4],
+            Interp::LogLog,
+            &mut rates,
+        )
+        .expect("the table covers both full 40 kT quadrature windows");
+        assert_eq!(rate_table.provenance(), ENDF);
+        assert!(source.section(2631, 102).is_some());
+        assert!(source.section(2631, 103).is_none());
+        assert!(source.metadata(2631, 103).is_none());
+    }
+
+    #[test]
+    fn the_endf_adapter_refuses_wrong_identity_and_unsupported_mt() {
+        let raw = section(FE56, 2631, 3, 102).expect("the Fe-56 capture section exists");
+        let mut points = [Point::new(9.0, 8.0); 200];
+        let mut regions = [Region::new(7, Interp::LinLin); 4];
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Release,
+                raw,
+                Nuclide::NEUTRON,
+                2631,
+                102,
+                "gated-evaluation",
+                "v1",
+                false,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .err(),
+            Some(EndfSourceError::NotRedistributable("gated-evaluation"))
+        );
+        assert_eq!(points[0], Point::new(9.0, 8.0));
+        assert_eq!(regions[0], Region::new(7, Interp::LinLin));
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Development,
+                raw,
+                Nuclide::PROTON,
+                2631,
+                102,
+                ENDF.dataset,
+                ENDF.revision,
+                true,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .err(),
+            Some(EndfSourceError::UnsupportedProjectile(Nuclide::PROTON))
+        );
+        assert_eq!(points[0], Point::new(9.0, 8.0));
+        assert_eq!(regions[0], Region::new(7, Interp::LinLin));
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Development,
+                raw,
+                Nuclide::NEUTRON,
+                2631,
+                103,
+                ENDF.dataset,
+                ENDF.revision,
+                true,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .err(),
+            Some(EndfSourceError::BadIdentity)
+        );
+        let negative_cross_section = raw.replace("1.000000-5 0.000000+0", "1.000000-5-1.000000+0");
+        assert_ne!(negative_cross_section, raw);
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Development,
+                &negative_cross_section,
+                Nuclide::NEUTRON,
+                2631,
+                102,
+                ENDF.dataset,
+                ENDF.revision,
+                true,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .err(),
+            Some(EndfSourceError::BadCrossSection)
+        );
+        let relabelled = raw.replace("3102", "3103");
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Development,
+                &relabelled,
+                Nuclide::NEUTRON,
+                2631,
+                103,
+                ENDF.dataset,
+                ENDF.revision,
+                true,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .err(),
+            Some(EndfSourceError::UnsupportedReaction(103))
+        );
     }
 
     #[test]
@@ -830,7 +1518,16 @@ mod tests {
         let kts = [1.0e4, 3.0e4, 1.0e5];
         let mut nodes = [Point::new(0.0, 0.0); 3];
         let mu = reduced_mass(1.0, 56.0).expect("mass numbers");
-        let built = rate_table_from(&source, 2631, 102, mu, &kts, Interp::LogLog, &mut nodes);
+        let built = rate_table_from(
+            BuildProfile::Development,
+            &source,
+            2631,
+            102,
+            mu,
+            &kts,
+            Interp::LogLog,
+            &mut nodes,
+        );
         let rates = built.expect("the capture section is in the source");
         // The provenance came from the source, not from this test: there is no argument to get it wrong.
         assert_eq!(rates.provenance(), ENDF);
@@ -847,13 +1544,108 @@ mod tests {
         let source = fixture(false);
         assert!(!admits(BuildProfile::Release, &source));
         assert!(admits(BuildProfile::Development, &source));
-        // The gate is the caller's, at the seam; the table itself is only ever a claim about where the bytes came
-        // from, and it still makes that claim — otherwise a refusal would leave nothing to say in the credits.
         let kts = [1.0e4, 3.0e4];
         let mut nodes = [Point::new(0.0, 0.0); 2];
-        let built = rate_table_from(&source, 2631, 102, 1.0, &kts, Interp::LogLog, &mut nodes);
-        let rates = built.expect("the section is there whatever the licence says");
+        let refused = rate_table_from(
+            BuildProfile::Release,
+            &source,
+            2631,
+            102,
+            1.0,
+            &kts,
+            Interp::LogLog,
+            &mut nodes,
+        );
+        assert_eq!(
+            refused.err(),
+            Some(RateError::NotRedistributable("endf-b-viii"))
+        );
+        assert_eq!(nodes, [Point::new(0.0, 0.0); 2], "refusal writes nothing");
+
+        // Development may use a player-owned copy. Provenance is still retained so the caller can credit it.
+        let rates = rate_table_from(
+            BuildProfile::Development,
+            &source,
+            2631,
+            102,
+            1.0,
+            &kts,
+            Interp::LogLog,
+            &mut nodes,
+        )
+        .expect("the section is there in development");
         assert_eq!(rates.provenance(), ENDF);
+    }
+
+    #[test]
+    fn a_rate_table_refuses_unstated_tails_and_short_energy_coverage_atomically() {
+        let mut source = fixture(true);
+        let temperatures = [1.0e4];
+        let mut nodes = [Point::new(9.0, 8.0); 1];
+        let sentinel = nodes;
+        source.low_energy_tail = LowEnergyTail::RequiresModel;
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                102,
+                1.0,
+                &temperatures,
+                Interp::LinLin,
+                &mut nodes,
+            )
+            .err(),
+            Some(RateError::UnsupportedLowEnergyTail)
+        );
+        assert_eq!(nodes, sentinel);
+
+        source.low_energy_tail = LowEnergyTail::ZeroBelowFirst;
+        source.high_energy_tail = HighEnergyTail::RequiresModel;
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                102,
+                1.0,
+                &temperatures,
+                Interp::LinLin,
+                &mut nodes,
+            )
+            .err(),
+            Some(RateError::UnsupportedHighEnergyTail)
+        );
+        assert_eq!(nodes, sentinel);
+
+        source.high_energy_tail = HighEnergyTail::ConstantAboveLast;
+        let available_ev = source
+            .section(2631, 102)
+            .expect("capture table")
+            .points()
+            .last()
+            .expect("nonempty table")
+            .e;
+        let hot = [1.0e9];
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                102,
+                1.0,
+                &hot,
+                Interp::LinLin,
+                &mut nodes,
+            )
+            .err(),
+            Some(RateError::InsufficientCoverage {
+                temperature_ev: hot[0],
+                required_ev: MAX_REDUCED_ENERGY * hot[0],
+                available_ev,
+            })
+        );
+        assert_eq!(nodes, sentinel);
     }
 
     #[test]
@@ -861,7 +1653,16 @@ mod tests {
         let source = fixture(true);
         let kts = [1.0e4, 3.0e4];
         let mut nodes = [Point::new(0.0, 0.0); 2];
-        let built = rate_table_from(&source, 2631, 1, 1.0, &kts, Interp::LogLog, &mut nodes);
+        let built = rate_table_from(
+            BuildProfile::Development,
+            &source,
+            2631,
+            1,
+            1.0,
+            &kts,
+            Interp::LogLog,
+            &mut nodes,
+        );
         assert_eq!(built.err(), Some(RateError::NoSuchSection));
         assert_eq!(
             nodes[0],
@@ -892,6 +1693,7 @@ mod tests {
         let average = Average {
             sigma_v: 3.733_044e-25,
             error: 4.1e-13,
+            relative_tail_bound: 0.0,
         };
         let one = rate_constant(average, 1.0e30, ENDF).expect("a density");
         let two = rate_constant(average, 2.0e30, ENDF).expect("a density");
@@ -969,6 +1771,7 @@ mod tests {
         let average = Average {
             sigma_v: 1.0e-25,
             error: 1.0e-12,
+            relative_tail_bound: 0.0,
         };
         for density in [0.0, -1.0, f64::INFINITY, f64::NAN] {
             assert_eq!(

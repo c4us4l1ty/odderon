@@ -42,15 +42,15 @@ fn empty() -> HomeCellMatrix {
 /// the cost to one term.
 fn full_density() -> [HomeCellMatrix; 2] {
     let mut first = empty();
-    first[0][0] = (1.0, 0.3);
+    first[0][0] = (1.0, 0.0);
     first[0][1] = (0.4, -0.2);
     first[1][0] = (0.4, 0.2);
     first[1][1] = (0.7, 0.0);
     let mut second = empty();
-    second[0][0] = (0.9, -0.1);
+    second[0][0] = (0.9, 0.0);
     second[0][1] = (0.15, 0.05);
     second[1][0] = (0.15, -0.05);
-    second[1][1] = (0.5, 0.2);
+    second[1][1] = (0.5, 0.0);
     [first, second]
 }
 
@@ -75,7 +75,7 @@ fn exchange(
         full_density().to_vec()
     } else {
         let mut sparse = empty();
-        sparse[0][0] = (1.0, 0.3);
+        sparse[0][0] = (1.0, 0.0);
         vec![sparse]
     };
     let mesh = MonkhorstPack::new(points, SIDE).expect("a mesh");
@@ -109,10 +109,7 @@ fn the_whole_matrix_reduces_to_the_home_cell_at_gamma() {
     let mesh = MonkhorstPack::new(1, SIDE).expect("a mesh");
     let basis = basis();
     let mut sparse = empty();
-    sparse[0][0] = (1.0, 0.3);
-    sparse[0][1] = (0.4, -0.2);
-    sparse[1][0] = (0.4, 0.2);
-    sparse[1][1] = (0.7, 0.0);
+    sparse[0][0] = (1.0, 0.0);
     let home =
         home_cell_exchange(&basis, &[sparse], mesh, 0, SIDE, split()).expect("the home cell");
     let assembled = exchange(0, 1, (0, 0), false);

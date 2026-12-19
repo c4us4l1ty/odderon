@@ -46,6 +46,10 @@ pub enum EndfError {
     BadLogAxis(usize),
     /// A table with no points, or no regions.
     Empty,
+    /// A tabulation needs at least two points to define interpolation intervals.
+    TooFewPoints,
+    /// All tabulated energies are identical, so no interpolation interval exists.
+    NoEnergySpan,
     /// A field that should hold a count (a number of points, of regions, or an `INT` code) does not.
     BadCount,
     /// A section that ends before its own data does.
@@ -227,13 +231,20 @@ impl<'a> Table<'a> {
     ///
     /// # Errors
     ///
-    /// [`EndfError::Empty`] for no points or no regions; [`EndfError::BadNumber`] for a non-finite point;
+    /// [`EndfError::Empty`] for no points or no regions, [`EndfError::TooFewPoints`] for a single point,
+    /// [`EndfError::BadNumber`] for a non-finite point;
     /// [`EndfError::NotMonotonic`] for energies that do not strictly increase; [`EndfError::BadRegionBoundary`]
     /// for boundaries that do not increase or that do not end on the last point; and
     /// [`EndfError::BadLogAxis`] for a log region over a non-positive energy or cross-section.
     pub fn new(points: &'a [Point], regions: &'a [Region]) -> Result<Self, EndfError> {
         if points.is_empty() || regions.is_empty() {
             return Err(EndfError::Empty);
+        }
+        if points.len() < 2 {
+            return Err(EndfError::TooFewPoints);
+        }
+        if points[0].e == points[points.len() - 1].e {
+            return Err(EndfError::NoEnergySpan);
         }
         for (i, point) in points.iter().enumerate() {
             if !is_finite(point.e) || !is_finite(point.sigma) {
@@ -305,6 +316,13 @@ impl<'a> Table<'a> {
     /// above it, which is the reading a rate integral wants, and the search is written to land on the last
     /// point equal to `e` for exactly that reason.
     pub fn at(&self, e: f64) -> Option<f64> {
+        if !is_finite(e) {
+            return None;
+        }
+        let last = self.points.len() - 1;
+        if e == self.points[last].e {
+            return Some(self.points[last].sigma);
+        }
         let i = self.interval(e)?;
         let (a, b) = (self.points[i], self.points[i + 1]);
         // The interval belongs to the first region whose boundary is past its lower point (ENDF counts points
@@ -593,6 +611,17 @@ mod tests {
         assert_eq!(table.xs(9.0), 16.0);
         assert_eq!(table.xs(f64::NAN), 0.0);
         assert_eq!(table.xs(8.0), 16.0);
+
+        // A final repeated-energy pair has no interval on its right; the exact endpoint still means the value
+        // above the step, not an attempted interpolation across zero width.
+        let final_step = [
+            Point::new(1.0, 1.0),
+            Point::new(2.0, 2.0),
+            Point::new(2.0, 3.0),
+        ];
+        let final_step_region = [Region::new(3, Interp::LinLin)];
+        let table = Table::new(&final_step, &final_step_region).expect("a valid final step");
+        assert_eq!(table.at(2.0), Some(3.0));
     }
 
     #[test]
@@ -600,6 +629,18 @@ mod tests {
         let regions = [Region::new(3, Interp::LinLin)];
         assert_eq!(Table::new(&[], &regions).err(), Some(EndfError::Empty));
         assert_eq!(Table::new(&CAPTURE, &[]).err(), Some(EndfError::Empty));
+        let singleton = [Point::new(1.0, 1.0)];
+        let one_point_region = [Region::new(1, Interp::LinLin)];
+        assert_eq!(
+            Table::new(&singleton, &one_point_region).err(),
+            Some(EndfError::TooFewPoints)
+        );
+        let no_span = [Point::new(1.0, 1.0), Point::new(1.0, 2.0)];
+        let two_points = [Region::new(2, Interp::LinLin)];
+        assert_eq!(
+            Table::new(&no_span, &two_points).err(),
+            Some(EndfError::NoEnergySpan)
+        );
 
         let backwards = [Point::new(2.0, 1.0), Point::new(1.0, 2.0)];
         let one = [Region::new(2, Interp::LinLin)];

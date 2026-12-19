@@ -91,6 +91,10 @@ pub enum MassError {
         /// The dataset of the one that disagreed.
         second: &'static str,
     },
+    /// A source supplied a negative or non-finite mass for this nuclide.
+    BadMass(Nuclide),
+    /// A non-redistributable source was requested by a release build.
+    NotRedistributable(&'static str),
 }
 
 /// The energy a reaction releases, in MeV, with the table it was derived from.
@@ -114,8 +118,9 @@ pub struct QValue {
 ///
 /// # Errors
 ///
-/// [`MassError::Missing`] if a participant has no mass; [`MassError::Mixed`] if the masses given come from more
-/// than one table; [`MassError::Empty`] if the reaction has no participants.
+/// [`MassError::Missing`] if a participant has no mass; [`MassError::BadMass`] for a negative or non-finite mass;
+/// [`MassError::Mixed`] if the masses given come from more than one table; [`MassError::Empty`] if the reaction
+/// has no participants.
 pub fn q_value(reaction: &Reaction<'_>, masses: &[Mass]) -> Result<QValue, MassError> {
     let mut sum = 0.0f64;
     let mut prov: Option<Provenance> = None;
@@ -128,6 +133,9 @@ pub fn q_value(reaction: &Reaction<'_>, masses: &[Mass]) -> Result<QValue, MassE
                 Some(mass) => mass,
                 None => return Err(MassError::Missing(*nuclide)),
             };
+            if !is_finite(mass.u) || mass.u < 0.0 {
+                return Err(MassError::BadMass(*nuclide));
+            }
             match prov {
                 None => prov = Some(mass.prov),
                 Some(seen) => {
@@ -341,10 +349,12 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
     }
 }
 
-/// Something whose terms are a verdict the kernel can read.
+/// Something whose redistribution terms are a verdict the kernel can read.
 ///
-/// The one question both seams need, kept separate so that [`admits`] is a single rule rather than a rule per
-/// data shape — and generic rather than `&dyn`, because trait upcasting is newer than this workspace's MSRV.
+/// Source-consuming operations require a [`BuildProfile`] and call [`admits`] before reading data. The license gate
+/// is therefore part of the API contract, not a caller convention. The rule is kept separate so both seams share one
+/// check rather than one per data shape — and generic rather than `&dyn`, because trait upcasting is newer than this
+/// workspace's MSRV.
 pub trait Licenced {
     /// Whether the dataset may be redistributed in a commercial build — the `OPEN` / `GATED` verdict, as data.
     fn redistributable(&self) -> bool;
@@ -401,13 +411,23 @@ pub fn admits<T: Licenced + ?Sized>(profile: BuildProfile, source: &T) -> bool {
     }
 }
 
-/// A [`Mass`] from a source, with the source's own provenance attached.
+/// A [`Mass`] from a source, with the source's own provenance attached and its redistribution checked.
 ///
 /// The caller cannot pass a provenance in, which is the point: a value and its table arrive together or not at
-/// all.
-pub fn mass_from(source: &dyn NuclideSource, nuclide: Nuclide) -> Option<Mass> {
-    let u = source.mass_u(nuclide)?;
-    Some(Mass::new(
+/// all. The build profile is mandatory, so release code cannot accidentally consume a player-only table.
+pub fn mass_from(
+    profile: BuildProfile,
+    source: &dyn NuclideSource,
+    nuclide: Nuclide,
+) -> Result<Mass, MassError> {
+    if !admits(profile, source) {
+        return Err(MassError::NotRedistributable(source.dataset()));
+    }
+    let u = source.mass_u(nuclide).ok_or(MassError::Missing(nuclide))?;
+    if !is_finite(u) || u < 0.0 {
+        return Err(MassError::BadMass(nuclide));
+    }
+    Ok(Mass::new(
         nuclide,
         u,
         Provenance::new(source.dataset(), source.revision()),
@@ -418,12 +438,18 @@ pub fn mass_from(source: &dyn NuclideSource, nuclide: Nuclide) -> Option<Mass> {
 ///
 /// # Errors
 ///
-/// [`MassError::Missing`] if the source does not carry a participant, [`MassError::Empty`] if the reaction has
-/// no participants. [`MassError::Mixed`] is unreachable here, which is the point of the seam.
+/// [`MassError::NotRedistributable`] if a release build asks for player-only data, [`MassError::Missing`] if the
+/// source does not carry a participant, [`MassError::BadMass`] for a negative or non-finite source value, or
+/// [`MassError::Empty`] if the reaction has no participants.
+/// [`MassError::Mixed`] is unreachable here, which is the point of the seam.
 pub fn q_value_from(
+    profile: BuildProfile,
     source: &dyn NuclideSource,
     reaction: &Reaction<'_>,
 ) -> Result<QValue, MassError> {
+    if !admits(profile, source) {
+        return Err(MassError::NotRedistributable(source.dataset()));
+    }
     let mut sum = 0.0f64;
     let mut participants = 0usize;
     for (sign, side) in [
@@ -435,6 +461,9 @@ pub fn q_value_from(
                 Some(u) => u,
                 None => return Err(MassError::Missing(*nuclide)),
             };
+            if !is_finite(u) || u < 0.0 {
+                return Err(MassError::BadMass(*nuclide));
+            }
             sum += sign * u;
             participants += 1;
         }
@@ -485,6 +514,8 @@ pub enum DecayError {
     /// The source records no branches for a nuclide that has a half-life, which cannot be right: something takes
     /// it somewhere.
     NoBranches(Nuclide),
+    /// A non-redistributable source was requested by a release build.
+    NotRedistributable(&'static str),
     /// The caller's buffer holds fewer branches than the source has.
     TooManyBranches(usize),
     /// The ratios do not sum to one, so the source is missing a mode. Reported with the sum, because the sum is
@@ -527,9 +558,17 @@ pub trait DecaySource: Licenced {
 ///
 /// # Errors
 ///
-/// [`DecayError::Missing`] if the source does not carry the nuclide, [`DecayError::Stable`] if it does not decay,
+/// [`DecayError::NotRedistributable`] if a release build asks for player-only data, [`DecayError::Missing`] if
+/// the source does not carry the nuclide, [`DecayError::Stable`] if it does not decay, or
 /// [`DecayError::BadHalfLife`] if the half-life is not a positive finite number.
-pub fn decay_constant(source: &dyn DecaySource, nuclide: Nuclide) -> Result<f64, DecayError> {
+pub fn decay_constant(
+    profile: BuildProfile,
+    source: &dyn DecaySource,
+    nuclide: Nuclide,
+) -> Result<f64, DecayError> {
+    if !admits(profile, source) {
+        return Err(DecayError::NotRedistributable(source.dataset()));
+    }
     match source.half_life(nuclide) {
         None => Err(DecayError::Missing(nuclide)),
         Some(HalfLife::Stable) => Err(DecayError::Stable(nuclide)),
@@ -555,12 +594,13 @@ pub fn decay_constant(source: &dyn DecaySource, nuclide: Nuclide) -> Result<f64,
 /// As [`decay_constant`], plus [`DecayError::NoBranches`], [`DecayError::TooManyBranches`],
 /// [`DecayError::RatiosDoNotSum`] and [`DecayError::NoSuchBranch`].
 pub fn link_rate(
+    profile: BuildProfile,
     source: &dyn DecaySource,
     parent: Nuclide,
     daughter: Nuclide,
     branches: &mut [Branch],
 ) -> Result<f64, DecayError> {
-    let total = decay_constant(source, parent)?;
+    let total = decay_constant(profile, source, parent)?;
     let count = source.branches(parent, branches)?;
     if count == 0 {
         return Err(DecayError::NoBranches(parent));
@@ -844,6 +884,8 @@ mod tests {
         Mass::new(Nuclide::NEUTRINO, 0.0, AME),
         Mass::new(Nuclide::NEUTRON, 1.0, AME),
     ];
+    const NEGATIVE_MASSES: [Mass; 1] = [Mass::new(C14, -1.0, AME)];
+    const NONFINITE_MASSES: [Mass; 1] = [Mass::new(C14, f64::INFINITY, AME)];
 
     fn table(redistributable: bool) -> Table {
         Table {
@@ -864,13 +906,37 @@ mod tests {
     }
 
     #[test]
+    fn negative_and_non_finite_source_masses_are_refused() {
+        let (reactants, products) = ([C14], [C14]);
+        let r = reaction(&reactants, &products);
+        let negative_source = Table {
+            dataset: "synthetic-invalid-masses",
+            revision: "test",
+            redistributable: true,
+            masses: &NEGATIVE_MASSES,
+        };
+        assert_eq!(q_value(&r, &NEGATIVE_MASSES), Err(MassError::BadMass(C14)));
+        assert_eq!(
+            q_value_from(BuildProfile::Development, &negative_source, &r),
+            Err(MassError::BadMass(C14))
+        );
+        assert_eq!(
+            mass_from(BuildProfile::Development, &negative_source, C14),
+            Err(MassError::BadMass(C14))
+        );
+
+        assert_eq!(q_value(&r, &NONFINITE_MASSES), Err(MassError::BadMass(C14)));
+    }
+
+    #[test]
     fn the_seam_and_the_table_agree() {
         let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
         let r = reaction(&reactants, &products);
         let source = beta_table();
         let masses = BETA_MASSES;
         let direct = q_value(&r, &masses).expect("every participant has a mass");
-        let through = q_value_from(&source, &r).expect("the source carries every participant");
+        let through = q_value_from(BuildProfile::Development, &source, &r)
+            .expect("the source carries every participant");
 
         // The two paths must agree to the bit: same arithmetic, same constant, and the seam must not be a
         // second implementation that drifts.
@@ -885,7 +951,7 @@ mod tests {
         let r = reaction(&reactants, &products);
         // The electron is not in this source's table, and the refusal says which nuclide is missing.
         assert_eq!(
-            q_value_from(&table(true), &r),
+            q_value_from(BuildProfile::Development, &table(true), &r),
             Err(MassError::Missing(Nuclide::ELECTRON))
         );
     }
@@ -896,18 +962,39 @@ mod tests {
         let borrowed = table(false);
         assert!(admits(BuildProfile::Release, &shipped));
         assert!(admits(BuildProfile::Development, &shipped));
-        // The player's own copy: fine to read, never fine to ship.
+        // The player's own copy: fine to read, never fine to ship. The source-consuming API enforces the rule.
         assert!(admits(BuildProfile::Development, &borrowed));
         assert!(!admits(BuildProfile::Release, &borrowed));
+        assert_eq!(
+            mass_from(BuildProfile::Release, &borrowed, C14),
+            Err(MassError::NotRedistributable("synthetic-ame"))
+        );
+        assert_eq!(
+            mass_from(BuildProfile::Development, &borrowed, C14)
+                .expect("player-owned mass is usable in development")
+                .u,
+            14.003
+        );
+
+        let (reactants, products) = ([C14], [C14]);
+        let identity = reaction(&reactants, &products);
+        assert_eq!(
+            q_value_from(BuildProfile::Release, &borrowed, &identity),
+            Err(MassError::NotRedistributable("synthetic-ame"))
+        );
+        assert!(q_value_from(BuildProfile::Development, &borrowed, &identity).is_ok());
     }
 
     #[test]
     fn a_mass_carries_the_provenance_of_its_source() {
         let source = table(true);
-        let mass = mass_from(&source, C14).expect("the source carries 14C");
+        let mass = mass_from(BuildProfile::Release, &source, C14).expect("the source carries 14C");
         assert_eq!(mass.u, 14.003);
         assert_eq!(mass.prov, Provenance::new("synthetic-ame", "test"));
-        assert_eq!(mass_from(&source, N15), None);
+        assert_eq!(
+            mass_from(BuildProfile::Development, &source, N15),
+            Err(MassError::Missing(N15))
+        );
     }
 
     // ---- The masses this tree actually has, through the seam ------------------------------------------------
@@ -983,7 +1070,8 @@ mod tests {
         // tree does not have.
         let (reactants, products) = ([Nuclide::NEUTRON, Nuclide::PROTON], [DEUTERON]);
         let r = reaction(&reactants, &products);
-        let q = q_value_from(&Isotopes, &r).expect("the table carries both sides");
+        let q = q_value_from(BuildProfile::Development, &Isotopes, &r)
+            .expect("the table carries both sides");
         std::println!("Q(n + p → ²H) = {:.9} MeV", q.mev);
         assert!(q.mev > 2.0 && q.mev < 3.0, "Q = {} MeV", q.mev);
         assert_eq!(q.prov, Provenance::new("ame2020", "2020"));
@@ -1026,11 +1114,21 @@ mod tests {
         // test that demanded them would be testing the order of a `for` loop.
         let forward = {
             let (reactants, products) = ([O16, Nuclide::NEUTRON], [O17]);
-            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all three masses")
+            q_value_from(
+                BuildProfile::Development,
+                &Isotopes,
+                &reaction(&reactants, &products),
+            )
+            .expect("all three masses")
         };
         let reverse = {
             let (reactants, products) = ([O17], [O16, Nuclide::NEUTRON]);
-            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all three masses")
+            q_value_from(
+                BuildProfile::Development,
+                &Isotopes,
+                &reaction(&reactants, &products),
+            )
+            .expect("all three masses")
         };
         std::println!(
             "S_n(¹⁷O) = {:.9} MeV, reversed {:.9}",
@@ -1059,15 +1157,30 @@ mod tests {
         // must release what one link releases, or the abundances move mass that the Q-values do not account for.
         let first = {
             let (reactants, products) = ([O16, Nuclide::NEUTRON], [O17]);
-            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+            q_value_from(
+                BuildProfile::Development,
+                &Isotopes,
+                &reaction(&reactants, &products),
+            )
+            .expect("all masses")
         };
         let second = {
             let (reactants, products) = ([O17, Nuclide::NEUTRON], [O18]);
-            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+            q_value_from(
+                BuildProfile::Development,
+                &Isotopes,
+                &reaction(&reactants, &products),
+            )
+            .expect("all masses")
         };
         let direct = {
             let (reactants, products) = ([O16, Nuclide::NEUTRON, Nuclide::NEUTRON], [O18]);
-            q_value_from(&Isotopes, &reaction(&reactants, &products)).expect("all masses")
+            q_value_from(
+                BuildProfile::Development,
+                &Isotopes,
+                &reaction(&reactants, &products),
+            )
+            .expect("all masses")
         };
         std::println!(
             "S_n(¹⁷O) + S_n(¹⁸O) = {:.9} against {:.9} MeV for ¹⁶O + 2n → ¹⁸O",
@@ -1087,7 +1200,8 @@ mod tests {
             [Nuclide::PROTON, Nuclide::ELECTRON, Nuclide::NEUTRINO],
         );
         let r = reaction(&reactants, &products);
-        let q = q_value_from(&Isotopes, &r).expect("the electron and the neutrino weigh nothing");
+        let q = q_value_from(BuildProfile::Development, &Isotopes, &r)
+            .expect("the electron and the neutrino weigh nothing");
         let electron_mev = helicity_units::M_E.value() * C * C / (1.0e6 * ELEMENTARY_CHARGE);
         std::println!(
             "Q(n → ¹H + e + ν̄) = {:.9} MeV against m_e c² = {electron_mev:.9} MeV",
@@ -1117,7 +1231,10 @@ mod tests {
         // by name rather than by a wrong answer.
         let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
         let r = reaction(&reactants, &products);
-        assert_eq!(q_value_from(&Isotopes, &r), Err(MassError::Missing(C14)));
+        assert_eq!(
+            q_value_from(BuildProfile::Development, &Isotopes, &r),
+            Err(MassError::Missing(C14))
+        );
     }
 
     const K40: Nuclide = Nuclide::new(40, 19);
@@ -1193,22 +1310,45 @@ mod tests {
 
     #[test]
     fn the_decay_constant_of_carbon14() {
-        let rate = decay_constant(&Decays, C14).expect("14C has a half-life");
+        let rate =
+            decay_constant(BuildProfile::Development, &Decays, C14).expect("14C has a half-life");
         // ln2 / (5700 * 3.15576e7 s), computed in session.
         let want = 3.853_422_583_443_882e-12;
         assert!(fabs(rate / want - 1.0) < 1e-12, "{}", rate);
     }
 
     #[test]
+    fn release_builds_refuse_gated_decay_sources_before_reading_branches() {
+        assert_eq!(
+            decay_constant(BuildProfile::Release, &Decays, C14),
+            Err(DecayError::NotRedistributable("synthetic-nubase"))
+        );
+        let mut branches = [Branch {
+            daughter: N14,
+            ratio: 0.0,
+        }; 1];
+        assert_eq!(
+            link_rate(BuildProfile::Release, &Decays, C14, N14, &mut branches),
+            Err(DecayError::NotRedistributable("synthetic-nubase"))
+        );
+    }
+
+    #[test]
     fn a_stable_nuclide_has_no_decay_constant() {
-        assert_eq!(decay_constant(&Decays, N14), Err(DecayError::Stable(N14)));
+        assert_eq!(
+            decay_constant(BuildProfile::Development, &Decays, N14),
+            Err(DecayError::Stable(N14))
+        );
     }
 
     #[test]
     fn a_half_life_that_is_not_a_rate_is_refused() {
-        let refused = decay_constant(&Decays, ZERO_HALF);
+        let refused = decay_constant(BuildProfile::Development, &Decays, ZERO_HALF);
         assert_eq!(refused, Err(DecayError::BadHalfLife(ZERO_HALF)));
-        assert_eq!(decay_constant(&Decays, N15), Err(DecayError::Missing(N15)));
+        assert_eq!(
+            decay_constant(BuildProfile::Development, &Decays, N15),
+            Err(DecayError::Missing(N15))
+        );
     }
 
     #[test]
@@ -1217,8 +1357,10 @@ mod tests {
             daughter: N14,
             ratio: 0.0,
         }; 4];
-        let total = decay_constant(&Decays, C14).expect("14C has a half-life");
-        let to_n14 = link_rate(&Decays, C14, N14, &mut buffer).expect("one branch, ratio one");
+        let total =
+            decay_constant(BuildProfile::Development, &Decays, C14).expect("14C has a half-life");
+        let to_n14 = link_rate(BuildProfile::Development, &Decays, C14, N14, &mut buffer)
+            .expect("one branch, ratio one");
         // Ratio one means the branch rate *is* the total rate, to the bit -- not merely close to it.
         assert_eq!(to_n14, total);
     }
@@ -1229,7 +1371,7 @@ mod tests {
             daughter: AR40,
             ratio: 0.0,
         }; 4];
-        let refused = link_rate(&Decays, K40, AR40, &mut buffer);
+        let refused = link_rate(BuildProfile::Development, &Decays, K40, AR40, &mut buffer);
         assert_eq!(refused, Err(DecayError::RatiosDoNotSum(0.25 + 0.6)));
     }
 
@@ -1240,7 +1382,7 @@ mod tests {
             ratio: 0.0,
         }; 1];
         assert_eq!(
-            link_rate(&Decays, K40, AR40, &mut buffer),
+            link_rate(BuildProfile::Development, &Decays, K40, AR40, &mut buffer),
             Err(DecayError::TooManyBranches(2))
         );
     }
@@ -1252,7 +1394,7 @@ mod tests {
             ratio: 0.0,
         }; 4];
         assert_eq!(
-            link_rate(&Decays, C14, N15, &mut buffer),
+            link_rate(BuildProfile::Development, &Decays, C14, N15, &mut buffer),
             Err(DecayError::NoSuchBranch {
                 parent: C14,
                 daughter: N15,
@@ -1268,7 +1410,8 @@ mod tests {
             daughter: N14,
             ratio: 0.0,
         }; 4];
-        let rate = link_rate(&Decays, C14, N14, &mut buffer).expect("one branch, ratio one");
+        let rate = link_rate(BuildProfile::Development, &Decays, C14, N14, &mut buffer)
+            .expect("one branch, ratio one");
 
         // A step of 1e12 s against a rate of 3.85e-12 s^-1: dt*lambda is about 3.9, so a thousand steps is
         // geological and almost nothing should remain.

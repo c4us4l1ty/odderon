@@ -360,4 +360,43 @@ mod tests {
         let scale = (SUN + EARTH) * 2.978_3e4;
         assert!(spilled / scale < 1e-13);
     }
+
+    #[test]
+    fn asymmetric_three_body_momentum_is_conserved_with_a_nonzero_initial_value() {
+        // The two-body gate above starts at exactly zero total momentum. This one has an asymmetric geometry,
+        // three unequal masses, and a common boost, so conservation is checked around a non-zero vector rather
+        // than by asking whether a carefully-balanced pair stayed balanced.
+        let law = NewtonianGravity { g: 1.0 };
+        let boost = [0.7, -0.4, 0.2];
+        let bodies = [
+            Body::at(1.0, [-1.0, 0.0, 0.0], [0.0, 0.3, 0.0]),
+            Body::at(2.0, [1.0, 0.0, 0.0], [0.0, -0.15, 0.0]),
+            Body::at(0.5, [0.0, 1.5, 0.0], [-0.1, 0.0, 0.2]),
+        ];
+        let bodies = bodies.map(|mut body| {
+            for (axis, velocity) in body.velocity.iter_mut().enumerate() {
+                *velocity += boost[axis];
+            }
+            body
+        });
+        let mut system = System::new(&law, bodies).expect("gravity may move momentum");
+        let initial = system.momentum();
+        let scale = bodies
+            .iter()
+            .map(|body| {
+                let v = body.velocity;
+                body.mass * sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            })
+            .sum::<f64>();
+
+        for _ in 0..10_000 {
+            system.step(&law, 0.001);
+        }
+
+        let final_momentum = system.momentum();
+        let residual = (0..3)
+            .map(|axis| fabs(final_momentum[axis] - initial[axis]))
+            .sum::<f64>();
+        assert!(residual / scale < 1e-12, "momentum residual = {residual:e}");
+    }
 }
