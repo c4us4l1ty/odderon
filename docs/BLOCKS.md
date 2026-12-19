@@ -2729,13 +2729,14 @@ Two things fall out, and both are gates.
    *twice* the term in a one-bohr cell. The home cell is legitimate where `cell ≫ function`, and there is no exponent
    that makes it legitimate in the cell the ladder has been using.
 
-**The ceiling this adds.** The periodic gates of §B3.21–B3.30 use `side = 1`. They are not wrong — they measure what
-they say they measure, every anchor among them still collapses, and no number in them is retracted — but they were
-computed outside the regime in which the home-cell model is a truncation of anything small. The block has been describing
-that model as "the interaction of one cell with itself, the images being far" since §B3.21; at a one-bohr cell with
-diffuse functions the images are not far and contribute a hundred times as much as the home cell does. So the model's
-justification is now a *measured condition* — `cell` large compared with the functions it holds — rather than a
-sentence, and the numbers of §B3.24–B3.30 carry it as a stated error source rather than an unstated assumption.
+**The ceiling this adds.** A one-bohr cell with diffuse functions is a regime where the images are not far and
+contribute a hundred times as much as the home cell does — and a cell of that size appears in the ladder's earlier
+single-integral gates, which are statements about the lattice sum and include the images by construction rather than
+truncating them. **An earlier version of this paragraph said the same of the home-cell exchange gates of §B3.21–B3.30;
+that was wrong, and §B3.37 is the audit that corrects it:** those gates run at `side = 4.0`, where the pair basis they
+use carries a fifth of a per cent and four per cent. The model's justification is a *measured condition* — `cell` large
+compared with the functions it holds — rather than a sentence, and the numbers of §B3.24–B3.30 carry it as a stated
+error of that size, not as an unstated assumption.
 
 **What remains open.** The size of the error at a cell the assembly would actually use, at the exponents that assembly
 would actually have: the table above is one geometry, one wavevector triple, four exponents and five cells, and the
@@ -2771,9 +2772,9 @@ primitive and still twice the term for a tight one; and it falls below a per cen
 about four and a half bohr. So a periodic calculation that wants the home cell to be its model has to be run in a cell of
 that size, and one run in a one-bohr cell has to report the truncation as its dominant error.
 
-**Ceilings, after this rung.** Unchanged in the model, and unchanged in every number of §B3.24–B3.33. Sharpened: the
-periodic ladder's one-bohr cells are now known to be four times too small for a per-cent claim at the diffuse end, and
-the block can say what cell would be enough. Added: the crossing was measured on one four-centre geometry at one
+**Ceilings, after this rung.** Unchanged in the model, and unchanged in every number of §B3.24–B3.33. Sharpened: a
+per-cent claim at the diffuse end needs a cell of about four and a half bohr, and the block can say what cell would be
+enough (§B3.37 later measures the pair basis the periodic gates actually use, at the cell they actually use). Added: the crossing was measured on one four-centre geometry at one
 wavevector triple and `s` functions only — a real basis's `p` and `d` shells and the assembly's own geometry are the next
 rung's business, and the number to expect is larger, not smaller, because a higher angular momentum spreads the same
 function further.
@@ -2840,6 +2841,38 @@ has run, which of its two approximations dominates — the cell, below four and 
 and it can say that neither is a matter of taste. Added: all six rungs are `s` functions at one geometry; the `p` and `d`
 case is measured in an integration test by a parallel agent, and this block will cite it when it lands rather than
 assume it.
+
+**B3.37 — the audit: the ladder's own numbers carry a few parts in a thousand, and the block's own headline was too
+big.** Six rungs of measurement have been correcting this stretch's expectations; this one corrects the largest claim in
+them. §B3.33 said the periodic gates of §B3.21–B3.30 "were computed outside the regime in which the home-cell model is a
+truncation of anything small". They were not.
+
+Those gates run at `side = 4.0` on a pair of `s` primitives, exponents 1.1 and 0.7. Measured at the same cells:
+
+| primitives | four bohr | five bohr | eight bohr |
+|---|---|---|---|
+| `α = 1.1` | **2.2e−3** | 1.4e−5 | — |
+| `α = 0.7` | **4.2e−2** | 1.4e−3 | 3.9e−10 |
+
+A fifth of a per cent for the tight primitive and four per cent for the diffuse one: inside the per-cent-to-few-per-cent
+band, not the hundred-fold one. §B3.31's figure was measured at `side = 2.5` with a diffuse primitive, and the block
+generalised from that geometry to gates at a cell of four. That is the error this rung fixes, and it is the third in this
+stretch to be caught only by measuring: the first two were expectations about the physics, this one was a claim about the
+block's own numbers.
+
+**Where the ladder's numbers actually stand.** Nothing is retracted. The home-cell exchange gates of §B3.24–B3.30 carry
+an error of `2e−3` to `4e−2` depending on which primitive dominates the term, and their anchors are exact collapses at
+`Γ` which no truncation touches. What the block can now say, per gate, is which approximation dominates: the cell at
+these parameters, the convention at a converged one (§B3.35), and neither at `Γ`.
+
+**And the cheap improvement, which nobody should take without knowing the price.** One bohr more — `side = 5` — takes the
+same basis three orders down: `1.4e−3` and `1.4e−5`. The `laws` suite does not pay that cost today, and this rung does
+not propose it; it records that the ladder's cell is one bohr away from being three orders better, so a future assembly
+that needs the digits knows where they are.
+
+**Ceilings, after this rung.** Unchanged in the model, unchanged in every number of §B3.24–B3.36, and now stated with a
+measured error bar rather than a warning. Added: all seven of these rungs are `s` functions at one geometry; the
+`p`/`d` audit is an integration test by a parallel agent, and `docs/BLOCKS.md` cites it when it lands.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
