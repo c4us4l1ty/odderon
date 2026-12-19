@@ -2778,6 +2778,39 @@ wavevector triple and `s` functions only — a real basis's `p` and `d` shells a
 rung's business, and the number to expect is larger, not smaller, because a higher angular momentum spreads the same
 function further.
 
+**B3.35 — past the crossing, the convention is the only difference left.** B3.31 opened this stretch with a ratio: at
+`side = 2.5` the cells move an exchange term by eighteen times the difference between the two transfer conventions, which
+is why §B3.32–B3.34 went after the cells rather than the convention. This rung measures the same pair at three cells, and
+the ratio crosses over in between.
+
+| `side` | conventions' gap | cells' move | move / gap | the term |
+|---|---|---|---|---|
+| 2.5 | 1.90e−1 | 3.53 | **1.85e1** | 1.10 |
+| 4.0 | 4.04e−2 | 1.79e−2 | 4.4e−1 | 3.27e−1 |
+| 6.0 | 1.05e−2 | 7.09e−6 | **6.7e−4** | 1.86e−1 |
+
+So "the cells are twenty times the convention" is a statement about a cell, not about the exchange. At six bohr — past
+B3.34's per-cent crossing for this exponent — the cells contribute less than a thousandth of the convention's gap, and
+the convention is a 5.7-per-cent difference on the term itself: measurable, and the first-order question at a converged
+cell.
+
+The gap also **falls** with the cell, `1.9e−1 → 4.0e−2 → 1.05e−2`. That is the passing of a gauge choice as the cell
+grows: the phases `e^{−ik·a}` a convention accumulates over the internal cells have less to accumulate, so the two
+conventions agree better the further apart the images are. It is worth stating because it means the convention is not
+merely out-shouted at a large cell — it shrinks — and because it predicts that a converged assembly's convention gap is
+a property of its density and mesh rather than a constant of the model.
+
+**What the ladder can now say.** §B3.31's ordering ("cells first, convention second") was right for the cell it used and
+wrong for a converged one. At a cell past B3.34's crossing the two questions come apart cleanly: the cells are `6.7e−4`
+of the gap, so a change of interaction vector moves the assembly's exchange by something the cells cannot mask. That is
+the condition §B3.31 said did not yet exist, and it exists at a cell four and a half bohr wide or more.
+
+**Ceilings, after this rung.** Unchanged in the model. Sharpened: the convention is measurable *at a converged cell*, so
+an assembly that wants to report which convention it used has to be run there — and at a one-bohr cell it cannot, for the
+same reason nothing else can (B3.33). Added: the numbers above are `s` functions at one geometry; the crossing cell for
+`p` and `d` shells is expected to be larger, and that measurement is the one an independent agent can take without
+touching this file, since `lattice_four_shells` and `exchange_term` are public and an integration test can reach them.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.

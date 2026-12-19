@@ -1341,4 +1341,93 @@ mod lattice_four_tests {
             "at 1.5 bohr: tight {tight_at_side:.3e}, loose {loose_at_side:.3e}"
         );
     }
+    /// The exchange term's sensitivity to the two things that are not the integral: the transfer convention, and the
+    /// cells. Returns the conventions' gap, the cells' move, and the size of the term itself.
+    fn convention_and_cells(side: f64) -> (f64, f64, f64) {
+        let split = split_of(1.0, 1, 8);
+        let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
+        let a = shell([0.0, 0.0, 0.0]);
+        let b = shell([1.1, 0.0, 0.0]);
+        let c = shell([0.0, 0.9, 0.0]);
+        let d = shell([0.5, 0.5, 0.5]);
+        let call = |offsets: i32, pair_sum: bool| {
+            exchange_term(
+                &a,
+                &b,
+                &c,
+                &d,
+                (0.7, -0.35),
+                side,
+                split,
+                offsets,
+                [0.3, 0.0, 0.0],
+                [0.0, 0.3, 0.0],
+                pair_sum,
+            )
+            .expect("the term")
+        };
+        let summed = call(0, true);
+        let differenced = call(0, false);
+        let cells = call(1, true);
+        (
+            fabs(summed.0 - differenced.0) + fabs(summed.1 - differenced.1),
+            fabs(cells.0 - summed.0) + fabs(cells.1 - summed.1),
+            fabs(summed.0) + fabs(summed.1),
+        )
+    }
+
+    /// **At a converged cell the transfer convention is the first-order question, and it is measurable.** B3.31
+    /// measured the two conventions' gap at `side = 2.5` and found the cells eighteen times larger, which is why
+    /// §B3.32–B3.34 went after the cells. Here is the other end of it. At six bohr — past the per-cent crossing for
+    /// this exponent — the gap is **1.05e−2** on a term of **1.86e−1**, the cells' move is **7.1e−6**, and the move is
+    /// therefore **6.7e−4** of the gap: gone from the measurement, as far as six digits are concerned.
+    #[test]
+    fn at_a_converged_cell_the_convention_is_the_only_difference_left() {
+        let (gap, moved, term) = convention_and_cells(6.0);
+        assert!(
+            gap > 5e-3,
+            "the conventions differ by {gap:.3e} on a term of {term:.3e}: not measurable"
+        );
+        assert!(
+            moved < 1e-4,
+            "the cells still move the term by {moved:.3e} at six bohr"
+        );
+        let share = moved / gap;
+        assert!(
+            share < 1e-2,
+            "the cells are {share:.3e} of the convention's gap: they are not out of the way"
+        );
+    }
+
+    /// **The ordering inverts as the cell grows, and the crossing of the two effects is between four and six bohr.**
+    /// The same measurement at three cells: the cells are **18.5 times** the gap at `side = 2.5`, **0.44 times** at
+    /// four, and **6.7e−4** at six. So B3.31's "twenty times" is a statement about a cell, not about the exchange — and
+    /// the ladder's order, cells first and convention second, is right for the cell the ladder happened to use and
+    /// wrong for a converged one.
+    #[test]
+    fn the_ordering_inverts_as_the_cell_grows() {
+        let (loose_gap, loose_moved, _) = convention_and_cells(2.5);
+        let (medium_gap, medium_moved, _) = convention_and_cells(4.0);
+        let (tight_gap, tight_moved, _) = convention_and_cells(6.0);
+        assert!(
+            loose_moved / loose_gap > 10.0,
+            "at 2.5 bohr the cells are {:.3e} of the gap",
+            loose_moved / loose_gap
+        );
+        assert!(
+            medium_moved / medium_gap < 1.0,
+            "at four bohr the cells are {:.3e} of the gap",
+            medium_moved / medium_gap
+        );
+        assert!(
+            tight_moved / tight_gap < 1e-2,
+            "at six bohr the cells are {:.3e} of the gap",
+            tight_moved / tight_gap
+        );
+        // And the gap itself falls with the cell, so the convention is not merely out-shouted -- it shrinks.
+        assert!(
+            tight_gap < medium_gap && medium_gap < loose_gap,
+            "the gap runs {loose_gap:.3e}, {medium_gap:.3e}, {tight_gap:.3e}"
+        );
+    }
 }
