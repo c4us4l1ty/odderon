@@ -1190,49 +1190,52 @@ mod lattice_four_tests {
     /// commit.
     #[test]
     fn probe_the_truncation_against_the_cell() {
-        let mut report = String::new();
-        for exponent in [0.8_f64] {
-            for side in [1.0_f64, 1.5, 2.5, 4.0] {
-                let split = split_of(1.0, 1, 8);
-                let shell = |centre: [f64; 3]| {
-                    Function::new(&[Primitive::s(centre, exponent)], &[1.0])
-                };
-                let a = shell([0.0, 0.0, 0.0]);
-                let b = shell([0.55, 0.0, 0.0]);
-                let c = shell([0.0, 0.45, 0.0]);
-                let d = shell([0.25, 0.25, 0.25]);
-                let call = |offsets: i32| {
-                    lattice_four_shells(
-                        &a,
-                        &b,
-                        &c,
-                        &d,
-                        side,
-                        split,
-                        offsets,
-                        [0.3, 0.0, 0.0],
-                        [0.3, 0.0, 0.0],
-                        [0.3, 0.3, 0.0],
-                    )
-                    .expect("the object")
-                };
-                let home = call(0);
-                let exact = call(1);
-                let total = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
-                let correction = fabs(total(&exact) - total(&home));
-                let reciprocal = fabs(exact.reciprocal.0 - home.reciprocal.0);
-                let real = fabs(exact.real.0 - home.real.0);
-                report.push_str(&format!(
-                    "side {side}: home {:+.4e} correction {:+.3e} real {:+.3e} recip {:+.3e} \
-                     relative {:+.3e} | ",
-                    total(&home),
-                    correction,
-                    real,
-                    reciprocal,
-                    correction / fabs(total(&home))
-                ));
-            }
-        }
-        panic!("{report}");
+        let measure = |exponent: f64, side: f64| {
+            let split = split_of(1.0, 1, 8);
+            let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
+            let a = shell([0.0, 0.0, 0.0]);
+            let b = shell([0.55, 0.0, 0.0]);
+            let c = shell([0.0, 0.45, 0.0]);
+            let d = shell([0.25, 0.25, 0.25]);
+            let call = |offsets: i32| {
+                lattice_four_shells(
+                    &a,
+                    &b,
+                    &c,
+                    &d,
+                    side,
+                    split,
+                    offsets,
+                    [0.3, 0.0, 0.0],
+                    [0.3, 0.0, 0.0],
+                    [0.3, 0.3, 0.0],
+                )
+                .expect("the object")
+            };
+            let home = call(0);
+            let exact = call(1);
+            let whole = |v: &FourCentre| v.real.0 + v.reciprocal.0 + v.background.0;
+            (
+                whole(&home),
+                fabs(whole(&exact) - whole(&home)),
+                fabs(exact.real.0 - home.real.0),
+                fabs(exact.reciprocal.0 - home.reciprocal.0),
+            )
+        };
+        let (h1, c1, r1, i1) = measure(0.8, 1.0);
+        let (h2, c2, r2, i2) = measure(0.8, 1.5);
+        let (h3, c3, r3, i3) = measure(0.8, 2.5);
+        let (h4, c4, r4, i4) = measure(0.8, 4.0);
+        panic!(
+            "side 1.0 home {h1:+.4e} corr {c1:+.3e} real {r1:+.3e} recip {i1:+.3e} \
+             rel {:+.3e} || 1.5 home {h2:+.4e} corr {c2:+.3e} real {r2:+.3e} recip {i2:+.3e} \
+             rel {:+.3e} || 2.5 home {h3:+.4e} corr {c3:+.3e} real {r3:+.3e} recip {i3:+.3e} \
+             rel {:+.3e} || 4.0 home {h4:+.4e} corr {c4:+.3e} real {r4:+.3e} recip {i4:+.3e} \
+             rel {:+.3e}",
+            fabs(c1 / h1),
+            fabs(c2 / h2),
+            fabs(c3 / h3),
+            fabs(c4 / h4),
+        );
     }
 }
