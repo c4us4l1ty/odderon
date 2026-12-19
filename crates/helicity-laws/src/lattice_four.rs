@@ -1699,30 +1699,64 @@ mod lattice_four_tests {
             "at six bohr the largest of the three is {d:.3e}, above the per-cent line"
         );
     }
-    /// TEMPORARY: the assembly-level exchange, both conventions, two cells. Removed in the next commit.
-    #[test]
-    fn probe_the_assembly_convention() {
-        let split = split_of(1.0, 1, 8);
-        let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
-        let basis = [shell];
-        // One nonzero density entry, at q = 1, so exactly one term is computed per configuration.
+    /// The assembly-level exchange test's own inputs: one `s` function at `α = 0.8`, a two-point mesh, and a density
+    /// that is nonzero at exactly one mesh point so that each configuration costs one four-index term.
+    fn one_term_assembly() -> ([Function; 1], [HomeCellMatrix; 2]) {
         let mut sparse: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
         sparse[0][0] = (1.0, 0.3);
         let empty: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
-        let density = [empty, sparse];
-        // The anchor: a Γ-only mesh at offsets 0 is the home cell, term for term.
-        let gamma = MonkhorstPack::new(1, 2.5).expect("a mesh");
-        let one = [sparse];
-        let home = crate::periodic::home_cell_exchange(&basis, &one, gamma, 0, 2.5, split)
+        (
+            [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
+            [empty, sparse],
+        )
+    }
+
+    /// **The assembly's exchange reduces to the home cell at `Γ`, and that is the anchor for the gate below.** With a
+    /// one-point mesh every wavevector is zero, so `exact_exchange` at `offsets = 0` must equal
+    /// [`crate::periodic::home_cell_exchange`] term for term — regular and background, to the last bit — for *both*
+    /// transfer conventions, which coincide at `Γ` by definition. This is §B3.31's anchor lifted from one term to the
+    /// object an assembly returns.
+    #[test]
+    fn the_assembly_reduces_to_the_home_cell_at_gamma() {
+        let split = split_of(1.0, 1, 8);
+        let (basis, _) = one_term_assembly();
+        let mut single: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        single[0][0] = (1.0, 0.3);
+        let mesh = MonkhorstPack::new(1, 2.5).expect("a mesh");
+        let home = crate::periodic::home_cell_exchange(&basis, &[single], mesh, 0, 2.5, split)
             .expect("the home cell");
-        let mut apart = 0.0;
+        assert!(
+            fabs(home.regular[0][0].0) > 1e-6,
+            "the home-cell element is {:.3e}, too small to anchor against",
+            fabs(home.regular[0][0].0)
+        );
         for pair_sum in [true, false] {
-            let exact = exact_exchange(&basis, &one, gamma, 0, 2.5, split, 0, pair_sum)
+            let exact = exact_exchange(&basis, &[single], mesh, 0, 2.5, split, 0, pair_sum)
                 .expect("the exact term");
-            apart += fabs(exact.regular[0][0].0 - home.regular[0][0].0)
-                + fabs(exact.background[0][0].0 - home.background[0][0].0);
+            assert!(
+                exact.regular[0][0] == home.regular[0][0]
+                    && exact.background[0][0] == home.background[0][0],
+                "at Γ the exact assembly is ({:+.17},{:+.17}) against ({:+.17},{:+.17})",
+                exact.regular[0][0].0,
+                exact.regular[0][0].1,
+                home.regular[0][0].0,
+                home.regular[0][0].1
+            );
         }
-        let mut report = |side: f64, pair_sum: bool| -> (f64, f64, f64) {
+    }
+
+    /// **The assembly's cells move one matrix element by five per cent at `2.5 bohr` and by nothing at six.** The
+    /// per-term measurements of §B3.31–§B3.38 become, here, a number on the object a mesh solve would read: the
+    /// element `regular[0][0]` for a one-function assembly on a two-point mesh. With the pair-sum convention it is
+    /// `−2.0918e−1` at the home cell and `−2.2074e−1` with one shell of cells — **5.5e−2** — at `side = 2.5`; at six
+    /// bohr the same move is **1.1e−7**. The difference convention's move at `side = 2.5` is **2.7e−2**, so the two do
+    /// not even see the same truncation, which is why §B3.35 looked for a cell where the cells are out of the way
+    /// before varying the convention.
+    #[test]
+    fn the_assembly_cells_move_a_few_per_cent_and_then_nothing() {
+        let split = split_of(1.0, 1, 8);
+        let (basis, density) = one_term_assembly();
+        let relative = |side: f64, pair_sum: bool| {
             let mesh = MonkhorstPack::new(2, side).expect("a mesh");
             let home = exact_exchange(&basis, &density, mesh, 0, side, split, 0, pair_sum)
                 .expect("the home term");
@@ -1730,16 +1764,23 @@ mod lattice_four_tests {
                 .expect("the exact term");
             (
                 home.regular[0][0].0,
-                exact.regular[0][0].0,
                 fabs(exact.regular[0][0].0 - home.regular[0][0].0) / fabs(home.regular[0][0].0),
             )
         };
-        let (h1, e1, r1) = report(2.5, true);
-        let (_h2, _e2, r2) = report(2.5, false);
-        let (_h3, _e3, r3) = report(6.0, true);
-        let (_h4, _e4, r4) = report(6.0, false);
-        panic!(
-            "anchor {apart:+.0e} s2.5 {h1:+.4e}>{e1:+.4e} r {r1:+.2e} | d2.5 {r2:+.2e} s6 {r3:+.2e} d6 {r4:+.2e}"
+        let (_, loose) = relative(2.5, true);
+        let (_, loose_difference) = relative(2.5, false);
+        let (_, tight) = relative(6.0, true);
+        assert!(
+            loose > 1e-2 && loose < 2e-1,
+            "the assembly's cells move the element by {loose:.3e} at 2.5 bohr"
+        );
+        assert!(
+            loose_difference > 1e-2 && loose_difference < 2e-1,
+            "the difference convention moves by {loose_difference:.3e} at 2.5 bohr"
+        );
+        assert!(
+            tight < 1e-5,
+            "the assembly's cells still move the element by {tight:.3e} at six bohr"
         );
     }
 }
