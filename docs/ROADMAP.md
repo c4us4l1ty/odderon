@@ -62,13 +62,12 @@ of their own.
 | **B3** the electronic ladder | **12 rungs landed**, plus the first slice of a thirteenth (the cell) | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
 | **B4** nuclear data | **closed first-order network rung landed; evaluated network data outstanding** — provenance-bearing masses/Q-values, ENDF interpolation and Maxwellian rates, audited MT=16/102/103–107 mappings, and `ReactionNetwork`: one-parent channels apply complete product multisets, retain per-channel provenance, and check baryon/charge on implicit branching/cyclic steps (64-species workspace); no evaluated AME/NUBASE/REACLIB network data are bundled | D–T 17.59 MeV; U-238 half-life; neutron-lifetime tension | **not yet**: evaluated network data, nonlinear multi-reactant kinetics, and source-table validation remain |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
-| **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **zero** |
+| **B6** recombination | **hydrogen thermal-history rung landed** — explicit source-tagged Saha equilibrium, one-level Peebles RK4 evolution, and Thomson optical-depth/visibility profile; the synthetic flat-cosmology gate peaks near z≈1.08×10³. Helium is neutral/inert; no reionization, CMB anisotropies, spectral distortions, or acoustic-peak solver | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **not yet** |
 | **B7** gravity + star | **stellar structure and gross-source integration rungs landed** — dimensionless Lane–Emden profiles, conditional SI scaling, source-gated ideal-gas thermal profiles and reaction powers, plus a spherical volume integral returning cumulative enclosed mass/gross luminosity and per-channel totals; analytic n=0/n=1 and synthetic multi-channel integral gates. No stellar network, deposition/transport, collapse, or solar calibration | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **not yet** |
 | **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
 | **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
 
-So: **one shipped (B0), one done (B1), three with code landed (B2–B4), five untouched (B5–B9)** — ten rows, which
-is the number of blocks. The class gate's "12 OPEN / 7 GATED / 2 present" is the same statement in data terms — two
+So: **one shipped (B0), one done (B1), five with code (B2–B4, B6, B7; each still partial against its stated exit), and three spec-only (B5, B8, B9)** — ten rows, which is the number of blocks. The class gate's "12 OPEN / 7 GATED / 2 present" is the same statement in data terms — two
 of eighteen data classes are present, and neither ships a byte.
 
 ---

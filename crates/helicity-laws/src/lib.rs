@@ -12,6 +12,11 @@
 //! tables, and a one-zone network whose every link is a balanced reaction, so the inventory cannot be created
 //! or destroyed by a typo. It computes nothing it does not have a provenance for.
 //!
+//! [`recombination`] is an early B6 thermal-history rung: a hydrogen-only Saha equilibrium, a one-level Peebles
+//! recombination evolution, and a Thomson visibility curve from explicit, provenance-tagged cosmological inputs.
+//! Helium is neutral in this approximation; reionization, spectral distortions, and acoustic perturbations remain
+//! outside this model.
+//!
 //! [`stellar`] is an early B7 structure rung: a dimensionless Lane–Emden profile, conditionally scaled with explicit
 //! polytropic inputs and measured `G`, plus source-gated fully ionized ideal-gas and per-channel gross nuclear-power
 //! helpers. Radial power evaluation requires source-declared reaction mapping, low-energy behavior, and adequate
@@ -40,6 +45,7 @@ pub mod mp2;
 pub mod nuclear;
 pub mod periodic;
 pub mod planck;
+pub mod recombination;
 pub mod rhf;
 pub mod rng;
 pub mod scf;
@@ -76,6 +82,9 @@ pub use nuclear::{
     QValue, MAX_CHAIN_SPECIES, MAX_NETWORK_SPECIES,
 };
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
+pub use recombination::{peebles_history, saha_hydrogen};
+pub use recombination::{Cosmology as RecombinationCosmology, Error as RecombinationError};
+pub use recombination::{History as RecombinationHistory, RecombinationPoint, SahaState};
 pub use rhf::solve as solve_rhf;
 pub use rng::Rng;
 pub use scf::{solve as solve_scf, Solution};
