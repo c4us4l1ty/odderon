@@ -1,16 +1,17 @@
 //! A source-tagged hydrogen recombination history in an explicit homogeneous cosmology.
 //!
-//! The module joins the equilibrium Saha solution to a one-level Peebles escape calculation, then derives the
-//! Thomson optical depth and visibility per redshift. It is a background thermal-history model, not a CMB
-//! anisotropy solver: helium is treated as neutral inert mass, reionization is absent, and the case-B coefficient
-//! is the stated fit below. In particular, the visibility peak is not an acoustic-peak calculation.
+//! The module provides hydrogen and coupled hydrogen/helium Saha equilibria, a one-level hydrogen Peebles escape
+//! calculation, then derives Thomson optical depth and visibility per redshift. It is a background thermal-history
+//! model, not a CMB anisotropy solver: helium equilibrium is not evolved through the history, reionization is absent,
+//! and the case-B coefficient is the stated fit below. In particular, the visibility peak is not an acoustic-peak
+//! calculation.
 //!
 //! Cosmological parameters and all output/work buffers are supplied by the caller. The model makes no fitted
 //! choices, ships no cosmological table, and stages the final history in the caller's workspace so a refusal
 //! leaves the published output untouched. CODATA constants enter at their central values; uncertainty propagation
 //! is not implemented.
 
-use helicity_dmath::{exp, fabs, is_finite, pow, sqrt};
+use helicity_dmath::{exp, fabs, is_finite, ln, pow, sqrt};
 use helicity_units::constants::{H_BAR, M_P};
 use helicity_units::{C, K_B, M_E};
 
@@ -109,6 +110,83 @@ pub struct SahaState {
     pub constants_provenance: Provenance,
 }
 
+/// Caller-supplied helium ionization energies and their source/licence declaration.
+///
+/// The energies are intentionally not embedded as untraceable fit constants. They must be positive, ordered
+/// (He I → He II below He II → He III), and supplied with a named atomic-data revision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeliumAtomicData {
+    provenance: Provenance,
+    redistributable: bool,
+    helium_first_ionization_j: f64,
+    helium_second_ionization_j: f64,
+}
+
+impl HeliumAtomicData {
+    /// Construct helium ionization data in joules with its source/licence declaration.
+    pub const fn new(
+        dataset: &'static str,
+        revision: &'static str,
+        redistributable: bool,
+        helium_first_ionization_j: f64,
+        helium_second_ionization_j: f64,
+    ) -> Self {
+        Self {
+            provenance: Provenance::new(dataset, revision),
+            redistributable,
+            helium_first_ionization_j,
+            helium_second_ionization_j,
+        }
+    }
+
+    /// Source and revision of the supplied helium ionization energies.
+    pub const fn provenance(self) -> Provenance {
+        self.provenance
+    }
+
+    /// Whether the supplied atomic data may be redistributed.
+    pub const fn redistributable(self) -> bool {
+        self.redistributable
+    }
+}
+
+/// Coupled Saha-equilibrium abundances for hydrogen and both helium ionization stages.
+///
+/// Helium fractions are normalized per helium nucleus. `electron_fraction_per_hydrogen` includes electrons from
+/// He II and He III, so it may exceed one. This is an equilibrium composition, not a non-equilibrium helium
+/// recombination history.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SahaCompositionState {
+    /// Redshift at which the coupled equilibrium was evaluated.
+    pub redshift: f64,
+    /// CMB temperature in kelvins.
+    pub temperature_k: f64,
+    /// Hydrogen-nucleus number density in m⁻³.
+    pub hydrogen_density_m3: f64,
+    /// Helium-nucleus number density in m⁻³.
+    pub helium_density_m3: f64,
+    /// Charge-neutral free-electron number density in m⁻³.
+    pub electron_density_m3: f64,
+    /// Hydrogen ionized fraction per hydrogen nucleus.
+    pub hydrogen_ionized_fraction: f64,
+    /// Neutral helium fraction per helium nucleus.
+    pub helium_neutral_fraction: f64,
+    /// Singly ionized helium fraction per helium nucleus.
+    pub helium_singly_ionized_fraction: f64,
+    /// Doubly ionized helium fraction per helium nucleus.
+    pub helium_doubly_ionized_fraction: f64,
+    /// Free electrons per hydrogen nucleus, including helium electrons.
+    pub electron_fraction_per_hydrogen: f64,
+    /// Cosmological input provenance.
+    pub cosmology_provenance: Provenance,
+    /// Helium ionization-energy provenance.
+    pub atomic_provenance: Provenance,
+    /// Whether both cosmology and helium data may be redistributed.
+    pub redistributable: bool,
+    /// Provenance of the measured SI atomic constants used in the equilibrium.
+    pub constants_provenance: Provenance,
+}
+
 /// One sampled point of the hydrogen Peebles history.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RecombinationPoint {
@@ -148,8 +226,10 @@ pub struct History {
 pub enum Error {
     /// Cosmological parameters are non-finite, non-positive, or fail flat-density closure.
     BadCosmology,
-    /// Cosmology provenance is missing a dataset or revision.
+    /// Cosmology or atomic-data provenance is missing a dataset or revision.
     BadProvenance,
+    /// Helium ionization energies are non-finite, non-positive, or incorrectly ordered.
+    BadAtomicData,
     /// A Release calculation requested parameters that are not licensed for redistribution.
     NotRedistributable(&'static str),
     /// The requested redshift is negative, non-finite, or outside the bounded Saha domain.
@@ -200,6 +280,134 @@ pub fn saha_hydrogen(
         hydrogen_ionized_fraction: ionized,
         provenance: cosmology.provenance,
         redistributable: cosmology.redistributable,
+        constants_provenance: CONSTANTS_PROVENANCE,
+    })
+}
+
+/// Evaluate charge-neutral hydrogen/helium Saha equilibrium at a caller-selected redshift.
+///
+/// This solves one shared electron-density closure for H I/II and He I/II/III. Helium abundance follows the
+/// supplied hydrogen mass fraction using a four-nucleon mass approximation. Helium ground-state statistical
+/// weights (He I: 1, He II: 2, He III: 1) enter the two Saha ratios. Atomic ionization energies are caller-supplied
+/// and retain their source/licence metadata. This extends the composition model only: [`peebles_history`] remains
+/// the hydrogen-only non-equilibrium evolution.
+///
+/// # Errors
+///
+/// Returns [`Error::BadCosmology`], [`Error::BadProvenance`], [`Error::BadAtomicData`],
+/// [`Error::NotRedistributable`], [`Error::BadRedshift`], or [`Error::NumericalFailure`] for invalid inputs or
+/// derived quantities.
+pub fn saha_hydrogen_helium(
+    profile: BuildProfile,
+    cosmology: Cosmology,
+    helium: HeliumAtomicData,
+    redshift: f64,
+) -> Result<SahaCompositionState, Error> {
+    validate_license(profile, cosmology)?;
+    if profile == BuildProfile::Release && !helium.redistributable {
+        return Err(Error::NotRedistributable(helium.provenance.dataset));
+    }
+    validate_cosmology(cosmology)?;
+    if helium.provenance.dataset.is_empty() || helium.provenance.revision.is_empty() {
+        return Err(Error::BadProvenance);
+    }
+    if !is_finite(helium.helium_first_ionization_j)
+        || !is_finite(helium.helium_second_ionization_j)
+        || helium.helium_first_ionization_j <= 0.0
+        || helium.helium_second_ionization_j <= helium.helium_first_ionization_j
+    {
+        return Err(Error::BadAtomicData);
+    }
+    if !is_finite(redshift) || !(0.0..=MAX_SAHA_REDSHIFT).contains(&redshift) {
+        return Err(Error::BadRedshift);
+    }
+
+    let temperature = cosmology.cmb_temperature_0_k * (1.0 + redshift);
+    let hydrogen_density_m3 = hydrogen_density(cosmology, redshift)?;
+    let helium_density_m3 = hydrogen_density_m3 * (1.0 - cosmology.hydrogen_mass_fraction)
+        / (4.0 * cosmology.hydrogen_mass_fraction);
+    let hydrogen_saha_m3 = saha_ratio(temperature, hydrogen_density_m3)? * hydrogen_density_m3;
+    let helium_first_saha_m3 = saha_strength(temperature, helium.helium_first_ionization_j, 4.0)?;
+    let helium_second_saha_m3 = saha_strength(temperature, helium.helium_second_ionization_j, 1.0)?;
+    if !is_finite(helium_density_m3)
+        || helium_density_m3 < 0.0
+        || !is_finite(hydrogen_saha_m3)
+        || !is_finite(helium_first_saha_m3)
+        || !is_finite(helium_second_saha_m3)
+    {
+        return Err(Error::NumericalFailure);
+    }
+
+    let maximum_electrons = hydrogen_density_m3 + 2.0 * helium_density_m3;
+    let mut lower = 0.0;
+    let mut upper = maximum_electrons;
+    for _ in 0..96 {
+        let midpoint = 0.5 * (lower + upper);
+        if midpoint == lower || midpoint == upper {
+            break;
+        }
+        let fractions = composition_fractions(
+            midpoint,
+            hydrogen_saha_m3,
+            helium_first_saha_m3,
+            helium_second_saha_m3,
+        )?;
+        let charge_density = hydrogen_density_m3 * fractions.0
+            + helium_density_m3 * (fractions.2 + 2.0 * fractions.3);
+        if !is_finite(charge_density) {
+            return Err(Error::NumericalFailure);
+        }
+        if midpoint < charge_density {
+            lower = midpoint;
+        } else {
+            upper = midpoint;
+        }
+    }
+    let electron_density_trial = 0.5 * (lower + upper);
+    let (
+        hydrogen_ionized_fraction,
+        helium_neutral_fraction,
+        helium_singly_ionized_fraction,
+        helium_doubly_ionized_fraction,
+    ) = composition_fractions(
+        electron_density_trial,
+        hydrogen_saha_m3,
+        helium_first_saha_m3,
+        helium_second_saha_m3,
+    )?;
+    let electron_density_m3 = hydrogen_density_m3 * hydrogen_ionized_fraction
+        + helium_density_m3
+            * (helium_singly_ionized_fraction + 2.0 * helium_doubly_ionized_fraction);
+    let electron_fraction_per_hydrogen = electron_density_m3 / hydrogen_density_m3;
+    if !is_finite(electron_density_m3)
+        || !is_finite(electron_fraction_per_hydrogen)
+        || !(0.0..=1.0).contains(&hydrogen_ionized_fraction)
+        || !(0.0..=1.0).contains(&helium_neutral_fraction)
+        || !(0.0..=1.0).contains(&helium_singly_ionized_fraction)
+        || !(0.0..=1.0).contains(&helium_doubly_ionized_fraction)
+        || fabs(
+            helium_neutral_fraction
+                + helium_singly_ionized_fraction
+                + helium_doubly_ionized_fraction
+                - 1.0,
+        ) > 1e-12
+    {
+        return Err(Error::NumericalFailure);
+    }
+    Ok(SahaCompositionState {
+        redshift,
+        temperature_k: temperature,
+        hydrogen_density_m3,
+        helium_density_m3,
+        electron_density_m3,
+        hydrogen_ionized_fraction,
+        helium_neutral_fraction,
+        helium_singly_ionized_fraction,
+        helium_doubly_ionized_fraction,
+        electron_fraction_per_hydrogen,
+        cosmology_provenance: cosmology.provenance,
+        atomic_provenance: helium.provenance,
+        redistributable: cosmology.redistributable && helium.redistributable,
         constants_provenance: CONSTANTS_PROVENANCE,
     })
 }
@@ -411,6 +619,82 @@ fn saha_ratio(temperature: f64, hydrogen_density: f64) -> Result<f64, Error> {
     Ok(ratio)
 }
 
+fn saha_strength(temperature: f64, binding_j: f64, statistical_weight: f64) -> Result<f64, Error> {
+    let phase_space = M_E.value() * K_B * temperature / (2.0 * PI * H_BAR * H_BAR);
+    let strength =
+        statistical_weight * pow(phase_space, 1.5) * exp(-binding_j / (K_B * temperature));
+    if !is_finite(strength) || strength < 0.0 {
+        return Err(Error::NumericalFailure);
+    }
+    Ok(strength)
+}
+
+fn equilibrium_fraction(ionization_strength: f64, electron_density: f64) -> f64 {
+    if ionization_strength <= 0.0 {
+        0.0
+    } else if ionization_strength >= electron_density {
+        1.0 / (1.0 + electron_density / ionization_strength)
+    } else {
+        let ratio = ionization_strength / electron_density;
+        ratio / (1.0 + ratio)
+    }
+}
+
+/// Return H II, He I, He II, and He III fractions at a shared electron density.
+fn composition_fractions(
+    electron_density: f64,
+    hydrogen_saha_m3: f64,
+    helium_first_saha_m3: f64,
+    helium_second_saha_m3: f64,
+) -> Result<(f64, f64, f64, f64), Error> {
+    if !is_finite(electron_density) || electron_density <= 0.0 {
+        return Err(Error::NumericalFailure);
+    }
+    let hydrogen_ionized = equilibrium_fraction(hydrogen_saha_m3, electron_density);
+    let helium_first_log = if helium_first_saha_m3 > 0.0 {
+        ln(helium_first_saha_m3) - ln(electron_density)
+    } else {
+        -1.0e300
+    };
+    let helium_second_log = if helium_second_saha_m3 > 0.0 {
+        ln(helium_second_saha_m3) - ln(electron_density)
+    } else {
+        -1.0e300
+    };
+    let helium_double_log = helium_first_log + helium_second_log;
+    let scale = if helium_first_log > helium_double_log {
+        if helium_first_log > 0.0 {
+            helium_first_log
+        } else {
+            0.0
+        }
+    } else if helium_double_log > 0.0 {
+        helium_double_log
+    } else {
+        0.0
+    };
+    let neutral_weight = exp(-scale);
+    let singly_weight = exp(helium_first_log - scale);
+    let doubly_weight = exp(helium_double_log - scale);
+    let partition = neutral_weight + singly_weight + doubly_weight;
+    let fractions = (
+        hydrogen_ionized,
+        neutral_weight / partition,
+        singly_weight / partition,
+        doubly_weight / partition,
+    );
+    if !is_finite(partition)
+        || partition <= 0.0
+        || !is_finite(fractions.0)
+        || !is_finite(fractions.1)
+        || !is_finite(fractions.2)
+        || !is_finite(fractions.3)
+    {
+        return Err(Error::NumericalFailure);
+    }
+    Ok(fractions)
+}
+
 fn saha_fraction(ratio: f64) -> Result<f64, Error> {
     if ratio == 0.0 {
         return Ok(0.0);
@@ -518,6 +802,14 @@ fn optical_depth_derivative(
 mod tests {
     use super::*;
 
+    const TEST_HELIUM: HeliumAtomicData = HeliumAtomicData::new(
+        "synthetic-helium-ionization-energies",
+        "test-1",
+        true,
+        24.587_4 * 1.602_176_634e-19,
+        54.417_8 * 1.602_176_634e-19,
+    );
+
     const TEST_COSMOLOGY: Cosmology = Cosmology::new(
         "synthetic-flat-cosmology",
         "test-1",
@@ -551,6 +843,73 @@ mod tests {
         let today = saha_hydrogen(BuildProfile::Development, TEST_COSMOLOGY, 0.0)
             .expect("cold equilibrium is neutral");
         assert_eq!(today.hydrogen_ionized_fraction, 0.0);
+    }
+
+    #[test]
+    fn coupled_saha_closes_charge_and_resolves_both_helium_ionization_stages() {
+        let neutral =
+            saha_hydrogen_helium(BuildProfile::Development, TEST_COSMOLOGY, TEST_HELIUM, 0.0)
+                .expect("cold H/He equilibrium");
+        assert_eq!(neutral.hydrogen_ionized_fraction, 0.0);
+        assert_eq!(neutral.helium_neutral_fraction, 1.0);
+        assert_eq!(neutral.helium_singly_ionized_fraction, 0.0);
+        assert_eq!(neutral.helium_doubly_ionized_fraction, 0.0);
+        assert_eq!(neutral.electron_density_m3, 0.0);
+
+        let singly_ionized = saha_hydrogen_helium(
+            BuildProfile::Development,
+            TEST_COSMOLOGY,
+            TEST_HELIUM,
+            5_000.0,
+        )
+        .expect("helium first-ionization epoch");
+        assert!(singly_ionized.helium_singly_ionized_fraction > 0.9);
+        assert!(singly_ionized.electron_fraction_per_hydrogen > 1.0);
+
+        let doubly_ionized =
+            saha_hydrogen_helium(BuildProfile::Release, TEST_COSMOLOGY, TEST_HELIUM, 10_000.0)
+                .expect("helium second-ionization epoch");
+        assert!(doubly_ionized.helium_doubly_ionized_fraction > 0.99);
+        let charge_closure = doubly_ionized.hydrogen_density_m3
+            * doubly_ionized.hydrogen_ionized_fraction
+            + doubly_ionized.helium_density_m3
+                * (doubly_ionized.helium_singly_ionized_fraction
+                    + 2.0 * doubly_ionized.helium_doubly_ionized_fraction);
+        assert_eq!(doubly_ionized.electron_density_m3, charge_closure);
+        assert_eq!(doubly_ionized.atomic_provenance, TEST_HELIUM.provenance());
+        assert_eq!(
+            doubly_ionized.cosmology_provenance,
+            TEST_COSMOLOGY.provenance()
+        );
+        assert!(doubly_ionized.redistributable);
+
+        let restricted = HeliumAtomicData::new(
+            "restricted-helium-data",
+            "rev-1",
+            false,
+            TEST_HELIUM.helium_first_ionization_j,
+            TEST_HELIUM.helium_second_ionization_j,
+        );
+        assert_eq!(
+            saha_hydrogen_helium(BuildProfile::Release, TEST_COSMOLOGY, restricted, 10_000.0,),
+            Err(Error::NotRedistributable("restricted-helium-data"))
+        );
+        let bad_order = HeliumAtomicData::new(
+            "test-helium-data",
+            "rev-1",
+            true,
+            55.0 * 1.602_176_634e-19,
+            24.0 * 1.602_176_634e-19,
+        );
+        assert_eq!(
+            saha_hydrogen_helium(
+                BuildProfile::Development,
+                TEST_COSMOLOGY,
+                bad_order,
+                10_000.0,
+            ),
+            Err(Error::BadAtomicData)
+        );
     }
 
     #[test]

@@ -12,10 +12,10 @@
 //! tables, and a one-zone network whose every link is a balanced reaction, so the inventory cannot be created
 //! or destroyed by a typo. It computes nothing it does not have a provenance for.
 //!
-//! [`recombination`] is an early B6 thermal-history rung: a hydrogen-only Saha equilibrium, a one-level Peebles
-//! recombination evolution, and a Thomson visibility curve from explicit, provenance-tagged cosmological inputs.
-//! Helium is neutral in this approximation; reionization, spectral distortions, and acoustic perturbations remain
-//! outside this model.
+//! [`recombination`] is an early B6 thermal-history rung: source-tagged hydrogen Saha equilibrium, a coupled
+//! hydrogen/helium three-stage Saha composition, a one-level hydrogen Peebles recombination evolution, and a
+//! Thomson visibility curve from explicit cosmological inputs. The helium extension is equilibrium-only; helium
+//! kinetics, reionization, spectral distortions, and acoustic perturbations remain outside this model.
 //!
 //! [`stellar`] is an early B7 structure rung: a dimensionless Lane–Emden profile, conditionally scaled with explicit
 //! polytropic inputs and measured `G`, plus source-gated fully ionized ideal-gas and per-channel gross nuclear-power
@@ -82,9 +82,14 @@ pub use nuclear::{
     QValue, MAX_CHAIN_SPECIES, MAX_NETWORK_SPECIES,
 };
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
-pub use recombination::{peebles_history, saha_hydrogen};
-pub use recombination::{Cosmology as RecombinationCosmology, Error as RecombinationError};
-pub use recombination::{History as RecombinationHistory, RecombinationPoint, SahaState};
+pub use recombination::{peebles_history, saha_hydrogen, saha_hydrogen_helium};
+pub use recombination::{
+    Cosmology as RecombinationCosmology, Error as RecombinationError,
+    HeliumAtomicData as RecombinationHeliumAtomicData,
+};
+pub use recombination::{
+    History as RecombinationHistory, RecombinationPoint, SahaCompositionState, SahaState,
+};
 pub use rhf::solve as solve_rhf;
 pub use rng::Rng;
 pub use scf::{solve as solve_scf, Solution};
