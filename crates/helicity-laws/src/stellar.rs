@@ -2582,11 +2582,11 @@ mod tests {
         )
         .expect("consistent two-channel radial profile");
         let pi = core::f64::consts::PI;
-        assert!((integrated.gross_luminosity_w / (80.0 * pi / 3.0) - 1.0).abs() < 1e-14);
-        assert!((integrated.mass_kg / (40.0 * pi / 3.0) - 1.0).abs() < 1e-14);
-        assert!((integrated.gross_specific_power_w_kg - 2.0).abs() < 1e-14);
-        assert!((by_channel[0].gross_luminosity_w / (40.0 * pi) - 1.0).abs() < 1e-14);
-        assert!((by_channel[1].gross_luminosity_w / (-40.0 * pi / 3.0) - 1.0).abs() < 1e-14);
+        assert!(fabs(integrated.gross_luminosity_w / (80.0 * pi / 3.0) - 1.0) < 1e-14);
+        assert!(fabs(integrated.mass_kg / (40.0 * pi / 3.0) - 1.0) < 1e-14);
+        assert!(fabs(integrated.gross_specific_power_w_kg - 2.0) < 1e-14);
+        assert!(fabs(by_channel[0].gross_luminosity_w / (40.0 * pi) - 1.0) < 1e-14);
+        assert!(fabs(by_channel[1].gross_luminosity_w / (-40.0 * pi / 3.0) - 1.0) < 1e-14);
         assert!(
             fabs(
                 integrated.gross_luminosity_w
@@ -2601,7 +2601,7 @@ mod tests {
         assert_eq!(by_channel[0].rate_provenance.dataset, "synthetic");
         assert_eq!(by_channel[0].composition_dataset, "synthetic");
         assert_eq!(cumulative[0].gross_luminosity_w, 0.0);
-        assert!((cumulative[1].gross_luminosity_w / (8.0 * pi) - 1.0).abs() < 1e-14);
+        assert!(fabs(cumulative[1].gross_luminosity_w / (8.0 * pi) - 1.0) < 1e-14);
         assert_eq!(
             cumulative[2].gross_luminosity_w,
             integrated.gross_luminosity_w
