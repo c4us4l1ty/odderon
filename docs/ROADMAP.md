@@ -38,7 +38,7 @@ written a week apart and never cross-referenced, so here is the mapping:
 
 | Milestone | What it is | Block(s) that deliver it | State |
 | --- | --- | --- | --- |
-| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **energy and angular momentum met; isolated N-body linear momentum now tested** with nonzero initial momentum over 10,000 steps — the separate fixed-primary propagator does not claim barycentric momentum conservation |
+| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **done** — a boosted Sun–Earth system closes energy, linear momentum, and angular momentum over one full period; duplicate replays are bit-identical; isolated three-body momentum is also gated over 10,000 steps. The fixed-primary propagator makes no barycentric momentum claim |
 | **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
 | **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** |
 | **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |

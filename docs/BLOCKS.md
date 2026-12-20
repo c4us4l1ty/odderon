@@ -265,7 +265,10 @@ model: it advances every body and applies each pair's equal-and-opposite force. 
 zero total momentum, which could hide a constant offset; `dynamics.rs` now also evolves an asymmetric three-body
 system with unequal masses and nonzero initial momentum for 10,000 steps, and bounds the vector residual relative
 to the summed momentum scale at 1e−12. This closes the isolated N-body linear-momentum test without pretending
-the separate fixed-primary approximation conserves a quantity it cannot.
+the separate fixed-primary approximation conserves a quantity it cannot. `System` now snapshots linear and angular
+momentum at construction and exposes vector audits against its current state; a boosted Sun–Earth test gates the
+maximum energy drift (1e−5), linear-momentum residual (1e−12), and angular-momentum residual (1e−10) at every step,
+plus bit-identical replay across a complete 1,024-step period.
 
 **Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
 the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
