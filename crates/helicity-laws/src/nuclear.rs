@@ -4,8 +4,10 @@
 //! ENDF/B-VIII.0 is `OPEN` on a US-government-work basis, while AME2020, NUBASE2020 and REACLIB arrive through
 //! the seam as player-supplied datasets. So this module is written to contain **no table at all**. A mass is a
 //! value with its provenance attached ([`Mass`]); a Q-value is arithmetic on those masses and refuses to be
-//! computed from a mixture of tables ([`q_value`]); and the network ([`Chain`]) is a set of links, each
-//! justified by a [`Reaction`], so a link that does not balance cannot be constructed in the first place.
+//! computed from a mixture of tables ([`q_value`]); a reduced transfer helper ([`Chain`]) serves fixed-bath
+//! rates, while [`network::Network`] applies a provenance-bearing, full-product first-order reaction network.
+//! Every channel is justified by a balanced [`Reaction`], so a reaction that moves an integer book cannot be
+//! constructed in the first place.
 //!
 //! Two decisions are worth stating before the code makes them look obvious.
 //!
@@ -22,9 +24,10 @@
 //! measures that instead of hoping, because a scheme whose accuracy is unknown is a scheme whose results are
 //! unquotable.
 
-use helicity_dmath::{is_finite, LN_2};
+use helicity_dmath::{fabs, is_finite, LN_2};
 
 pub mod endf;
+pub mod network;
 pub mod rate;
 use helicity_state::{Nuclide, Reaction};
 use helicity_units::{ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE};
@@ -194,14 +197,16 @@ impl<'a> Link<'a> {
 pub enum ChainError {
     /// A link's index is not a species in the inventory.
     OutOfRange(usize),
-    /// A link runs backwards or in place. The solve is a forward substitution over inventory order, so the
-    /// inventory is ordered from the first species to the last and a link may only move forward.
-    Unordered {
-        /// The index mass leaves.
-        from: usize,
-        /// The index mass arrives at.
-        to: usize,
-    },
+    /// A link maps a species to itself, so it cannot represent a state-changing transfer.
+    SelfLink(usize),
+    /// The inventory names the same nuclide at two indices, making reaction-to-state mapping ambiguous.
+    DuplicateSpecies(usize),
+    /// The dense implicit solve is bounded to keep its fixed-size workspace safe on constrained targets.
+    TooManySpecies(usize),
+    /// A finite step and rate overflow when multiplied into the implicit system.
+    BadCoefficient(usize),
+    /// The implicit system could not be solved with finite, non-negative abundances.
+    NumericalFailure,
     /// A link's `from` or `to` species is not named by its own reaction. The reaction is the justification, so
     /// a link that disagrees with it is not a link.
     Mismatch(usize),
@@ -215,11 +220,78 @@ pub enum ChainError {
     NotNormalised,
 }
 
-/// A one-zone network: mass fractions, the links between them, and a fixed step.
+/// Maximum species in fixed-workspace implicit nuclear network solves.
 ///
-/// "One zone" is the honest description. There is no spatial transport here and no temperature evolution; the
-/// rate constants are the caller's, which is what makes this a **network** — the bookkeeping and the solve —
-/// rather than a stellar model.
+/// The dense matrix uses 64×64 `f64` coefficients (32 KiB), bounded for stack-constrained `no_std` targets.
+pub const MAX_NETWORK_SPECIES: usize = 64;
+/// Compatibility name for the transfer-only [`Chain`] solver's species bound.
+pub const MAX_CHAIN_SPECIES: usize = MAX_NETWORK_SPECIES;
+
+/// Partial-pivot Gaussian elimination on the fixed matrix workspace. On success, `rhs[..N]` contains the solution.
+#[allow(clippy::needless_range_loop)] // Indexed loops are the matrix elimination algorithm.
+pub(super) fn solve_dense<const N: usize>(
+    matrix: &mut [[f64; MAX_NETWORK_SPECIES]; MAX_NETWORK_SPECIES],
+    rhs: &mut [f64; MAX_NETWORK_SPECIES],
+) -> bool {
+    for pivot in 0..N {
+        let mut best = pivot;
+        let mut magnitude = fabs(matrix[pivot][pivot]);
+        for row in (pivot + 1)..N {
+            let candidate = fabs(matrix[row][pivot]);
+            if candidate > magnitude {
+                best = row;
+                magnitude = candidate;
+            }
+        }
+        if !is_finite(magnitude) || magnitude == 0.0 {
+            return false;
+        }
+        if best != pivot {
+            matrix.swap(best, pivot);
+            rhs.swap(best, pivot);
+        }
+        for row in (pivot + 1)..N {
+            let factor = matrix[row][pivot] / matrix[pivot][pivot];
+            if !is_finite(factor) {
+                return false;
+            }
+            matrix[row][pivot] = 0.0;
+            for column in (pivot + 1)..N {
+                matrix[row][column] -= factor * matrix[pivot][column];
+                if !is_finite(matrix[row][column]) {
+                    return false;
+                }
+            }
+            rhs[row] -= factor * rhs[pivot];
+            if !is_finite(rhs[row]) {
+                return false;
+            }
+        }
+    }
+
+    for reverse in 0..N {
+        let row = N - 1 - reverse;
+        let mut value = rhs[row];
+        for column in (row + 1)..N {
+            value -= matrix[row][column] * rhs[column];
+        }
+        let diagonal = matrix[row][row];
+        if !is_finite(value) || !is_finite(diagonal) || diagonal == 0.0 {
+            return false;
+        }
+        rhs[row] = value / diagonal;
+        if !is_finite(rhs[row]) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A one-zone, first-order transfer system: mass fractions, links, and a fixed step.
+///
+/// "One zone" is the honest description. There is no spatial transport or temperature evolution; the caller
+/// supplies constant per-second link rates. Unlike the original ordered-chain solver, this network supports
+/// branching and cycles. Its backward-Euler system is solved as a dense M-matrix, with no abundance clipping.
 pub struct Chain<'a, const N: usize, const L: usize> {
     nuclides: [Nuclide; N],
     fractions: [f64; N],
@@ -228,15 +300,13 @@ pub struct Chain<'a, const N: usize, const L: usize> {
 }
 
 impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
-    /// Build a chain from its inventory, its starting fractions, its links and its step.
+    /// Build a network from its inventory, starting fractions, links, and time step.
     ///
     /// # Errors
     ///
-    /// Refuses a step that is not positive and finite ([`ChainError::BadStep`]), a fraction that is negative or
-    /// not finite ([`ChainError::BadFraction`]), fractions that do not sum to one ([`ChainError::NotNormalised`]),
-    /// a rate that is not positive and finite ([`ChainError::BadRate`]), an index outside the inventory
-    /// ([`ChainError::OutOfRange`]), a link that runs backwards ([`ChainError::Unordered`]), and a link whose
-    /// own reaction does not name its two species ([`ChainError::Mismatch`]).
+    /// Refuses an invalid step or fraction, non-normalized inventory, more than
+    /// [`MAX_CHAIN_SPECIES`] species, duplicate species, invalid rate/coefficient, invalid link index, self-link,
+    /// or a link whose reaction does not name its source and destination.
     pub fn new(
         nuclides: [Nuclide; N],
         fractions: [f64; N],
@@ -245,6 +315,9 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
     ) -> Result<Self, ChainError> {
         if !is_finite(dt) || dt <= 0.0 {
             return Err(ChainError::BadStep);
+        }
+        if N > MAX_CHAIN_SPECIES {
+            return Err(ChainError::TooManySpecies(N));
         }
         let mut sum = 0.0f64;
         for (i, fraction) in fractions.iter().enumerate() {
@@ -257,6 +330,11 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
         if !is_finite(drift) || !(-1e-12..=1e-12).contains(&drift) {
             return Err(ChainError::NotNormalised);
         }
+        for i in 0..N {
+            if nuclides[..i].contains(&nuclides[i]) {
+                return Err(ChainError::DuplicateSpecies(i));
+            }
+        }
         for (k, link) in links.iter().enumerate() {
             if !is_finite(link.lambda) || link.lambda <= 0.0 {
                 return Err(ChainError::BadRate(k));
@@ -268,11 +346,11 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
                     link.to
                 }));
             }
-            if link.from >= link.to {
-                return Err(ChainError::Unordered {
-                    from: link.from,
-                    to: link.to,
-                });
+            if link.from == link.to {
+                return Err(ChainError::SelfLink(k));
+            }
+            if !is_finite(dt * link.lambda) {
+                return Err(ChainError::BadCoefficient(k));
             }
             let named_from = link.reaction.reactants().contains(&nuclides[link.from]);
             let named_to = link.reaction.products().contains(&nuclides[link.to]);
@@ -288,17 +366,17 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
         })
     }
 
-    /// The inventory, in solve order.
+    /// The inventory in caller-supplied order.
     pub fn nuclides(&self) -> &[Nuclide; N] {
         &self.nuclides
     }
 
-    /// The current mass fractions, in the same order.
+    /// The current mass fractions.
     pub fn fractions(&self) -> &[f64; N] {
         &self.fractions
     }
 
-    /// The sum of the fractions, which a conserved network keeps at one.
+    /// The sum of the fractions, conserved by a closed transfer network to roundoff.
     pub fn total(&self) -> f64 {
         let mut sum = 0.0f64;
         for fraction in &self.fractions {
@@ -307,45 +385,68 @@ impl<'a, const N: usize, const L: usize> Chain<'a, N, L> {
         sum
     }
 
-    /// The step this chain was built with.
+    /// The fixed time step this network was built with.
     pub fn dt(&self) -> f64 {
         self.dt
     }
 
-    /// One backward-Euler step, in the conservative flux form.
+    /// Take one atomic backward-Euler step, solving `(I − dt·A) X' = X`.
     ///
-    /// For each species `i`, `X_i' (1 + dt·Σλ_i→) = X_i + Σ_j flow_{j→i}`, solved in inventory order — which
-    /// is why the links may only run forward. The flow `dt·λ·X_j'` is computed **once** and added to the
-    /// arrival, because the same number leaving and arriving is what makes the inventory conserved to
-    /// rounding rather than to a tolerance; the test measures the residue after a thousand steps.
+    /// Each link contributes a loss on its source diagonal and an equal gain in its destination row. The resulting
+    /// matrix is a column-conservative M-matrix for nonnegative rates: branching, cycles, and stiff rates need no
+    /// topological ordering. Partial-pivot Gaussian elimination solves the bounded dense system. The state is only
+    /// replaced after the solution is finite, nonnegative, and conserved to roundoff; on refusal it is untouched.
     ///
-    /// Positivity is unconditional: the right-hand side is a sum of non-negative terms over a denominator of at
-    /// least one, for any `dt`, at any stiffness.
-    // The index *is* the solve -- a forward substitution in order -- so the range loop is the algorithm.
-    #[allow(clippy::needless_range_loop)]
-    pub fn step(&mut self) {
-        let dt = self.dt;
-        let mut capacity = [0.0f64; N];
-        for k in 0..L {
-            capacity[self.links[k].from] += dt * self.links[k].lambda;
-        }
-        let mut inflow = [0.0f64; N];
+    /// # Errors
+    ///
+    /// [`ChainError::NumericalFailure`] if arithmetic overflows, the matrix is singular, or roundoff would produce
+    /// negative fractions or violate conservation beyond the stated numerical tolerance.
+    #[allow(clippy::needless_range_loop)] // Indexed loops are the matrix assembly and elimination algorithms.
+    pub fn step(&mut self) -> Result<(), ChainError> {
+        let mut matrix = [[0.0f64; MAX_CHAIN_SPECIES]; MAX_CHAIN_SPECIES];
+        let mut rhs = [0.0f64; MAX_CHAIN_SPECIES];
         for i in 0..N {
-            let x = (self.fractions[i] + inflow[i]) / (1.0 + capacity[i]);
-            self.fractions[i] = x;
-            for k in 0..L {
-                if self.links[k].from == i {
-                    inflow[self.links[k].to] += dt * self.links[k].lambda * x;
-                }
+            matrix[i][i] = 1.0;
+            rhs[i] = self.fractions[i];
+        }
+        for link in &self.links {
+            let coefficient = self.dt * link.lambda;
+            let source = link.from;
+            let destination = link.to;
+            matrix[source][source] += coefficient;
+            matrix[destination][source] -= coefficient;
+            if !is_finite(matrix[source][source]) || !is_finite(matrix[destination][source]) {
+                return Err(ChainError::NumericalFailure);
             }
         }
+
+        if !solve_dense::<N>(&mut matrix, &mut rhs) {
+            return Err(ChainError::NumericalFailure);
+        }
+        for fraction in &rhs[..N] {
+            if *fraction < 0.0 {
+                return Err(ChainError::NumericalFailure);
+            }
+        }
+
+        let previous_total = self.total();
+        let mut next_total = 0.0f64;
+        for fraction in &rhs[..N] {
+            next_total += *fraction;
+        }
+        if !is_finite(next_total) || fabs(next_total - previous_total) > 1e-10 {
+            return Err(ChainError::NumericalFailure);
+        }
+        self.fractions.copy_from_slice(&rhs[..N]);
+        Ok(())
     }
 
-    /// Step `steps` times.
-    pub fn advance(&mut self, steps: usize) {
+    /// Step `steps` times, stopping at the first numerical refusal.
+    pub fn advance(&mut self, steps: usize) -> Result<(), ChainError> {
         for _ in 0..steps {
-            self.step();
+            self.step()?;
         }
+        Ok(())
     }
 }
 
@@ -518,6 +619,8 @@ pub enum DecayError {
     NotRedistributable(&'static str),
     /// The caller's buffer holds fewer branches than the source has.
     TooManyBranches(usize),
+    /// A source returned a branching fraction that is negative or non-finite.
+    BadBranchRatio(usize),
     /// The ratios do not sum to one, so the source is missing a mode. Reported with the sum, because the sum is
     /// what says which mode was dropped.
     RatiosDoNotSum(f64),
@@ -581,6 +684,35 @@ pub fn decay_constant(
     }
 }
 
+/// Read and validate all decay branches once, returning the total rate and branch count.
+pub(super) fn read_decay_branches(
+    profile: BuildProfile,
+    source: &dyn DecaySource,
+    parent: Nuclide,
+    out: &mut [Branch],
+) -> Result<(f64, usize), DecayError> {
+    let total_rate = decay_constant(profile, source, parent)?;
+    let count = source.branches(parent, out)?;
+    if count == 0 {
+        return Err(DecayError::NoBranches(parent));
+    }
+    if count > out.len() {
+        return Err(DecayError::TooManyBranches(count));
+    }
+    let mut sum = 0.0;
+    for (index, branch) in out[..count].iter().enumerate() {
+        if !is_finite(branch.ratio) || branch.ratio <= 0.0 {
+            return Err(DecayError::BadBranchRatio(index));
+        }
+        sum += branch.ratio;
+    }
+    let drift = sum - 1.0;
+    if !is_finite(drift) || !(-1e-6..=1e-6).contains(&drift) {
+        return Err(DecayError::RatiosDoNotSum(sum));
+    }
+    Ok((total_rate, count))
+}
+
 /// The rate at which `parent` decays **into `daughter`**: `λ · branch ratio`.
 ///
 /// This is where the two halves of the block meet — a [`Link`]'s `lambda` comes from here, and the link's
@@ -600,22 +732,12 @@ pub fn link_rate(
     daughter: Nuclide,
     branches: &mut [Branch],
 ) -> Result<f64, DecayError> {
-    let total = decay_constant(profile, source, parent)?;
-    let count = source.branches(parent, branches)?;
-    if count == 0 {
-        return Err(DecayError::NoBranches(parent));
-    }
-    let mut sum = 0.0f64;
+    let (total, count) = read_decay_branches(profile, source, parent, branches)?;
     let mut found: Option<f64> = None;
     for branch in branches.iter().take(count) {
-        sum += branch.ratio;
         if branch.daughter == daughter {
             found = Some(branch.ratio);
         }
-    }
-    let miss = sum - 1.0;
-    if !is_finite(miss) || !(-1e-6..=1e-6).contains(&miss) {
-        return Err(DecayError::RatiosDoNotSum(sum));
     }
     match found {
         Some(ratio) => Ok(total * ratio),
@@ -748,7 +870,7 @@ mod tests {
         let mut chain = Chain::new([C14, N14, N15], [1.0, 0.0, 0.0], links, 1e-3)
             .expect("the chain is well formed");
 
-        chain.advance(1000);
+        chain.advance(1000).expect("the implicit network solve");
         // Measured for this algorithm at this step size: 4.66e-14. The bound has two orders of headroom,
         // because the point is that the residue is rounding and not a leak.
         let residue = chain.total() - 1.0;
@@ -776,7 +898,7 @@ mod tests {
         let explicit = 1.0 - chain.dt() * 1.0e6;
         assert!(explicit < 0.0, "the explicit step is {}", explicit);
 
-        chain.step();
+        chain.step().expect("the implicit network solve");
         let first = chain.fractions()[0];
         assert!(first > 0.0, "{}", first);
         // And it is the backward-Euler value, not merely a positive one: 1/(1 + dt*lambda) = 1/1001.
@@ -790,7 +912,9 @@ mod tests {
             let beta = reaction(&reactants, &products);
             let links = [Link::new(beta, 0, 1, 0.5)];
             let mut chain = Chain::new([C14, N14], [1.0, 0.0], links, dt).expect("well formed");
-            chain.advance((2.0 / dt) as usize);
+            chain
+                .advance((2.0 / dt) as usize)
+                .expect("the implicit network solve");
             chain.fractions()[0]
         };
         let exact = exp(-1.0);
@@ -803,12 +927,76 @@ mod tests {
     }
 
     #[test]
-    fn a_backward_link_is_refused() {
-        let (reactants, products) = ([N14, Nuclide::NEUTRON], [N15]);
-        let capture = reaction(&reactants, &products);
-        let links = [Link::new(capture, 2, 1, 0.2)];
-        let refused = Chain::new([C14, N14, N15], [1.0, 0.0, 0.0], links, 1e-3).err();
-        assert_eq!(refused, Some(ChainError::Unordered { from: 2, to: 1 }));
+    fn a_two_species_cycle_is_solved_implicitly_and_conservatively() {
+        let (forward_r, forward_p) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let (reverse_r, reverse_p) = ([N14, Nuclide::ELECTRON], [C14, Nuclide::NEUTRINO]);
+        let forward = reaction(&forward_r, &forward_p);
+        let reverse = reaction(&reverse_r, &reverse_p);
+        let links = [
+            Link::new(forward, 0, 1, 0.5),
+            Link::new(reverse, 1, 0, 0.25),
+        ];
+        let mut network = Chain::new([C14, N14], [1.0, 0.0], links, 1.0)
+            .expect("cycles are no longer constrained by inventory order");
+
+        network.step().expect("the coupled implicit solve");
+        assert!(fabs(network.fractions()[0] - 5.0 / 7.0) < 1e-15);
+        assert!(fabs(network.fractions()[1] - 2.0 / 7.0) < 1e-15);
+        assert!(fabs(network.total() - 1.0) < 1e-15);
+    }
+
+    #[test]
+    fn a_branching_parent_loses_one_shared_implicit_flux_budget() {
+        let (beta_r, beta_p) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let (positron_r, positron_p) = (
+            [C14],
+            [Nuclide::new(14, 5), Nuclide::new(0, 1), Nuclide::NEUTRINO],
+        );
+        let beta = reaction(&beta_r, &beta_p);
+        let positron = reaction(&positron_r, &positron_p);
+        let links = [Link::new(beta, 0, 1, 0.5), Link::new(positron, 0, 2, 0.25)];
+        let mut network = Chain::new([C14, N14, Nuclide::new(14, 5)], [1.0, 0.0, 0.0], links, 1.0)
+            .expect("parallel outgoing channels share the parent loss");
+
+        network.step().expect("the branching implicit solve");
+        assert!(fabs(network.fractions()[0] - 4.0 / 7.0) < 1e-15);
+        assert!(fabs(network.fractions()[1] - 2.0 / 7.0) < 1e-15);
+        assert!(fabs(network.fractions()[2] - 1.0 / 7.0) < 1e-15);
+        assert!(fabs(network.total() - 1.0) < 1e-15);
+    }
+
+    #[test]
+    fn a_rate_step_product_that_overflows_is_refused_at_construction() {
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let beta = reaction(&reactants, &products);
+        let links = [Link::new(beta, 0, 1, 1e200)];
+        assert_eq!(
+            Chain::new([C14, N14], [1.0, 0.0], links, 1e200).err(),
+            Some(ChainError::BadCoefficient(0))
+        );
+    }
+
+    #[test]
+    fn duplicate_species_and_oversized_networks_are_refused() {
+        assert_eq!(
+            Chain::new([C14, C14], [0.5, 0.5], [], 1.0).err(),
+            Some(ChainError::DuplicateSpecies(1))
+        );
+        assert_eq!(
+            Chain::<65, 0>::new([C14; 65], [1.0 / 65.0; 65], [], 1.0).err(),
+            Some(ChainError::TooManySpecies(65))
+        );
+    }
+
+    #[test]
+    fn a_numerical_failure_does_not_commit_a_partial_network_step() {
+        let (reactants, products) = ([C14], [N14, Nuclide::ELECTRON, Nuclide::NEUTRINO]);
+        let beta = reaction(&reactants, &products);
+        let links = [Link::new(beta, 0, 1, 1e308), Link::new(beta, 0, 1, 1e308)];
+        let mut network = Chain::new([C14, N14], [1.0, 0.0], links, 1.0)
+            .expect("individual link coefficients are finite");
+        assert_eq!(network.step(), Err(ChainError::NumericalFailure));
+        assert_eq!(network.fractions(), &[1.0, 0.0]);
     }
 
     #[test]
@@ -1417,7 +1605,7 @@ mod tests {
         // geological and almost nothing should remain.
         let links = [Link::new(beta, 0, 1, rate)];
         let mut chain = Chain::new([C14, N14], [1.0, 0.0], links, 1e12).expect("well formed");
-        chain.advance(1000);
+        chain.advance(1000).expect("the implicit network solve");
         let fractions = chain.fractions();
         assert!(fractions[1] > 0.999, "{}", fractions[1]);
         assert!(fabs(chain.total() - 1.0) < 1e-12);

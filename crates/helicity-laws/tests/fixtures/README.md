@@ -1,7 +1,30 @@
 # Test vectors — real bytes, not a skeleton
 
 `fe56-mt102.endf` is the `MF=3 / MT=102` section of the ENDF/B-VIII.0 ⁵⁶Fe evaluation, and it is here because a
-parser tested only against a hand-written skeleton has never met an evaluation.
+parser tested only against a hand-written skeleton has never met an evaluation. The MT=16 and MT=103–107 adapter
+tests use a small hand-authored ENDF-format table in `rate.rs` solely to test mappings and source gates; it is
+synthetic, not an evaluated-data fixture, and carries explicit synthetic provenance.
+
+## Reaction semantics audited for the adapter
+
+The adapter currently derives only neutron-induced MF=3/MT=16, MT=102, and MT=103–107 reactions. MT=16 is `(n,2n)`: the
+reaction multiset is `n + (A,Z) → n + n + (A−1,Z)`. MT=102 is `(n,γ)`: for the tracked nuclides, it is
+`n + (A,Z) → (A+1,Z)`; the emitted photon is not a nuclide in the reaction ledger. MT=103–107 emit, respectively,
+a proton, deuteron, triton, helium-3 nucleus, or alpha particle, plus a residual when one exists. Their residual
+`(A,Z)` follows by subtracting ejectile baryon number and charge from the incoming neutron-plus-target totals.
+Products are stored as multisets, so repeated ejectiles remain explicit and each mapping's integer balance is
+checked by `Reaction::new`; excited-state subranges are intentionally collapsed to the residual nuclide identity.
+
+The semantics were checked against two independent references: the NNDC ENDF MT table
+([MT values](https://www.nndc.bnl.gov/endf/help.html)) and the Cross Section Evaluation Working Group's
+[ENDF-102, Data Formats and Procedures for the Evaluated Nuclear Data File](https://www.oecd-nea.org/dbdata/data/endf102.htm)
+(Appendix B; PDF edition [2001](https://www.oecd-nea.org/dbdata/data/manual-endf/endf102_2001.pdf)). Both identify
+MT=16 as production of two neutrons plus a residual, MT=102 as radiative capture, and MT=103–107 as proton,
+deuteron, triton, helium-3, and alpha production with a residual. The OpenMC MT-name table is used as a secondary
+implementation cross-check, not as the primary semantics authority.
+
+The original ENDF/B-VIII.0 Fe-56 fixture below remains the real-data/provenance test for MT=102. No evaluated MT=16
+file was copied into this repository in this step; the mapping test deliberately makes no evaluated-data claim.
 
 | | |
 | --- | --- |
