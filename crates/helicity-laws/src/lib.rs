@@ -15,8 +15,9 @@
 //! [`stellar`] is an early B7 structure rung: a dimensionless Lane–Emden profile, conditionally scaled with explicit
 //! polytropic inputs and measured `G`, plus source-gated fully ionized ideal-gas and per-channel gross nuclear-power
 //! helpers. Radial power evaluation requires source-declared reaction mapping, low-energy behavior, and adequate
-//! upper-energy coverage. These helpers emit conditional `T = T_c θ` profiles and gross powers only; no stellar
-//! network, deposition/transport, calibration, or solar observable is supplied.
+//! upper-energy coverage, and an explicit spherical volume integral of gross power and mass with cumulative radial
+//! outputs. These remain conditional source/profile results: no stellar network, deposition/transport, calibration,
+//! or solar observable is supplied.
 //!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
 //! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
@@ -58,6 +59,10 @@ pub use hyperfine::{hydrogen_21cm_hz, psi_squared_at_origin};
 pub use mp2::{correlation as solve_mp2, Mp2};
 pub use nuclear::endf::{cross_section, identity, section, Identity, Tab1};
 pub use nuclear::endf::{number, EndfError, Interp, Point, Region, Table};
+pub use nuclear::network::{
+    beta_minus_channels_from, BetaChannelError, Channel as NetworkChannel, ChannelError,
+    Error as NetworkError, Network as ReactionNetwork, MAX_CHANNEL_PRODUCTS, MAX_NETWORK_CHANNELS,
+};
 pub use nuclear::rate::{
     rate_constant, rate_nodes, rate_table_from, reduced_mass, thermal_average,
 };
@@ -68,7 +73,7 @@ pub use nuclear::rate::{
 pub use nuclear::{
     admits, decay_constant, link_rate, q_value, q_value_from, Branch, BuildProfile, Chain,
     DecayError, DecaySource, HalfLife, Licenced, Link, Mass, MassError, NuclideSource, Provenance,
-    QValue,
+    QValue, MAX_CHAIN_SPECIES, MAX_NETWORK_SPECIES,
 };
 pub use planck::{peak_frequency_hz, peak_x, Cdf};
 pub use rhf::solve as solve_rhf;
@@ -78,13 +83,14 @@ pub use state::Density;
 pub use stellar::{
     dimensionalize as dimensionalize_lane_emden, gross_reaction_power,
     gross_reaction_power_profile, ideal_gas_polytrope, ideal_gas_profile,
-    integrate as integrate_lane_emden,
+    integrate as integrate_lane_emden, integrate_gross_luminosity,
 };
 pub use stellar::{
-    Composition as StellarComposition, DimensionalPoint as StellarDimensionalPoint,
-    DimensionalSolution as StellarDimensionalSolution, IdealGasPolytrope, IdealGasProfile,
-    ReactionChannel as StellarReactionChannel, ReactionPower as StellarReactionPower,
-    ReactionPowerProfile as StellarReactionPowerProfile,
+    ChannelLuminosity as StellarChannelLuminosity, Composition as StellarComposition,
+    DimensionalPoint as StellarDimensionalPoint, DimensionalSolution as StellarDimensionalSolution,
+    GrossLuminosity as StellarGrossLuminosity, IdealGasPolytrope, IdealGasProfile,
+    LuminosityPoint as StellarLuminosityPoint, ReactionChannel as StellarReactionChannel,
+    ReactionPower as StellarReactionPower, ReactionPowerProfile as StellarReactionPowerProfile,
     ReactionPowerProfilePoint as StellarReactionPowerProfilePoint,
     SourcedReactionChannel as SourcedStellarReactionChannel,
     SpeciesFraction as StellarSpeciesFraction, ThermalPoint as StellarThermalPoint,

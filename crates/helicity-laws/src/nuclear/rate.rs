@@ -458,8 +458,9 @@ impl<'a> RateTable<'a> {
 /// **The bath is not in the inventory.** For `n + ⁵⁶Fe → ⁵⁷Fe + γ` the neutron is a reservoir: its density is an
 /// input, so the constant is exact only while the reaction does not deplete it. That is a modelling assumption,
 /// and it is written here rather than buried in a factor that would have to change with time — a [`Link`] carries
-/// a constant, so anything that is not constant does not belong in one. A chain that consumes a real fraction of
-/// its bath wants a network with the bath in it, which is a different solve and a different block.
+/// a constant, so anything that is not constant does not belong in one. A chain that consumes its bath needs a
+/// multi-reactant mass-action network; the current [`super::network::Network`] intentionally supports one-parent
+/// first-order channels only.
 ///
 /// **The error is the average's, or absent.** A positive density scales a value and its relative error together,
 /// so the measured refinement change plus the omitted-tail bound pass through unchanged; it is `None` when the
@@ -604,7 +605,8 @@ pub enum EndfSourceError {
     BadTarget,
     /// A parsed cross-section point had negative energy or cross-section.
     BadCrossSection,
-    /// Only the MT=102 radiative-capture mapping is currently derived by this adapter.
+    /// Only neutron-induced MT=16 `(n,2n)`, MT=102 `(n,γ)`, and MT=103–107 light-ejectile mappings are derived
+    /// by this adapter.
     UnsupportedReaction(i32),
     /// The section's TAB1 data or interpolation structure was invalid.
     BadTable(EndfError),
@@ -614,11 +616,11 @@ pub enum EndfSourceError {
 ///
 /// This adapter does not embed evaluated data. The caller supplies the exact section bytes and caller-owned parse
 /// buffers; the first record's MAT/MF/MT and the TAB1 ZA are checked and used to construct its target mapping. The
-/// caller must also pass the
-/// incident particle from the enclosing evaluation context: this adapter accepts neutrons only, because MF=3/MT=102
-/// alone does not identify the projectile sublibrary. It derives only the standard MT=102 radiative-capture mapping
-/// `(n + target → compound nucleus)`; unsupported MTs are refused rather than guessed. Both below-first and
-/// above-last energy behavior are mandatory, explicit modeling claims from the caller.
+/// caller must also pass the incident particle from the enclosing evaluation context: this adapter accepts neutrons
+/// only, because MF=3/MT alone does not identify the projectile sublibrary. It derives only the audited MT=16
+/// `(n,2n)`, MT=102 radiative-capture, and MT=103–107 light-ejectile mappings; unsupported MTs are refused rather
+/// than guessed. Both below-first and above-last energy behavior are mandatory, explicit modeling claims from the
+/// caller.
 pub struct EndfCrossSectionSource<'a> {
     mat: i32,
     mt: i32,
@@ -627,7 +629,8 @@ pub struct EndfCrossSectionSource<'a> {
     redistributable: bool,
     table: Table<'a>,
     reactants: [helicity_state::Nuclide; 2],
-    products: [helicity_state::Nuclide; 1],
+    products: [helicity_state::Nuclide; 3],
+    product_count: usize,
     low_energy_tail: LowEnergyTail,
     high_energy_tail: HighEnergyTail,
 }
@@ -711,16 +714,86 @@ impl<'a> EndfCrossSectionSource<'a> {
         {
             return Err(EndfSourceError::BadTarget);
         }
-        if mt != 102 {
+        if !matches!(mt, 16 | 102 | 103 | 104 | 105 | 106 | 107) {
             return Err(EndfSourceError::UnsupportedReaction(mt));
         }
         let target = helicity_state::Nuclide::new(mass_number, proton_number as i8);
-        let compound = helicity_state::Nuclide::new(
-            mass_number
-                .checked_add(1)
-                .ok_or(EndfSourceError::BadTarget)?,
-            proton_number as i8,
-        );
+        let (products, product_count) = match mt {
+            // ENDF-102 Appendix B: MT=16 is (n,2n), two emitted neutrons and a residual (A−1,Z).
+            // The product multiset stores both neutrons explicitly; Reaction::new then checks both books.
+            16 => {
+                let residual_a = mass_number
+                    .checked_sub(1)
+                    .filter(|a| *a > 0 && proton_number <= *a)
+                    .ok_or(EndfSourceError::BadTarget)?;
+                (
+                    [
+                        helicity_state::Nuclide::NEUTRON,
+                        helicity_state::Nuclide::NEUTRON,
+                        helicity_state::Nuclide::new(residual_a, proton_number as i8),
+                    ],
+                    3,
+                )
+            }
+            // ENDF-102 Appendix B: MT=102 is radiative capture, (n,γ), with a compound (A+1,Z) nuclide.
+            102 => (
+                [
+                    helicity_state::Nuclide::new(
+                        mass_number
+                            .checked_add(1)
+                            .ok_or(EndfSourceError::BadTarget)?,
+                        proton_number as i8,
+                    ),
+                    helicity_state::Nuclide::NEUTRINO,
+                    helicity_state::Nuclide::NEUTRINO,
+                ],
+                1,
+            ),
+            // ENDF-102 Appendix B and the NNDC ejectile table define MT=103–107 by emitted particle.
+            // Residual A/Z follow from the two integer conservation books; if there is no residual, the
+            // ejectile alone is the product multiset. Excited-state MT subranges are not distinguished here.
+            _ => {
+                let ejectile = match mt {
+                    103 => helicity_state::Nuclide::PROTON,
+                    104 => helicity_state::Nuclide::new(2, 1),
+                    105 => helicity_state::Nuclide::new(3, 1),
+                    106 => helicity_state::Nuclide::new(3, 2),
+                    107 => helicity_state::Nuclide::new(4, 2),
+                    _ => return Err(EndfSourceError::UnsupportedReaction(mt)),
+                };
+                let residual_a = mass_number
+                    .checked_add(1)
+                    .and_then(|initial_a| initial_a.checked_sub(ejectile.a))
+                    .ok_or(EndfSourceError::BadTarget)?;
+                let residual_z = proton_number
+                    .checked_sub(ejectile.z as u16)
+                    .ok_or(EndfSourceError::BadTarget)?;
+                if residual_a == 0 {
+                    if residual_z != 0 {
+                        return Err(EndfSourceError::BadTarget);
+                    }
+                    (
+                        [
+                            ejectile,
+                            helicity_state::Nuclide::NEUTRINO,
+                            helicity_state::Nuclide::NEUTRINO,
+                        ],
+                        1,
+                    )
+                } else if residual_z <= residual_a {
+                    (
+                        [
+                            ejectile,
+                            helicity_state::Nuclide::new(residual_a, residual_z as i8),
+                            helicity_state::Nuclide::NEUTRINO,
+                        ],
+                        2,
+                    )
+                } else {
+                    return Err(EndfSourceError::BadTarget);
+                }
+            }
+        };
         let (table_points, _) = points.split_at_mut(parsed.points);
         let (table_regions, _) = regions.split_at_mut(parsed.regions);
         let table = Table::new(table_points, table_regions).map_err(EndfSourceError::BadTable)?;
@@ -732,7 +805,8 @@ impl<'a> EndfCrossSectionSource<'a> {
             redistributable,
             table,
             reactants: [helicity_state::Nuclide::NEUTRON, target],
-            products: [compound],
+            products,
+            product_count,
             low_energy_tail,
             high_energy_tail,
         })
@@ -766,7 +840,7 @@ impl CrossSectionSource for EndfCrossSectionSource<'_> {
         if (mat, mt) != (self.mat, self.mt) {
             return None;
         }
-        let reaction = Reaction::new(&self.reactants, &self.products).ok()?;
+        let reaction = Reaction::new(&self.reactants, &self.products[..self.product_count]).ok()?;
         Some(SectionMetadata::new(
             reaction,
             self.low_energy_tail,
@@ -917,6 +991,30 @@ mod tests {
     /// The real `MF=3 / MT=102` section of the ENDF/B-VIII.0 ⁵⁶Fe evaluation, in electronvolts and barns, as
     /// `endf`'s tests read it (`tests/fixtures/README.md` has the provenance and the hash).
     const FE56: &str = include_str!("../../tests/fixtures/fe56-mt102.endf");
+
+    /// Hand-authored ENDF-format seed table for MT=16 and the synthetic light-ejectile mappings below. It is not
+    /// evaluated nuclear data; explicit synthetic source provenance says so. Its shape gives a threshold plus
+    /// enough high-energy coverage to exercise the 40 kT source gate.
+    const SYNTHETIC_FE56_MT16: &str = concat!(
+        "      26056         55          0          0          0          02631 3 16    0\n",
+        "          0          0          0          0          1          42631 3 16    0\n",
+        "          4          2          0          0          0          02631 3 16    0\n",
+        " 1.000000-5          0   11500000          0   12000000 1.000000-12631 3 16    0\n",
+        "  150000000 1.000000-2          0          0          0          02631 3 16    0\n",
+    );
+
+    /// Reuse the synthetic table while changing only its fixed-width MAT/MF/MT identity field.
+    fn synthetic_section(mt: i32) -> std::string::String {
+        let mt_field = std::format!("{mt:3}");
+        let mut section = std::string::String::new();
+        for line in SYNTHETIC_FE56_MT16.lines() {
+            let mut card = std::string::String::from(line);
+            card.replace_range(72..75, &mt_field);
+            section.push_str(&card);
+            section.push('\n');
+        }
+        section
+    }
 
     /// The provenance every rate table in these tests carries: the dataset `src/classes.json` calls
     /// `endf-b-viii`, at the revision the archive names.
@@ -1388,8 +1486,14 @@ mod tests {
             &[Nuclide::NEUTRON, Nuclide::new(56, 26)]
         );
         assert_eq!(metadata.reaction.products(), &[Nuclide::new(57, 26)]);
+        assert_eq!(
+            Reaction::deltas(metadata.reaction.reactants(), metadata.reaction.products()),
+            (0, 0),
+            "n + (A,Z) → (A+1,Z) closes both tracked books"
+        );
         assert_eq!(source.dataset(), ENDF.dataset);
         assert_eq!(source.revision(), ENDF.revision);
+        assert!(source.redistributable());
         let mut rates = [Point::new(0.0, 0.0); 2];
         let rate_table = rate_table_from(
             BuildProfile::Release,
@@ -1403,9 +1507,379 @@ mod tests {
         )
         .expect("the table covers both full 40 kT quadrature windows");
         assert_eq!(rate_table.provenance(), ENDF);
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                102,
+                reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+                &[4.0e6],
+                Interp::LogLog,
+                &mut rates,
+            )
+            .err(),
+            Some(RateError::InsufficientCoverage {
+                temperature_ev: 4.0e6,
+                required_ev: 160.0e6,
+                available_ev: 150.0e6,
+            })
+        );
         assert!(source.section(2631, 102).is_some());
         assert!(source.section(2631, 103).is_none());
         assert!(source.metadata(2631, 103).is_none());
+    }
+
+    #[test]
+    fn the_endf_adapter_derives_and_checks_the_mt16_two_neutron_mapping() {
+        // ENDF-102 Appendix B defines MT=16 as production of two neutrons plus a residual; Appendix B also
+        // defines MT=102 as radiative capture. These semantics are independently stated by the NNDC MT table
+        // (https://www.nndc.bnl.gov/endf/help.html) and ENDF-102, not inferred from the file name.
+        // The bytes here are a synthetic caller-supplied section, not an evaluated cross-section fixture.
+        const DATASET: &str = "synthetic-endf-format-test-section";
+        const REVISION: &str = "hand-authored-v1";
+        let mut points = [Point::new(0.0, 0.0); 4];
+        let mut regions = [Region::new(0, Interp::LinLin); 1];
+        let source = EndfCrossSectionSource::parse(
+            BuildProfile::Release,
+            SYNTHETIC_FE56_MT16,
+            Nuclide::NEUTRON,
+            2631,
+            16,
+            DATASET,
+            REVISION,
+            true,
+            LowEnergyTail::ZeroBelowFirst,
+            HighEnergyTail::ConstantAboveLast,
+            &mut points,
+            &mut regions,
+        )
+        .expect("the exact synthetic MF=3/MT=16 section parses");
+        let metadata = source
+            .metadata(2631, 16)
+            .expect("MT=16 semantics are derived");
+        assert_eq!(
+            metadata.reaction.reactants(),
+            &[Nuclide::NEUTRON, Nuclide::new(56, 26)]
+        );
+        assert_eq!(
+            metadata.reaction.products(),
+            &[Nuclide::NEUTRON, Nuclide::NEUTRON, Nuclide::new(55, 26),]
+        );
+        assert_eq!(
+            Reaction::deltas(metadata.reaction.reactants(), metadata.reaction.products()),
+            (0, 0),
+            "n + (A,Z) must balance as 2n + (A−1,Z)"
+        );
+        assert_eq!(metadata.low_energy_tail, LowEnergyTail::ZeroBelowFirst);
+        assert_eq!(metadata.high_energy_tail, HighEnergyTail::ConstantAboveLast);
+        assert_eq!(source.dataset(), DATASET);
+        assert_eq!(source.revision(), REVISION);
+        assert!(source.redistributable());
+
+        // 40 kT=120 MeV is within the supplied 150 MeV table; a 160 MeV request must fail before a rate is
+        // produced. This checks source-backed coverage, not just the lower-level quadrature's local rules.
+        let mut rates = [Point::new(0.0, 0.0); 2];
+        let rate = rate_table_from(
+            BuildProfile::Release,
+            &source,
+            2631,
+            16,
+            reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+            &[2.0e6, 3.0e6],
+            Interp::LogLog,
+            &mut rates,
+        )
+        .expect("the supplied table covers 40 kT");
+        assert_eq!(rate.provenance(), Provenance::new(DATASET, REVISION));
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                16,
+                reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+                &[4.0e6],
+                Interp::LogLog,
+                &mut rates,
+            )
+            .err(),
+            Some(RateError::InsufficientCoverage {
+                temperature_ev: 4.0e6,
+                required_ev: 160.0e6,
+                available_ev: 150.0e6,
+            })
+        );
+
+        let mut gated_points = [Point::new(7.0, 8.0); 4];
+        let mut gated_regions = [Region::new(7, Interp::LinLin); 1];
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Release,
+                SYNTHETIC_FE56_MT16,
+                Nuclide::NEUTRON,
+                2631,
+                16,
+                DATASET,
+                REVISION,
+                false,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut gated_points,
+                &mut gated_regions,
+            )
+            .err(),
+            Some(EndfSourceError::NotRedistributable(DATASET))
+        );
+        assert_eq!(gated_points[0], Point::new(7.0, 8.0));
+        assert_eq!(gated_regions[0], Region::new(7, Interp::LinLin));
+    }
+
+    #[test]
+    fn the_endf_adapter_derives_and_checks_the_mt103_proton_emission_mapping() {
+        // ENDF-102 Appendix B and the NNDC MT table identify MT=103 as neutron-induced proton emission.
+        // The caller-supplied section below is synthetic and makes no evaluated-cross-section claim.
+        const DATASET: &str = "synthetic-endf-mt103-test-section";
+        const REVISION: &str = "hand-authored-v1";
+        let raw = synthetic_section(103);
+        let mut points = [Point::new(0.0, 0.0); 4];
+        let mut regions = [Region::new(0, Interp::LinLin); 1];
+        let source = EndfCrossSectionSource::parse(
+            BuildProfile::Release,
+            &raw,
+            Nuclide::NEUTRON,
+            2631,
+            103,
+            DATASET,
+            REVISION,
+            true,
+            LowEnergyTail::ZeroBelowFirst,
+            HighEnergyTail::ConstantAboveLast,
+            &mut points,
+            &mut regions,
+        )
+        .expect("the exact synthetic MF=3/MT=103 section parses");
+        let metadata = source
+            .metadata(2631, 103)
+            .expect("MT=103 semantics are derived");
+        assert_eq!(
+            metadata.reaction.reactants(),
+            &[Nuclide::NEUTRON, Nuclide::new(56, 26)]
+        );
+        assert_eq!(
+            metadata.reaction.products(),
+            &[Nuclide::PROTON, Nuclide::new(56, 25)]
+        );
+        assert_eq!(
+            Reaction::deltas(metadata.reaction.reactants(), metadata.reaction.products()),
+            (0, 0),
+            "n + (A,Z) must balance as p + (A,Z−1)"
+        );
+        assert_eq!(source.dataset(), DATASET);
+        assert_eq!(source.revision(), REVISION);
+        assert!(source.redistributable());
+
+        let mut rates = [Point::new(0.0, 0.0); 2];
+        let rate = rate_table_from(
+            BuildProfile::Release,
+            &source,
+            2631,
+            103,
+            reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+            &[2.0e6, 3.0e6],
+            Interp::LogLog,
+            &mut rates,
+        )
+        .expect("the supplied table covers 40 kT");
+        assert_eq!(rate.provenance(), Provenance::new(DATASET, REVISION));
+        assert_eq!(
+            rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                103,
+                reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+                &[4.0e6],
+                Interp::LogLog,
+                &mut rates,
+            )
+            .err(),
+            Some(RateError::InsufficientCoverage {
+                temperature_ev: 4.0e6,
+                required_ev: 160.0e6,
+                available_ev: 150.0e6,
+            })
+        );
+
+        let mut gated_points = [Point::new(7.0, 8.0); 4];
+        let mut gated_regions = [Region::new(7, Interp::LinLin); 1];
+        assert_eq!(
+            EndfCrossSectionSource::parse(
+                BuildProfile::Release,
+                &raw,
+                Nuclide::NEUTRON,
+                2631,
+                103,
+                DATASET,
+                REVISION,
+                false,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut gated_points,
+                &mut gated_regions,
+            )
+            .err(),
+            Some(EndfSourceError::NotRedistributable(DATASET))
+        );
+        assert_eq!(gated_points[0], Point::new(7.0, 8.0));
+        assert_eq!(gated_regions[0], Region::new(7, Interp::LinLin));
+    }
+
+    #[test]
+    fn the_endf_adapter_maps_the_deuteron_triton_he3_and_alpha_ejectile_channels() {
+        // ENDF-102 Appendix B and the NNDC ejectile table define MT=104–107 as production of d, t, 3He, and α
+        // plus a residual. All sections are synthetic caller inputs; this test asserts reaction semantics, not data.
+        const DATASET: &str = "synthetic-endf-mt104-107-test-sections";
+        const REVISION: &str = "hand-authored-v1";
+        let cases = [
+            (104, Nuclide::new(2, 1), Nuclide::new(55, 25)),
+            (105, Nuclide::new(3, 1), Nuclide::new(54, 25)),
+            (106, Nuclide::new(3, 2), Nuclide::new(54, 24)),
+            (107, Nuclide::new(4, 2), Nuclide::new(53, 24)),
+        ];
+        for (mt, ejectile, residual) in cases {
+            let raw = synthetic_section(mt);
+            let mut points = [Point::new(0.0, 0.0); 4];
+            let mut regions = [Region::new(0, Interp::LinLin); 1];
+            let source = EndfCrossSectionSource::parse(
+                BuildProfile::Release,
+                &raw,
+                Nuclide::NEUTRON,
+                2631,
+                mt,
+                DATASET,
+                REVISION,
+                true,
+                LowEnergyTail::ZeroBelowFirst,
+                HighEnergyTail::ConstantAboveLast,
+                &mut points,
+                &mut regions,
+            )
+            .expect("synthetic fixed-width section parses for the requested MT");
+            let metadata = source
+                .metadata(2631, mt)
+                .expect("audited MT mapping is derived");
+            assert_eq!(
+                metadata.reaction.reactants(),
+                &FE56_REACTANTS[..],
+                "MT={mt}"
+            );
+            assert_eq!(
+                metadata.reaction.products(),
+                &[ejectile, residual],
+                "MT={mt}"
+            );
+            assert_eq!(
+                Reaction::deltas(metadata.reaction.reactants(), metadata.reaction.products()),
+                (0, 0),
+                "MT={mt} must conserve nucleons and charge"
+            );
+            assert_eq!(source.dataset(), DATASET);
+            assert_eq!(source.revision(), REVISION);
+            assert!(source.redistributable());
+
+            let mut rates = [Point::new(0.0, 0.0); 2];
+            let rate = rate_table_from(
+                BuildProfile::Release,
+                &source,
+                2631,
+                mt,
+                reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+                &[2.0e6, 3.0e6],
+                Interp::LogLog,
+                &mut rates,
+            )
+            .expect("the supplied table covers 40 kT");
+            assert_eq!(rate.provenance(), Provenance::new(DATASET, REVISION));
+            assert_eq!(
+                rate_table_from(
+                    BuildProfile::Release,
+                    &source,
+                    2631,
+                    mt,
+                    reduced_mass(1.0, 56.0).expect("neutron and Fe-56 masses"),
+                    &[4.0e6],
+                    Interp::LogLog,
+                    &mut rates,
+                )
+                .err(),
+                Some(RateError::InsufficientCoverage {
+                    temperature_ev: 4.0e6,
+                    required_ev: 160.0e6,
+                    available_ev: 150.0e6,
+                }),
+                "MT={mt}"
+            );
+
+            let mut gated_points = [Point::new(7.0, 8.0); 4];
+            let mut gated_regions = [Region::new(7, Interp::LinLin); 1];
+            assert_eq!(
+                EndfCrossSectionSource::parse(
+                    BuildProfile::Release,
+                    &raw,
+                    Nuclide::NEUTRON,
+                    2631,
+                    mt,
+                    DATASET,
+                    REVISION,
+                    false,
+                    LowEnergyTail::ZeroBelowFirst,
+                    HighEnergyTail::ConstantAboveLast,
+                    &mut gated_points,
+                    &mut gated_regions,
+                )
+                .err(),
+                Some(EndfSourceError::NotRedistributable(DATASET)),
+                "MT={mt}"
+            );
+            assert_eq!(gated_points[0], Point::new(7.0, 8.0));
+            assert_eq!(gated_regions[0], Region::new(7, Interp::LinLin));
+        }
+    }
+
+    #[test]
+    fn a_light_ejectile_channel_without_a_residual_keeps_only_the_ejectile_product() {
+        // n + deuterium -> triton is a conservation edge case: MT=105's residual has A=0, Z=0 and must not be
+        // represented as a fake nuclide. The synthetic section has ZA=1002 instead of Fe-56's 26056.
+        let mut raw = synthetic_section(105);
+        raw.replace_range(0..11, &std::format!("{:11}", 1002));
+        let mut points = [Point::new(0.0, 0.0); 4];
+        let mut regions = [Region::new(0, Interp::LinLin); 1];
+        let source = EndfCrossSectionSource::parse(
+            BuildProfile::Development,
+            &raw,
+            Nuclide::NEUTRON,
+            2631,
+            105,
+            "synthetic-no-residual-test",
+            "hand-authored-v1",
+            true,
+            LowEnergyTail::ZeroBelowFirst,
+            HighEnergyTail::ConstantAboveLast,
+            &mut points,
+            &mut regions,
+        )
+        .expect("the synthetic MF=3/MT=105 section parses");
+        let reaction = source.metadata(2631, 105).expect("MT=105 maps").reaction;
+        assert_eq!(
+            reaction.reactants(),
+            &[Nuclide::NEUTRON, Nuclide::new(2, 1)]
+        );
+        assert_eq!(reaction.products(), &[Nuclide::new(3, 1)]);
+        assert_eq!(
+            Reaction::deltas(reaction.reactants(), reaction.products()),
+            (0, 0)
+        );
     }
 
     #[test]
@@ -1491,14 +1965,14 @@ mod tests {
             .err(),
             Some(EndfSourceError::BadCrossSection)
         );
-        let relabelled = raw.replace("3102", "3103");
+        let relabelled = raw.replace("3102", "3108");
         assert_eq!(
             EndfCrossSectionSource::parse(
                 BuildProfile::Development,
                 &relabelled,
                 Nuclide::NEUTRON,
                 2631,
-                103,
+                108,
                 ENDF.dataset,
                 ENDF.revision,
                 true,
@@ -1508,7 +1982,7 @@ mod tests {
                 &mut regions,
             )
             .err(),
-            Some(EndfSourceError::UnsupportedReaction(103))
+            Some(EndfSourceError::UnsupportedReaction(108))
         );
     }
 
@@ -1748,7 +2222,7 @@ mod tests {
         let link = constant.link(reaction, 0, 1);
         let mut chain =
             Chain::new([iron, captured], [0.9, 0.1], [link], dt).expect("a valid chain");
-        chain.step();
+        chain.step().expect("the implicit rate network step");
         // Backward Euler's closed form for one link: the source is divided by exactly 1 + dt·λ.
         let want = 0.9 / (1.0 + dt * constant.per_second);
         assert!(

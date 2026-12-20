@@ -4,8 +4,8 @@
 //! spherical hydrostatic equilibrium, and a polytropic equation of state `P = K ρ^(1 + 1/n)`. The caller supplies
 //! the index and may either provide `K` and central density directly or derive `K` from an explicit composition and
 //! central state using the ideal-gas helper below. It does **not** provide those inputs, opacity, an evaluated stellar
-//! energy-generation law or network, luminosity, or neutrino flux. Those need independent sources and laws before a
-//! result can be called a calibrated star in the game.
+//! energy-generation law or network, radiative transport, or neutrino flux. A spherical integral of sourced local
+//! gross power is available, but it is not an emergent surface luminosity or a calibrated solar model.
 //!
 //! The equation is
 //!
@@ -185,6 +185,90 @@ pub struct ReactionPowerProfile {
     pub radial_points: usize,
     /// Number of entries written, equal to `channels * radial_points`.
     pub written: usize,
+}
+
+/// One cumulative spherical integral of the gross source terms at a sampled radius.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LuminosityPoint {
+    /// Radius in metres.
+    pub radius_m: f64,
+    /// Enclosed mass in kilograms, integrated from the supplied density profile.
+    pub enclosed_mass_kg: f64,
+    /// Enclosed gross power in watts, summed over the supplied reaction channels.
+    pub gross_luminosity_w: f64,
+}
+
+/// Volume-integrated gross energy generation over a supplied stellar profile.
+///
+/// This is an integral of local gross release, not deposited heating or a calibrated stellar luminosity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GrossLuminosity {
+    /// Gross luminosity integrated to the model surface, in watts.
+    pub gross_luminosity_w: f64,
+    /// Total mass integrated from the supplied density profile, in kilograms.
+    pub mass_kg: f64,
+    /// Gross luminosity divided by integrated mass, in W kg⁻¹.
+    pub gross_specific_power_w_kg: f64,
+    /// Number of reaction channels integrated.
+    pub channels: usize,
+    /// Number of radial samples, including centre and surface.
+    pub radial_points: usize,
+}
+
+/// One surface-integrated channel result with the input identity and provenance preserved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelLuminosity {
+    /// Position of this channel in the supplied channel-major profile.
+    pub channel_index: usize,
+    /// ENDF material and reaction identifiers associated with the sourced channel.
+    pub mat: i32,
+    /// ENDF reaction identifier.
+    pub mt: i32,
+    /// Reactants whose locally evaluated gross power was integrated.
+    pub reactants: [Nuclide; 2],
+    /// Cross-section energy range used for the channel, in eV.
+    pub cross_section_energy_range_ev: [f64; 2],
+    /// Source-declared low-energy extension.
+    pub low_energy_tail: LowEnergyTail,
+    /// Source-declared high-energy extension.
+    pub high_energy_tail: HighEnergyTail,
+    /// Gross luminosity integrated for this channel, in watts.
+    pub gross_luminosity_w: f64,
+    /// Mass-table provenance for the channel Q-value.
+    pub mass_provenance: Provenance,
+    /// Whether the mass source permits redistribution.
+    pub mass_redistributable: bool,
+    /// Cross-section/rate source provenance.
+    pub rate_provenance: Provenance,
+    /// Whether the rate source permits redistribution.
+    pub rate_redistributable: bool,
+    /// Composition source name and revision used by the channel.
+    pub composition_dataset: &'static str,
+    /// Composition revision.
+    pub composition_revision: &'static str,
+    /// Whether the composition terms permit redistribution.
+    pub composition_redistributable: bool,
+}
+
+impl ChannelLuminosity {
+    /// Empty value useful for initializing caller-owned output buffers.
+    pub const EMPTY: Self = Self {
+        channel_index: 0,
+        mat: 0,
+        mt: 0,
+        reactants: [Nuclide::NEUTRON; 2],
+        cross_section_energy_range_ev: [0.0; 2],
+        low_energy_tail: LowEnergyTail::RequiresModel,
+        high_energy_tail: HighEnergyTail::RequiresModel,
+        gross_luminosity_w: 0.0,
+        mass_provenance: Provenance::new("", ""),
+        mass_redistributable: false,
+        rate_provenance: Provenance::new("", ""),
+        rate_redistributable: false,
+        composition_dataset: "",
+        composition_revision: "",
+        composition_redistributable: false,
+    };
 }
 
 /// Gross rate of nuclear energy release for one two-body channel at one local stellar state.
@@ -443,6 +527,18 @@ pub enum Error {
     },
     /// The thermal-profile buffer cannot hold every sample in the dimensionless solution.
     ThermalOutputTooSmall {
+        /// Number of output entries required.
+        needed: usize,
+    },
+    /// A supplied channel-major reaction-power profile is malformed or inconsistent with the radial samples.
+    BadReactionPowerProfile,
+    /// The cumulative luminosity output cannot hold every radial sample.
+    LuminosityOutputTooSmall {
+        /// Number of output entries required.
+        needed: usize,
+    },
+    /// The per-channel luminosity output cannot hold one result per reaction channel.
+    ChannelLuminosityOutputTooSmall {
         /// Number of output entries required.
         needed: usize,
     },
@@ -1039,6 +1135,244 @@ pub fn gross_reaction_power_profile(
         radial_points: stellar.points,
         written,
     })
+}
+
+/// Integrate source-backed gross powers and density over a spherical stellar profile.
+///
+/// `reaction_profile` must be the channel-major result of [`gross_reaction_power_profile`] with the same radial
+/// samples as `thermal`. On every shell, this integrates `ρ ε` and `ρ` as trapezoids in enclosed volume `r³`, so
+/// the shell contribution is `4π/3 · (r_outer³ − r_inner³) · (q_inner + q_outer)/2`. The returned luminosity is
+/// gross nuclear release only: it is not a deposited-heating profile, a transport solution, or a solar calibration.
+///
+/// Both output buffers are caller-owned. All inputs, output capacities, and intermediate integrals are preflighted
+/// before either buffer is changed. The profile output has one cumulative entry per radial sample; each channel
+/// result retains its reaction identity, source provenance, licence status, and integrated gross luminosity.
+///
+/// # Errors
+///
+/// Returns [`Error::BadReactionPowerProfile`] for inconsistent/malformed inputs, the corresponding short-buffer
+/// errors for insufficient outputs, or [`Error::NonFinite`] if a spherical-volume integral overflows.
+pub fn integrate_gross_luminosity(
+    thermal: &[ThermalPoint],
+    reaction_profile: ReactionPowerProfile,
+    powers: &[ReactionPowerProfilePoint],
+    out: &mut [LuminosityPoint],
+    channel_luminosities: &mut [ChannelLuminosity],
+) -> Result<GrossLuminosity, Error> {
+    let points = reaction_profile.radial_points;
+    if reaction_profile.channels == 0 || points < 3 || thermal.len() < points {
+        return Err(Error::BadReactionPowerProfile);
+    }
+    let needed = reaction_profile
+        .channels
+        .checked_mul(points)
+        .ok_or(Error::BadReactionPowerProfile)?;
+    if reaction_profile.written != needed || powers.len() < needed {
+        return Err(Error::BadReactionPowerProfile);
+    }
+    if out.len() < points {
+        return Err(Error::LuminosityOutputTooSmall { needed: points });
+    }
+    if channel_luminosities.len() < reaction_profile.channels {
+        return Err(Error::ChannelLuminosityOutputTooSmall {
+            needed: reaction_profile.channels,
+        });
+    }
+
+    let radial = &thermal[..points];
+    if radial[0].radius_m != 0.0
+        || radial[0].density_kg_m3 <= 0.0
+        || radial[points - 1].density_kg_m3 != 0.0
+    {
+        return Err(Error::BadReactionPowerProfile);
+    }
+    for (i, point) in radial.iter().enumerate() {
+        if !is_finite(point.radius_m)
+            || !is_finite(point.density_kg_m3)
+            || point.radius_m < 0.0
+            || point.density_kg_m3 < 0.0
+            || (i > 0 && point.radius_m <= radial[i - 1].radius_m)
+            || (i > 0 && i + 1 < points && point.density_kg_m3 <= 0.0)
+        {
+            return Err(Error::BadReactionPowerProfile);
+        }
+    }
+    for channel in 0..reaction_profile.channels {
+        let reference = powers[channel * points]
+            .power
+            .ok_or(Error::BadReactionPowerProfile)?;
+        for radius_index in 0..points {
+            let entry = powers[channel * points + radius_index];
+            if entry.channel_index != channel
+                || entry.radius_m != radial[radius_index].radius_m
+                || (radius_index + 1 == points) != entry.power.is_none()
+            {
+                return Err(Error::BadReactionPowerProfile);
+            }
+            if let Some(power) = entry.power {
+                if power.density_kg_m3 != radial[radius_index].density_kg_m3
+                    || !is_finite(power.gross_specific_power_w_kg)
+                    || power.mat != reference.mat
+                    || power.mt != reference.mt
+                    || power.reactants != reference.reactants
+                    || power.cross_section_energy_range_ev
+                        != reference.cross_section_energy_range_ev
+                    || power.low_energy_tail != reference.low_energy_tail
+                    || power.high_energy_tail != reference.high_energy_tail
+                    || power.q_value != reference.q_value
+                    || power.rate_provenance != reference.rate_provenance
+                    || power.rate_redistributable != reference.rate_redistributable
+                    || power.mass_redistributable != reference.mass_redistributable
+                    || power.composition_dataset != reference.composition_dataset
+                    || power.composition_revision != reference.composition_revision
+                    || power.composition_redistributable != reference.composition_redistributable
+                {
+                    return Err(Error::BadReactionPowerProfile);
+                }
+            }
+        }
+    }
+
+    // Preflight every channel's integral and the total profile before writing either output.
+    for channel in 0..reaction_profile.channels {
+        let mut luminosity = 0.0;
+        for shell in 1..points {
+            let volume = shell_volume(radial[shell - 1].radius_m, radial[shell].radius_m)?;
+            let q_inner = channel_volumetric_power(powers, points, channel, shell - 1, radial)?;
+            let q_outer = channel_volumetric_power(powers, points, channel, shell, radial)?;
+            luminosity += volume * (0.5 * q_inner + 0.5 * q_outer);
+            if !is_finite(luminosity) {
+                return Err(Error::NonFinite);
+            }
+        }
+    }
+    let mut mass = 0.0;
+    let mut total_luminosity = 0.0;
+    let mut previous_total_power = 0.0;
+    for channel in 0..reaction_profile.channels {
+        previous_total_power += channel_volumetric_power(powers, points, channel, 0, radial)?;
+    }
+    if !is_finite(previous_total_power) {
+        return Err(Error::NonFinite);
+    }
+    for shell in 1..points {
+        let volume = shell_volume(radial[shell - 1].radius_m, radial[shell].radius_m)?;
+        mass +=
+            volume * (0.5 * radial[shell - 1].density_kg_m3 + 0.5 * radial[shell].density_kg_m3);
+        let mut outer_total_power = 0.0;
+        for channel in 0..reaction_profile.channels {
+            outer_total_power += channel_volumetric_power(powers, points, channel, shell, radial)?;
+        }
+        total_luminosity += volume * (0.5 * previous_total_power + 0.5 * outer_total_power);
+        if !is_finite(mass) || !is_finite(total_luminosity) {
+            return Err(Error::NonFinite);
+        }
+        previous_total_power = outer_total_power;
+    }
+    if mass <= 0.0 {
+        return Err(Error::BadReactionPowerProfile);
+    }
+    let specific_power = total_luminosity / mass;
+    if !is_finite(specific_power) {
+        return Err(Error::NonFinite);
+    }
+
+    // Capacity and all numerical failure conditions have now been checked; the deterministic fill cannot refuse.
+    for (channel, channel_luminosity) in channel_luminosities[..reaction_profile.channels]
+        .iter_mut()
+        .enumerate()
+    {
+        let mut luminosity = 0.0;
+        for shell in 1..points {
+            let volume = shell_volume(radial[shell - 1].radius_m, radial[shell].radius_m)?;
+            let q_inner = channel_volumetric_power(powers, points, channel, shell - 1, radial)?;
+            let q_outer = channel_volumetric_power(powers, points, channel, shell, radial)?;
+            luminosity += volume * (0.5 * q_inner + 0.5 * q_outer);
+        }
+        let source = powers[channel * points]
+            .power
+            .ok_or(Error::BadReactionPowerProfile)?;
+        *channel_luminosity = ChannelLuminosity {
+            channel_index: channel,
+            mat: source.mat,
+            mt: source.mt,
+            reactants: source.reactants,
+            cross_section_energy_range_ev: source.cross_section_energy_range_ev,
+            low_energy_tail: source.low_energy_tail,
+            high_energy_tail: source.high_energy_tail,
+            gross_luminosity_w: luminosity,
+            mass_provenance: source.q_value.prov,
+            mass_redistributable: source.mass_redistributable,
+            rate_provenance: source.rate_provenance,
+            rate_redistributable: source.rate_redistributable,
+            composition_dataset: source.composition_dataset,
+            composition_revision: source.composition_revision,
+            composition_redistributable: source.composition_redistributable,
+        };
+    }
+    let mut enclosed_mass = 0.0;
+    let mut enclosed_luminosity = 0.0;
+    out[0] = LuminosityPoint {
+        radius_m: radial[0].radius_m,
+        enclosed_mass_kg: 0.0,
+        gross_luminosity_w: 0.0,
+    };
+    let mut previous_total_power = 0.0;
+    for channel in 0..reaction_profile.channels {
+        previous_total_power += channel_volumetric_power(powers, points, channel, 0, radial)?;
+    }
+    for shell in 1..points {
+        let volume = shell_volume(radial[shell - 1].radius_m, radial[shell].radius_m)?;
+        enclosed_mass +=
+            volume * (0.5 * radial[shell - 1].density_kg_m3 + 0.5 * radial[shell].density_kg_m3);
+        let mut outer_total_power = 0.0;
+        for channel in 0..reaction_profile.channels {
+            outer_total_power += channel_volumetric_power(powers, points, channel, shell, radial)?;
+        }
+        enclosed_luminosity += volume * (0.5 * previous_total_power + 0.5 * outer_total_power);
+        out[shell] = LuminosityPoint {
+            radius_m: radial[shell].radius_m,
+            enclosed_mass_kg: enclosed_mass,
+            gross_luminosity_w: enclosed_luminosity,
+        };
+        previous_total_power = outer_total_power;
+    }
+    Ok(GrossLuminosity {
+        gross_luminosity_w: total_luminosity,
+        mass_kg: mass,
+        gross_specific_power_w_kg: specific_power,
+        channels: reaction_profile.channels,
+        radial_points: points,
+    })
+}
+
+fn shell_volume(inner_radius: f64, outer_radius: f64) -> Result<f64, Error> {
+    let radius_difference = outer_radius - inner_radius;
+    let cube_difference = radius_difference
+        * (outer_radius * outer_radius + outer_radius * inner_radius + inner_radius * inner_radius);
+    let volume = (4.0 * PI / 3.0) * cube_difference;
+    if !is_finite(volume) || volume <= 0.0 {
+        return Err(Error::NonFinite);
+    }
+    Ok(volume)
+}
+
+fn channel_volumetric_power(
+    powers: &[ReactionPowerProfilePoint],
+    points: usize,
+    channel: usize,
+    radius_index: usize,
+    radial: &[ThermalPoint],
+) -> Result<f64, Error> {
+    let power = powers[channel * points + radius_index]
+        .power
+        .map(|value| value.gross_specific_power_w_kg)
+        .unwrap_or(0.0);
+    let volumetric = radial[radius_index].density_kg_m3 * power;
+    if !is_finite(volumetric) {
+        return Err(Error::NonFinite);
+    }
+    Ok(volumetric)
 }
 
 /// Check the sampled radius, central state, EOS shape, and exact zero-density surface before source evaluation.
@@ -1855,6 +2189,69 @@ mod tests {
             output[2 * solution.points - 1].radius_m,
             stellar.dimensional.surface_radius_m
         );
+
+        // End-to-end: solved structure → sourced local rates → channel-major powers → spherical integral.
+        let mut cumulative = [LuminosityPoint::default(); 128];
+        let mut channel_totals = [ChannelLuminosity::EMPTY; 2];
+        let integrated = integrate_gross_luminosity(
+            &thermal,
+            result,
+            &output[..result.written],
+            &mut cumulative,
+            &mut channel_totals,
+        )
+        .expect("the complete source-backed profile integrates to gross luminosity");
+        assert!(integrated.gross_luminosity_w > 0.0);
+        assert!(integrated.mass_kg > 0.0);
+        assert_eq!(integrated.channels, 2);
+        assert_eq!(integrated.radial_points, solution.points);
+        assert_eq!(
+            cumulative[solution.points - 1].gross_luminosity_w,
+            integrated.gross_luminosity_w
+        );
+        assert_eq!(
+            cumulative[solution.points - 1].enclosed_mass_kg,
+            integrated.mass_kg
+        );
+        assert_eq!(channel_totals[0].mat, 1);
+        assert_eq!(channel_totals[0].mt, 102);
+        assert_eq!(
+            channel_totals[0].mass_provenance.dataset,
+            "synthetic-masses"
+        );
+        assert_eq!(
+            channel_totals[0].rate_provenance.dataset,
+            "synthetic-cross-sections"
+        );
+        assert_eq!(channel_totals[0].composition_dataset, "synthetic-fuel");
+        assert!(
+            fabs(
+                integrated.gross_luminosity_w
+                    - channel_totals[0].gross_luminosity_w
+                    - channel_totals[1].gross_luminosity_w
+            ) < 1e-12 * integrated.gross_luminosity_w
+        );
+
+        let mut drifted = output;
+        let drift_index = solution.points + 1;
+        let mut drifted_power = drifted[drift_index].power.expect("interior sourced point");
+        drifted_power.rate_provenance = Provenance::new("other-rates", "test");
+        drifted[drift_index].power = Some(drifted_power);
+        let before_cumulative = cumulative;
+        let before_channels = channel_totals;
+        assert_eq!(
+            integrate_gross_luminosity(
+                &thermal,
+                result,
+                &drifted[..result.written],
+                &mut cumulative,
+                &mut channel_totals,
+            ),
+            Err(Error::BadReactionPowerProfile)
+        );
+        assert_eq!(cumulative, before_cumulative);
+        assert_eq!(channel_totals, before_channels);
+
         assert_eq!(masses0.reads.get(), 8 * (solution.points - 1));
         assert_eq!(xsections0.reads.get(), 2 * (solution.points - 1));
 
@@ -2087,6 +2484,183 @@ mod tests {
             ideal_gas_polytrope(BuildProfile::Development, 1.0, 0.0, 1.0, open(&HYDROGEN)),
             Err(Error::BadScale)
         );
+    }
+
+    fn synthetic_reaction_power(density: f64, specific_power: f64) -> ReactionPower {
+        let provenance = Provenance::new("synthetic", "test");
+        ReactionPower {
+            mat: 1,
+            mt: 102,
+            cross_section_energy_range_ev: [1.0, 2.0],
+            low_energy_tail: LowEnergyTail::ZeroBelowFirst,
+            high_energy_tail: HighEnergyTail::ConstantAboveLast,
+            relative_tail_bound: 0.0,
+            reactants: [DEUTERIUM, TRITIUM],
+            temperature_k: 1.0,
+            density_kg_m3: density,
+            sigma_v_m3_s: 0.0,
+            relative_quadrature_error: 0.0,
+            events_m3_s: 0.0,
+            gross_specific_power_w_kg: specific_power,
+            q_value: QValue {
+                mev: if specific_power < 0.0 { -1.0 } else { 1.0 },
+                prov: provenance,
+            },
+            rate_provenance: provenance,
+            rate_redistributable: true,
+            mass_redistributable: true,
+            composition_dataset: "synthetic",
+            composition_revision: "test",
+            composition_redistributable: true,
+        }
+    }
+
+    #[test]
+    fn gross_luminosity_integrates_shells_channels_and_mass_in_volume_coordinate() {
+        let thermal = [
+            ThermalPoint {
+                radius_m: 0.0,
+                density_kg_m3: 4.0,
+                temperature_k: 3.0,
+            },
+            ThermalPoint {
+                radius_m: 1.0,
+                density_kg_m3: 2.0,
+                temperature_k: 2.0,
+            },
+            ThermalPoint {
+                radius_m: 2.0,
+                density_kg_m3: 0.0,
+                temperature_k: 0.0,
+            },
+        ];
+        let powers = [
+            ReactionPowerProfilePoint {
+                radius_m: 0.0,
+                channel_index: 0,
+                power: Some(synthetic_reaction_power(4.0, 3.0)),
+            },
+            ReactionPowerProfilePoint {
+                radius_m: 1.0,
+                channel_index: 0,
+                power: Some(synthetic_reaction_power(2.0, 3.0)),
+            },
+            ReactionPowerProfilePoint {
+                radius_m: 2.0,
+                channel_index: 0,
+                power: None,
+            },
+            ReactionPowerProfilePoint {
+                radius_m: 0.0,
+                channel_index: 1,
+                power: Some(synthetic_reaction_power(4.0, -1.0)),
+            },
+            ReactionPowerProfilePoint {
+                radius_m: 1.0,
+                channel_index: 1,
+                power: Some(synthetic_reaction_power(2.0, -1.0)),
+            },
+            ReactionPowerProfilePoint {
+                radius_m: 2.0,
+                channel_index: 1,
+                power: None,
+            },
+        ];
+        let profile = ReactionPowerProfile {
+            channels: 2,
+            radial_points: 3,
+            written: 6,
+        };
+        let mut cumulative = [LuminosityPoint::default(); 3];
+        let mut by_channel = [ChannelLuminosity::EMPTY; 2];
+        let integrated = integrate_gross_luminosity(
+            &thermal,
+            profile,
+            &powers,
+            &mut cumulative,
+            &mut by_channel,
+        )
+        .expect("consistent two-channel radial profile");
+        let pi = core::f64::consts::PI;
+        assert!(fabs(integrated.gross_luminosity_w / (80.0 * pi / 3.0) - 1.0) < 1e-14);
+        assert!(fabs(integrated.mass_kg / (40.0 * pi / 3.0) - 1.0) < 1e-14);
+        assert!(fabs(integrated.gross_specific_power_w_kg - 2.0) < 1e-14);
+        assert!(fabs(by_channel[0].gross_luminosity_w / (40.0 * pi) - 1.0) < 1e-14);
+        assert!(fabs(by_channel[1].gross_luminosity_w / (-40.0 * pi / 3.0) - 1.0) < 1e-14);
+        assert!(
+            fabs(
+                integrated.gross_luminosity_w
+                    - by_channel[0].gross_luminosity_w
+                    - by_channel[1].gross_luminosity_w
+            ) < 1e-13
+        );
+        assert_eq!(by_channel[0].channel_index, 0);
+        assert_eq!(by_channel[0].mat, 1);
+        assert_eq!(by_channel[0].mt, 102);
+        assert_eq!(by_channel[0].mass_provenance.dataset, "synthetic");
+        assert_eq!(by_channel[0].rate_provenance.dataset, "synthetic");
+        assert_eq!(by_channel[0].composition_dataset, "synthetic");
+        assert_eq!(cumulative[0].gross_luminosity_w, 0.0);
+        assert!(fabs(cumulative[1].gross_luminosity_w / (8.0 * pi) - 1.0) < 1e-14);
+        assert_eq!(
+            cumulative[2].gross_luminosity_w,
+            integrated.gross_luminosity_w
+        );
+        assert_eq!(cumulative[2].enclosed_mass_kg, integrated.mass_kg);
+
+        let before_profile = cumulative;
+        let before_channels = by_channel;
+        assert_eq!(
+            integrate_gross_luminosity(
+                &thermal,
+                profile,
+                &powers,
+                &mut cumulative[..2],
+                &mut by_channel
+            ),
+            Err(Error::LuminosityOutputTooSmall { needed: 3 })
+        );
+        assert_eq!(cumulative, before_profile);
+        assert_eq!(by_channel, before_channels);
+        assert_eq!(
+            integrate_gross_luminosity(
+                &thermal,
+                profile,
+                &powers,
+                &mut cumulative,
+                &mut by_channel[..1]
+            ),
+            Err(Error::ChannelLuminosityOutputTooSmall { needed: 2 })
+        );
+        assert_eq!(cumulative, before_profile);
+        assert_eq!(by_channel, before_channels);
+        let mut short_channels = [ChannelLuminosity::EMPTY; 1];
+        assert_eq!(
+            integrate_gross_luminosity(
+                &thermal,
+                profile,
+                &powers,
+                &mut cumulative,
+                &mut short_channels
+            ),
+            Err(Error::ChannelLuminosityOutputTooSmall { needed: 2 })
+        );
+        assert_eq!(cumulative, before_profile);
+        assert_eq!(short_channels, [ChannelLuminosity::EMPTY; 1]);
+        let mut malformed = powers;
+        malformed[4].channel_index = 0;
+        assert_eq!(
+            integrate_gross_luminosity(
+                &thermal,
+                profile,
+                &malformed,
+                &mut cumulative,
+                &mut by_channel
+            ),
+            Err(Error::BadReactionPowerProfile)
+        );
+        assert_eq!(cumulative, before_profile);
+        assert_eq!(by_channel, before_channels);
     }
 
     #[test]

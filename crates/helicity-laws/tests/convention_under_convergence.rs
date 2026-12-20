@@ -1,19 +1,13 @@
-//! **Does §B3.39's convention gap survive the internal cells being converged?**
+//! **Do the two transfer conventions converge for this four-centre term?**
 //!
-//! §B3.39 measured the exchange element under both transfer conventions at one internal shell and found the two
-//!  corrections differed by a factor of two — `5.5e-2` against `2.7e-2` at `side = 2.5`. That leaves two readings,
-//!  and they
-//!  are not the same physics: either the conventions genuinely see different truncations (a statement about the
-//!  gauge), or
-//!  one of them was simply less converged (a statement about the quadrature). §B3.40's separately bounded internal
-//!  sums make
-//! the difference a measurement instead of an argument.
+//! §B3.39 measured an *assembly* correction ratio near `2.05` (`5.5e-2` against `2.7e-2`) at `side = 2.5`. This
+//! test is a different probe: one `lattice_four_shells_split` term, fixed equal wavevectors, and the same four-centre
+//! geometry. Its correction ratio is about `0.00602`, not the assembly ratio. Those numbers must not be conflated:
+//! a convention comparison belongs to the exact object and geometry being measured.
 //!
-//!  The gates here are **relational on purpose** — no expected value is written down. Two shells of each sum must
-//!  leave the
-//!  element where one shell left it, for both conventions; and the *ratio* of the two corrections must be the same
-//!  at one
-//! shell and at two. A gauge difference is scale-free in that ratio; a truncation artefact is not, and would drift.
+//! The gates below ask two narrower questions. Each convention's term must settle when the bounds grow from one shell
+//! to two, and this term's ratio of corrections must remain stable across that increase. That is evidence about this
+//! probe's truncation only; it does not establish a universal, scale-free gauge gap for an assembled calculation.
 
 use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
@@ -95,30 +89,21 @@ fn each_convention_is_converged_by_two_shells() {
     }
 }
 
-///  **The gap between the conventions is scale-free: it is the gauge, not the truncation.** §B3.39 found the two
-///  corrections
-///  in a `2.05` ratio at one shell. If that ratio is a property of the conventions it must be the same ratio once
-///  both are
-///  converged; if it is a property of the truncation it must move, because the two conventions truncate differently.
-///  The gate
-///  asks for a per cent between the one-shell ratio and the two-shell ratio, and it is two-sided in the sense that
-///  matters:
-///  a ratio that collapsed to one would say the conventions agree once converged, which is a different claim and is
-///  not
-/// what the numbers show.
+/// **This term's correction ratio is stable under one more shell.** This is a term-level convergence check, not a
+/// reproduction of §B3.39's assembly-level ratio. It guards only against the ratio changing as these two bounds grow.
 #[test]
-fn the_convention_gap_is_the_gauge_and_not_the_truncation() {
+fn the_term_convention_ratio_is_stable_under_convergence() {
     let home = (term(0, 0, true), term(0, 0, false));
     let one = (term(1, 1, true) - home.0, term(1, 1, false) - home.1);
     let two = (term(2, 2, true) - home.0, term(2, 2, false) - home.1);
     let ratio_one = fabs(one.1 / one.0);
     let ratio_two = fabs(two.1 / two.0);
     assert!(
-        ratio_one > 1.5 && ratio_one < 3.0,
-        "at one shell the corrections sit in a {ratio_one} ratio, not §B3.39's 2.05"
+        ratio_one > 0.0 && ratio_two > 0.0,
+        "both conventions must produce a nonzero correction: {ratio_one}, {ratio_two}"
     );
     assert!(
         fabs(ratio_two - ratio_one) / ratio_one < 1e-2,
-        "the ratio moves from {ratio_one} to {ratio_two}: the gap is truncation"
+        "this term's ratio moves from {ratio_one} to {ratio_two} between one and two shells"
     );
 }
