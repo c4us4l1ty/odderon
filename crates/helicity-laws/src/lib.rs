@@ -37,6 +37,7 @@ pub mod contraction;
 pub mod ensemble;
 pub mod gaussian;
 pub mod gaussian_rhf;
+pub mod generated_table;
 pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;

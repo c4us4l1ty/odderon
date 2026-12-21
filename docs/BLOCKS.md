@@ -3092,6 +3092,8 @@ who pays for it.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
+**Generated-table prototype, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, and derives a first-ionisation *estimate* from Slater screening plus a hydrogenic orbital energy. The module stores no authored element rows; tests check electron-count conservation, subshell capacities, all 118 outputs, the resulting 2/8/8/18/18/32/32 period lengths, and the hydrogen anchor / broad within-period IE trend. This is useful generated-table plumbing and a cheap baseline curve, not the Hamiltonian demanded by `PHYSICS.md`: known configuration exceptions are omitted, ionisation is not computed by removing an electron and re-solving the atom, and no comparison to the NIST curve has been made. In particular it cannot substitute for B3's fidelity matrix or the three-instrument test on ten molecules. The sodium D doublet and those acceptance gates remain open.
+
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
 Fixes: F5, F2.
 Offline water optics: at 25 °C, using the rounded measured density 0.997 g/cm³ and sodium D-line index 1.333
