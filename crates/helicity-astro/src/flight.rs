@@ -306,12 +306,23 @@ mod tests {
 
     #[test]
     fn burn_cutoff_is_aligned_and_thrust_does_not_continue_after_depletion() {
-        let (vehicle, initial) = vehicle(1_000.0, 1_000.0 / (300.0 * 9.80665));
-        let result = advance_earth_flight(vehicle, initial, 2.0, 0.25).expect("burn plus coast");
-        assert_eq!(result.flight.propellant_mass_kg, 0.0);
-        assert!(result.flight.elapsed_s >= 2.0 - 1e-12);
-        assert!(result.steps >= 8);
-        assert!(result.flight.state.v.x > initial.state.v.x);
+        let thrust_n = 20_000.0;
+        let propellant_mass_kg = thrust_n / (300.0 * 9.80665);
+        let (vehicle, initial) = vehicle(thrust_n, propellant_mass_kg);
+        let burnout = advance_earth_flight(vehicle, initial, 1.0, 0.25).expect("one-second burn");
+        assert_eq!(burnout.flight.propellant_mass_kg, 0.0);
+        let after_burn = advance_earth_flight(vehicle, burnout.flight, 1.0, 0.25)
+            .expect("coast after propellant depletion");
+        let coast_engine = EarthVehicle {
+            thrust_n: 0.0,
+            ..vehicle
+        };
+        let explicit_coast = advance_earth_flight(coast_engine, burnout.flight, 1.0, 0.25)
+            .expect("explicit zero-thrust coast");
+        assert_eq!(after_burn, explicit_coast);
+        assert!(after_burn.flight.elapsed_s >= 2.0 - 1e-12);
+        assert!(burnout.steps >= 4);
+        assert!(after_burn.flight.state.v.x > initial.state.v.x);
     }
 
     #[test]
