@@ -150,7 +150,96 @@ pub fn koopmans_ie_first_period(z: u8) -> Option<f64> {
         function.zeta *= scale;
         function
     });
-    Some(crate::rhf::solve_average(f64::from(z), usize::from(z), &basis).ionisation_ev())
+    let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), &basis);
+    if solution.converged {
+        Some(solution.ionisation_ev())
+    } else {
+        None
+    }
+}
+
+/// Koopmans first-ionisation estimate from the spin-resolved Slater-basis Hartree–Fock solver for Z=1…18.
+///
+/// The first ten use a uniformly Z-scaled neon basis. Sodium through argon use generated 1s, 2s, 3s, 2p and 3p
+/// Slater functions; their exponents come from the same Slater-screening rule used to define the explicitly
+/// approximate full-table curve. This provides a Hamiltonian-derived first-three-period test path, but neither
+/// basis family is converged or calibrated to NIST. Beyond argon, `None` is a deliberate boundary until d/f
+/// angular integrals and larger basis spaces are implemented.
+pub fn koopmans_ie_through_argon(z: u8) -> Option<f64> {
+    match z {
+        1..=10 => koopmans_ie_first_period(z),
+        11..=18 => {
+            let basis = third_period_basis(z);
+            let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), &basis);
+            if solution.converged {
+                Some(solution.ionisation_ev())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn third_period_basis(z: u8) -> [crate::rhf::Function; 15] {
+    let mut basis = [crate::rhf::Function {
+        zeta: 1.0,
+        power: 0,
+        l: 0,
+        m: 0,
+    }; 15];
+    let mut index = 0;
+    for n in 1..=3 {
+        let exponent = slater_exponent(z, n, 0);
+        for scale in [0.65, 1.0, 1.5] {
+            basis[index] = crate::rhf::Function {
+                zeta: exponent * scale,
+                power: n - 1,
+                l: 0,
+                m: 0,
+            };
+            index += 1;
+        }
+    }
+    for n in 2..=3 {
+        let exponent = slater_exponent(z, n, 1);
+        for m in [1, 0, -1] {
+            basis[index] = crate::rhf::Function {
+                zeta: exponent,
+                power: n - 1,
+                l: 1,
+                m,
+            };
+            index += 1;
+        }
+    }
+    basis
+}
+
+fn slater_exponent(z: u8, n: u8, l: u8) -> f64 {
+    let atom = element(z).expect("period-three atom is in the generated range");
+    let target = AUFBAU
+        .iter()
+        .position(|orbital| orbital.n == n && orbital.l == l)
+        .expect("requested s or p subshell exists");
+    let orbital = AUFBAU[target];
+    let mut shielding = 0.0;
+    for (i, other) in AUFBAU.iter().enumerate() {
+        let count = f64::from(atom.subshells[i]);
+        if count == 0.0 {
+            continue;
+        }
+        if i == target {
+            shielding += 0.35 * (count - 1.0);
+        } else if other.n == orbital.n && other.l <= 1 {
+            shielding += 0.35 * count;
+        } else if other.n + 1 == orbital.n && other.l <= 1 {
+            shielding += 0.85 * count;
+        } else if other.n < orbital.n {
+            shielding += count;
+        }
+    }
+    fmax(f64::from(z) - shielding, 0.2) / f64::from(n)
 }
 
 /// Generate the complete supported range in atomic-number order.
@@ -249,6 +338,15 @@ mod tests {
             fabs(hydrogen - 13.598) < 0.5,
             "hydrogen Koopmans IE {hydrogen}"
         );
+    }
+
+    #[test]
+    fn third_period_mean_field_rises_from_sodium_to_argon() {
+        assert!(koopmans_ie_through_argon(19).is_none());
+        let sodium = koopmans_ie_through_argon(11).expect("sodium average HF must converge");
+        let argon = koopmans_ie_through_argon(18).expect("argon average HF must converge");
+        assert!(sodium > 0.0 && argon > 0.0);
+        assert!(sodium < argon, "Na {sodium} eV, Ar {argon} eV");
     }
 
     #[test]
