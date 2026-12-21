@@ -261,6 +261,21 @@ pub fn delta_scf_ie_through_argon(z: u8) -> Option<f64> {
     Some((cation - neutral) * hartree_joule() / ELEMENTARY_CHARGE)
 }
 
+/// Electron affinity from relaxed anion/neutral total-energy differences for Z=1…18 (eV).
+///
+/// Positive values mean the anion is lower in energy than the neutral atom; a negative value is retained as a
+/// physical prediction of this finite-basis HF model, not clamped to zero. Correlation is absent, so hydrogen's
+/// experimentally bound anion is an expected failure of the approximation rather than a fitted correction.
+pub fn delta_scf_ea_through_argon(z: u8) -> Option<f64> {
+    if z == 0 || z > 18 {
+        return None;
+    }
+    let basis = atomic_basis(z)?;
+    let neutral = total_energy_for_electrons(z, usize::from(z), &basis)?;
+    let anion = total_energy_for_electrons(z, usize::from(z) + 1, &basis)?;
+    Some((neutral - anion) * hartree_joule() / ELEMENTARY_CHARGE)
+}
+
 fn atomic_basis(z: u8) -> Option<[crate::rhf::Function; 15]> {
     match z {
         1..=10 => Some(core::array::from_fn(|i| {
@@ -415,6 +430,14 @@ mod tests {
         assert!(fabs(hydrogen - 13.598) < 0.1, "H delta-SCF IE {hydrogen}");
         let carbon = delta_scf_ie_through_argon(6).unwrap();
         assert!(carbon > 0.0 && carbon < 25.0, "C delta-SCF IE {carbon}");
+    }
+
+    #[test]
+    fn delta_scf_keeps_the_negative_noble_gas_affinity() {
+        assert!(delta_scf_ea_through_argon(0).is_none());
+        assert!(delta_scf_ea_through_argon(19).is_none());
+        let neon = delta_scf_ea_through_argon(10).expect("Ne anion average HF must converge");
+        assert!(neon < 0.0, "Ne HF electron affinity {neon} eV");
     }
 
     #[test]
