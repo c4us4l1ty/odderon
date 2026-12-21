@@ -1,9 +1,10 @@
 //! Deterministic, generated Aufbau table and a deliberately limited Slater-screened ionisation curve.
 //!
 //! This is a validation/prototyping rung, **not** the M2 Hamiltonian solution. It makes shell filling executable
-//! without storing 118 element records, but its aufbau order omits known configuration exceptions and its
-//! ionisation energies are screened-hydrogenic estimates, not electronic-structure results. Use it to expose
-//! generated-table plumbing; do not present its values as NIST fidelity.
+//! without storing 118 element records and applies the observed Cr/Cu 3d ground-state exceptions to Madelung
+//! filling, but still omits many configuration anomalies. Its full-table ionisation energies are screened-hydrogenic
+//! estimates, not electronic-structure results. Use it to expose generated-table plumbing; do not present its values
+//! as NIST fidelity.
 
 use helicity_dmath::fmax;
 use helicity_units::constants::ELEMENTARY_CHARGE;
@@ -57,6 +58,26 @@ const fn shell(n: u8, l: u8) -> Subshell {
     }
 }
 
+/// Correct the two measured 3d ground-state exceptions to the Madelung baseline.
+///
+/// Cr and Cu each lower their neutral configuration energy by moving one 4s electron into 3d. These are explicit
+/// spectroscopic exceptions, not predictions of the current s/p-only atomic solver.
+fn apply_ground_configuration_exceptions(z: u8, occupancy: &mut [u8; SUBSHELLS]) {
+    if z != 24 && z != 29 {
+        return;
+    }
+    let source = AUFBAU
+        .iter()
+        .position(|orbital| orbital.n == 4 && orbital.l == 0)
+        .expect("4s is in the aufbau ladder");
+    let destination = AUFBAU
+        .iter()
+        .position(|orbital| orbital.n == 3 && orbital.l == 2)
+        .expect("3d is in the aufbau ladder");
+    occupancy[source] -= 1;
+    occupancy[destination] += 1;
+}
+
 /// One generated neutral-atom record. Electron counts are outputs of filling, not an authored element database.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Element {
@@ -93,11 +114,14 @@ pub fn element(z: u8) -> Option<Element> {
             orbital.capacity
         };
         subshells[i] = count;
-        shells[usize::from(orbital.n - 1)] += count;
         remaining -= count;
     }
     if remaining != 0 {
         return None;
+    }
+    apply_ground_configuration_exceptions(z, &mut subshells);
+    for (count, orbital) in subshells.iter().zip(AUFBAU.iter()) {
+        shells[usize::from(orbital.n - 1)] += *count;
     }
 
     // The outermost occupied s/p subshell normally supplies the electron removed first; for a tie in n,
@@ -389,6 +413,24 @@ mod tests {
         }
         assert!(element(0).is_none());
         assert!(element(119).is_none());
+    }
+
+    #[test]
+    fn chromium_and_copper_have_their_observed_3d_ground_configurations() {
+        let d3 = AUFBAU
+            .iter()
+            .position(|orbital| orbital.n == 3 && orbital.l == 2)
+            .unwrap();
+        let s4 = AUFBAU
+            .iter()
+            .position(|orbital| orbital.n == 4 && orbital.l == 0)
+            .unwrap();
+        let chromium = element(24).unwrap();
+        let copper = element(29).unwrap();
+        assert_eq!((chromium.subshells[d3], chromium.subshells[s4]), (5, 1));
+        assert_eq!((copper.subshells[d3], copper.subshells[s4]), (10, 1));
+        assert_eq!((chromium.shells[2], chromium.shells[3]), (13, 1));
+        assert_eq!((copper.shells[2], copper.shells[3]), (18, 1));
     }
 
     #[test]
