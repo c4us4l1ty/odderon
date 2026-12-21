@@ -319,3 +319,46 @@ fn the_orthonormaliser_is_the_identity_in_the_orthonormal_basis() {
         }
     }
 }
+
+#[test]
+fn average_configuration_hund_fills_degenerate_orbitals_equally() {
+    let mut alpha_energies = [0.0; MAX_FUNCTIONS];
+    let mut beta_energies = [0.0; MAX_FUNCTIONS];
+    alpha_energies[..4].copy_from_slice(&[-10.0, -1.0, -1.0, -1.0]);
+    beta_energies[..4].copy_from_slice(&[-10.0, -1.0, -1.0, -1.0]);
+    let (alpha, beta) = average_spin_occupations(&alpha_energies, &beta_energies, 4, 3, 1e-10);
+    assert_eq!(alpha[0], 1.0);
+    assert_eq!(beta[0], 1.0);
+    for i in 1..4 {
+        assert!(fabs(alpha[i] - 1.0 / 3.0) < 1e-12);
+        assert_eq!(beta[i], 0.0);
+    }
+}
+
+#[test]
+fn average_configuration_exactly_handles_one_unpaired_hydrogen_electron() {
+    let atom = solve_average(1.0, 1, &[f(1.0, 0)]);
+    assert_eq!(atom.alpha_occupations[0], 1.0);
+    assert_eq!(atom.beta_occupations[0], 0.0);
+    assert_eq!(atom.electrons, 1);
+    assert!(atom.converged, "H SCF stopped after {} iterations", atom.iterations);
+    assert!(fabs(atom.energy + 0.5) < 1e-4, "E {}", atom.energy);
+    assert!(fabs(atom.ionisation_ev() - 13.605_693) < 0.01);
+}
+
+#[test]
+fn average_configuration_sphericalizes_a_partially_filled_p_shell() {
+    let atom = solve_average(6.0, 6, &NEON);
+    let mut fractional = 0;
+    for i in 0..atom.count {
+        if fabs(atom.alpha_occupations[i] - 2.0 / 3.0) < 1e-8 {
+            fractional += 1;
+        }
+    }
+    assert_eq!(fractional, 3, "alpha occupations {:?}", atom.alpha_occupations);
+    assert!(atom.converged, "C SCF stopped after {} iterations", atom.iterations);
+    assert!(atom.energy.is_finite() && atom.ionisation_ev() > 0.0);
+    let electrons = atom.alpha_occupations[..atom.count].iter().sum::<f64>()
+        + atom.beta_occupations[..atom.count].iter().sum::<f64>();
+    assert!(fabs(electrons - 6.0) < 1e-10, "electron count {electrons}");
+}

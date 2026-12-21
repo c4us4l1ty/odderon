@@ -134,6 +134,25 @@ pub fn element(z: u8) -> Option<Element> {
     })
 }
 
+/// Koopmans first-ionisation estimate from the spin-resolved Slater-basis Hartree–Fock solver for Z=1…10.
+///
+/// The neon basis is scaled by Z/10 before each solve. This is a deterministic, reusable one-basis family, not a
+/// basis-set convergence claim; open shells use `rhf::solve_average`, so p-shell populations are spherical averages.
+/// The function is bounded to the first period's ten atoms rather than silently extrapolating a p-only angular
+/// integral engine to the d/f shells.
+pub fn koopmans_ie_first_period(z: u8) -> Option<f64> {
+    if z == 0 || z > 10 {
+        return None;
+    }
+    let scale = f64::from(z) / 10.0;
+    let basis: [crate::rhf::Function; 15] = core::array::from_fn(|i| {
+        let mut function = crate::rhf::NEON[i];
+        function.zeta *= scale;
+        function
+    });
+    Some(crate::rhf::solve_average(f64::from(z), usize::from(z), &basis).ionisation_ev())
+}
+
 /// Generate the complete supported range in atomic-number order.
 pub fn table() -> [Element; ELEMENTS] {
     core::array::from_fn(|i| element((i + 1) as u8).expect("bounded table has a configuration"))
@@ -219,6 +238,14 @@ mod tests {
             length
         });
         assert_eq!(lengths, [2, 8, 8, 18, 18, 32, 32]);
+    }
+
+    #[test]
+    fn first_period_hamiltonian_path_is_bounded_and_reproduces_hydrogen() {
+        assert!(koopmans_ie_first_period(0).is_none());
+        assert!(koopmans_ie_first_period(11).is_none());
+        let hydrogen = koopmans_ie_first_period(1).unwrap();
+        assert!(fabs(hydrogen - 13.598) < 0.5, "hydrogen Koopmans IE {hydrogen}");
     }
 
     #[test]
