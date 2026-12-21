@@ -341,7 +341,11 @@ fn average_configuration_exactly_handles_one_unpaired_hydrogen_electron() {
     assert_eq!(atom.alpha_occupations[0], 1.0);
     assert_eq!(atom.beta_occupations[0], 0.0);
     assert_eq!(atom.electrons, 1);
-    assert!(atom.converged, "H SCF stopped after {} iterations", atom.iterations);
+    assert!(
+        atom.converged,
+        "H SCF stopped after {} iterations",
+        atom.iterations
+    );
     assert!(fabs(atom.energy + 0.5) < 1e-4, "E {}", atom.energy);
     assert!(fabs(atom.ionisation_ev() - 13.605_693) < 0.01);
 }

@@ -245,7 +245,10 @@ mod tests {
         assert!(koopmans_ie_first_period(0).is_none());
         assert!(koopmans_ie_first_period(11).is_none());
         let hydrogen = koopmans_ie_first_period(1).unwrap();
-        assert!(fabs(hydrogen - 13.598) < 0.5, "hydrogen Koopmans IE {hydrogen}");
+        assert!(
+            fabs(hydrogen - 13.598) < 0.5,
+            "hydrogen Koopmans IE {hydrogen}"
+        );
     }
 
     #[test]
