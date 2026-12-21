@@ -72,6 +72,8 @@ pub mod ending;
 pub mod epistemic;
 /// The Esse career ledger (P5: the career core, bible §4.3)
 pub mod essence;
+/// The atmosphere, propulsion and combined Earth-vehicle force laws
+pub mod flight;
 /// The Ghost Run: one counterfactual, played back against the real flight
 pub mod ghost;
 /// Deeper light-cone comms (Block N4: the causal structure beyond light-time)
