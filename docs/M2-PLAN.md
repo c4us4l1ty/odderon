@@ -1,0 +1,83 @@
+# M2 completion plan — the atom, the ladder, and the generated table
+
+**Status: in progress; this plan is not a completion claim.** M2 is complete only when the periodic-table and molecule gates below pass together. Passing a self-consistency test or reproducing a single molecule is not a substitute for either gate.
+
+## Required outcome
+
+M2's acceptance statement in `docs/PHYSICS.md` is the controlling requirement:
+
+1. A generated first-ionisation-energy curve across **Z = 1…118**, checked against measured values with a published per-band fidelity matrix.
+2. Shell structure and configuration changes arising from the Hamiltonian/solved electronic ladder, not a table of fitted answers. The checks include period closures, Cr/Cu anomalies, and lanthanide contraction.
+3. **Ten molecules**, each answered by the same electronic surface through three distinct observables: reaction/atomization energy, vibrational spectrum, and optical absorption. Each observable must agree with both an independent computational route and the appropriate experimental reference within a tolerance fixed before looking at the result.
+4. A typed `Unknown`/unsupported result wherever the method, basis, charge, spin, or relativistic treatment is not validated. No Slater fallback may masquerade as an ab-initio prediction.
+
+The ten-molecule validation set is fixed here to prevent selecting only easy successes:
+
+| Molecule | Why it is in the gate | Distinguishing checks |
+| --- | --- | --- |
+| H₂ | smallest bond and existing molecular ladder | atomization energy, bond stretch, vibronic transition |
+| H₂O | existing multi-basis surface | geometry, three vibrational modes, optical response |
+| CO₂ | linear centrosymmetric polyatomic | zero dipole, bending modes, absorption bands |
+| CO | heteronuclear diatomic | bond energy, stretch, dipole-allowed spectrum |
+| N₂ | strong triple bond | atomization energy, stretch, UV spectrum |
+| O₂ | open-shell molecule | correct spin ground state, stretch, visible/UV spectrum |
+| NH₃ | pyramidal polyatomic | inversion coordinate, normal modes, absorption |
+| CH₄ | tetrahedral symmetry | degenerate modes and symmetry-forbidden dipole |
+| NaCl | ionic bond / heavy light-element pair | dissociation, stretch, charge-transfer response |
+| C₆H₆ (benzene) | conjugated π system | aromatic stabilization, ring modes, UV absorption |
+
+The experimental references, geometries, temperatures, isotopologues, and unit conversions for all rows must be recorded with source and version before tolerances are set. The current document fixes the molecule list, not numerical answers or thresholds.
+
+## Work packages and exit gates
+
+### 0. Freeze the benchmark and method contract
+
+- Add a versioned, provenance-bearing reference manifest for the 118 atomic first ionisation energies, electron affinities (including unbound cases), ground configurations, and the three molecular observables above.
+- Record source/version, identifier, conditions, units, uncertainty, conversion, and SHA-256 for every checked-in reference file. Keep non-redistributable sources outside Git and provide an explicit local-data seam, as the basis reader already does.
+- State the Hamiltonian, charge/spin convention, basis family, geometry protocol, and relativistic treatment for each supported band. Set numerical acceptance tolerances from reference uncertainties and independently measured numerical error, before comparing results.
+- Gate provenance parsing, range/row counts, units, and refusal of stale/missing files.
+
+**Exit:** the reference set can be regenerated or independently audited; there are no hand-entered unexplained goldens.
+
+### 1. Complete and qualify the atomic solver
+
+- Generalize the radial/angular integral and SCF machinery from `s,p` to complete `s,p,d,f` multiplets. Keep angular normalization, pair symmetries, virial behavior, and variational bounds independently tested.
+- Add basis ladders and convergence estimates for neutral atoms, cations, and anions. Report non-convergence and unbound states instead of turning them into plausible finite numbers.
+- Add the relativistic treatment needed by each heavier-Z band, including spin-orbit-resolved levels where the observable requires them. A non-relativistic Slater estimate is not a high-Z substitute.
+- Cross-check selected atoms with a second independent implementation and measure basis/grid error separately from method error.
+
+**Exit:** representative closed/open shells in every s/p/d/f block converge and reproduce independent benchmarks within the predeclared band tolerances. Solver support is explicit; unsupported atoms return `Unknown`.
+
+### 2. Generate and validate the periodic table
+
+- Generate neutral, ionic, and anionic records from solved orbital energies and total energies, with configuration, spin, method, basis, convergence, and uncertainty metadata.
+- Make period closures, Cr/Cu promotions, and lanthanide contraction consequences of solved energies. Temporary spectroscopic overrides must be explicitly labelled and must not be called emergent.
+- Compute the complete first-ionisation curve and compare every supported Z with the frozen measured dataset. Publish residuals by Z, period, and method band; include maximum, RMS, uncertainty-normalized residual, and missing coverage.
+- Keep electron affinities signed. Test unbound anions, especially noble gases and alkaline-earth elements, against a basis-convergence/continuum criterion rather than a single finite-basis sign.
+
+**Exit:** all 118 entries either satisfy the published fidelity gate or are marked unsupported with a reason; no approximate fallback is presented as a solved result.
+
+### 3. Extend one molecular surface to the ten fixed molecules
+
+- Generalize the existing basis/contraction, SCF, correlated energy, gradient, Hessian, and response machinery to the fixed ten-molecule set.
+- For each molecule, converge geometry and basis; carry the correct charge, spin, and symmetry. Include open-shell O₂ and ionic NaCl as hard cases, not optional examples.
+- Implement frequency-dependent electronic response / excited states with oscillator strengths. Static polarizability alone does not satisfy an optical-absorption gate.
+- Compare each surface against a pinned external code at identical geometry/basis and against experimental data with thermal, zero-point, and phase corrections separated.
+
+**Exit:** for each of ten molecules, one immutable calculation record supplies energy differences, normal modes, and absorption quantities from the same Hamiltonian and geometry.
+
+### 4. Enforce three-instrument consistency and publish the fidelity matrix
+
+- Instrument A: total-energy differences for reactions/atomization.
+- Instrument B: independently differentiated forces/Hessians and mass-weighted vibrational spectra.
+- Instrument C: independently evaluated frequency-dependent response / excited-state spectrum.
+- For every molecule, compare all three against outside numerical and experimental references. Preserve separate error budgets for Hamiltonian, basis, convergence, and reference uncertainty.
+- Add an offline CI hard gate over the frozen data and a deterministic release sweep. Reject unsupported requests instead of extrapolating.
+
+**Exit:** ten of ten molecule rows pass all three instrument comparisons; the 118-element fidelity matrix is published; every out-of-band request refuses clearly. Only then update M2 to complete.
+
+## Current baseline and immediate next action
+
+As of commit `ff3b244`, the code has a Madelung/Slater table through Z=118, s/p average-configuration Hartree–Fock and Koopmans/ΔSCF paths through argon, and explicit Cr/Cu configuration corrections. The one-electron Hamiltonian tests and water/H₂ molecular work are valuable lower rungs, but the atomic basis is not converged or NIST-validated, the atom solver stops at `p`, the Cr/Cu corrections are authored rather than emergent, the heavier-element table remains approximate, and only water has extensive same-basis external molecular validation. There is no frequency-dependent absorption implementation or ten-molecule three-instrument gate.
+
+**Immediate next action:** package 0 — establish the atomic and molecular reference manifest with source provenance and error budgets before adding more configuration overrides. Then proceed in dependency order; do not call the milestone complete while any exit gate is open.
