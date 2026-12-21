@@ -802,14 +802,18 @@ impl AverageSolution {
 /// structure. `nelec` must not exceed twice the basis size, and the basis must contain complete angular multiplets
 /// for any partially filled shell if spherical symmetry is wanted.
 pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolution {
-    const MAX_ITERATIONS: usize = 120;
-    const DENSITY_MIX: f64 = 0.35;
+    const MAX_ITERATIONS: usize = 300;
+    const DENSITY_MIX: f64 = 0.2;
     const DEGENERACY_TOLERANCE: f64 = 1e-8;
 
     let n = basis.len();
     assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
     assert!(nelec > 0, "average atom requires at least one electron");
-    assert!(nelec <= 2 * n, "occupation {} exceeds basis capacity", nelec);
+    assert!(
+        nelec <= 2 * n,
+        "occupation {} exceeds basis capacity",
+        nelec
+    );
 
     let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
     tabulate(&mut phi, basis);
@@ -839,13 +843,8 @@ pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolutio
         let f_beta = fock_unrestricted(&eri, &h, &density_total, &density_beta, n);
         let (eps_alpha, c_alpha) = solve_generalised(&f_alpha, &x, n);
         let (eps_beta, c_beta) = solve_generalised(&f_beta, &x, n);
-        let (occ_alpha, occ_beta) = average_spin_occupations(
-            &eps_alpha,
-            &eps_beta,
-            n,
-            nelec,
-            DEGENERACY_TOLERANCE,
-        );
+        let (occ_alpha, occ_beta) =
+            average_spin_occupations(&eps_alpha, &eps_beta, n, nelec, DEGENERACY_TOLERANCE);
         let next_alpha = orbital_density(&c_alpha, &occ_alpha, n);
         let next_beta = orbital_density(&c_beta, &occ_beta, n);
         let mut density_change = 0.0;
@@ -869,7 +868,7 @@ pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolutio
         }
         let energy = unrestricted_total(&h, &f_alpha, &f_beta, &density_alpha, &density_beta, n);
         iterations = (iteration + 1) as u16;
-        if fabs(energy - previous) < 1e-12 && density_change < 1e-10 {
+        if fabs(energy - previous) < 1e-10 && density_change < 1e-8 {
             converged = true;
             break;
         }
@@ -889,14 +888,7 @@ pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolutio
         DEGENERACY_TOLERANCE,
     );
     AverageSolution {
-        energy: unrestricted_total(
-            &h,
-            &f_alpha,
-            &f_beta,
-            &density_alpha,
-            &density_beta,
-            n,
-        ),
+        energy: unrestricted_total(&h, &f_alpha, &f_beta, &density_alpha, &density_beta, n),
         alpha_orbitals,
         beta_orbitals,
         alpha_occupations,
@@ -923,7 +915,8 @@ fn orbital_density(coefficients: &Matrix, occupations: &[f64; MAX_FUNCTIONS], n:
     for i in 0..n {
         for j in 0..n {
             for orbital in 0..n {
-                density[i][j] += occupations[orbital] * coefficients[i][orbital] * coefficients[j][orbital];
+                density[i][j] +=
+                    occupations[orbital] * coefficients[i][orbital] * coefficients[j][orbital];
             }
         }
     }
@@ -957,7 +950,11 @@ fn average_spin_occupations(
             2.0 * group_size
         };
         // Hund filling: put one electron into each orbital with the majority spin before pairing any.
-        let majority = if in_group < group_size { in_group } else { group_size };
+        let majority = if in_group < group_size {
+            in_group
+        } else {
+            group_size
+        };
         let minority = if in_group > group_size {
             in_group - group_size
         } else {

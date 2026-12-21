@@ -355,8 +355,16 @@ fn average_configuration_sphericalizes_a_partially_filled_p_shell() {
             fractional += 1;
         }
     }
-    assert_eq!(fractional, 3, "alpha occupations {:?}", atom.alpha_occupations);
-    assert!(atom.converged, "C SCF stopped after {} iterations", atom.iterations);
+    assert_eq!(
+        fractional, 3,
+        "alpha occupations {:?}",
+        atom.alpha_occupations
+    );
+    assert!(
+        atom.converged,
+        "C SCF stopped after {} iterations",
+        atom.iterations
+    );
     assert!(atom.energy.is_finite() && atom.ionisation_ev() > 0.0);
     let electrons = atom.alpha_occupations[..atom.count].iter().sum::<f64>()
         + atom.beta_occupations[..atom.count].iter().sum::<f64>();
