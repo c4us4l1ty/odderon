@@ -50,7 +50,11 @@ pub const AUFBAU: [Subshell; SUBSHELLS] = [
 ];
 
 const fn shell(n: u8, l: u8) -> Subshell {
-    Subshell { n, l, capacity: 2 * (2 * l + 1) }
+    Subshell {
+        n,
+        l,
+        capacity: 2 * (2 * l + 1),
+    }
 }
 
 /// One generated neutral-atom record. Electron counts are outputs of filling, not an authored element database.
@@ -161,7 +165,10 @@ fn slater_effective_charge(occupancy: &[u8; SUBSHELLS], target: usize) -> f64 {
             shielding += count;
         }
     }
-    fmax(f64::from(occupancy.iter().map(|x| *x).sum::<u8>()) - shielding, 0.0)
+    fmax(
+        f64::from(occupancy.iter().copied().sum::<u8>()) - shielding,
+        0.0,
+    )
 }
 
 #[cfg(test)]
@@ -174,11 +181,20 @@ mod tests {
         let table = table();
         for (index, atom) in table.iter().enumerate() {
             assert_eq!(usize::from(atom.z), index + 1);
-            assert_eq!(atom.subshells.iter().map(|x| usize::from(*x)).sum::<usize>(), index + 1);
+            assert_eq!(
+                atom.subshells
+                    .iter()
+                    .map(|x| usize::from(*x))
+                    .sum::<usize>(),
+                index + 1
+            );
             for (count, orbital) in atom.subshells.iter().zip(AUFBAU.iter()) {
                 assert!(*count <= orbital.capacity);
             }
-            assert_eq!(atom.shells.iter().map(|x| usize::from(*x)).sum::<usize>(), index + 1);
+            assert_eq!(
+                atom.shells.iter().map(|x| usize::from(*x)).sum::<usize>(),
+                index + 1
+            );
             assert!(atom.first_ionisation_ev.is_finite() && atom.first_ionisation_ev > 0.0);
         }
         assert!(element(0).is_none());
@@ -191,7 +207,13 @@ mod tests {
         let mut previous = 0;
         let lengths = closures.map(|z| {
             let atom = element(z).unwrap();
-            assert_eq!(atom.subshells.iter().map(|x| usize::from(*x)).sum::<usize>(), usize::from(z));
+            assert_eq!(
+                atom.subshells
+                    .iter()
+                    .map(|x| usize::from(*x))
+                    .sum::<usize>(),
+                usize::from(z)
+            );
             let length = z - previous;
             previous = z;
             length
@@ -205,8 +227,11 @@ mod tests {
         assert!(fabs(h.first_ionisation_ev - 13.6057) < 0.01);
         // The alkali-like period starts have lower estimated IEs than their noble-gas closures.
         for (start, end) in [(3, 10), (11, 18), (19, 36), (37, 54), (55, 86), (87, 118)] {
-            assert!(element(start).unwrap().first_ionisation_ev < element(end).unwrap().first_ionisation_ev,
-                "period start {start} should be below closure {end}");
+            assert!(
+                element(start).unwrap().first_ionisation_ev
+                    < element(end).unwrap().first_ionisation_ev,
+                "period start {start} should be below closure {end}"
+            );
         }
     }
 }
