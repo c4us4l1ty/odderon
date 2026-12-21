@@ -62,9 +62,9 @@ const fn shell(n: u8, l: u8) -> Subshell {
 ///
 /// Cr and Cu each lower their neutral configuration energy by moving one 4s electron into 3d. These are explicit
 /// spectroscopic exceptions, not predictions of the current s/p-only atomic solver.
-fn apply_ground_configuration_exceptions(z: u8, occupancy: &mut [u8; SUBSHELLS]) {
+fn apply_ground_configuration_exceptions(z: u8, occupancy: &mut [u8; SUBSHELLS]) -> bool {
     if z != 24 && z != 29 {
-        return;
+        return false;
     }
     let source = AUFBAU
         .iter()
@@ -76,6 +76,16 @@ fn apply_ground_configuration_exceptions(z: u8, occupancy: &mut [u8; SUBSHELLS])
         .expect("3d is in the aufbau ladder");
     occupancy[source] -= 1;
     occupancy[destination] += 1;
+    true
+}
+
+/// How the generated neutral configuration was selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigurationOrigin {
+    /// Madelung filling of the explicit aufbau sequence; not a solved orbital-energy ordering.
+    Madelung,
+    /// Explicitly applied observed ground-state correction; not predicted by the current atomic solver.
+    SpectroscopicCorrection,
 }
 
 /// One generated neutral-atom record. Electron counts are outputs of filling, not an authored element database.
@@ -83,6 +93,8 @@ fn apply_ground_configuration_exceptions(z: u8, occupancy: &mut [u8; SUBSHELLS])
 pub struct Element {
     /// Atomic number, 1 through 118.
     pub z: u8,
+    /// Whether the configuration is Madelung-generated or uses an explicit spectroscopic correction.
+    pub configuration_origin: ConfigurationOrigin,
     /// Occupancy in [`AUFBAU`] order.
     pub subshells: [u8; SUBSHELLS],
     /// Occupancy by principal shell n=1..=7.
@@ -119,7 +131,11 @@ pub fn element(z: u8) -> Option<Element> {
     if remaining != 0 {
         return None;
     }
-    apply_ground_configuration_exceptions(z, &mut subshells);
+    let configuration_origin = if apply_ground_configuration_exceptions(z, &mut subshells) {
+        ConfigurationOrigin::SpectroscopicCorrection
+    } else {
+        ConfigurationOrigin::Madelung
+    };
     for (count, orbital) in subshells.iter().zip(AUFBAU.iter()) {
         shells[usize::from(orbital.n - 1)] += *count;
     }
@@ -149,6 +165,7 @@ pub fn element(z: u8) -> Option<Element> {
 
     Some(Element {
         z,
+        configuration_origin,
         subshells,
         shells,
         valence_n: orbital.n,
@@ -429,6 +446,18 @@ mod tests {
         let copper = element(29).unwrap();
         assert_eq!((chromium.subshells[d3], chromium.subshells[s4]), (5, 1));
         assert_eq!((copper.subshells[d3], copper.subshells[s4]), (10, 1));
+        assert_eq!(
+            chromium.configuration_origin,
+            ConfigurationOrigin::SpectroscopicCorrection
+        );
+        assert_eq!(
+            copper.configuration_origin,
+            ConfigurationOrigin::SpectroscopicCorrection
+        );
+        assert_eq!(
+            element(23).unwrap().configuration_origin,
+            ConfigurationOrigin::Madelung
+        );
         assert_eq!((chromium.shells[2], chromium.shells[3]), (13, 1));
         assert_eq!((copper.shells[2], copper.shells[3]), (18, 1));
     }
