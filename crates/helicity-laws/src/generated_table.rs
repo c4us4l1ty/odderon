@@ -150,12 +150,7 @@ pub fn koopmans_ie_first_period(z: u8) -> Option<f64> {
         function.zeta *= scale;
         function
     });
-    let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), &basis);
-    if solution.converged {
-        Some(solution.ionisation_ev())
-    } else {
-        None
-    }
+    koopmans_ie_with_basis(z, &basis)
 }
 
 /// Koopmans first-ionisation estimate from the spin-resolved Slater-basis Hartree–Fock solver for Z=1…18.
@@ -170,14 +165,28 @@ pub fn koopmans_ie_through_argon(z: u8) -> Option<f64> {
         1..=10 => koopmans_ie_first_period(z),
         11..=18 => {
             let basis = third_period_basis(z);
-            let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), &basis);
-            if solution.converged {
-                Some(solution.ionisation_ev())
-            } else {
-                None
-            }
+            koopmans_ie_with_basis(z, &basis)
         }
         _ => None,
+    }
+}
+
+fn koopmans_ie_with_basis(z: u8, basis: &[crate::rhf::Function]) -> Option<f64> {
+    let atom = element(z)?;
+    let closed = atom
+        .subshells
+        .iter()
+        .zip(AUFBAU.iter())
+        .all(|(count, orbital)| *count == 0 || *count == orbital.capacity);
+    if closed {
+        Some(crate::rhf::solve(f64::from(z), usize::from(z), basis).ionisation_ev())
+    } else {
+        let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), basis);
+        if solution.converged {
+            Some(solution.ionisation_ev())
+        } else {
+            None
+        }
     }
 }
 
