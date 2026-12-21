@@ -802,7 +802,7 @@ impl AverageSolution {
 /// structure. `nelec` must not exceed twice the basis size, and the basis must contain complete angular multiplets
 /// for any partially filled shell if spherical symmetry is wanted.
 pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolution {
-    const MAX_ITERATIONS: usize = 300;
+    const MAX_ITERATIONS: usize = 1000;
     const DENSITY_MIX: f64 = 0.2;
     const DEGENERACY_TOLERANCE: f64 = 1e-8;
 
