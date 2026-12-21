@@ -1,6 +1,10 @@
 //! The ABI's own gates: every export answers, refuses, or refuses loudly, and the numbers it returns are the
 //! kernel's numbers.
 
+use crate::propagation::{
+    orbit_altitude_km, orbit_period_crps_minutes, orbit_period_s, orbit_phase_separation_km,
+    orbit_specific_energy_km2_s2, orbit_speed_km_s,
+};
 use crate::thermal::room_temperature_from_k;
 
 // The ABI is a contract a host can violate with a single bad number, and two of the values it can
@@ -66,6 +70,30 @@ fn large_finite_and_negative_elapsed_clamp() {
     let neg = room_temperature_from_k(1, 300.0, -1.0);
     let zero = room_temperature_from_k(1, 300.0, 0.0);
     assert!(near(neg, zero), "negative elapsed should read as zero time");
+}
+
+#[test]
+fn orbital_observations_and_proper_score_are_kernel_owned() {
+    let period = orbit_period_s();
+    assert!((9_000.0..=11_000.0).contains(&period));
+
+    let periapsis_altitude = orbit_altitude_km(0.0);
+    let apoapsis_altitude = orbit_altitude_km(period * 0.5);
+    assert!(periapsis_altitude > 0.0);
+    assert!(apoapsis_altitude - periapsis_altitude > 5_000.0);
+    assert!(orbit_phase_separation_km(0.0, period) < 1e-3);
+    assert!(orbit_phase_separation_km(0.0, period * 0.5) > 10_000.0);
+    assert!(orbit_speed_km_s(0.0) > orbit_speed_km_s(period * 0.5));
+    assert!(near(
+        orbit_specific_energy_km2_s2(0.0),
+        orbit_specific_energy_km2_s2(period)
+    ));
+
+    let inside = orbit_period_crps_minutes(period / 60.0 - 0.5, period / 60.0 + 0.5);
+    let outside = orbit_period_crps_minutes(30.0, 60.0);
+    assert!(inside.is_finite() && inside > 0.0 && inside < 1.0);
+    assert!(outside.is_finite() && outside > inside);
+    assert!(orbit_period_crps_minutes(60.0, 60.0).is_nan());
 }
 
 #[test]

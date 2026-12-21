@@ -2,7 +2,7 @@
   "name": "helicity-tools",
   "private": true,
   "type": "module",
-  "description": "Development tooling. The game itself is Rust -> wasm; this is only the harness that runs what CI compiles (see tools/README.md).",
+  "description": "A browser-playable orbital observation flight over the Rust wasm kernel, with development and CI verification tools.",
   "engines": {
     "node": ">=20"
   },
@@ -13,6 +13,7 @@
     "check": "npm run determinism",
     "install:chromium": "node -e \"require('@sparticuz/chromium').executablePath().then(p=>console.log('chromium:',p))\"",
     "serve": "node tools/serve.mjs",
+    "check:orbit-lab": "node tools/check-orbit-lab.mjs",
     "check:paths": "node tools/check-static-path.mjs",
     "check:workflows": "node tools/check-workflows.mjs",
     "capture:page": "node tools/capture-page.mjs",

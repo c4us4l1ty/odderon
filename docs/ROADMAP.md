@@ -23,7 +23,7 @@ is in §1 so anyone can rerun it.
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
 | Class gate | **12 OPEN, 7 GATED, 2 present** over **163 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
-| Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
+| Browser slice | **first playable 2-D orbital-observation flight** — kernel-propagated orbit, observations, interval prediction and kernel CRPS scoring; requires the current built WASM | `web/index.html`, `web/app.js`, `tools/check-orbit-lab.mjs` |
 
 The two numbers that matter most: **the physics kernel is already the size the plan says the whole core would
 be** (`PHYSICS.md` §10: ~9,000 lines), and **it covers one of six milestones**. The code is not the gap. The
@@ -162,12 +162,13 @@ sets, without which a correlation energy "per basis" has nothing to be measured 
 - **Chemistry beyond 2 electrons is absent.** `LAW-3` (equilibrium chemistry, `thermo-cea`) is zero.
 - **There is no star.** M1's gate — a bolometer at 1 AU reading 1361 W m⁻² off a network rather than a lamp —
   has nothing behind it.
-- **There is no renderer.** Deleted in one commit, on purpose, because it was a painted universe. Nothing
-  renders until a scene's pixels are readings of the ledger. This is the bravest and the most expensive
-  decision in the repository, and it moved the finish line backwards on purpose.
-- **Nothing is playable end to end.** The session-era kernel (Blocks 20–27) exists and is gated; the page it
-  drove does not.
-- **Shipping and business:** nothing exists.
+- **The production renderer does not exist.** The previous room renderer was deleted. A 2-D orbital
+  observation screen now provides a narrow playable browser slice, driven by the WASM orbit and scoring
+  exports; it is not the specified 3-D world, and it does not close M1–M6.
+- **End-to-end scope remains narrow.** One local flight can be played in a browser after the current WASM
+  build is present. There is no server authority, account/career persistence, release pipeline, or validated
+  production operations path in this slice.
+- **Shipping and business:** production readiness is unproven. Do not infer a ten-day launch from this prototype.
 
 ---
 

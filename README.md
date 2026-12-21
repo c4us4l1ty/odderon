@@ -72,11 +72,14 @@ npm run determinism       # native-vs-wasm golden hash
 bash ci/kernel-policy.sh  # the six mechanically enforced laws
 ```
 
-The page serves **[`web/index.html`](web/index.html)**, which renders nothing — on purpose, and it says
-why in its own source. A blank page is currently the only thing this repository can render that contains
-no claim that is not true. Everything that used to be behind it (the room, `room-benchmark.html`, the
-floor-region compiler, the radiance-topology experiments and the seventy-odd tools whose entire subject
-was that page) was deleted in the same commit and is recoverable from git history.
+The page serves **[`web/index.html`](web/index.html)**, a first playable browser slice: move a kernel-propagated
+Earth orbit along a mission clock, capture two returning phase observations, commit a period interval no wider
+than 15 minutes, and score it with the Rust mission-scoring law. It is an orbital-observation prototype, not
+the complete 3-D game, a production release, or evidence that M1–M6 are complete. The page requires the built
+WASM artifact; if it is absent or stale, it explicitly disables the flight rather than substituting JavaScript
+physics. `npm run fetch:wasm` gets the latest CI artifact, and `npm run check:orbit-lab` checks the built
+artifact's browser-facing physics contract. The larger renderer and previous room remain deleted and are
+recoverable from git history.
 
 ## The build order
 

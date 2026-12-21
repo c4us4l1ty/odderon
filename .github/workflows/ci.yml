@@ -227,6 +227,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: install browser smoke-test dependencies
+        run: npm ci --no-audit --no-fund
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.83.0"
@@ -252,6 +257,8 @@ jobs:
           mkdir -p dist
           find target/wasm32-unknown-unknown/release -maxdepth 1 -name '*.wasm' -exec cp {} dist/ \;
           ls -la dist
+      - name: playable orbit flight contract
+        run: node tools/check-orbit-lab.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: wasm

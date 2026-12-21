@@ -12,7 +12,58 @@
 //! solver again, and runs the exports below against the same physical invariants the native test in
 //! `crates/helicity-astro/tests/reference-orbit.rs` checks.
 
-use crate::scene::state_at;
+use crate::scene::{state_at, A_KM};
+
+/// Orbital period of the reference ellipse in seconds, calculated by the kernel's Kepler law.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_period_s() -> f64 {
+    helicity_astro::period(A_KM, helicity_astro::mu::EARTH)
+}
+
+/// Three-dimensional separation between two propagated orbit states, in kilometres.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_phase_separation_km(t1_s: f64, t2_s: f64) -> f64 {
+    let first = state_at(t1_s).r;
+    let second = state_at(t2_s).r;
+    (second - first).norm()
+}
+
+/// Geocentric distance of the propagated state, in kilometres.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_radius_km(dt: f64) -> f64 {
+    state_at(dt).r.norm()
+}
+
+/// Altitude above the kernel's Earth reference radius, in kilometres.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_altitude_km(dt: f64) -> f64 {
+    orbit_radius_km(dt) - helicity_astro::radius::EARTH
+}
+
+/// Speed of the propagated state, in kilometres per second.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_speed_km_s(dt: f64) -> f64 {
+    state_at(dt).v.norm()
+}
+
+/// Specific orbital energy of the propagated state, in km²/s².
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_specific_energy_km2_s2(dt: f64) -> f64 {
+    state_at(dt).specific_energy(helicity_astro::mu::EARTH)
+}
+
+/// CRPS of a caller-predicted orbital period interval, whose bounds are in minutes.
+///
+/// The achieved period remains a kernel reading. A non-finite, reversed, or zero-width interval is refused by the
+/// mission scoring law as NaN; the page must not replace that refusal with a made-up score.
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_period_crps_minutes(predicted_lo: f64, predicted_hi: f64) -> f64 {
+    helicity_astro::mission::crps(
+        predicted_lo * 60.0,
+        predicted_hi * 60.0,
+        orbit_period_s(),
+    )
+}
 
 /// `x` of the satellite position at `dt` seconds past the reference epoch, in km.
 ///
