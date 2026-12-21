@@ -1,110 +1,54 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#08101b">
-  <meta name="description" content="A playable orbital-observation flight. Measure a real kernel orbit, make a prediction, and see how well it holds.">
-  <title>Helicity — First Light: orbital observatory</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='5' fill='%23f3b85b'/%3E%3Cellipse cx='20' cy='20' rx='17' ry='8' fill='none' stroke='%2374d6c2' stroke-width='1.5' transform='rotate(-24 20 20)'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
-</head>
-<body>
-  <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="Helicity home">
-        <span class="brand-mark" aria-hidden="true"><i></i></span>
-        <span>HELICITY <b>FIELD LAB</b></span>
-      </a>
-      <div class="top-meta">
-        <span class="flight-tag"><span class="live-dot"></span> FLIGHT 01</span>
-        <span class="kernel-status" id="kernel-status" role="status"><span class="status-light"></span><span id="kernel-label">CONNECTING TO KERNEL</span></span>
-      </div>
-    </header>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Helicity — no scene</title>
+<!--
+  There is no room.
 
-    <main>
-      <section class="intro-grid" aria-labelledby="flight-title">
-        <div class="intro-copy">
-          <p class="eyebrow">FIRST LIGHT <span> / </span> ORBITAL OBSERVATORY</p>
-          <h1 id="flight-title">Find the rhythm<br>of a falling world.</h1>
-          <p class="lede">The spacecraft is already in orbit. Your job is to work out how long one revolution takes — from observations, not a readout.</p>
-        </div>
-        <aside class="objective-card" aria-label="Flight objective">
-          <div class="objective-top"><span class="objective-number">01</span><span class="eyebrow">FLIGHT OBJECTIVE</span><span class="objective-line"></span></div>
-          <p>Capture the same orbital phase twice. Then commit a period interval no wider than <strong>15 minutes</strong>.</p>
-          <div class="objective-foot"><span>MODEL</span><span>Two-body · Earth · kernel-solved</span></div>
-        </aside>
-      </section>
+  Deleted 2026-12-13, deliberately, with the furniture, the window, the street outside it, the
+  glazing bars, the sudare, the light shaft, the 57 painted material branches and the 17,711-line
+  renderer that carried them. It is recoverable from git history (the commit immediately before
+  "the room is deleted"), and it is not coming back in that form.
 
-      <div class="notice" id="notice" hidden role="alert"></div>
+  The reason is the one the room kept failing: it was a *painted* universe. Its light came from a
+  colour constant, its wood from branches keyed on an object id, its physics from a surface that
+  had been authored to look right rather than derived to be right. You cannot fix that by painting
+  harder. You delete it and rebuild the world out of things that are true.
 
-      <section class="workspace" aria-label="Orbital observation station">
-        <article class="plot-panel panel">
-          <div class="panel-heading">
-            <div><p class="eyebrow">TRACKING WINDOW <span> / </span> ICRS PROJECTION</p><h2>Reference orbit</h2></div>
-            <div class="view-chip"><span class="chip-dot"></span> 2D PROJECTION</div>
-          </div>
-          <div class="plot-wrap">
-            <canvas id="orbit-canvas" aria-label="Two-dimensional projection of the spacecraft orbit. Use the mission clock to move the spacecraft and capture observations." role="img"></canvas>
-            <div class="plot-legend"><span><i class="legend-orbit"></i> propagated path</span><span><i class="legend-craft"></i> spacecraft</span><span><i class="legend-earth"></i> Earth reference radius</span></div>
-            <div class="plot-stamp" id="plot-stamp">KERNEL TRACK · WAITING</div>
-          </div>
-          <div class="clock-row">
-            <div class="clock-readout"><span class="eyebrow">MISSION CLOCK</span><strong id="clock-readout">00:00:00</strong></div>
-            <div class="clock-tools"><button class="icon-button" id="back-button" type="button" aria-label="Move clock backward five minutes">−5m</button><button class="icon-button" id="forward-button" type="button" aria-label="Move clock forward five minutes">+5m</button><button class="text-button" id="reset-clock" type="button">RESET CLOCK</button></div>
-          </div>
-          <label class="sr-only" for="timeline">Mission time in minutes</label>
-          <input id="timeline" class="timeline" type="range" min="0" max="360" step="0.01" value="0" disabled>
-          <div class="timeline-labels"><span>PERIAPSIS · 00:00</span><span>03:00</span><span>06:00</span></div>
-          <p class="plot-caption">Position is sampled directly from the Rust orbital propagator. The drawing is a projection, not a rendered Earth scene.</p>
-        </article>
+  So this page renders nothing on purpose. What returns here is a scene whose every pixel traces
+  back to a modelled cause: a star whose luminosity is a nuclear reaction network rather than a
+  lamp, a room whose temperature is a thermal network, materials whose properties come from their
+  composition. docs/PHYSICS.md is that plan; this file is the honest gap between them.
 
-        <aside class="side-stack">
-          <section class="panel telemetry-panel" aria-labelledby="telemetry-title">
-            <div class="panel-heading compact"><div><p class="eyebrow">LIVE INSTRUMENTS</p><h2 id="telemetry-title">State readout</h2></div><span class="unit-label">SI / KM</span></div>
-            <div class="telemetry-grid">
-              <div class="metric"><span>ALTITUDE</span><strong id="altitude">—</strong><small>km above reference radius</small></div>
-              <div class="metric"><span>SPEED</span><strong id="speed">—</strong><small>km / s</small></div>
-              <div class="metric metric-wide"><span>SPECIFIC ENERGY</span><strong id="energy">—</strong><small>km² / s² · conserved in this model</small></div>
-            </div>
-            <div class="readout-foot"><span>PROPAGATOR</span><span id="solver-state">—</span></div>
-          </section>
-
-          <section class="panel observation-panel" aria-labelledby="observation-title">
-            <div class="panel-heading compact"><div><p class="eyebrow">YOUR NOTEBOOK</p><h2 id="observation-title">Phase observations</h2></div><span class="count-chip" id="observation-count">0 / 8</span></div>
-            <p class="panel-help">Mark the spacecraft's current position. A return within 25 km counts as the same phase.</p>
-            <button class="primary-button capture-button" id="capture-button" type="button" disabled><span class="button-plus">＋</span> CAPTURE OBSERVATION</button>
-            <ol class="observation-list" id="observation-list" aria-live="polite"><li class="empty-row">No observations yet. Start at periapsis.</li></ol>
-            <div class="phase-match" id="phase-match" aria-live="polite"><span class="match-icon">◎</span><span>Two matching observations unlock your prediction.</span></div>
-          </section>
-        </aside>
-      </section>
-
-      <section class="bottom-grid">
-        <section class="panel prediction-panel" aria-labelledby="prediction-title">
-          <div class="panel-heading compact"><div><p class="eyebrow">COMMIT BEFORE REVEAL</p><h2 id="prediction-title">How long is one orbit?</h2></div><span class="commit-lock" id="commit-lock">LOCKED</span></div>
-          <p class="panel-help">Set a lower and upper bound in minutes. A tighter interval scores better — but it must contain the true period.</p>
-          <form id="prediction-form" class="prediction-form">
-            <label>LOWER BOUND <span class="input-wrap"><input id="period-low" name="period-low" type="number" min="1" max="360" step="0.1" value="130" required disabled><em>min</em></span></label>
-            <span class="range-separator">TO</span>
-            <label>UPPER BOUND <span class="input-wrap"><input id="period-high" name="period-high" type="number" min="1" max="360" step="0.1" value="200" required disabled><em>min</em></span></label>
-            <button id="submit-prediction" class="primary-button submit-button" type="submit" disabled>SUBMIT PREDICTION <span aria-hidden="true">↗</span></button>
-          </form>
-          <div class="result-card" id="result-card" hidden aria-live="polite"></div>
-        </section>
-
-        <aside class="panel field-notes">
-          <p class="eyebrow">FIELD NOTES <span> / </span> 001</p>
-          <h2>A return is a measurement.</h2>
-          <p>At periapsis the craft passes its closest point to Earth. When the same position and direction return, one orbit has elapsed. The equations stay in the kernel; your observations decide what you can claim.</p>
-          <div class="best-score" id="best-score"><span>PERSONAL BEST</span><strong>—</strong></div>
-          <button class="text-button new-flight" id="new-flight" type="button">START A NEW ATTEMPT ↗</button>
-        </aside>
-      </section>
-    </main>
-
-    <footer class="footer"><span>HELICITY <b>FIELD LAB</b></span><span>MODEL LIMIT: TWO-BODY POINT MASS · NO ATMOSPHERE OR J₂</span><span id="build-label">KERNEL STATUS UNVERIFIED</span></footer>
-  </div>
-</body>
-</html>
+  A blank page is not a placeholder. It is the only thing this repository can currently render
+  that contains no claim that is not true.
+-->
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #0b0b0c;
+    color: #b9b5ae;
+    font: 15px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+  }
+  main { max-width: 44rem; }
+  h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #e8e2d6; margin: 0 0 1.6rem; }
+  p { margin: 0 0 1rem; }
+  .gone { color: #6f6a63; }
+</style>
+<main>
+  <h1>No scene</h1>
+  <p>The room was deleted on 2026-12-13, with everything in it.</p>
+  <p class="gone">
+    Its light was a colour constant. Its wood was branches keyed on an object id. Its physics was a
+    surface authored to look right. That is not a rendering problem to be patched; it is the wrong
+    shape of world, so it is gone and the world is being rebuilt from causes.
+  </p>
+  <p class="gone">
+    Nothing renders here until the first scene whose pixels trace to modelled physics. The plan is
+    docs/PHYSICS.md in the repository.
+  </p>
+</main>
