@@ -172,13 +172,7 @@ pub fn koopmans_ie_through_argon(z: u8) -> Option<f64> {
 }
 
 fn koopmans_ie_with_basis(z: u8, basis: &[crate::rhf::Function]) -> Option<f64> {
-    let atom = element(z)?;
-    let closed = atom
-        .subshells
-        .iter()
-        .zip(AUFBAU.iter())
-        .all(|(count, orbital)| *count == 0 || *count == orbital.capacity);
-    if closed {
+    if closed_shell_electron_count(usize::from(z)) {
         Some(crate::rhf::solve(f64::from(z), usize::from(z), basis).ionisation_ev())
     } else {
         let solution = crate::rhf::solve_average(f64::from(z), usize::from(z), basis);
@@ -249,6 +243,70 @@ fn slater_exponent(z: u8, n: u8, l: u8) -> f64 {
         }
     }
     fmax(f64::from(z) - shielding, 0.2) / f64::from(n)
+}
+
+/// First-ionisation energy from relaxed neutral/cation total-energy differences for Z=1…18 (eV).
+///
+/// Both charge states are solved in the same Z-generated basis; closed shells use the closed-shell RHF loop and
+/// open shells use the spin-resolved spherical average. `None` reports a non-converged average rather than emitting
+/// an unqualified number. This is a finite-basis, non-relativistic Hartree–Fock ΔSCF result, not a correlated or
+/// NIST-calibrated prediction.
+pub fn delta_scf_ie_through_argon(z: u8) -> Option<f64> {
+    if z == 0 || z > 18 {
+        return None;
+    }
+    let basis = atomic_basis(z)?;
+    let neutral = total_energy_for_electrons(z, usize::from(z), &basis)?;
+    let cation = total_energy_for_electrons(z, usize::from(z - 1), &basis)?;
+    Some((cation - neutral) * hartree_joule() / ELEMENTARY_CHARGE)
+}
+
+fn atomic_basis(z: u8) -> Option<[crate::rhf::Function; 15]> {
+    match z {
+        1..=10 => Some(core::array::from_fn(|i| {
+            let mut function = crate::rhf::NEON[i];
+            function.zeta *= f64::from(z) / 10.0;
+            function
+        })),
+        11..=18 => Some(third_period_basis(z)),
+        _ => None,
+    }
+}
+
+fn total_energy_for_electrons(
+    z: u8,
+    electrons: usize,
+    basis: &[crate::rhf::Function],
+) -> Option<f64> {
+    if electrons == 0 {
+        return Some(0.0);
+    }
+    if closed_shell_electron_count(electrons) {
+        Some(crate::rhf::solve(f64::from(z), electrons, basis).energy)
+    } else {
+        let solution = crate::rhf::solve_average(f64::from(z), electrons, basis);
+        if solution.converged {
+            Some(solution.energy)
+        } else {
+            None
+        }
+    }
+}
+
+fn closed_shell_electron_count(electrons: usize) -> bool {
+    let mut remaining = electrons;
+    for orbital in AUFBAU {
+        let count = if remaining < usize::from(orbital.capacity) {
+            remaining
+        } else {
+            usize::from(orbital.capacity)
+        };
+        if count != 0 && count != usize::from(orbital.capacity) {
+            return false;
+        }
+        remaining -= count;
+    }
+    remaining == 0
 }
 
 /// Generate the complete supported range in atomic-number order.
@@ -347,6 +405,16 @@ mod tests {
             fabs(hydrogen - 13.598) < 0.5,
             "hydrogen Koopmans IE {hydrogen}"
         );
+    }
+
+    #[test]
+    fn delta_scf_ionisation_uses_neutral_and_cation_total_energies() {
+        assert!(delta_scf_ie_through_argon(0).is_none());
+        assert!(delta_scf_ie_through_argon(19).is_none());
+        let hydrogen = delta_scf_ie_through_argon(1).unwrap();
+        assert!(fabs(hydrogen - 13.598) < 0.1, "H delta-SCF IE {hydrogen}");
+        let carbon = delta_scf_ie_through_argon(6).unwrap();
+        assert!(carbon > 0.0 && carbon < 25.0, "C delta-SCF IE {carbon}");
     }
 
     #[test]
