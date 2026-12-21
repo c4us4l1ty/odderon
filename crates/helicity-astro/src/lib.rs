@@ -88,6 +88,9 @@ pub mod propulsion;
 /// Combined Earth-vehicle acceleration from gravity, atmosphere and an authored thrust vector.
 pub mod vehicle;
 
+/// Fixed-step translational integration for a single-engine vehicle inside the bounded atmosphere.
+pub mod flight;
+
 /// Pass prediction: when the target rises above the observer's mask, how long it stays up, and when it peaks.
 pub mod passes;
 

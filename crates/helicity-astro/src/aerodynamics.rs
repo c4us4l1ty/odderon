@@ -31,6 +31,22 @@ pub fn co_rotating_atmosphere_velocity_km_s(
     Some(omega.cross(position_km))
 }
 
+/// Geometric altitude from an inertial geocentric position, metres.
+///
+/// The spherical reference radius is the same one used by the central Earth force. A 1 μm tolerance
+/// absorbs roundoff when an exact surface vector is recovered through a norm; states genuinely below the
+/// surface are refused.
+pub(crate) fn earth_geometric_altitude_m(position_km: Vec3) -> Option<f64> {
+    if !is_finite(position_km.x) || !is_finite(position_km.y) || !is_finite(position_km.z) {
+        return None;
+    }
+    let altitude_m = (position_km.norm() - radius::EARTH) * 1000.0;
+    if !is_finite(altitude_m) || altitude_m < -1e-6 {
+        return None;
+    }
+    Some(if altitude_m < 0.0 { 0.0 } else { altitude_m })
+}
+
 /// Aerodynamic drag acceleration in km/s² at an inertial Earth state.
 ///
 /// Altitude is computed from the spherical reference radius used by this crate. The atmosphere
@@ -53,7 +69,7 @@ pub fn earth_atmospheric_drag_km_s2(
     {
         return None;
     }
-    let altitude_m = (position_km.norm() - radius::EARTH) * 1000.0;
+    let altitude_m = earth_geometric_altitude_m(position_km)?;
     let atmosphere = standard_atmosphere(altitude_m)?;
     let air_velocity = co_rotating_atmosphere_velocity_km_s(position_km, EARTH_ROTATION_RAD_S)?;
     drag_acceleration_km_s2(
