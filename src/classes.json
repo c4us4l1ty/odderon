@@ -331,6 +331,44 @@
       "classifier": "helicity maintainer (session 2026-12-13)",
       "notes": "Read 2026-12-16 through the exchange's JSON API for elements 1 and 8, and two files were verified byte for byte as the reader's offline gate checks them: STO-3G 3329 bytes, SHA-256 79ae7d95e182cef5790183863c944e5aa8fb98739e779fea80e53e77def1f319, and 6-31G 4685 bytes, SHA-256 3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87. Both are schema 0.1, revision 2018-06-19, and neither carries a licence field. No terms page exists to read: /about, /help, /license, /licensing and /terms all returned 404 on that date. The strongest sentence found is on re3data's entry for the exchange -- the data \"may be freely distributed and used for non-commercial, scientific and educational purposes\" -- which names non-commercial use, so it is a permission to use and not a redistribution grant, and the BSD-3 licence on the project's pages covers its software rather than its tables. Hence UNVERIFIED-ASSUME-NC and needs-authorisation, GATED on the reading rather than on the absence of one. Nothing is shipped: helicity_laws::basis parses a file the caller owns, exactly as nuclear::endf parses an ENDF section, and the offline gate is HELICITY_BASIS_DIR=... --ignored. The reader refuses a d column unless the caller states the harmonic convention (basis_cartesian), because schema 0.1's electron_shell has no member that distinguishes six Cartesian d functions from five pure ones -- a silent substitution this file's own notes used to claim was impossible. The seam exists as a type: basis::BasisSource is a trait the caller implements (dataset, revision, text), basis::read attaches the source's provenance to the element it returns, and nuclear::admits refuses a non-redistributable source in a Release build while admitting it in Development -- the same argument-for-both-branches shape NuclideSource uses. Routes, DATA-LICENSING.md section 6.2: player-supplied files behind the seam (the section 3.3 Gaia pattern), with the hand-built even-tempered bases as the shipped default; a written permission request would convert this record into a fact.",
       "retrieved": "2026-12-16"
+    },
+    {
+      "id": "op-opacity-gs98",
+      "title": "Opacity Project radiative opacities for the Grevesse & Sauval (1998) mixture, 126 tables (GS98.OP17)",
+      "class": "GATED",
+      "state": "absent",
+      "must_exist": false,
+      "kernel_const_expressible": false,
+      "implements": [],
+      "publisher": "The Opacity Project (Badnell et al., MNRAS 360, 458, 2005)",
+      "distributor": "github.com/yreclab/yrec, input/opacity/atomic/op05",
+      "licence_id": "UNVERIFIED-ASSUME-NC",
+      "licence_url": "https://github.com/yreclab/yrec",
+      "commercial_ok": "needs-authorisation",
+      "attribution": "N. R. Badnell et al., \"Updated opacities from the Opacity Project\", MNRAS 360, 458 (2005); distributed with the Yale Rotating Evolution Code",
+      "classifier": "helicity maintainer (session 2026-12-22)",
+      "notes": "Read 2026-12-22 at commit 9568e136dc860f3d02d9e4539722ee09ce787e87: the repository has no licence file, and its README asks only for citation, which is not a redistribution grant. Nothing is shipped or committed: helicity_laws::opacity parses a file the caller owns, and the CI gate fetches it by commit and checks SHA-256 8150f2f546cc963ec61d074e38c6ef3bd19c89266e1b8c8e455903ad1d30175b (data/opacity/README.md).",
+      "retrieved": "2026-12-22"
+    },
+    {
+      "id": "b23-standard-solar-model",
+      "title": "B23/SF-III GS98 standard solar model: structure and neutrino fluxes, the M1 comparison",
+      "class": "OPEN",
+      "state": "present",
+      "must_exist": true,
+      "kernel_const_expressible": false,
+      "implements": [
+        "crates/helicity-laws/tests/fixtures/b23-gs98-sf3.dat"
+      ],
+      "publisher": "Herrera & Serenelli (Zenodo 10.5281/zenodo.10822316 v1.2)",
+      "distributor": "github.com/michelelucente/PEANUTS, Data/B23_SF3",
+      "licence_id": "CC-BY-4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "commercial_ok": "yes",
+      "attribution": "Y. Herrera and A. Serenelli, B23/SF-III standard solar models, Zenodo 10.5281/zenodo.10822316; Magg et al. (2022); SF-III, arXiv:2405.06470",
+      "classifier": "helicity maintainer (session 2026-12-22)",
+      "notes": "The licence is as stated by the PEANUTS copy's README; the Zenodo page was not read. Test data only: compared against, never compiled into the kernel.",
+      "retrieved": "2026-12-22"
     }
   ]
 }

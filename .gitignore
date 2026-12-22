@@ -33,3 +33,5 @@ npm-debug.log*
 !/data/ame2020/README.md
 /data/nist-asd/*
 !/data/nist-asd/README.md
+/data/opacity/*
+!/data/opacity/README.md

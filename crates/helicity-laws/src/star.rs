@@ -292,18 +292,27 @@ pub struct Rates {
     pub o16_p: f64,
 }
 
-/// ⟨σv⟩ with screening, for one shell.
-fn screened(channel: &Channel, shell: &Shell) -> f64 {
-    channel.sigma_v(shell.t_k)
-        * fusion::screening(channel.z1, channel.z2, shell.charge_sum, shell.t_k)
+/// ⟨σv⟩ with screening, for one shell, taking the unscreened coefficient from `sigma_v`.
+fn screened(channel: &Channel, shell: &Shell, sigma_v: &impl Fn(&Channel) -> f64) -> f64 {
+    sigma_v(channel) * fusion::screening(channel.z1, channel.z2, shell.charge_sum, shell.t_k)
 }
 
 /// The rates of the pp chains and the CNO cycles. ³He (see [`he3_density`]), ⁷Be, ⁸B and the β⁺ emitters are in
 /// equilibrium with their production; the other abundances are the model's.
 pub fn rates(shell: &Shell) -> Rates {
-    let s = |channel: &Channel| screened(channel, shell);
+    rates_with(shell, |channel| channel.sigma_v(shell.t_k))
+}
+
+/// [`rates`] with the unscreened ⟨σv⟩ of each channel supplied, so a solver that needs millions of shells can
+/// tabulate it instead of integrating the Gamow peak every time.
+pub fn rates_with(shell: &Shell, sigma_v: impl Fn(&Channel) -> f64) -> Rates {
+    rates_at(shell, he3_density_with(shell, &sigma_v), sigma_v)
+}
+
+/// [`rates_with`] at a ³He density `he3` (m⁻³) taken as given, as an evolving star carries it.
+pub fn rates_at(shell: &Shell, he3: f64, sigma_v: impl Fn(&Channel) -> f64) -> Rates {
+    let s = |channel: &Channel| screened(channel, shell, &sigma_v);
     let pp = 0.5 * shell.h1 * shell.h1 * s(&fusion::PP);
-    let he3 = he3_density(shell);
     let he3_he4 = he3 * shell.he4 * s(&fusion::HE3_HE4);
     let capture = fusion::be7_capture_per_s(shell.electrons, shell.t_k);
     let proton = shell.h1 * s(&fusion::BE7_P);
@@ -330,14 +339,22 @@ pub const HE3_EQUILIBRIUM_LIFETIME_S: f64 = 3.156e15;
 
 /// The mean time before a ³He nucleus in this shell is destroyed, s (infinite where nothing burns).
 pub fn he3_lifetime_s(shell: &Shell) -> f64 {
-    1.0 / (shell.he3 * screened(&fusion::HE3_HE3, shell)
-        + shell.he4 * screened(&fusion::HE3_HE4, shell))
+    he3_lifetime_with(shell, &|channel: &Channel| channel.sigma_v(shell.t_k))
+}
+
+fn he3_lifetime_with(shell: &Shell, sigma_v: &impl Fn(&Channel) -> f64) -> f64 {
+    1.0 / (shell.he3 * screened(&fusion::HE3_HE3, shell, sigma_v)
+        + shell.he4 * screened(&fusion::HE3_HE4, shell, sigma_v))
 }
 
 /// The ³He density the network burns, m⁻³: its own equilibrium where that is reached, else the model's.
 pub fn he3_density(shell: &Shell) -> f64 {
-    if he3_lifetime_s(shell) < HE3_EQUILIBRIUM_LIFETIME_S {
-        he3_equilibrium(shell)
+    he3_density_with(shell, &|channel: &Channel| channel.sigma_v(shell.t_k))
+}
+
+fn he3_density_with(shell: &Shell, sigma_v: &impl Fn(&Channel) -> f64) -> f64 {
+    if he3_lifetime_with(shell, sigma_v) < HE3_EQUILIBRIUM_LIFETIME_S {
+        he3_equilibrium_with(shell, sigma_v)
     } else {
         shell.he3
     }
@@ -345,11 +362,15 @@ pub fn he3_density(shell: &Shell) -> f64 {
 
 /// The ³He density at which its production by deuterium burning balances its destruction, m⁻³.
 pub fn he3_equilibrium(shell: &Shell) -> f64 {
-    let pp = 0.5 * shell.h1 * shell.h1 * screened(&fusion::PP, shell);
+    he3_equilibrium_with(shell, &|channel: &Channel| channel.sigma_v(shell.t_k))
+}
+
+fn he3_equilibrium_with(shell: &Shell, sigma_v: &impl Fn(&Channel) -> f64) -> f64 {
+    let pp = 0.5 * shell.h1 * shell.h1 * screened(&fusion::PP, shell, sigma_v);
     let production = pp * (1.0 + fusion::pep_over_pp(shell.electrons, shell.t_k));
     // ½ n² ⟨σv⟩₃₃ × 2 + n n₄ ⟨σv⟩₃₄ = production
-    let a = screened(&fusion::HE3_HE3, shell);
-    let b = shell.he4 * screened(&fusion::HE3_HE4, shell);
+    let a = screened(&fusion::HE3_HE3, shell, sigma_v);
+    let b = shell.he4 * screened(&fusion::HE3_HE4, shell, sigma_v);
     (sqrt(b * b + 4.0 * a * production) - b) / (2.0 * a)
 }
 

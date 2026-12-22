@@ -163,7 +163,7 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "12 OPEN, 7 GATED, 2 present over 175 kernel
+The counts a document quotes about this table — `ROADMAP.md`'s "13 OPEN, 8 GATED, 3 present over 181 kernel
 files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. Kernel files
 means `crates/*/src/**`: the count used to include integration tests, so adding one test file moved the number and
 forced an edit to two documents, which is a checker teaching people to touch prose that has nothing to do with the
@@ -178,6 +178,7 @@ by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kern
 | --- | --- | --- | --- | --- |
 | `ame2020-masses` | GATED | absent | AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror (amdc.in2p3.fr was unreachable); corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
 | `atmosphere-1976` | OPEN | absent | US Government | yes |
+| `b23-standard-solar-model` | OPEN | present | Herrera & Serenelli (Zenodo 10.5281/zenodo.10822316 v1.2) / github.com/michelelucente/PEANUTS, Data/B23_SF3 | yes |
 | `body-constants` | OPEN | present | IAU Working Group on Cartographic Coordinates; JPL/EGM | yes |
 | `bse-basis-sets` | GATED | absent | MolSSI / Basis Set Exchange (Pritchard, Altarawy, Didier, Gibson, Windus) / Basis Set Exchange JSON API (basissetexchange.org) | needs-authorisation |
 | `deep-space-ephemeris` | OPEN | absent | JPL / NAIF | yes-with-indemnity |
@@ -187,6 +188,7 @@ by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kern
 | `hipparcos-tycho-esa` | GATED | absent | ESA / ESA / CDS / VizieR | needs-authorisation |
 | `ir-stars-2mass` | OPEN | absent | UMass/IPAC / IPAC; NASA Open Data | yes |
 | `nubase2020-decay` | GATED | absent | AMDC (Kondev, Wang, Huang, Naimi, Audi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror; corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
+| `op-opacity-gs98` | GATED | absent | The Opacity Project (Badnell et al., MNRAS 360, 458, 2005) / github.com/yreclab/yrec, input/opacity/atomic/op05 | needs-authorisation |
 | `optical-stars-panstarrs` | OPEN | absent | Pan-STARRS consortium / STScI / MAST | yes |
 | `optical-stars-tycho2-adc` | OPEN | absent | ESA / NASA ADC | yes |
 | `planetary-surfaces` | OPEN | absent | NASA / USGS Astrogeology | yes |
