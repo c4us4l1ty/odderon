@@ -72,3 +72,41 @@ The Zenodo record states that licence (`cc-by-4.0`, read 2026-12-22), as the PEA
 
 The model's fluxes (same source, `fluxes_SF3_GS98.dat`) are quoted, with their uncertainties, in
 `tests/star_surface_instruments.rs`.
+
+## `dftatom-*` — converged Kohn–Sham totals, Z = 1…92 (M2)
+
+Three files that `tests/atom_reference.rs` holds the solver against: self-consistent non-relativistic LDA
+(`dftatom-nonrel-energies.dat`), relativistic LDA with the MacDonald–Vosko exchange correction
+(`dftatom-rel-energies.dat`), and the ground-state electron configurations both were computed with
+(`dftatom-configs.dat`). Each energy file carries the total and one Kohn–Sham eigenvalue per occupied shell for
+every Z = 1…92 — 184 reference rows in all. The class record is `dftatom-reference-energies` in
+`src/classes.json`, **OPEN**, **MIT**.
+
+| | |
+| --- | --- |
+| Source | `https://github.com/certik/dftatom` @ `e49b3042de6e2471afe5eea992c9ba50dac08f95` (master, last push 2025-01-02) |
+| Files | `tests/lda/nonrel_energies.dat`, `tests/rlda/rel_energies.dat`, `src/states.f90` |
+| Retrieved | 2026-12-22, via the GitHub API, re-fetched and byte-compared at the pinned commit |
+| Licence | MIT, `LICENSE` at that commit: "Copyright (c) 2006-2012 Ondřej Čertík, Jiří Vackář, John Pask" |
+| SHA256, `dftatom-nonrel-energies.dat` | `d37388259ce6d52e3c0e7c36386448586e33437e4994f20825f2ec13be37aec3` — byte-identical to `tests/lda/nonrel_energies.dat` |
+| SHA256, `dftatom-rel-energies.dat` | `6b9015ac1f958739dd095cbe6742c41d9f1ae07949c2bcb5d895cde6a4efae52` — byte-identical to `tests/rlda/rel_energies.dat` |
+| SHA256, `states.f90` (source of the configs) | `37dbc146dcc186d8bddd73efde2cffee5e97d7ee69573b13843a3525276f0219` — the third file is a transcription, not a copy: `get_atomic_states_nonrel`'s `case (Z)` table rewritten as one line per Z |
+
+The header of both energy files states the honest precision: "1e-10 digits are printed, but the actual precision
+of `E_tot` is roughly 2e-9". The test's slacks (in `atom_reference.rs`) are looser than that — 1e-9 + 2e-10·|E|
+for totals — because the two solvers also sit on different meshes: dftatom converges about 18 000 radial points,
+this repository's logarithmic mesh holds about 2 600. What the comparison is for is catching a wrong sign, a
+missing term or a broken iteration, and at those slacks the worst gap observed over all 184 rows is 1.1e-7
+(Z = 92, LDA).
+
+Two conventions in the fixture that the test follows rather than corrects:
+
+1. **`c = 137.0359895`** — dftatom solves its Dirac equation and its exchange correction with this value of the
+   reciprocal fine-structure constant (an older constant than the CODATA 2022 `ALPHA_INV` this repository
+   carries). `atom_reference.rs` passes it in both places, because the MacDonald–Vosko factor must use the same
+   `c` as the equation: mixing the two was measured to shift Z = 92 totals by 5.8e-6, which is how that
+   consistency requirement was found.
+2. **Configurations are dftatom's** — `src/states.f90` says they are "the same as at NIST"; that attribution is
+   the repository's and has not been independently verified here. The test compares like with like: the same
+   shells, the same occupations, the same functional (Slater exchange + VWN5 correlation), so a disagreement is
+   a disagreement about the solver.

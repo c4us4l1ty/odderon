@@ -425,3 +425,20 @@ jobs:
         run: >
           bash ci/annotate.sh "solar model" cargo test --locked --release -p helicity-laws --test solar_model
           -- --ignored --nocapture
+  atom-reference:
+    name: atomic reference table (M2 gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.83.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: atom-reference
+      # Committed fixtures (tests/fixtures/): self-consistent LDA and RLDA for every Z = 1..92 against
+      # dftatom's converged totals (about twenty seconds in release).
+      - name: solve every atom against the reference
+        run: >
+          bash ci/annotate.sh "atom reference" cargo test --locked --release -p helicity-laws
+          --test atom_reference -- --ignored

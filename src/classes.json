@@ -369,6 +369,28 @@
       "classifier": "AI agent, session 2026-12-22 (not yet reviewed by a person)",
       "notes": "Read 2026-12-22: the Zenodo record 10822316 (v1.2, open access) gives licence id cc-by-4.0, as the README of the PEANUTS copy does. Test data only: compared against, never compiled into the kernel.",
       "retrieved": "2026-12-22"
+    },
+    {
+      "id": "dftatom-reference-energies",
+      "title": "dftatom converged LDA/RLDA totals and Kohn-Sham eigenvalues, Z = 1..92",
+      "class": "OPEN",
+      "state": "present",
+      "must_exist": true,
+      "kernel_const_expressible": false,
+      "implements": [
+        "crates/helicity-laws/tests/fixtures/dftatom-nonrel-energies.dat",
+        "crates/helicity-laws/tests/fixtures/dftatom-rel-energies.dat",
+        "crates/helicity-laws/tests/fixtures/dftatom-configs.dat"
+      ],
+      "publisher": "Ondrej Certik, Jiri Vackar, John Pask and contributors (dftatom)",
+      "distributor": "github.com/certik/dftatom",
+      "licence_id": "MIT",
+      "licence_url": "https://github.com/certik/dftatom/blob/master/LICENSE",
+      "commercial_ok": "yes",
+      "attribution": "Copyright (c) 2006-2012 Ondrej Certik, Jiri Vackar, John Pask (MIT licence text); dftatom computes these with Slater exchange and the VWN parametrisation, S. H. Vosko, L. Wilk and A. Nusair, Can. J. Phys. 58, 1200 (1980)",
+      "classifier": "AI agent, session 2026-12-22 (not yet reviewed by a person)",
+      "notes": "Read 2026-12-22: the LICENSE fetched at commit e49b3042de6e2471afe5eea992c9ba50dac08f95 is the MIT licence. The two energy files are byte-identical to that commit's tests/lda/nonrel_energies.dat and tests/rlda/rel_energies.dat (SHA-256 recorded in the fixtures README and re-checked by tools/check-fixtures.mjs); dftatom-configs.dat transcribes get_atomic_states_nonrel from src/states.f90, whose header says the configurations are the same as at NIST -- that attribution is the repository's and has not been independently verified here. Test data only: compared against in tests/atom_reference.rs, never compiled into the kernel.",
+      "retrieved": "2026-12-22"
     }
   ]
 }

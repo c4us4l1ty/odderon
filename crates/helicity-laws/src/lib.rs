@@ -29,6 +29,15 @@
 //! oscillation; [`surface`] turns irradiance into ground temperature and Planck radiation; [`instrument`] is what
 //! a player reads any of them with.
 //!
+//! M2 lands as three files. [`atom`] is a Kohn–Sham atom in the spherical approximation — a logarithmic mesh, a
+//! shooting solver for the Schrödinger and Dirac radial equations, and a self-consistent loop with Pulay
+//! extrapolation that falls back to plain damped mixing whenever an extrapolated potential loses a bound state;
+//! every Z = 1…92 converges in LDA and in the relativistic LDA, held to dftatom's converged totals by
+//! `tests/atom_reference.rs`. [`xc`] evaluates the functionals (LSDA, relativistic LDA, PBE) on dual numbers so
+//! the potential is the derivative of the energy by construction, and [`linalg`] is the run-time-sized symmetric
+//! eigensolver the Dirac second-variation branch needs. Occupation by total energy, the ionisation ladder, and
+//! molecules are not here yet.
+//!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
 //! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
 //! solved and its integral held to `π⁴/15`, and [`ensemble`] is the histogram and KL machinery that turns draws
@@ -38,6 +47,7 @@
 
 extern crate alloc;
 
+pub mod atom;
 pub mod basis;
 pub mod bell;
 pub mod burning;
@@ -55,6 +65,7 @@ pub mod hydrogen;
 pub mod hyperfine;
 pub mod instrument;
 pub mod lattice_four;
+pub mod linalg;
 pub mod mp2;
 pub mod neutrino;
 pub mod nuclear;
@@ -72,6 +83,7 @@ pub mod stellar;
 pub mod structure;
 pub mod surface;
 pub mod two_slit;
+pub mod xc;
 
 pub use basis::{
     basis, basis_cartesian, read as read_basis, read_cartesian as read_basis_cartesian, Basis,
