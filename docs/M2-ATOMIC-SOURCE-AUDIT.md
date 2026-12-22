@@ -72,3 +72,35 @@ This is not a rejection of the source values: it is the explicit boundary betwee
 and benchmark data that is ready to distribute and use as an M2 acceptance oracle. NIST directly supports only
 108 neutral atoms here. The remaining ten targets must stay missing/unsupported unless another traceable source
 is approved; do not invent entries for them.
+
+## Pre-registered ladder-vs-NIST comparison (WP2 residuals)
+
+This section was written **before** any comparison run; the bands below are not revised after seeing results.
+Outcomes, once measured, are recorded underneath in a separate results subsection.
+
+- **Population:** every Z=1…108 with a NIST neutral first ionisation in the local export (all 108).
+- **Computed side:** `ladder::first_ionisation(z, LSDA / non-relativistic / spin-polarised, kohn_sham::mesh(z))`
+  in hartree — the same rung the positivity and period-closure sweeps already use — converted at
+  1 Ha = 27.211386245988 eV.
+- **Delta:** computed − NIST, in eV.
+- **Pre-registered bands (primary, LSDA):**
+  - **P1** all 108 computed values are finite and positive;
+  - **P2** at least 75 of 108 have |Δ| ≤ 1.0 eV;
+  - **P3** at least 35 of 108 have |Δ| ≤ 0.30 eV;
+  - **P4** mean |Δ| ≤ 1.00 eV.
+- **Report-only, never gated:** the maximum |Δ| and its Z; the sign split (LSDA is expected to underbind, so
+  Δ < 0 should dominate); the median |Δ|; the same aggregates for RLDA
+  (`Relativity::Dirac { light_speed: 137.035_989_5 }`, spin-polarised) as a secondary reading.
+- **Rationale for the bands:** plain LSDA carries no self-interaction correction, so a several-tenths-of-an-eV
+  deficit on light elements is expected a priori; the known configuration disagreements (the 22
+  `LSDA_DISAGREES` elements) and sixth-row non-relativistic deficits are what the 1.0 eV band is sized for;
+  the 0.30 eV band records how much of the table is already chemistry-grade.
+- **Rights:** per-element NIST values never enter tracked files. The per-element table is printed only for the
+  ignored local run (and may be saved under the ignored `data/nist-asd/` seam); tracked docs carry aggregate
+  counts only.
+- **Harness:** `crates/helicity-laws/tests/nist_ie_comparison.rs`, `#[ignore]`d, skips cleanly when the local
+  export is absent:
+
+```sh
+cargo test --release -p helicity-laws --test nist_ie_comparison -- --ignored --nocapture
+```
