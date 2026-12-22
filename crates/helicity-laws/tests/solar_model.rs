@@ -73,9 +73,13 @@ fn m1_a_sun_from_mass_and_composition() {
         sun.star.abundance[0].h1,
         sun.convection_zone_base()
     );
-    // Sanity bounds, not gates: the helioseismic values are printed above.
-    assert!((0.235..0.262).contains(&y), "surface helium {y}");
-    assert!((0.70..0.73).contains(&sun.convection_zone_base()));
+    // Helioseismology, within 3σ. The fluxes alone passed a diffusion coefficient 30 % low; the base did not.
+    assert!((y - 0.2485).abs() < 3.0 * 0.0035, "surface helium {y}");
+    let base = sun.convection_zone_base();
+    assert!(
+        (base - 0.713).abs() < 3.0 * 0.001,
+        "convection-zone base {base}"
+    );
 
     // The nuclear luminosity, integrated independently of the structure's energy equation.
     let burned = star::burn(&sun.shells());

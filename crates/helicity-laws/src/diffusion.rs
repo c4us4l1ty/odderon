@@ -96,8 +96,9 @@ pub fn velocities(g: &Gradients) -> [f64; 3] {
             }
             let mt = A[t];
             let sum = ms + mt;
-            row[t] += 2.5 * k[s][t] * ZIJ * mt / sum;
-            row[s] -= 2.5 * k[s][t] * ZIJ * mt / sum;
+            // Onsager: the transpose of the momentum equation's heat-flux terms, so these signs are its own.
+            row[s] += 2.5 * k[s][t] * ZIJ * mt / sum;
+            row[t] -= 2.5 * k[s][t] * ZIJ * mt / sum;
             row[4 + s] -=
                 k[s][t] / (sum * sum) * (3.0 * ms * ms + mt * mt * ZIJ1 + 0.8 * ms * mt * ZIJ2);
             row[4 + t] += k[s][t] * ms * mt / (sum * sum) * (3.0 + ZIJ1 - 0.8 * ZIJ2);
@@ -158,6 +159,25 @@ mod tests {
             dln_t: 0.0,
             dln_x: [0.0; 3],
         }
+    }
+
+    /// The same state solved by Thoul's own routine (`THDIFF`, yrec `src/thdiff.f`, ported line by line), as ratios
+    /// that do not depend on the units of the friction coefficients.
+    #[test]
+    fn matches_thoul_bahcall_loeb() {
+        let mut g = solar_interior();
+        g.dln_rho = 1.0e-10;
+        let pressure = velocities(&g);
+        g.dln_rho = -1.0e-10;
+        g.dln_t = 1.0e-10;
+        let temperature = velocities(&g);
+        let thermal = [1.2045, 1.1448, 2.5450];
+        for i in 0..3 {
+            let ratio = temperature[i] / pressure[i];
+            assert!(fabs(ratio - thermal[i]) < 1.0e-3, "species {i}: {ratio}");
+        }
+        assert!(fabs(pressure[1] / pressure[0] + 2.5181) < 1.0e-3);
+        assert!(fabs(pressure[2] / pressure[0] + 1.6113) < 1.0e-3);
     }
 
     /// Under gravity alone, helium and metals sink through hydrogen.
