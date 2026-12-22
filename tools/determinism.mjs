@@ -10,7 +10,7 @@
  * Usage:
  *   node tools/determinism.mjs [path/to/helicity_dmath_wasm.wasm]
  *
- * Exit code 0 on match, 1 on mismatch or missing artifact. No browser required — Node runs wasm
+ * Exit code 0 on match, 1 on mismatch, missing artifact or missing golden file. No browser required — Node runs wasm
  * natively, which is why the compile/run split across CI and this sandbox works at all.
  */
 
@@ -53,10 +53,9 @@ console.log(`probes    : ${wasm.probe_count()}`);
 console.log(`wasm hash : ${wasmHash}`);
 
 if (!existsSync(goldenPath)) {
-  console.log(`\nno golden file yet (${goldenPath}).`);
-  console.log(`Bootstrap: write this single line to arm the gate —`);
-  console.log(wasmHash);
-  process.exit(0);
+  console.error(`\nFAIL: no golden file at ${goldenPath}, so nothing was compared.`);
+  console.error(`To arm the gate, write this single line there:\n${wasmHash}`);
+  process.exit(1);
 }
 
 const expected = readFileSync(goldenPath, "utf8").trim();

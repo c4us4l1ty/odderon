@@ -168,7 +168,8 @@ fn elo_update_weights_by_depth_and_scarcity() {
     // the harder one moves the rating more.
     let easy = anomaly_from_mission(1, 0.6, 0, 0.0, 30.0).unwrap(); // depth 0.6, telemetry 1.0
     let hard = anomaly_from_mission(2, 0.9, 0, 1.0, 3.0).unwrap(); // depth ~1.0, scarcity ~0.9
-                                                                   // Normalize the opponent to the same strength so only the weighting differs.
+
+    // Normalize the opponent to the same strength so only the weighting differs.
     let opp = 1100.0;
     let easy_delta = elo_update(1000.0, opp, 1, easy.depth, easy.telemetry) - 1000.0;
     let hard_delta = elo_update(1000.0, opp, 1, hard.depth, hard.telemetry) - 1000.0;

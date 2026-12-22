@@ -296,7 +296,8 @@ fn earth_rotation_rate_is_sidereal_not_solar() {
     let separation = fabs(sidereal - solar);
     assert!(
         fabs(w - solar) > separation * 0.99,
-        "the stored rate is closer to the solar-day rate {solar:e} than to the sidereal one -          a ground track would walk east by a full revolution per year"
+        "the stored rate is closer to the solar-day rate {solar:e} than to the sidereal one - \
+         a ground track would walk east by a full revolution per year"
     );
 }
 

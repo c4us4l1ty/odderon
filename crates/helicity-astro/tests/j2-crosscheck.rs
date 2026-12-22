@@ -300,7 +300,8 @@ fn integrator_conserves_energy_and_angular_momentum_at_j2_zero() {
     // failed at 1.738e-10, which is the number the controller was designed to produce.
     assert!(
         dh < 1e-9,
-        "angular momentum drifted by {dh:e} over 7 days, which is more than 1e-9 -          the step controller is not holding its tolerance"
+        "angular momentum drifted by {dh:e} over 7 days, which is more than 1e-9 - \
+         the step controller is not holding its tolerance"
     );
 
     // and it should have been efficient about it
@@ -389,7 +390,8 @@ fn integrator_conserves_energy_with_j2_on() {
         / fabs(state.specific_energy(MU));
     assert!(
         d2 > 1e-5,
-        "the two-body energy should NOT be conserved under J2, but it drifted only {d2:e} -          if this is near zero the J2 term is not being applied at all"
+        "the two-body energy should NOT be conserved under J2, but it drifted only {d2:e} - \
+         if this is near zero the J2 term is not being applied at all"
     );
 }
 
