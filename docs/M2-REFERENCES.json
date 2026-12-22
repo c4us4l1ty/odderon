@@ -41,7 +41,7 @@
       "title": "NIST Chemistry WebBook",
       "publisher": "National Institute of Standards and Technology",
       "url": "https://webbook.nist.gov/chemistry/",
-      "scope": "Candidate atomic electron affinities; verify availability and provenance per element.",
+      "scope": "Atomic electron affinities. Availability verified 2026-12-22: per-element EA determinations with uncertainties, method codes, and primary references exist for bound-EA atoms (F atom page probed: Blondel et al. 2001 and four older determinations); the Ne atom page has no EA section, so unbound sentinels cannot be valued from this source. The compilation is all-rights-reserved, so any capture is local-only.",
       "version": null,
       "retrieved_at": null,
       "license_status": "not_assessed",

@@ -147,3 +147,24 @@ new tolerance is invented. Measured 2026-12-22:
 The cross-check caught a transcription error the field-count checks could not: Am's row read
 `[Rn].5f7.6s2`, which expands to an impossible 6s4 shell the solver rightly refuses; NIST reads
 `[Rn].5f7.7s2`. Fixed, and the digests cascaded through the manifest, README, and reference docs.
+
+### Electron-affinity source (WP3): availability assessment
+
+The `nist-webbook-electron-affinity` candidate source was probed on 2026-12-22 — the "verify availability
+and provenance per element" its manifest entry asks for:
+
+- **Bound-EA atoms: available.** The WebBook page for an `… atom` species carries an "Electron affinity
+  determinations" table with one row per measurement: value with uncertainty, method code, and the primary
+  reference (fluorine: 3.401191 ± 0.000026 eV, Blondel, Delsart, et al., 2001, plus four older
+  determinations). That is exactly the provenance shape an EA gate needs. Fluorine was probed directly;
+  hydrogen and chlorine are the same page pattern and were not individually probed.
+- **Unbound sentinels: not in this source.** The neon atom page carries no EA section at all — only
+  ionisation determinations. Whether beryllium and magnesium carry negative-EA rows was not probed; the
+  eight unbound sentinels cannot be *valued* from this source, so `expected_ea_binding.unbound` stays a
+  typing claim (the solver reports `Unbound`), not a numeric comparison.
+- **Rights: all rights reserved.** The page states copyright by the U.S. Secretary of Commerce on behalf of
+  the U.S.A., all rights reserved — the same regime as the ASD export. Any capture is local-only under the
+  manifest's `redistributable: false` and never enters a tracked file.
+- **Capture plan (deferred):** one page fetch per bound element of `required_ea_z` (H, F, Cl) into
+  `data/nist-asd/` with a manifest row, when the EA gate itself is built. This assessment changes no
+  counts: the manifest still reports 0/11 EA sentinels.
