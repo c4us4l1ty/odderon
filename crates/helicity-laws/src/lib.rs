@@ -24,6 +24,11 @@
 //! outputs. These remain conditional source/profile results: no stellar network, deposition/transport, calibration,
 //! or solar observable is supplied.
 //!
+//! [`star`] burns a supplied standard solar model with [`fusion`] (SF-III S-factors, screening) and reads off the
+//! luminosity, neutrino fluxes and irradiance; [`neutrino`] takes the neutrinos to a detector through matter
+//! oscillation; [`surface`] turns irradiance into ground temperature and Planck radiation; [`instrument`] is what
+//! a player reads any of them with.
+//!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical
 //! claim in this repository is reproducible from its seed, [`planck`] is the blackbody distribution with its mode
 //! solved and its integral held to `π⁴/15`, and [`ensemble`] is the histogram and KL machinery that turns draws
@@ -35,14 +40,17 @@ pub mod basis;
 pub mod bell;
 pub mod contraction;
 pub mod ensemble;
+pub mod fusion;
 pub mod gaussian;
 pub mod gaussian_rhf;
 pub mod generated_table;
 pub mod h2;
 pub mod hydrogen;
 pub mod hyperfine;
+pub mod instrument;
 pub mod lattice_four;
 pub mod mp2;
+pub mod neutrino;
 pub mod nuclear;
 pub mod periodic;
 pub mod planck;
@@ -51,8 +59,10 @@ pub mod rhf;
 pub mod rng;
 pub mod scf;
 pub mod spheroid;
+pub mod star;
 pub mod state;
 pub mod stellar;
+pub mod surface;
 pub mod two_slit;
 
 pub use basis::{

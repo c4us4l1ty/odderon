@@ -55,3 +55,20 @@ cards of three `(E, σ)` pairs, and the `SEND`. Two structural facts that a summ
 2. **850 keV appears twice** — 3.156 mbarn below the step and 5.510 711 mbarn above it. A table that demanded
    strictly increasing energies would refuse this evaluation; the step is real, so `Table` permits equal
    neighbours and reads a step from above.
+
+## `b23-gs98-sf3.dat` — a standard solar model (M1)
+
+The structure `star::read_model` burns: the B23/SF-III standard solar model with the GS98 composition, Y. Herrera &
+A. Serenelli, *Standard Solar Models B23 / SF-III*, Zenodo, doi:10.5281/zenodo.10822316 (v1.2), **CC BY 4.0**,
+built on Solar Fusion III (Acharya et al., Rev. Mod. Phys. 97, 035002, 2025) and Magg et al. (A&A 661, A140, 2022).
+The licence is as stated by the PEANUTS copy's README; the Zenodo page itself was not reachable to confirm it, and
+`src/classes.json` has no record for it yet (a verdict needs a human classifier).
+
+| | |
+| --- | --- |
+| Retrieved | 2026-12-22, `michelelucente/PEANUTS` `Data/B23_SF3/struct+nu_SF3_GS98.dat` (unmodified copy) |
+| SHA256, whole source file | `0b89c94221e6b0992f999a96032518ce0941cd65e30ea4b55946c65028ee9d2e` (2002 lines) |
+| This file | the header line and, byte for byte, every 5th data row with `r ≤ 0.5 R☉`, plus the surface row |
+
+The model's fluxes (same source, `fluxes_SF3_GS98.dat`) are quoted, with their uncertainties, in
+`tests/star_surface_instruments.rs`.

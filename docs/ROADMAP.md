@@ -19,9 +19,9 @@ is in §1 so anyone can rerun it.
 | Of which the physics kernel | **9,252 lines** (`units` 832 + `state` 1,121 + `closure` 2,019 + `laws` 5,280) | same |
 | Of which the game kernel | **30,788 lines** (`astro`: orbits, J2, Lambert, frames, sessions, city, economy) | same |
 | Tests | **1,148 `#[test]` sites** (astro 786, laws 252, closure 35, state 34, units 22, dmath 15, wasm 4) | `grep -rc '#\[test\]' crates/` — re-measured 2026-12-13, because the row had drifted: it read 934 with `laws 91` while the tree held 252, so the old figure was nearly four hundred short of the command printed beside it |
-| CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
+| CI gates | **8 jobs, 11 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (laws-periodic)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all five are); two CPU-minutes-each convergence studies run after merge (`slow-tests.yml`); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
-| Class gate | **12 OPEN, 7 GATED, 2 present** over **170 kernel files** | `node tools/check-classes.mjs` |
+| Class gate | **12 OPEN, 7 GATED, 2 present** over **175 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
 
@@ -39,12 +39,12 @@ written a week apart and never cross-referenced, so here is the mapping:
 | Milestone | What it is | Block(s) that deliver it | State |
 | --- | --- | --- | --- |
 | **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **done** — a boosted Sun–Earth system closes energy, linear momentum, and angular momentum over one full period; duplicate replays are bit-identical; isolated three-body momentum is also gated over 10,000 steps. The fixed-primary propagator makes no barycentric momentum claim |
-| **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
+| **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **gate numbers met on a supplied structure** (2026-12-22) — the B23 GS98 solar model (CC BY 4.0) burned by this tree's own SF-III rates and screening (`star`, `fusion`): L = 3.853×10²⁶ W (+0.65 %), T_eff 5782 K, 1370 W m⁻² at 1 AU (+0.66 %), all eight neutrino fluxes within 0.6 σ of the model, pp/⁷Be/⁸B within 0.3 σ of Borexino/SNO. **Not done:** solving T(r), ρ(r) from mass and composition (needs radiative opacities) and evolution |
 | **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** — generated Aufbau/Slater table covers Z=1…118 and now corrects Cr/Cu 3d ground configurations; spin-resolved average-configuration HF/Koopmans, neutral–cation ΔSCF, and electron-affinity ΔSCF paths cover Z=1…18 with generated STO bases, but are not basis-converged or NIST-validated. Other configuration anomalies, sodium D, and the ten-molecule three-instrument gate remain open. `M2-REFERENCES.json` freezes the source/molecule inventory. A locally held NIST ASD v5.12 export audits cleanly for neutral Z=1–108, but remains outside the accepted manifest pending retrieval-date and redistribution review; NIST provides no neutral records for Z=109–118. Accepted coverage is still 0/118 atomic IE records and 0/30 molecular observables. See [`M2-PLAN.md`](M2-PLAN.md) for the sequenced exit gates |
 | **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |
 | **M4** | the sky: a radiance field from a 3-D catalogue | the `Survey` seam + class-gated data | **zero** (seam exists, no backend) |
-| **M5** | the surface: irradiance in, temperature out — the room returns | B8's display layer | **zero**, and now without a renderer |
-| **M6** | instruments: player-run metrology, closure table, the player | B9 | **zero** |
+| **M5** | the surface: irradiance in, temperature out — the room returns | B8's display layer | **surface physics landed; no room, no renderer** — `surface`: lunar regolith (Hayne 2017), conduction under the burned star's light: 386 K at noon and 93 K before dawn at the equator (Diviner ~390 / ~95 K), the daily energy ledger closing to 0.01 %, far and near resolutions agreeing on the budget to 0.1 % |
+| **M6** | instruments: player-run metrology, closure table, the player | B9 | **three instruments** — bolometer, spectrometer (recovers T_eff) and a neutrino scintillator that counts Borexino's pp, ⁷Be and pep rates within 1.1 σ, oscillation included. **Not done:** calorimeter, clocks, analysis bench, closure table |
 
 B5 (BBN) and B6 (CMB) are not on any M row: they are the tests that the nuclear and thermal pieces work at
 temperatures nothing else in the game reaches, and they belong to M1/M4's validation rather than to a milestone
@@ -160,8 +160,8 @@ sets, without which a correlation energy "per basis" has nothing to be measured 
 - **The universe is empty.** No `data/`, no catalogue, no ephemeris; `Survey` is a seam with no backend. The
   sky is a shader dome or nothing, and since 2026-12-13 it is nothing.
 - **Chemistry beyond 2 electrons is absent.** `LAW-3` (equilibrium chemistry, `thermo-cea`) is zero.
-- **There is no star.** M1's gate — a bolometer at 1 AU reading 1361 W m⁻² off a network rather than a lamp —
-  has nothing behind it.
+- **The star's structure is borrowed.** M1's light now comes off a network rather than a lamp, but the T(r), ρ(r)
+  it burns are a published solar model's; this tree cannot yet solve them.
 - **There is no renderer.** Deleted in one commit, on purpose, because it was a painted universe. Nothing
   renders until a scene's pixels are readings of the ledger. This is the bravest and the most expensive
   decision in the repository, and it moved the finish line backwards on purpose.
@@ -181,7 +181,7 @@ sets, without which a correlation energy "per basis" has nothing to be measured 
 | 4 | ~~B1's Gravity Probe B row~~ **landed** — geodetic precession at +1.0σ, with the frame-dragging half refused | — |
 | 5 | ~~**B3.11 decision**~~ **decided: ported, PySCF offline only**; ~~**B3.11a**~~, ~~**B3.11b**~~ and ~~**B3.11c**~~ **landed** (the basis, the integrals, and the RHF loop — He, Li⁺ and Be to 1e−4 of the published limits, and the first three battery rows from the many-centre path) — **B3.11d has since landed** (MP2 on many centres, gated at two centres against the in-basis exact answer), and **B3.11e has started** — its reader for the exchange's schema `0.1` is gated offline against the real files and a contracted basis now reaches the solver, while MP2 in a real basis, the class records and water's correlation energy still wait | everything chemical waited on the decision; the port keeps the replay, a seam would have sold it; the machinery rungs were gated by quadrature, and the first measured numbers are RHF energies held against published HF limits |
 | 6 | B4 ENDF parser, thermal rates, audited mappings, and full-stoichiometry first-order decay network **landed**; **AME, NUBASE and REACLIB still next through the seam** | M1 needs externally validated rates and a source-backed network |
-| 7 | M1: the star | the first light that is not a constant |
+| 7 | ~~M1: the star~~ **landed on a supplied structure** (row M1 above); the structure solve needs opacities | the first light that is not a constant |
 | 8 | B6/B5: recombination and BBN | validates 7 and B4 at conditions nothing else reaches |
 | 9 | M5: the room returns — as a reading | needs 7 (light) and B3 (materials) |
 | 10 | M6: the closure table published | the number the project exists to make meaningful |
