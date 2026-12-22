@@ -23,7 +23,7 @@ fn main() {
     // Header prose, so a reader who finds this in a CI log knows what they are looking at.
     println!("Helicity - physics closure, every block");
     println!(
-        "Each row: a published measurement, the dataset and revision it came from, a\n\
+        "Each row: a published value, the dataset and revision it came from, a\n\
          derivation that recomputes it, and the band it must agree within. d/sigma is the\n\
          disagreement in units of the published uncertainty; gate is the band actually\n\
          required (5x our propagated input sigma, for rows that consume measured constants).\n"

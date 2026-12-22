@@ -88,10 +88,12 @@ pub struct Summary {
     pub passed: usize,
     /// Rows that failed.
     pub failed: usize,
-    /// Rows whose class is `Exact` or `ExactDerived`.
+    /// Metrology rows whose class is `Exact` or `ExactDerived`.
     pub exact: usize,
-    /// Rows whose class is `Measured`.
+    /// Metrology rows whose class is `Measured`.
     pub measured: usize,
+    /// Rows of the block tables (B1–B3), which carry a gate rather than a class.
+    pub block: usize,
     /// Rows whose tier is T3. Must stay a small, published fraction.
     pub speculative: usize,
 }
@@ -115,8 +117,9 @@ pub fn block_rows() -> impl Iterator<Item = &'static rules::Row> {
 /// Score every row, of both kinds.
 ///
 /// `exact` / `measured` describe the metrology battery, where the distinction is bit-exactness. Block rows are
-/// counted as measured: each of them is a published measurement with an uncertainty. The `speculative` count is
-/// the T3 budget (F10), and it stays a count of metrology rows because only those carry a tier.
+/// counted apart from both: each compares against the published value its `dataset` names, which for some is a
+/// measurement and for others a published calculation or another program's result. The `speculative` count is the
+/// T3 budget (F10), and it stays a count of metrology rows because only those carry a tier.
 pub fn summarise() -> Summary {
     let mut s = Summary::default();
     for row in battery::ROWS {
@@ -137,7 +140,7 @@ pub fn summarise() -> Summary {
     }
     for row in block_rows() {
         s.total += 1;
-        s.measured += 1;
+        s.block += 1;
         if rules::passes(row) {
             s.passed += 1;
         } else {
@@ -181,8 +184,9 @@ pub fn write_report<W: fmt::Write>(w: &mut W) -> fmt::Result {
     writeln!(w)?;
     writeln!(
         w,
-        "{} rows: {} pass, {} fail  ({} exact-or-derived, {} measured; T3 budget: {} of {})",
-        s.total, s.passed, s.failed, s.exact, s.measured, s.speculative, s.total
+        "{} rows: {} pass, {} fail  (metrology: {} exact-or-derived, {} measured; B1-B3: {} against \
+         published measurements or calculations; T3 budget: {} of {})",
+        s.total, s.passed, s.failed, s.exact, s.measured, s.block, s.speculative, s.total
     )?;
     if s.failed > 0 {
         writeln!(w, "\nFAILURES:")?;
