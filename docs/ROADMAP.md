@@ -21,7 +21,7 @@ is in §1 so anyone can rerun it.
 | Tests | **1,148 `#[test]` sites** (astro 786, laws 252, closure 35, state 34, units 22, dmath 15, wasm 4) | `grep -rc '#\[test\]' crates/` — re-measured 2026-12-13, because the row had drifted: it read 934 with `laws 91` while the tree held 252, so the old figure was nearly four hundred short of the command printed beside it |
 | CI gates | **8 jobs, 10 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all four are); beside it `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
-| Class gate | **12 OPEN, 7 GATED, 2 present** over **162 kernel files** | `node tools/check-classes.mjs` |
+| Class gate | **12 OPEN, 7 GATED, 2 present** over **170 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — there is no `data/` directory | `ls` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
 
@@ -38,9 +38,9 @@ written a week apart and never cross-referenced, so here is the mapping:
 
 | Milestone | What it is | Block(s) that deliver it | State |
 | --- | --- | --- | --- |
-| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **energy and angular momentum met; isolated N-body linear momentum now tested** with nonzero initial momentum over 10,000 steps — the separate fixed-primary propagator does not claim barycentric momentum conservation |
+| **M0** | ledger, propagator, gravity | B1 (books, clock, leapfrog, expansion, 9 gravity rows, both propagators booked at every step) | **done** — a boosted Sun–Earth system closes energy, linear momentum, and angular momentum over one full period; duplicate replays are bit-identical; isolated three-body momentum is also gated over 10,000 steps. The fixed-primary propagator makes no barycentric momentum claim |
 | **M1** | the star: nuclear network → L☉, T_eff, neutrinos | B4 (nuclear data) + B7 (stellar model) | **zero** |
-| **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** |
+| **M2** | the atom: one Hamiltonian, the ladder, generated periodic table | B2 (spectra) + **B3 (the ladder)** | **in progress** — generated Aufbau/Slater table covers Z=1…118 and now corrects Cr/Cu 3d ground configurations; spin-resolved average-configuration HF/Koopmans, neutral–cation ΔSCF, and electron-affinity ΔSCF paths cover Z=1…18 with generated STO bases, but are not basis-converged or NIST-validated. Other configuration anomalies, sodium D, and the ten-molecule three-instrument gate remain open. `M2-REFERENCES.json` freezes the source/molecule inventory. A locally held NIST ASD v5.12 export audits cleanly for neutral Z=1–108, but remains outside the accepted manifest pending retrieval-date and redistribution review; NIST provides no neutral records for Z=109–118. Accepted coverage is still 0/118 atomic IE records and 0/30 molecular observables. See [`M2-PLAN.md`](M2-PLAN.md) for the sequenced exit gates |
 | **M3** | bulk matter: bonds → bands → phases, colour as a reading | B8 (+ B3's outputs) | **zero** |
 | **M4** | the sky: a radiance field from a 3-D catalogue | the `Survey` seam + class-gated data | **zero** (seam exists, no backend) |
 | **M5** | the surface: irradiance in, temperature out — the room returns | B8's display layer | **zero**, and now without a renderer |
@@ -62,13 +62,12 @@ of their own.
 | **B3** the electronic ladder | **12 rungs landed**, plus the first slice of a thirteenth (the cell) | H₂ 74.14 pm / 435.99 kJ/mol; water, ice, benzene, NaCl, gold, mercury, n = 1.333 | **1 of 10** — see §4 |
 | **B4** nuclear data | **closed first-order network rung landed; evaluated network data outstanding** — provenance-bearing masses/Q-values, ENDF interpolation and Maxwellian rates, audited MT=16/102/103–107 mappings, and `ReactionNetwork`: one-parent channels apply complete product multisets, retain per-channel provenance, and check baryon/charge on implicit branching/cyclic steps (64-species workspace); no evaluated AME/NUBASE/REACLIB network data are bundled | D–T 17.59 MeV; U-238 half-life; neutron-lifetime tension | **not yet**: evaluated network data, nonlinear multi-reactant kinetics, and source-table validation remain |
 | **B5** BBN | **spec only** | Y_p 0.2470; D/H 2.44–2.53×10⁻⁵; ⁷Li/H gap printed | **zero** |
-| **B6** recombination | **spec only** | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **zero** |
+| **B6** recombination | **hydrogen history plus coupled helium Saha rung landed** — source-tagged H I/II and He I/II/III equilibrium with shared charge closure and caller-sourced helium ionization energies, alongside the hydrogen-only one-level Peebles RK4 and Thomson visibility history; synthetic visibility peaks near z≈1.08×10³. Helium non-equilibrium kinetics, reionization, CMB anisotropies, spectral distortions, and acoustic-peak solver remain open | z_rec ≈ 1100; first peak l ≈ 220; \|μ\| < 9×10⁻⁵ | **not yet** |
 | **B7** gravity + star | **stellar structure and gross-source integration rungs landed** — dimensionless Lane–Emden profiles, conditional SI scaling, source-gated ideal-gas thermal profiles and reaction powers, plus a spherical volume integral returning cumulative enclosed mass/gross luminosity and per-channel totals; analytic n=0/n=1 and synthetic multi-channel integral gates. No stellar network, deposition/transport, collapse, or solar calibration | L☉ 3.828×10²⁶ W; pp/⁷Be/⁸B fluxes vs Borexino | **not yet** |
 | **B8** bulk + surfaces | **spec only** | water 4.18 J g⁻¹ K⁻¹; copper 401 W m⁻¹ K⁻¹; Wien 9.66 µm | **zero** |
 | **B9** instruments + closure | **spec only** | standard gravity; local g; **the closure fraction itself** | **zero** |
 
-So: **one shipped (B0), one done (B1), three with code landed (B2–B4), five untouched (B5–B9)** — ten rows, which
-is the number of blocks. The class gate's "12 OPEN / 7 GATED / 2 present" is the same statement in data terms — two
+So: **one shipped (B0), one done (B1), five with code (B2–B4, B6, B7; each still partial against its stated exit), and three spec-only (B5, B8, B9)** — ten rows, which is the number of blocks. The class gate's "12 OPEN / 7 GATED / 2 present" is the same statement in data terms — two
 of eighteen data classes are present, and neither ships a byte.
 
 ---

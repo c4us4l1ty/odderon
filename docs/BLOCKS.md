@@ -169,17 +169,18 @@ became unavoidable:
 | **B3** matter: the electronic ladder, the generated table | **M2** | rungs B3.1–B3.11d landed, the last of them gated at two centres against the in-basis exact answer; **B3.11e's reader and contraction layer landed** (the exchange's JSON, and a contracted basis the solver takes, both gated offline against the real files) with MP2 in a real basis and the class records still to come; the generated table and the fidelity matrix not started | `helicity-laws`: `gaussian/`, `rhf.rs`, `spheroid.rs`, `mp2.rs`; rows in `battery.rs` and `matter.rs` |
 | **B4** nuclear data and networks | **M1** | ENDF/B-VIII.0 ingestion landed: the file's own table, the ⟨σv⟩ integral over it, a rate table that carries the dataset and revision it came from, and `λ = n·⟨σv⟩` — the constant a link carries. **`Q` is now computed**: six masses (¹H, ²H, ¹⁶⁻¹⁸O, n) from a public-domain AME2020 transcription, through a `NuclideSource` that lives in a *test* because the evaluated table is GATED — n + p → ²H at **2.224 566 MeV**, the neutron's β decay at **0.782 347 MeV**, oxygen's two capture steps at 4.143 080 and 8.045 370. **No evaluated decay/network data is bundled**, and ³H, ¹⁴C and ⁵⁶Fe are not in the mass table. The code now has a provenance-bearing first-order stoichiometric decay network with branching and cyclic support, but its rates remain caller-supplied rather than source-validated. **The source API requires an explicit build profile and refuses GATED inputs in Release before reading them**; no evaluated AME/NUBASE/REACLIB data ships | `helicity-laws::nuclear`: `endf.rs`, `rate.rs`, `Chain`, `Licenced`, `q_value_from` and its first backend; the `fe56-mt102` fixture, checked against its own SHA-256 sidecar |
 | **B5** big-bang nucleosynthesis | **no milestone owns it** — see below | not started | — |
-| **B6** recombination and the CMB | **no milestone owns it** — see below | not started | — |
+| **B6** recombination and the CMB | **no milestone owns it** — see below | source-tagged flat-cosmology inputs now feed hydrogen Saha→Peebles evolution and coupled H/He three-stage Saha composition in `helicity-laws::recombination`; helium remains equilibrium-only in the history and acoustic/anisotropy physics remains open | `helicity-laws::recombination` |
 | **B7** gravity, structure, and the star | **M1** | Lane–Emden shape and conditional SI scaling; source-gated fully ionized ideal-gas temperature profiles and a gross single-channel nuclear-power kernel; analytic `n = 0`/`n = 1` gates; no stellar network, deposition/transport, collapse, or solar calibration yet | `helicity-laws::stellar` |
 | **B8** bulk matter and surfaces | **M3** (bulk), then **M5** (the room's surfaces) | not started | — |
 | **B9** instruments, the closure ledger, the player | **M6** | not started | — |
 
 **B5 and B6 are recorded, not assigned.** BBN and recombination are not steps on the way to anything a player
 touches: they are the boundary conditions the sky inherits — the CMB is a background reading, and BBN is what
-makes the CMB's helium honest. They belong to **M4** by subject and to nothing by sequence, so this table says
-what is true rather than inventing a home. The next session that plans the sky decides whether M4 absorbs them
-or they become an M1b; until then they are two blocks with no milestone, which is a smaller error than a
-milestone with no code.
+makes the CMB's helium honest. B6 now has a first executable hydrogen thermal-history rung, but the block is not
+complete and still has no milestone assignment. They belong to **M4** by subject and to nothing by sequence, so
+this table says what is true rather than inventing a home. The next session that plans the sky decides whether M4
+absorbs them or they become an M1b; until then they are two blocks with no milestone, which is a smaller error
+than a milestone with no code.
 
 **The one thing the three ladders genuinely disagree about** is the player's first hour: the bible opens with
 Block 1 (the room, D13), and the room now returns at M5, after the star and the atom. That disagreement is
@@ -264,7 +265,10 @@ model: it advances every body and applies each pair's equal-and-opposite force. 
 zero total momentum, which could hide a constant offset; `dynamics.rs` now also evolves an asymmetric three-body
 system with unequal masses and nonzero initial momentum for 10,000 steps, and bounds the vector residual relative
 to the summed momentum scale at 1e−12. This closes the isolated N-body linear-momentum test without pretending
-the separate fixed-primary approximation conserves a quantity it cannot.
+the separate fixed-primary approximation conserves a quantity it cannot. `System` now snapshots linear and angular
+momentum at construction and exposes vector audits against its current state; a boosted Sun–Earth test gates the
+maximum energy drift (1e−5), linear-momentum residual (1e−12), and angular-momentum residual (1e−10) at every step,
+plus bit-identical replay across a complete 1,024-step period.
 
 **Correction, 2026-12-15.** This block's deciding list named *Gravity Probe B 37.2 ± 7.2 mas/yr*, and 37.2 is
 the frame-dragging result — the one number this project has refused to compute, twice, in `DECISIONS.md` §D12
@@ -3088,6 +3092,8 @@ who pays for it.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
+**Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
+
 Builds: solver stack, basis sets, relativistic treatment, the fidelity matrix, isotope handling.
 Fixes: F5, F2.
 Offline water optics: at 25 °C, using the rounded measured density 0.997 g/cm³ and sodium D-line index 1.333
@@ -3307,7 +3313,22 @@ Exit: the published calculation is reproduced at the published inputs, and both 
 
 ### B6 — Recombination and the CMB
 
-Builds: Saha → Peebles recombination, photon decoupling, the acoustic scale.
+**Hydrogen thermal-history rung plus coupled helium-equilibrium extension.** `helicity-laws::recombination` takes
+explicit flat-background parameters, a baryon-to-photon ratio, a hydrogen mass fraction, and source/revision/licence
+metadata. `saha_hydrogen` solves hydrogen equilibrium; `saha_hydrogen_helium` now solves charge-neutral H I/II and
+He I/II/III Saha fractions with caller-supplied, source-tagged helium ionization energies. Its tests check cold-neutral,
+He II-dominated and He III-dominated limits, charge closure, source metadata, and release refusal for restricted
+atomic data. `peebles_history` remains hydrogen-only: it starts from hydrogen equilibrium in the bounded 1450–1600
+redshift interval, advances the one-level Peebles equation with RK4, then integrates Thomson optical depth backwards
+from today and emits sampled visibility `e⁻τ dτ/dz`. The synthetic flat-cosmology gate places its maximum near
+**z = 1.08×10³** with `x_e ≈ 0.117`; both history buffers are caller-owned and final output is staged.
+
+This is explicitly an approximation: helium has equilibrium composition only and is not yet coupled into a
+non-equilibrium history; the case-B recombination coefficient is the Pequignot fit in `T/10⁴ K`; there is no
+reionization, and this calculates neither CMB spectral distortions nor anisotropies or the acoustic peak. Therefore
+it does **not** decide the B6 exit. Builds next: non-equilibrium helium kinetics and coupling, improved atomic
+rates/escape physics, tighter convergence and source audit, then photon decoupling and perturbation evolution.
+
 Decides it on: T_CMB = 2.725 48 ± 0.000 57 K; a blackbody to the FIRAS limits (|μ| < 9×10⁻⁵, |y| < 1.5×10⁻⁵);
 z_rec ≈ 1100; first acoustic peak at l ≈ 220; ΔT/T ≈ 1.1×10⁻⁵.
 Exit: the blackbody emerges from the thermal history, not from a constant.

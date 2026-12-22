@@ -76,6 +76,21 @@ pub(crate) fn is_positive_finite(x: f64) -> bool {
 /// something a caller should reach for.
 mod hash;
 
+/// The bounded 1976 standard atmosphere, with thermodynamic state and density from geopotential layers.
+pub mod atmosphere;
+
+/// Aerodynamic force laws with an explicit inertial/body-fixed velocity boundary.
+pub mod aerodynamics;
+
+/// Ideal propulsion laws: mass flow, thrust acceleration and the rocket equation.
+pub mod propulsion;
+
+/// Combined Earth-vehicle acceleration from gravity, atmosphere and an authored thrust vector.
+pub mod vehicle;
+
+/// Fixed-step translational integration for a single-engine vehicle inside the bounded atmosphere.
+pub mod flight;
+
 /// Pass prediction: when the target rises above the observer's mask, how long it stays up, and when it peaks.
 pub mod passes;
 

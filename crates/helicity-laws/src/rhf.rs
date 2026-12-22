@@ -696,6 +696,33 @@ pub(crate) fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix 
     f
 }
 
+/// Unrestricted Fock matrix: Coulomb from both spins, exchange only with the matching spin density.
+fn fock_unrestricted(
+    eri: &Eri,
+    h: &Matrix,
+    density_total: &Matrix,
+    density_spin: &Matrix,
+    n: usize,
+) -> Matrix {
+    let mut f = *h;
+    for mu in 0..n {
+        for nu in 0..n {
+            let mut direct = 0.0;
+            let mut exchange = 0.0;
+            let pq = pair_index(mu, nu);
+            for lambda in 0..n {
+                for sigma in 0..n {
+                    direct += density_total[lambda][sigma] * eri[pq][pair_index(lambda, sigma)];
+                    exchange += density_spin[lambda][sigma]
+                        * eri[pair_index(mu, lambda)][pair_index(nu, sigma)];
+                }
+            }
+            f[mu][nu] += direct - exchange;
+        }
+    }
+    f
+}
+
 /// `E = ½ tr[D(H + F)]`, the closed-shell Roothaan total energy.
 ///
 /// Shared with [`crate::gaussian_rhf`]: the two engines differ in where their integrals come from and agree on
@@ -717,6 +744,249 @@ pub(crate) fn total(h: &Matrix, f: &Matrix, density: &Matrix, n: usize) -> f64 {
 /// 2s pair in that order by itself.
 pub fn solve(z: f64, nelec: usize, basis: &[Function]) -> Solution {
     reference(z, nelec, basis).solution
+}
+
+/// A spherical, fractionally occupied Hartree–Fock average for an atom with an open subshell.
+///
+/// Unlike [`solve`], this is a spherical average-of-configuration state over degenerate `m` orbitals. Spin is
+/// maximized within a partially filled shell (Hund's first rule); this does not resolve term energies or spin–orbit
+/// structure.
+#[derive(Clone, Copy, Debug)]
+pub struct AverageSolution {
+    /// Total energy, Hartree, for the spin-resolved average-of-configuration state.
+    pub energy: f64,
+    /// Alpha-spin orbital energies in ascending order, Hartree.
+    pub alpha_orbitals: [f64; MAX_FUNCTIONS],
+    /// Beta-spin orbital energies in ascending order, Hartree.
+    pub beta_orbitals: [f64; MAX_FUNCTIONS],
+    /// Alpha-spin populations in `[0, 1]`.
+    pub alpha_occupations: [f64; MAX_FUNCTIONS],
+    /// Beta-spin populations in `[0, 1]`.
+    pub beta_occupations: [f64; MAX_FUNCTIONS],
+    /// Number of basis functions / orbitals represented.
+    pub count: usize,
+    /// Neutral or ionic electron count used to build the ensemble.
+    pub electrons: usize,
+    /// SCF iterations performed.
+    pub iterations: u16,
+    /// Whether the energy and both spin densities met the convergence gates.
+    pub converged: bool,
+}
+
+impl AverageSolution {
+    /// Highest occupied spin-orbital eigenvalue, Hartree.
+    pub fn homo(&self) -> f64 {
+        let mut highest = f64::NEG_INFINITY;
+        for i in 0..self.count {
+            if self.alpha_occupations[i] > 0.0 && self.alpha_orbitals[i] > highest {
+                highest = self.alpha_orbitals[i];
+            }
+            if self.beta_occupations[i] > 0.0 && self.beta_orbitals[i] > highest {
+                highest = self.beta_orbitals[i];
+            }
+        }
+        highest
+    }
+
+    /// Koopmans ionisation estimate, eV. This is not a relaxed total-energy difference.
+    pub fn ionisation_ev(&self) -> f64 {
+        -self.homo() * hartree_joule() / ELEMENTARY_CHARGE
+    }
+}
+
+/// Solve a spherical average-of-configuration atom, distributing partial occupations over degenerate orbitals.
+///
+/// The unrestricted spin densities avoid the one-electron self-interaction of a spin-restricted fractional
+/// ensemble. Open subshell populations are equally shared over degenerate `m` orbitals within each spin channel;
+/// this is a spherical average, not a single determinant, and it does not resolve term energies or spin–orbit
+/// structure. `nelec` must not exceed twice the basis size, and the basis must contain complete angular multiplets
+/// for any partially filled shell if spherical symmetry is wanted.
+pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolution {
+    const MAX_ITERATIONS: usize = 1000;
+    const DENSITY_MIX: f64 = 0.2;
+    const DEGENERACY_TOLERANCE: f64 = 1e-8;
+
+    let n = basis.len();
+    assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
+    assert!(nelec > 0, "average atom requires at least one electron");
+    assert!(
+        nelec <= 2 * n,
+        "occupation {} exceeds basis capacity",
+        nelec
+    );
+
+    let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
+    tabulate(&mut phi, basis);
+    let eri = integrals(&phi, basis, n);
+    let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut h = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..=i {
+            let ov = overlap(basis[i], basis[j]);
+            let tk = kinetic(basis[i], basis[j]);
+            let vn = attraction(basis[i], basis[j], z);
+            s[i][j] = ov;
+            s[j][i] = ov;
+            h[i][j] = tk + vn;
+            h[j][i] = h[i][j];
+        }
+    }
+    let x = orthonormaliser(&s, n);
+    let mut density_alpha = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut density_beta = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut previous = f64::INFINITY;
+    let mut converged = false;
+    let mut iterations = 0_u16;
+    for iteration in 0..MAX_ITERATIONS {
+        let density_total = add_densities(&density_alpha, &density_beta, n);
+        let f_alpha = fock_unrestricted(&eri, &h, &density_total, &density_alpha, n);
+        let f_beta = fock_unrestricted(&eri, &h, &density_total, &density_beta, n);
+        let (eps_alpha, c_alpha) = solve_generalised(&f_alpha, &x, n);
+        let (eps_beta, c_beta) = solve_generalised(&f_beta, &x, n);
+        let (occ_alpha, occ_beta) =
+            average_spin_occupations(&eps_alpha, &eps_beta, n, nelec, DEGENERACY_TOLERANCE);
+        let next_alpha = orbital_density(&c_alpha, &occ_alpha, n);
+        let next_beta = orbital_density(&c_beta, &occ_beta, n);
+        let mut density_change = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                let mixed_alpha =
+                    DENSITY_MIX * next_alpha[i][j] + (1.0 - DENSITY_MIX) * density_alpha[i][j];
+                let mixed_beta =
+                    DENSITY_MIX * next_beta[i][j] + (1.0 - DENSITY_MIX) * density_beta[i][j];
+                let alpha_change = fabs(mixed_alpha - density_alpha[i][j]);
+                let beta_change = fabs(mixed_beta - density_beta[i][j]);
+                if alpha_change > density_change {
+                    density_change = alpha_change;
+                }
+                if beta_change > density_change {
+                    density_change = beta_change;
+                }
+                density_alpha[i][j] = mixed_alpha;
+                density_beta[i][j] = mixed_beta;
+            }
+        }
+        let energy = unrestricted_total(&h, &f_alpha, &f_beta, &density_alpha, &density_beta, n);
+        iterations = (iteration + 1) as u16;
+        if fabs(energy - previous) < 1e-10 && density_change < 1e-8 {
+            converged = true;
+            break;
+        }
+        previous = energy;
+    }
+
+    let density_total = add_densities(&density_alpha, &density_beta, n);
+    let f_alpha = fock_unrestricted(&eri, &h, &density_total, &density_alpha, n);
+    let f_beta = fock_unrestricted(&eri, &h, &density_total, &density_beta, n);
+    let (alpha_orbitals, _) = solve_generalised(&f_alpha, &x, n);
+    let (beta_orbitals, _) = solve_generalised(&f_beta, &x, n);
+    let (alpha_occupations, beta_occupations) = average_spin_occupations(
+        &alpha_orbitals,
+        &beta_orbitals,
+        n,
+        nelec,
+        DEGENERACY_TOLERANCE,
+    );
+    AverageSolution {
+        energy: unrestricted_total(&h, &f_alpha, &f_beta, &density_alpha, &density_beta, n),
+        alpha_orbitals,
+        beta_orbitals,
+        alpha_occupations,
+        beta_occupations,
+        count: n,
+        electrons: nelec,
+        iterations,
+        converged,
+    }
+}
+
+fn add_densities(alpha: &Matrix, beta: &Matrix, n: usize) -> Matrix {
+    let mut total = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            total[i][j] = alpha[i][j] + beta[i][j];
+        }
+    }
+    total
+}
+
+fn orbital_density(coefficients: &Matrix, occupations: &[f64; MAX_FUNCTIONS], n: usize) -> Matrix {
+    let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            for orbital in 0..n {
+                density[i][j] +=
+                    occupations[orbital] * coefficients[i][orbital] * coefficients[j][orbital];
+            }
+        }
+    }
+    density
+}
+
+/// Aufbau-fill energy-degenerate spatial groups, maximizing spin in a partially filled group.
+fn average_spin_occupations(
+    alpha_energies: &[f64; MAX_FUNCTIONS],
+    beta_energies: &[f64; MAX_FUNCTIONS],
+    n: usize,
+    nelec: usize,
+    degeneracy_tolerance: f64,
+) -> ([f64; MAX_FUNCTIONS], [f64; MAX_FUNCTIONS]) {
+    let mut alpha = [0.0; MAX_FUNCTIONS];
+    let mut beta = [0.0; MAX_FUNCTIONS];
+    let mut remaining = nelec as f64;
+    let mut first = 0;
+    while first < n && remaining > 0.0 {
+        let mean_energy = |index: usize| 0.5 * (alpha_energies[index] + beta_energies[index]);
+        let base = mean_energy(first);
+        let scale = if fabs(base) > 1.0 { fabs(base) } else { 1.0 };
+        let mut end = first + 1;
+        while end < n && fabs(mean_energy(end) - base) <= degeneracy_tolerance * scale {
+            end += 1;
+        }
+        let group_size = (end - first) as f64;
+        let in_group = if remaining < 2.0 * group_size {
+            remaining
+        } else {
+            2.0 * group_size
+        };
+        // Hund filling: put one electron into each orbital with the majority spin before pairing any.
+        let majority = if in_group < group_size {
+            in_group
+        } else {
+            group_size
+        };
+        let minority = if in_group > group_size {
+            in_group - group_size
+        } else {
+            0.0
+        };
+        for index in first..end {
+            alpha[index] = majority / group_size;
+            beta[index] = minority / group_size;
+        }
+        remaining -= in_group;
+        first = end;
+    }
+    assert!(remaining <= 1e-10, "basis cannot hold {nelec} electrons");
+    (alpha, beta)
+}
+
+fn unrestricted_total(
+    h: &Matrix,
+    f_alpha: &Matrix,
+    f_beta: &Matrix,
+    density_alpha: &Matrix,
+    density_beta: &Matrix,
+    n: usize,
+) -> f64 {
+    let mut energy = 0.0;
+    for i in 0..n {
+        for j in 0..n {
+            energy += density_alpha[i][j] * (h[i][j] + f_alpha[i][j]);
+            energy += density_beta[i][j] * (h[i][j] + f_beta[i][j]);
+        }
+    }
+    0.5 * energy
 }
 
 /// A converged solution together with the two things a post-Hartree–Fock step needs to go on: the molecular

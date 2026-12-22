@@ -31,3 +31,5 @@ npm-debug.log*
 !/data/basis/README.md
 /data/ame2020/*
 !/data/ame2020/README.md
+/data/nist-asd/*
+!/data/nist-asd/README.md

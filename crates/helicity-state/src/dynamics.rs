@@ -138,13 +138,76 @@ pub struct StepReport {
     pub drift: f64,
 }
 
+/// A vector conservation check between the state at construction and the current state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VectorAudit {
+    /// The initial vector quantity.
+    pub initial: [f64; 3],
+    /// The current vector quantity.
+    pub current: [f64; 3],
+    /// Vector residual divided by the mean magnitude scale; zero when both vectors are zero.
+    pub relative: f64,
+}
+
+impl VectorAudit {
+    /// Whether the vector closes to a caller-selected relative tolerance.
+    pub fn passes(&self, gate: f64) -> bool {
+        self.relative <= gate
+    }
+}
+
 /// Bodies, a book, and a count of steps.
 #[derive(Clone, Copy, Debug)]
 pub struct System<const N: usize> {
     bodies: [Body; N],
     energy_at_start: f64,
+    momentum_at_start: [f64; 3],
+    angular_momentum_at_start: [f64; 3],
     steps: u64,
     ledger: Ledger,
+}
+
+fn total_momentum<const N: usize>(bodies: &[Body; N]) -> [f64; 3] {
+    let mut total = [0.0; 3];
+    for body in bodies {
+        for (axis, component) in total.iter_mut().enumerate() {
+            *component += body.mass * body.velocity[axis];
+        }
+    }
+    total
+}
+
+fn total_angular_momentum<const N: usize>(bodies: &[Body; N]) -> [f64; 3] {
+    let mut total = [0.0; 3];
+    for body in bodies {
+        let [x, y, z] = body.position;
+        let [vx, vy, vz] = body.velocity;
+        total[0] += body.mass * (y * vz - z * vy);
+        total[1] += body.mass * (z * vx - x * vz);
+        total[2] += body.mass * (x * vy - y * vx);
+    }
+    total
+}
+
+fn vector_audit(initial: [f64; 3], current: [f64; 3]) -> VectorAudit {
+    let dx = current[0] - initial[0];
+    let dy = current[1] - initial[1];
+    let dz = current[2] - initial[2];
+    let residual = sqrt(dx * dx + dy * dy + dz * dz);
+    let initial_norm =
+        sqrt(initial[0] * initial[0] + initial[1] * initial[1] + initial[2] * initial[2]);
+    let current_norm =
+        sqrt(current[0] * current[0] + current[1] * current[1] + current[2] * current[2]);
+    let scale = initial_norm + current_norm;
+    VectorAudit {
+        initial,
+        current,
+        relative: if scale > 0.0 {
+            2.0 * residual / scale
+        } else {
+            0.0
+        },
+    }
 }
 
 impl<const N: usize> System<N> {
@@ -157,11 +220,15 @@ impl<const N: usize> System<N> {
             return Err(Refusal::NotInMask(Books::MOMENTUM));
         }
         let e0 = law.energy(&bodies);
+        let momentum_at_start = total_momentum(&bodies);
+        let angular_momentum_at_start = total_angular_momentum(&bodies);
         let mut ledger = Ledger::EMPTY;
         ledger.move_energy(e0, Books::ENERGY)?;
         Ok(System {
             bodies,
             energy_at_start: e0,
+            momentum_at_start,
+            angular_momentum_at_start,
             steps: 0,
             ledger,
         })
@@ -187,6 +254,21 @@ impl<const N: usize> System<N> {
             }
         }
         p
+    }
+
+    /// Total angular momentum about the coordinate origin.
+    pub fn angular_momentum(&self) -> [f64; 3] {
+        total_angular_momentum(&self.bodies)
+    }
+
+    /// Compare current linear momentum with the value at construction.
+    pub fn momentum_audit(&self) -> VectorAudit {
+        vector_audit(self.momentum_at_start, self.momentum())
+    }
+
+    /// Compare current angular momentum with the value at construction.
+    pub fn angular_momentum_audit(&self) -> VectorAudit {
+        vector_audit(self.angular_momentum_at_start, self.angular_momentum())
     }
 
     /// The books' verdict against the energy the law measures now.
@@ -359,6 +441,48 @@ mod tests {
         let spilled = fabs(p[0]) + fabs(p[1]) + fabs(p[2]);
         let scale = (SUN + EARTH) * 2.978_3e4;
         assert!(spilled / scale < 1e-13);
+    }
+
+    #[test]
+    fn energy_and_both_momentum_vectors_close_over_one_full_period() {
+        let (reference, law, period) = sun_earth();
+        let mut bodies = *reference.bodies();
+        let boost = [300.0, -500.0, 100.0];
+        for body in &mut bodies {
+            for (axis, velocity) in body.velocity.iter_mut().enumerate() {
+                *velocity += boost[axis];
+            }
+        }
+        let mut system = System::new(&law, bodies).expect("gravity may move momentum");
+        let mut replay =
+            System::new(&law, bodies).expect("identical replay starts from identical state");
+        assert_ne!(system.momentum_audit().initial, [0.0; 3]);
+        let steps_per_period = 1_024;
+        let dt = period / steps_per_period as f64;
+        let mut worst_energy = 0.0;
+        let mut worst_momentum = 0.0;
+        let mut worst_angular_momentum = 0.0;
+        for _ in 0..steps_per_period {
+            let report = system.step(&law, dt);
+            replay.step(&law, dt);
+            let momentum_residual = system.momentum_audit().relative;
+            let angular_residual = system.angular_momentum_audit().relative;
+            if fabs(report.drift) > worst_energy {
+                worst_energy = fabs(report.drift);
+            }
+            if momentum_residual > worst_momentum {
+                worst_momentum = momentum_residual;
+            }
+            if angular_residual > worst_angular_momentum {
+                worst_angular_momentum = angular_residual;
+            }
+        }
+
+        assert_eq!(system.steps(), steps_per_period as u64);
+        assert_eq!(system.fingerprint(), replay.fingerprint());
+        assert!(worst_energy < 1e-5);
+        assert!(worst_momentum < 1e-12);
+        assert!(worst_angular_momentum < 1e-10);
     }
 
     #[test]
