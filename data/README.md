@@ -11,7 +11,8 @@ enter a commit or a release build.
 - [`ame2020/`](ame2020/README.md) — the AME2020 atomic mass evaluation table.
 - [`nist-asd/`](nist-asd/README.md) — session-retrieved NIST ASD ionisation export and query evidence; source bytes are local-only pending rights review.
 
-The tracked READMEs in each subdirectory are the part that survives a git clone; the bytes do not.
+The tracked READMEs in each subdirectory and `MANIFEST.json` are the part that survives a git clone; the bytes
+do not.
 If a sandbox is recreated, re-fetch from the exact URLs in those READMEs and check the digests before
 using them. **Never regenerate, transcribe, or invent these files** — a gate against a file you wrote
 yourself is not a gate. See `docs/DATA-LICENSING.md` §3.1, §6 and §7.

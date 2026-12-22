@@ -26,7 +26,7 @@ So the two gates are complements:
 
 | Gate | Question | Enforced by | Fails on |
 | --- | --- | --- | --- |
-| `DATA-LICENSING.md` §3.2 | May these **files** ship? | `admits` today; the `data/MANIFEST.json` orphan check with the first shipped file | an orphan data file; a non-redistributable dataset in a release build |
+| `DATA-LICENSING.md` §3.2 | May these **files** ship? | `admits` today; `tools/check-data-manifest.mjs` over `data/MANIFEST.json` (a CI job) | an orphan data file; a row whose digest disagrees with the bytes; a non-redistributable dataset in a release build |
 | **this document** | May the **kernel** contain this at all? | `tools/check-classes.mjs` | a class marked `forbidden` appearing in `crates/`; a class marked `must-exist` disappearing |
 | `DATA-LICENSING.md` §3.2 | Is this fixture the file it claims to be? | `tools/check-fixtures.mjs` | a fixture with no sidecar, a stale sidecar, a digest that disagrees |
 

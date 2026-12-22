@@ -86,7 +86,11 @@ fn nist_neutrals() -> Option<Vec<(u32, String, f64)>> {
         if cells[0].parse::<u32>().is_err() {
             break; // the NIST notes footer follows the data rows
         }
-        assert_eq!(cells.len(), 14, "row should carry 13 fields plus the trailing empty cell: {line}");
+        assert_eq!(
+            cells.len(),
+            14,
+            "row should carry 13 fields plus the trailing empty cell: {line}"
+        );
         if cells[2] != "0" {
             continue;
         }
@@ -95,7 +99,11 @@ fn nist_neutrals() -> Option<Vec<(u32, String, f64)>> {
         rows.push((z, cells[1].clone(), ie));
     }
     rows.sort_by_key(|(z, _, _)| *z);
-    assert_eq!(rows.len(), 108, "the export must carry exactly the 108 neutrals Z=1..108");
+    assert_eq!(
+        rows.len(),
+        108,
+        "the export must carry exactly the 108 neutrals Z=1..108"
+    );
     Some(rows)
 }
 
@@ -141,7 +149,11 @@ fn stats(deltas: &[(u32, f64)], solve_failures: usize) -> Stats {
     }
 }
 
-fn run_method(label: &str, re: Relativity, nist: &[(u32, String, f64)]) -> (Stats, Vec<(u32, f64)>) {
+fn run_method(
+    label: &str,
+    re: Relativity,
+    nist: &[(u32, String, f64)],
+) -> (Stats, Vec<(u32, f64)>) {
     let method = method(re);
     let mut deltas = Vec::new();
     let mut nonfinite_or_nonpositive = 0usize;
@@ -175,8 +187,15 @@ fn run_method(label: &str, re: Relativity, nist: &[(u32, String, f64)]) -> (Stat
 
 fn report(label: &str, s: &Stats) {
     println!(
-        "{label}: solved {}/108 ({} solver failures) | within 1.0 eV = {}/108 | within 0.30 eV = {}/108 | MAE = {:.4} eV | median |d| = {:.4} eV | max |d| = {:.4} eV at Z={} | sign: {} negative, {} positive | non-finite/non-positive = {}",
-        s.solved, s.solve_failures, s.within_1ev, s.within_03ev, s.mae, s.median, s.max_abs, s.max_z,
+        "{label}: solved {}/108 ({} solver failures) | within 1.0 eV = {}/108 | within 0.30 eV = {}/108",
+        s.solved, s.solve_failures, s.within_1ev, s.within_03ev
+    );
+    println!(
+        "    MAE = {:.4} eV | median |d| = {:.4} eV | max |d| = {:.4} eV at Z={}",
+        s.mae, s.median, s.max_abs, s.max_z
+    );
+    println!(
+        "    sign: {} negative, {} positive | non-finite/non-positive = {}",
         s.negative, s.positive, s.nonfinite_or_nonpositive
     );
 }
@@ -192,7 +211,13 @@ fn the_solved_ionisation_energies_track_the_nist_export() {
     let (lda, _) = run_method("LDA ", Relativity::None, &nist);
     report("LDA ", &lda);
 
-    let (rlda, _) = run_method("RLDA", Relativity::Dirac { light_speed: 137.035_989_5 }, &nist);
+    let (rlda, _) = run_method(
+        "RLDA",
+        Relativity::Dirac {
+            light_speed: 137.035_989_5,
+        },
+        &nist,
+    );
     report("RLDA", &rlda);
 
     // P1: every computed value finite and positive.
@@ -220,6 +245,11 @@ fn the_solved_ionisation_energies_track_the_nist_export() {
     );
     println!(
         "pre-registered bands held: P1 ok, P2 {}/{} ok, P3 {}/{} ok, P4 {:.4}<= {} ok",
-        lda.within_1ev, BAND_P2_WITHIN_1_EV, lda.within_03ev, BAND_P3_WITHIN_03_EV, lda.mae, BAND_P4_MAE_EV
+        lda.within_1ev,
+        BAND_P2_WITHIN_1_EV,
+        lda.within_03ev,
+        BAND_P3_WITHIN_03_EV,
+        lda.mae,
+        BAND_P4_MAE_EV
     );
 }

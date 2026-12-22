@@ -124,9 +124,9 @@ ten-molecule three-instrument gate.
 The first package-0 deliverable now exists as `docs/M2-REFERENCES.json`, checked by
 `tools/check-m2-references.mjs` in CI. It registers candidate authoritative sources and freezes the
 ten-molecule target list while explicitly reporting **0/118** ionisation values, **0/11** bound/unbound EA
-sentinels, **0/118** configuration records, and **0/30** molecular-observable references. Sources remain
-unverified and no numerical tolerance is declared. This is an inventory-integrity gate, not a scientific-data
-pass.
+sentinels, **0/118** configuration records, and **0/30** molecular-observable references. Source licences
+remain unreviewed; the first numerical tolerances (the ionisation bands P1–P4) are pre-registered and held,
+the rest are still undeclared. This is an inventory-integrity gate, not a scientific-data pass.
 
 A primary NIST ASD export was retrieved in-session with its query URL, full-stage CSV, neutral-only derivative,
 database version, and citation. `tools/audit-nist-asd-ionization.mjs` verifies 202 numeric rows (108 neutrals
@@ -140,13 +140,18 @@ records for Z=109–110 and no records for Z=111–118; Z=86 lacks a reported un
 
 The export is not ingested into `M2-REFERENCES.json`: the NIST pages state “All rights reserved” and
 reserve the right to charge for data, and no redistribution permission has been established. Retrieval
-provenance is recorded (`2026-12-22T17:28:30Z`, same session) with local-only source retention.
-Accordingly the date is preserved as reported but unverified; the values must not be copied into tracked benchmark
-files without rights clearance. Current accepted coverage remains **0/118**, deliberately; the 10 uncovered
+provenance is recorded (`2026-12-22T17:28:30Z`, same session) with local-only source retention and the
+timestamp marked verified. The values must not be copied into tracked benchmark files without rights
+clearance. Current accepted coverage remains **0/118**, deliberately; the 10 uncovered
 elements must remain explicit rather than fabricated.
 
-**Immediate next action:** keep the NIST export behind the local-only seam, get a corrected or freshly retrieved
-timestamp before asserting per-record retrieval provenance, and obtain rights clearance before any tracked values
-are added. In parallel, continue the solver and molecule work against local references where possible, preserving
+Package 0's data-side contract now also exists: `data/MANIFEST.json` carries one row per dataset with
+source, retrieval date, licence verdict and digests, enforced by `tools/check-data-manifest.mjs` as a CI
+job, and the first numerical tolerances were pre-registered before measurement for the ionisation curve
+(`docs/M2-ATOMIC-SOURCE-AUDIT.md`, bands P1–P4 — all held).
+
+**Immediate next action:** keep the NIST export behind the local-only seam and obtain rights clearance before
+any tracked values are added — the retrieval timestamp is now same-session and verified, so that blocker is
+closed. In parallel, continue the solver and molecule work against local references where possible, preserving
 Z=86's unknown uncertainty and the NIST coverage gap at Z=109–118. Do not call the milestone complete while any
 source, solver, or molecular exit gate remains open.

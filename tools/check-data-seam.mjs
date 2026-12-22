@@ -8,8 +8,9 @@
  * evaluation as `redistributable: false`. Their bytes live under `data/` through a seam: the workspace
  * snapshot keeps them, and `.gitignore` is meant to keep them out of a commit. An ignore is not a gate
  * — it stops `git add -A`, not `git add -f` — so this fails once a byte has reached the index there.
- * Only READMEs may be tracked: they carry the URL, retrieval date, byte count and SHA-256 that let a
- * person restore the bytes rather than invent them.
+ * Only READMEs and `data/MANIFEST.json` may be tracked: they carry the URL, retrieval date, byte count
+ * and SHA-256 that let a person restore the bytes rather than invent them. The manifest holds no data
+ * values — rows of provenance and digests, checked by `tools/check-data-manifest.mjs`.
  *
  * Usage: node tools/check-data-seam.mjs [--selftest]
  */
@@ -29,14 +30,14 @@ const MUST_BE_IGNORED = [
   "data/opacity/GS98.OP17",
 ];
 
-/** The rule: every tracked path under data/ is a README. */
+/** The rule: every tracked path under data/ is a README or the manifest of provenance. */
 export function check_tracked(paths) {
   const failures = [];
   for (const path of paths) {
     const posix = path.split("\\").join("/");
-    if (basename(posix) !== README) {
+    if (basename(posix) !== README && posix !== "data/MANIFEST.json") {
       failures.push(
-        `${posix}: tracked under data/ but not a ${README} — non-redistributable bytes must not enter git`,
+        `${posix}: tracked under data/ but not a ${README} or data/MANIFEST.json — non-redistributable bytes must not enter git`,
       );
     }
   }
@@ -67,6 +68,7 @@ function is_ignored(path) {
 if (process.argv.includes("--selftest")) {
   const cases = [
     [["data/README.md", "data/basis/README.md", "data/ame2020/README.md"], false, "only READMEs"],
+    [["data/README.md", "data/MANIFEST.json"], false, "READMEs plus the manifest"],
     [[], false, "nothing tracked"],
     [["data/basis/sto-3g.json"], true, "a basis JSON"],
     [["data/ame2020/mass.mas20"], true, "the AME table"],
