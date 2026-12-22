@@ -17,7 +17,7 @@
 //! distance) is reported as `NaN` readings with `comms_link_status = 0` or `2`, never as a number the
 //! page would print as a delay.
 
-use crate::scene::{light_time_s, state_at};
+use crate::scene::state_at;
 
 /// `0` = no link (the light time could not be computed), `1` = the link is computable,
 /// `2` = the station could not be built. The gate the page reads before believing any comms field.

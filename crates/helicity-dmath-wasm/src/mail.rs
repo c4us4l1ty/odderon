@@ -16,8 +16,6 @@
 //! against the primitive [`crate::scene::light_time_s`] rather than trusted as one opaque number: a verifier can
 //! re-derive it from the peer's and the station's positions and compare. That is the P4 gate.
 
-use crate::scene::light_time_s;
-
 /// Build a peer ship's state from real orbital elements and propagate it by `dt` seconds past the
 /// reference epoch. `None` when the elements do not describe a finite conic -- the kernel refuses
 /// rather than guessing a position. Shared by the position exports and the causal-mail arrival.

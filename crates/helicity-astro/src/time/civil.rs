@@ -70,12 +70,12 @@ pub enum TimeError {
     BadCivil,
     /// `second == 60` on a day on which the table records no leap second.
     ///
-    /// Accepted on a leap day and refused otherwise. (A `:60` at any hour other than 23:59 is not this
-    /// variant — it is malformed input, and [`Civil::new`] refuses it as [`TimeError::BadCivil`].) An invented `23:59:60` is not a second of extra time,
-    /// it is a *second name* for an instant that already has one — the following midnight — and converting it
-    /// would silently make two civil readings denote the same moment, which is the exact ambiguity the
-    /// leap-second table exists to remove. Modelling a leap second that was never inserted is a claim about
-    /// the world, and only the table is entitled to make it.
+    /// Accepted on a leap day and refused otherwise. (A `:60` at any hour other than 23:59 is not this variant — it is
+    /// malformed input, and [`Civil::new`] refuses it as [`TimeError::BadCivil`].) An invented `23:59:60` is not a
+    /// second of extra time, it is a *second name* for an instant that already has one — the following midnight — and
+    /// converting it would silently make two civil readings denote the same moment, which is the exact ambiguity the
+    /// leap-second table exists to remove. Modelling a leap second that was never inserted is a claim about the world,
+    /// and only the table is entitled to make it.
     NoLeapSecondOnThisDay,
 }
 

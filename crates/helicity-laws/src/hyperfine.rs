@@ -18,14 +18,9 @@
 
 use core::f64::consts::PI;
 
-use helicity_units::constants::{ALPHA_INV, C, H, H_BAR, MU_0, MU_B, MU_E, MU_P, M_E, M_P};
+use helicity_units::constants::{ALPHA_INV, C, H, H_BAR, MU_0, MU_B, MU_E, MU_P, M_E};
 
-/// The reduced mass of the electron–proton system, kg.
-pub fn reduced_mass() -> f64 {
-    let me = M_E.value();
-    let mp = M_P.value();
-    me * mp / (me + mp)
-}
+pub use crate::hydrogen::reduced_mass;
 
 /// The squared magnitude of the ground-state wavefunction at the origin, m⁻³.
 ///

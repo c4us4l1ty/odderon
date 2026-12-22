@@ -27,7 +27,7 @@ debug-assertions = false
 
 # The suite is compiled in the dev profile, and the suite is the gate. Full debug information is most of a
 # `cargo test` compile and none of the answer, so the tests are built without it; `opt-level = 1` is where the
-# physics batteries (the expensive half of the run: 53 rows of electronic structure, escalated to `-O0`) stop
+# physics batteries (the expensive half of the run: the electronic-structure rows, escalated to `-O0`) stop
 # being ten times slower than they need to be. Overflow checks and `debug_assertions` stay on — a test that
 # relies on them keeps working — and nothing here may change a number: the pins in the suite decide that, and
 # [profile.release] above is untouched because the shipped wasm is built with it.

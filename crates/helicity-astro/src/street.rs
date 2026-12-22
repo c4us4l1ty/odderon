@@ -72,8 +72,7 @@ pub const POLE_SPAN_M: f64 = 40.0;
 /// * poles on multiples of the span put one dead opposite the window, 4 m out, and a capture showed it cutting
 ///   the view in two — a 300-pixel-wide post down the middle of the only opening in the room;
 /// * poles half a span off put every one of them at ±20 m, **outside the cone from every position in the
-///   room**, so the street had poles that no player could ever see — the exact defect `check-reach.mjs` exists
-///   to catch.
+///   room**, so the street had poles that no player could ever see.
 ///
 /// Five metres puts the nearest pole in the frame's right-hand third from close to the glass, which is where a
 /// person actually stands to look out, and it keeps the middle of the view clear. The wire still spans

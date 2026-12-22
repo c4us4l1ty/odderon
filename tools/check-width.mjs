@@ -16,9 +16,8 @@
  *
  * ## The allowlist, and its expiry
  *
- * `crates/helicity-astro/` is another workstream's surface and is not this branch's to edit. Its five long lines
- * are named here so the gate can be green today and still refuse a sixth; the entry goes when that work lands.
- * An allowlist that does not say when it ends is how a gate quietly stops being one.
+ * Empty. An entry excuses a whole prefix, so it has to say whose lines those are and when it ends: an allowlist
+ * that does not say when it ends is how a gate quietly stops being one.
  *
  * Usage: node tools/check-width.mjs [--selftest]
  */
@@ -31,8 +30,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const LIMIT = 120;
 
-/** Prefixes whose lines belong to another workstream; see the header for when this list dies. */
-const ALLOWED = ["crates/helicity-astro/"];
+/** Prefixes excused from the limit; see the header before adding one. */
+const ALLOWED = [];
 
 /** Every `.rs` file under a directory, as absolute paths. */
 function rust_files(dir, out = []) {

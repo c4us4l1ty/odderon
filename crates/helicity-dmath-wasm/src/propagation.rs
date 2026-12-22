@@ -8,9 +8,8 @@
 //! answer "where is it now" without re-deriving from elements is a renderer whose orbit is a guess about
 //! the last time it looked.
 //!
-//! These exports are the real kernel. `tools/check-orbit.mjs` fails the build if the page grows a local
-//! solver again, and runs the exports below against the same physical invariants the native test in
-//! `crates/helicity-astro/tests/reference-orbit.rs` checks.
+//! These exports are the real kernel. The orbit they build is checked natively, against physical
+//! invariants, by `crates/helicity-astro/tests/reference-orbit.rs`.
 
 use crate::scene::state_at;
 
