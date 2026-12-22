@@ -728,6 +728,70 @@ impl Mixer {
     }
 }
 
+/// The one-electron problem a field defines: total potential minus the nucleus, split by spin.
+fn problem<'a>(grid: &'a Grid, z: f64, method: Method, field: &'a Field) -> Problem<'a> {
+    let n = grid.len();
+    let average: Vec<f64> = (0..n).map(|i| field.screening[i] - z / grid.r[i]).collect();
+    Problem {
+        grid,
+        z,
+        method,
+        up: (0..n).map(|i| average[i] + field.splitting[i]).collect(),
+        down: (0..n).map(|i| average[i] - field.splitting[i]).collect(),
+        average,
+        splitting: &field.splitting,
+    }
+}
+
+/// The band energies of `shell` in `field`, one per spin channel: `(up, down)`. A polarised field answers
+/// each channel on its own potential; an unpolarised field (or a Dirac one, whose channels are its `j`
+/// splits) answers the same number twice. `None` marks a channel the field binds no such state in. This is
+/// what an occupation search reads to find an occupied state sitting above an empty one.
+pub fn band_energy(
+    grid: &Grid,
+    z: u32,
+    method: Method,
+    field: &Field,
+    shell: &Shell,
+) -> (Option<f64>, Option<f64>) {
+    if shell.n == 0 || shell.n <= shell.l || field.screening.len() != grid.len() {
+        return (None, None);
+    }
+    let problem = problem(grid, z as f64, method, field);
+    let mut memory = Memory(Vec::new());
+    let solve = |kappa: i32, spin: u8, memory: &mut Memory| -> Option<f64> {
+        problem
+            .orbital(shell, kappa, spin, memory)
+            .ok()
+            .map(|orbital| orbital.energy)
+    };
+    match (method.relativity, method.spin_polarised) {
+        (Relativity::None, true) => (solve(0, 1, &mut memory), solve(0, 2, &mut memory)),
+        (Relativity::None, false) => {
+            let energy = solve(0, 0, &mut memory);
+            (energy, energy)
+        }
+        (Relativity::Dirac { .. }, _) => {
+            let l = shell.l as i32;
+            let branches: [i32; 2] = if l == 0 { [0, i32::MAX] } else { [l, -l - 1] };
+            let mut lowest = f64::INFINITY;
+            for &kappa in &branches {
+                if let Some(energy) = solve(kappa, 0, &mut memory) {
+                    if energy < lowest {
+                        lowest = energy;
+                    }
+                }
+            }
+            let energy = if lowest < f64::INFINITY {
+                Some(lowest)
+            } else {
+                None
+            };
+            (energy, energy)
+        }
+    }
+}
+
 /// Solve the atom with nuclear charge `z` and the given shells.
 pub fn solve(
     z: u32,

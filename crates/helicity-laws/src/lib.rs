@@ -35,7 +35,9 @@
 //! every Z = 1…92 converges in LDA and in the relativistic LDA, held to dftatom's converged totals by
 //! `tests/atom_reference.rs`. [`xc`] evaluates the functionals (LSDA, relativistic LDA, PBE) on dual numbers so
 //! the potential is the derivative of the energy by construction, and [`linalg`] is the run-time-sized symmetric
-//! eigensolver the Dirac second-variation branch needs. Occupation by total energy, the ionisation ladder, and
+//! eigensolver the Dirac second-variation branch needs. The occupation search promotes electrons out of
+//! the Madelung filling until no move lowers the total energy, which is how the Cr/Cu and palladium
+//! exceptions come out of solved energies instead of table corrections. The ionisation ladder and
 //! molecules are not here yet.
 //!
 //! The ensemble half of B2 lands here too, in its own files: [`rng`] is a seeded SplitMix64 so every statistical

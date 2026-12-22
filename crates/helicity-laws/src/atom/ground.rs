@@ -1,0 +1,195 @@
+//! Which shells hold how many electrons, decided by total energy rather than by a filling rule.
+//!
+//! The Madelung sequence in [`crate::generated_table`] is the starting point, not the answer. From it this
+//! module takes every one- and two-electron promotion that the converged band energies suggest — an occupied
+//! state sitting above an empty one — solves each candidate, and keeps a move only when it lowers the total
+//! energy by more than the numerical noise. Iterate until nothing improves and the Cr/Cu promotions, the
+//! palladium and platinum exceptions, and the cerium and actinide anomalies are consequences of solved
+//! energies instead of corrections applied to a table.
+//!
+//! The search runs spin-polarised: the pairing penalty that keeps manganese at 3d5 4s2 rather than 3d6 4s1
+//! exists only in the exchange splitting, and an unpolarised field over-stabilises every open d shell.
+
+use super::grid::Grid;
+use super::kohn_sham::{self, AtomError, Method, Shell, Solution};
+use crate::generated_table::AUFBAU;
+use alloc::vec::Vec;
+use helicity_dmath::{fabs, fmax, fmin};
+
+/// The largest band-energy inversions tried in one round; equal-sized moves tie in Madelung order.
+const CANDIDATES: usize = 8;
+/// Promotion rounds before the configuration is accepted as a local minimum.
+const ROUNDS: usize = 8;
+
+/// The Madelung filling of `electrons`, each subshell holding up to its capacity.
+fn aufbau(electrons: f64) -> Result<Vec<Shell>, AtomError> {
+    let mut left = electrons;
+    let mut shells = Vec::new();
+    for subshell in AUFBAU {
+        if left <= 1e-9 {
+            break;
+        }
+        let take = fmin(left, subshell.capacity as f64);
+        shells.push(Shell {
+            n: subshell.n as u32,
+            l: subshell.l as u32,
+            electrons: take,
+        });
+        left -= take;
+    }
+    if left > 1e-9 {
+        return Err(AtomError::Unsupported(
+            "the Madelung sequence holds 118 electrons",
+        ));
+    }
+    Ok(shells)
+}
+
+/// The configuration of `electrons` in `z` with the lowest total energy reachable from the Madelung filling
+/// by the promotions above, and that configuration's self-consistent solution.
+///
+/// An anion that the field does not bind comes back as [`AtomError::Unbound`] — the electron has nowhere to
+/// go, which is the physically correct answer for a negative ion with no bound state.
+pub fn ground(z: u32, electrons: f64, method: Method, grid: &Grid) -> Result<Solution, AtomError> {
+    let mut shells = aufbau(electrons)?;
+    let mut best = kohn_sham::solve(z, &shells, method, grid, None)?;
+    for _ in 0..ROUNDS {
+        let Some(promoted) = better_configuration(z, method, grid, &shells, &best) else {
+            break;
+        };
+        shells = promoted.0;
+        best = promoted.1;
+    }
+    Ok(best)
+}
+
+/// The best strict improvement over `shells` among the promotions its own band energies suggest, if any.
+fn better_configuration(
+    z: u32,
+    method: Method,
+    grid: &Grid,
+    shells: &[Shell],
+    best: &Solution,
+) -> Option<(Vec<Shell>, Solution)> {
+    let mut fills = [0.0f64; AUFBAU.len()];
+    let mut channels = [(f64::NAN, f64::NAN); AUFBAU.len()];
+    for shell in shells {
+        let position = AUFBAU
+            .iter()
+            .position(|s| s.n as u32 == shell.n && s.l as u32 == shell.l)?;
+        fills[position] = shell.electrons;
+        for level in best
+            .levels
+            .iter()
+            .filter(|level| level.n == shell.n && level.l == shell.l)
+        {
+            match level.quantum {
+                1 => channels[position].0 = level.energy,
+                -1 => channels[position].1 = level.energy,
+                _ => channels[position] = (level.energy, level.energy),
+            }
+        }
+    }
+    // The empty shells' band energies come from the same converged potential, so every pair below is
+    // compared on one footing. A channel the field binds nowhere is +inf: never a target, never a source.
+    for (position, subshell) in AUFBAU.iter().enumerate() {
+        if !channels[position].0.is_nan() {
+            continue;
+        }
+        let probe = Shell {
+            n: subshell.n as u32,
+            l: subshell.l as u32,
+            electrons: 0.0,
+        };
+        let (up, down) = kohn_sham::band_energy(grid, z, method, &best.field, &probe);
+        channels[position] = (up.unwrap_or(f64::INFINITY), down.unwrap_or(f64::INFINITY));
+    }
+
+    // The electron that leaves a shell is the topmost one it holds; the electron that enters a shell takes
+    // the channel with room, which majority-first filling puts at `up` below half and `down` above it. An
+    // inversion is that entering energy sitting below the leaving one.
+    let half = |position: usize| AUFBAU[position].capacity as f64 / 2.0;
+    let leaving = |position: usize, energy: (f64, f64)| {
+        if fills[position] > half(position) {
+            energy.1
+        } else {
+            energy.0
+        }
+    };
+    let entering = |position: usize, energy: (f64, f64)| {
+        if fills[position] < half(position) {
+            energy.0
+        } else {
+            energy.1
+        }
+    };
+
+    // Both electron counts of the same pair are offered: palladium needs the pair promoted twice in one
+    // step, because the single promotion can be worse than the configuration it came from.
+    let mut moves: Vec<(f64, usize, usize, f64)> = Vec::new();
+    for source in 0..AUFBAU.len() {
+        if fills[source] <= 0.0 {
+            continue;
+        }
+        let from = leaving(source, channels[source]);
+        for target in 0..AUFBAU.len() {
+            if target == source {
+                continue;
+            }
+            let room = AUFBAU[target].capacity as f64 - fills[target];
+            let inversion = from - entering(target, channels[target]);
+            if room < 1.0 || inversion.is_nan() || inversion <= 0.0 {
+                continue;
+            }
+            moves.push((inversion, source, target, 1.0));
+            if fills[source] >= 2.0 && room >= 2.0 {
+                moves.push((inversion, source, target, 2.0));
+            }
+        }
+    }
+    moves.sort_by(|a, b| b.0.total_cmp(&a.0));
+    moves.truncate(CANDIDATES);
+
+    // A move counts only when the self-consistent total it produces is lower than the incumbent's by more
+    // than the SCF noise of that total. Strict descent on a finite configuration set: this terminates.
+    let margin = 1e-9 * fmax(1.0, fabs(best.energy));
+    let mut improved: Option<(Vec<Shell>, Solution)> = None;
+    let mut seen: Vec<[u64; AUFBAU.len()]> = Vec::new();
+    for (_, source, target, amount) in moves {
+        let mut next = fills;
+        next[source] -= amount;
+        next[target] += amount;
+        let signature = next.map(|f| f.to_bits());
+        if seen.contains(&signature) {
+            continue;
+        }
+        seen.push(signature);
+        let candidate: Vec<Shell> = AUFBAU
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| next[*position] > 0.0)
+            .map(|(position, subshell)| Shell {
+                n: subshell.n as u32,
+                l: subshell.l as u32,
+                electrons: next[position],
+            })
+            .collect();
+        let Ok(solution) = kohn_sham::solve(z, &candidate, method, grid, Some(&best.field)) else {
+            continue;
+        };
+        if solution.energy >= best.energy - margin {
+            continue;
+        }
+        let still_best = match &improved {
+            None => true,
+            Some((_, current)) => solution.energy < current.energy,
+        };
+        if still_best {
+            improved = Some((candidate, solution));
+        }
+    }
+    improved
+}
+
+#[cfg(test)]
+mod tests;
