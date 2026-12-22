@@ -36,10 +36,16 @@
 
 #![no_std]
 
+extern crate alloc;
+
 pub mod basis;
 pub mod bell;
+pub mod burning;
 pub mod contraction;
+pub mod diffusion;
 pub mod ensemble;
+pub mod eos;
+pub mod evolve;
 pub mod fusion;
 pub mod gaussian;
 pub mod gaussian_rhf;
@@ -52,6 +58,7 @@ pub mod lattice_four;
 pub mod mp2;
 pub mod neutrino;
 pub mod nuclear;
+pub mod opacity;
 pub mod periodic;
 pub mod planck;
 pub mod recombination;
@@ -62,6 +69,7 @@ pub mod spheroid;
 pub mod star;
 pub mod state;
 pub mod stellar;
+pub mod structure;
 pub mod surface;
 pub mod two_slit;
 

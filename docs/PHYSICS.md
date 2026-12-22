@@ -250,8 +250,10 @@ L☉ = 3.828×10²⁶ W within SSM error; pp/⁷Be/⁸B fluxes within published 
 curve across Z, shell structure emergent, and the three-instrument consistency test on ten molecules.
 
 **M3 — matter in bulk.** Bonds → bands → phases: allotropes as minima, free energy at (P, T), optical response
-from electronic transitions. Gate: gold yellow, mercury liquid, and a measured refractive index recovered from
-the rendered image.
+from electronic transitions. Gate: gold yellow and a measured refractive index recovered from the rendered
+image. Mercury liquid was part of this gate until 2026-12-22 and moves to a later milestone: the published
+calculation that melts it near 234 K (Calvo et al., Angew. Chem. 52, 7583, 2013; 250 K) is built on a model
+fitted to mercury alone, which §13 rules out.
 
 **M4 — the sky.** A radiance field from a 3-D catalogue; constellations as a consequence of standing somewhere.
 

@@ -61,8 +61,8 @@ cards of three `(E, σ)` pairs, and the `SEND`. Two structural facts that a summ
 The structure `star::read_model` burns: the B23/SF-III standard solar model with the GS98 composition, Y. Herrera &
 A. Serenelli, *Standard Solar Models B23 / SF-III*, Zenodo, doi:10.5281/zenodo.10822316 (v1.2), **CC BY 4.0**,
 built on Solar Fusion III (Acharya et al., Rev. Mod. Phys. 97, 035002, 2025) and Magg et al. (A&A 661, A140, 2022).
-The licence is as stated by the PEANUTS copy's README; the Zenodo page itself was not reachable to confirm it, and
-`src/classes.json` has no record for it yet (a verdict needs a human classifier).
+The Zenodo record states that licence (`cc-by-4.0`, read 2026-12-22), as the PEANUTS copy's README does;
+`src/classes.json` records it as `b23-standard-solar-model`.
 
 | | |
 | --- | --- |

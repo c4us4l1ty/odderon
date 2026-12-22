@@ -26,6 +26,7 @@ const MUST_BE_IGNORED = [
   "data/basis/sto-3g.json",
   "data/basis/6-31g.json",
   "data/ame2020/mass.mas20",
+  "data/opacity/GS98.OP17",
 ];
 
 /** The rule: every tracked path under data/ is a README. */
