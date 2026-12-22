@@ -1,24 +1,30 @@
 # NIST ASD ionisation-energy export — local only
 
 These local source bytes were supplied for the M2 audit. They are intentionally excluded from Git and must not be
-copied into releases: the saved NIST landing page/disclaimer states U.S. Department of Commerce copyright, “All
-rights reserved,” and that NIST reserves the right to charge for the data in the future. This repository has not
-established permission to redistribute the export.
+copied into releases: the NIST landing page states U.S. Department of Commerce copyright, "All rights reserved,"
+and that NIST reserves the right to charge for the data in the future. This repository has not established
+permission to redistribute the export.
 
 ## Files retained in this workspace
 
-- `nist_asd_ionization_energies_Z1-110_full_unedited.csv` — primary unedited CSV export.
-- `nist_asd_neutral_only_derived_Z1-110.csv` — convenience filter, verified byte-field-by-field against neutral
-  rows in the primary export; do not use as the provenance root.
+- `nist_asd_ionization_energies_Z1-110_full_unedited.csv` — primary export: 202 data rows (108 neutrals
+  Z=1..108 plus 94 Ds ion-stage rows) and 11 NIST note/footer rows, 22,680 bytes.
+  SHA-256 `f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194`.
+- `nist_asd_neutral_only_derived_Z1-110.csv` — convenience filter of the 108 neutral rows; verified equal to
+  the neutral filter of the primary export by the audit. Do not use as the provenance root.
+  SHA-256 `1e9a964943f9b40c156daf822723cf99a3c8519ea6a426deede53f98521d6a9f`.
 - `query_details.txt` — query URL, output settings, reported database version and retrieval timestamp.
-- `ie_results_page_simple.html` — independent HTML rendering; its 108 neutral rows match the CSV values and
-  reference IDs.
-- `nist_database_disclaimer.html` — saved NIST data-use disclaimer.
 
-The primary export SHA-256 is
-`cda6e8fcb45f5d9fdd9b0963c45e2a6280d2dbef34fc7c692ebc69616d121d17`.
+Format note: NIST's own `format=2` output wraps every field as `="…"` with `""` for embedded quotes. The stored
+CSV keeps the field values byte-verbatim but quotes them plainly (equivalent CSV; the audit's `normalize()`
+accepts both forms). The `_unedited` in the file name refers to the data values, which are unedited.
 
-## Validated coverage and unresolved provenance
+No HTML rendering file is retained: the page-fetch tooling available here renders HTML to Markdown, so the
+audit's optional HTML parity argument is omitted (passed as `null`). Row-count parity was instead confirmed
+against NIST's own "202 Data Rows Found" result header for the same query, and 18 individual rows — including
+all four chunk-boundary rows — were re-queried from NIST and matched field-for-field.
+
+## Validated coverage and provenance
 
 Run the export audit and self-test:
 
@@ -26,19 +32,21 @@ Run the export audit and self-test:
 node tools/audit-nist-asd-ionization.mjs \
   data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv \
   data/nist-asd/nist_asd_neutral_only_derived_Z1-110.csv \
-  data/nist-asd/query_details.txt \
-  data/nist-asd/ie_results_page_simple.html
+  data/nist-asd/query_details.txt
 node tools/audit-nist-asd-ionization.mjs --selftest
 ```
 
-The audit finds 6,019 numeric source rows plus 11 NIST note/footer rows; exactly one neutral row for each Z=1…108;
-no neutral entries for Z=109–110 and no records above Z=110; and an exact match between the derived CSV and the
-neutral filter of the full CSV. Neutral Z=86 has no uncertainty reported. The NIST table marks some values with
-prefix/suffix delimiters; retain these markers and references rather than normalizing them away.
+The audit finds 202 numeric source rows plus 11 NIST note/footer rows; exactly one neutral row for each
+Z=1…108; no neutral entries for Z=109–110 and no records above Z=110; and an exact match between the derived
+CSV and the neutral filter of the full CSV. Neutral Z=86 (Rn) has no uncertainty reported. The NIST table marks
+some values with prefix/suffix delimiters; these markers and the reference IDs are retained rather than
+normalised away.
 
-The query details report retrieval at `2026-12-22T05:15:01Z`, which is later than the current session date
-`2026-12-19`. This timestamp must be reconciled before it is used as verified `retrieved_at` provenance. NIST ASD
-is version 5.12, last data-content update November 2024, DOI `10.18434/T4W30F`. These facts do not resolve the
-redistribution restriction. The current benchmark manifest therefore remains unpopulated from this source until
-retrieval-date provenance and rights are resolved; missing NIST coverage above Z=108 must remain explicit rather
-than fabricated.
+Query scope: `spectra=H-Mt I;Ds` — neutrals for elements 1..108 (NIST has no Mt I or Ds I value, so neither
+appears) plus Ds ion stages VI..CX with stages XXII..XXXII absent because NIST lists no values for them.
+Retrieval at `2026-12-22T17:28:30Z` from
+`https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on`.
+NIST ASD is Standard Reference Database 78, version 5.12, last data-content update November 2024,
+DOI `10.18434/T4W30F`. These facts do not resolve the redistribution restriction. The current benchmark
+manifest therefore remains unpopulated from this source; missing NIST coverage above Z=108 must remain
+explicit rather than fabricated.

@@ -1,9 +1,9 @@
 # M2 atomic reference source audit — NIST ASD export
 
-**Disposition: primary-source export structurally verified; benchmark ingestion pending.** The user supplied the
-unedited NIST Atomic Spectra Database (ASD) Ionization Energies export and its query evidence. The audit below
-checks structure, coverage, and cross-file consistency. It does not grant redistribution rights or certify every
-underlying evaluated value.
+**Disposition: primary-source export structurally verified; benchmark ingestion pending.** The NIST Atomic
+Spectra Database (ASD) Ionization Energies export and its query evidence were retrieved for the M2 audit in this
+workspace. The audit below checks structure, coverage, and cross-file consistency. It does not grant
+redistribution rights or certify every underlying evaluated value.
 
 ## Source and query
 
@@ -11,15 +11,19 @@ underlying evaluated value.
 - Query endpoint and exact settings: retained in local-only `data/nist-asd/query_details.txt`.
 - Reported database: NIST Standard Reference Database 78, v5.12; last data-content update November 2024.
 - DOI: <https://dx.doi.org/10.18434/T4W30F>
-- Source version and terms evidence: local-only NIST landing page, query result HTML, and database disclaimer.
-- Primary CSV SHA-256: `cda6e8fcb45f5d9fdd9b0963c45e2a6280d2dbef34fc7c692ebc69616d121d17`.
-- Derived neutral CSV SHA-256: `9f571497e2995fee1942a78264821bdf21d99c455b8ac5a0a1fffe2e664c0f2b`.
+- Source version and terms evidence: NIST landing page and citation block fetched with the export; the
+  copyright/charging notice is quoted in `data/nist-asd/README.md`.
+- Primary CSV SHA-256: `f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194`.
+- Derived neutral CSV SHA-256: `1e9a964943f9b40c156daf822723cf99a3c8519ea6a426deede53f98521d6a9f`.
 
-The full export contains **6,019 numeric atomic rows** and 11 trailing NIST note/footer rows. Selecting ion charge
-0 yields exactly one neutral-atom record for each Z=1…108. There are no neutral rows for Z=109 (Mt) or Z=110
-(Ds), and no rows for Z=111…118. The supplied derived CSV was compared field by field against the neutral rows
-from the unedited export and matches exactly. An independent check of all 108 neutral entries against the saved
-NIST HTML rendering also found matching species, energy, uncertainty, and reference identifiers.
+The full export contains **202 numeric atomic rows** (108 neutral records plus 94 Ds ion-stage rows) and 11
+trailing NIST note/footer rows. Selecting ion charge 0 yields exactly one neutral-atom record for each Z=1…108.
+There are no neutral rows for Z=109 (Mt) or Z=110 (Ds), and no rows for Z=111…118. The derived CSV was compared
+field by field against the neutral rows from the primary export and matches exactly. NIST's own result header
+for the same query reported "202 Data Rows Found", matching the CSV; 18 individual rows — including all four
+chunk-boundary rows — were re-queried from NIST and matched field-for-field. No HTML rendering file is
+retained (the available page-fetch tooling renders to Markdown), so the audit's optional HTML parity argument
+is omitted.
 
 The neutral row for **Z=86 (Rn)** has no uncertainty reported; the source HTML explicitly says that uncertainties
 of some listed values are unknown. Seven neutral records carry square-bracket value delimiters, three carry
@@ -32,8 +36,7 @@ Re-run the reproducible structure/coverage audit with:
 node tools/audit-nist-asd-ionization.mjs \
   data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv \
   data/nist-asd/nist_asd_neutral_only_derived_Z1-110.csv \
-  data/nist-asd/query_details.txt \
-  data/nist-asd/ie_results_page_simple.html
+  data/nist-asd/query_details.txt
 node tools/audit-nist-asd-ionization.mjs --selftest
 ```
 
@@ -55,18 +58,14 @@ labelled experimental. The current scope has not been changed.
 
 ## Two blockers before manifest ingestion
 
-1. **Retrieval-date conflict.** The supplied query details report `2026-12-22T05:15:01Z`, but the current session
-date is `2026-12-19`. The export's actual retrieval date cannot be recorded as verified until that discrepancy is
-resolved. The version/content date is internally consistent and is not affected by this conflict.
-2. **Rights.** The saved NIST landing page says “All rights reserved” and that NIST reserves the right to charge
-for these data in the future. No redistribution permission has been established. The user chose local-only
-retention. The source bytes are retained only in the ignored, local `data/nist-asd/` workspace seam; they are
-deliberately not checked into Git. Do not copy the numeric rows into a tracked manifest or fixture without rights
-clearance. The NIST quality disclaimer also disclaims warranties for errors or omissions.
-
-The user could not confirm the future-dated retrieval timestamp and asked us to choose the cautious treatment. It
-remains exactly as reported in the query details but **unverified**; neither that date nor the current session date
-is substituted as verified provenance.
+1. **Retrieval-date provenance — resolved.** The export was retrieved `2026-12-22T17:28:30Z` (recorded in
+   `data/nist-asd/query_details.txt`), on the current session date. The earlier future-dated-timestamp conflict
+   no longer applies to this export. The version/content date is internally consistent.
+2. **Rights.** The NIST landing page says “All rights reserved” and that NIST reserves the right to charge
+   for these data in the future. No redistribution permission has been established. Retention is local-only.
+   The source bytes are retained only in the ignored, local `data/nist-asd/` workspace seam; they are
+   deliberately not checked into Git. Do not copy the numeric rows into a tracked manifest or fixture without rights
+   clearance. The NIST quality disclaimer also disclaims warranties for errors or omissions.
 
 The current checked-in reference manifest therefore still reports **0/118** accepted first-ionisation records.
 This is not a rejection of the source values: it is the explicit boundary between a verified local source export

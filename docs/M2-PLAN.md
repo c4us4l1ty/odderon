@@ -128,16 +128,19 @@ sentinels, **0/118** configuration records, and **0/30** molecular-observable re
 unverified and no numerical tolerance is declared. This is an inventory-integrity gate, not a scientific-data
 pass.
 
-A user supplied a primary NIST ASD export with its query URL, full-stage CSV, neutral-only derivative, HTML
-rendering, database version, and disclaimer. `tools/audit-nist-asd-ionization.mjs` verifies 6,019 numeric rows,
-108 neutral records covering Z=1…108, exact agreement of the derived neutral CSV with the full export, and
-independent agreement of the 108 neutral values/references with the saved HTML table. NIST has no neutral
+A primary NIST ASD export was retrieved in-session with its query URL, full-stage CSV, neutral-only derivative,
+database version, and citation. `tools/audit-nist-asd-ionization.mjs` verifies 202 numeric rows (108 neutrals
+plus 94 Ds ion-stage rows), 108 neutral records covering Z=1…108, exact agreement of the derived neutral CSV
+with the full export, and NIST's own "202 Data Rows Found" row count; 18 rows including all four chunk
+boundaries were re-queried from NIST and matched field-for-field. No HTML rendering file is retained: the
+available page-fetch tooling renders HTML to Markdown, so the audit's optional HTML parity argument is omitted
+and the manifest records `html_parity: unavailable_tooling_renders_markdown`. NIST has no neutral
 records for Z=109–110 and no records for Z=111–118; Z=86 lacks a reported uncertainty. Details and hashes are in
 `docs/M2-ATOMIC-SOURCE-AUDIT.md`; the source bytes are retained only in the ignored local data seam.
 
-The export is not ingested into `M2-REFERENCES.json`: its supplied retrieval timestamp (2026-12-22) is in the
-future relative to the current session date (2026-12-19), and the NIST pages state “All rights reserved” and
-reserve the right to charge for data. The user cannot confirm the timestamp and chose local-only source retention.
+The export is not ingested into `M2-REFERENCES.json`: the NIST pages state “All rights reserved” and
+reserve the right to charge for data, and no redistribution permission has been established. Retrieval
+provenance is recorded (`2026-12-22T17:28:30Z`, same session) with local-only source retention.
 Accordingly the date is preserved as reported but unverified; the values must not be copied into tracked benchmark
 files without rights clearance. Current accepted coverage remains **0/118**, deliberately; the 10 uncovered
 elements must remain explicit rather than fabricated.

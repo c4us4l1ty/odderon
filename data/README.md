@@ -9,7 +9,7 @@ enter a commit or a release build.
 - [`basis/`](basis/README.md) — the two Basis Set Exchange JSONs read by
   `helicity-laws/tests/basis_offline.rs` via `HELICITY_BASIS_DIR`.
 - [`ame2020/`](ame2020/README.md) — the AME2020 atomic mass evaluation table.
-- [`nist-asd/`](nist-asd/README.md) — user-supplied NIST ASD ionisation export and query evidence; source bytes are local-only pending rights review.
+- [`nist-asd/`](nist-asd/README.md) — session-retrieved NIST ASD ionisation export and query evidence; source bytes are local-only pending rights review.
 
 The tracked READMEs in each subdirectory are the part that survives a git clone; the bytes do not.
 If a sandbox is recreated, re-fetch from the exact URLs in those READMEs and check the digests before
