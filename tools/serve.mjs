@@ -55,9 +55,8 @@ async function findDist(rel) {
 }
 
 const server = createServer(async (req, res) => {
-  // One resolver, shared with `tools/check-shell.mjs`, so the two servers cannot disagree about which
-  // root a path belongs to. They used to, and the disagreement was an arbitrary-file-read: this file
-  // tested `startsWith("/dist/")` on the RAW path and only then resolved and contained it, so
+  // Resolved by `tools/static-path.mjs` rather than inline, because the inline version was an arbitrary-file-read:
+  // it tested `startsWith("/dist/")` on the RAW path and only then resolved and contained it, so
   // `/dist/../.git/config` was served. `tools/check-static-path.mjs` is the regression test.
   const file = resolveStaticPath(req.url);
 

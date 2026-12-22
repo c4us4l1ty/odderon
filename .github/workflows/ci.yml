@@ -194,7 +194,7 @@ jobs:
           key: battery
       # The battery: block B0's published measurements, recomputed from constants and compared. This is the
       # first gate in the project that compares the world's physics to the real world's numbers. It is the
-      # most expensive single computation in CI (53 rows, the electronic-structure ladder among them), so it
+      # most expensive single computation in CI (the electronic-structure ladder is among its rows), so it
       # is the one thing worth running beside the tests rather than after them — the shard that owns
       # `helicity-closure` compiles it and runs its tests in the same job, so nothing is compiled twice.
       - name: closure tests

@@ -1,5 +1,5 @@
 /**
- * Tests for `tools/static-path.mjs` — the path resolver both static servers use.
+ * Tests for `tools/static-path.mjs` — the path resolver `tools/serve.mjs` uses.
  *
  * This exists because the resolver had a real arbitrary-file-read bug: `tools/serve.mjs` decided the
  * root from the RAW request path and only then resolved and contained it, so `/dist/../.git/config`

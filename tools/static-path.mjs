@@ -3,7 +3,7 @@
  *
  * ## Why this is a module and not four lines in each server
  *
- * `tools/serve.mjs` and `tools/check-shell.mjs` both serve `web/`, and both grew a special case for
+ * `tools/serve.mjs` and `tools/check-shell.mjs` (since deleted) both served `web/`, and both grew a special case for
  * `/dist/` so a build artifact could be fetched. Their special cases disagreed, and the disagreement
  * was a vulnerability rather than an inconsistency:
  *

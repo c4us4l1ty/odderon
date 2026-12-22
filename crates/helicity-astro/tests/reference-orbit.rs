@@ -1,10 +1,8 @@
 //! The reference orbit the wasm boundary exports, checked natively.
 //!
-//! `crates/helicity-dmath-wasm` exports `orbit_state_*` so `web/index.html` can stop solving Kepler in
-//! JavaScript. That crate cannot be built for the host — it is a `cdylib` with a wasm-only panic
-//! handler — so **nothing in it can be unit-tested**. The arithmetic it exports is therefore tested
-//! here, natively, on the same elements it builds, and a CI gate (`tools/check-orbit.mjs`) asserts that
-//! the page calls the exports rather than re-deriving an orbit of its own.
+//! `crates/helicity-dmath-wasm` exports `orbit_state_*`. That crate cannot be built for the host — it is a
+//! `cdylib` with a wasm-only panic handler — so **nothing in it can be unit-tested**. The arithmetic it
+//! exports is therefore tested here, natively, on the same elements it builds.
 //!
 //! The numbers below are not the kernel's outputs copied down. They are what the orbit *must* be, from
 //! the definition of an ellipse, so a change in the propagator has to argue with physics rather than

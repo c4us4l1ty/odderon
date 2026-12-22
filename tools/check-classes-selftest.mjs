@@ -4,7 +4,7 @@
  *
  * ## Why a gate needs its own gate
  *
- * `check-ablation.mjs` exists because a report printed a verdict from numbers it had not validated.
+ * `check-ablation.mjs` existed because a report printed a verdict from numbers it had not validated.
  * A licence checker has the same shape of hazard one level up: it prints `ok` and everybody infers
  * compliance. A checker that *cannot fail* prints `ok` too, and nobody finds out until a lawyer does.
  *
