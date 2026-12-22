@@ -21,7 +21,7 @@ is in §1 so anyone can rerun it.
 | Tests | **1,148 `#[test]` sites** (astro 786, laws 252, closure 35, state 34, units 22, dmath 15, wasm 4) | `grep -rc '#\[test\]' crates/` — re-measured 2026-12-13, because the row had drifted: it read 934 with `laws 91` while the tree held 252, so the old figure was nearly four hundred short of the command printed beside it |
 | CI gates | **9 jobs, 12 checks, all armed** — the suite is sharded into `test (dmath)`, `test (laws)`, `test (laws-periodic)`, `test (astro)` and `battery (B0 metrology)`, and `test (native)` aggregates them (green only when all five are); two convergence studies (about 22 minutes together on GitHub) run after merge (`slow-tests.yml`); beside it `solar model (M1 gate)`, `build (wasm32)`, `kernel policy lint`, `class certification lint`, `clippy`, `rustfmt` | `ci.yml`; every one can fail a branch. Sharded 2026-12-15: the whole run went from ten minutes to under three |
 | Battery rows | **55** — 17 metrology (B0), 9 gravity (B1), 5 spectra (B2), 3 entanglement (B2), 18 matter (B3), 3 hydrogen molecule (B3) | the six `ROWS` arrays in `helicity-closure` |
-| Class gate | **14 OPEN, 8 GATED, 4 present** over **193 kernel files** | `node tools/check-classes.mjs` |
+| Class gate | **14 OPEN, 8 GATED, 4 present** over **194 kernel files** | `node tools/check-classes.mjs` |
 | Data shipped | **zero** — `data/` holds only READMEs naming files to fetch | `git ls-files data` |
 | Renderer | **deleted 2026-12-13, deliberately** — `web/index.html` is 54 lines that render nothing and say why | the file |
 

@@ -441,4 +441,4 @@ jobs:
       - name: solve every atom against the reference
         run: >
           bash ci/annotate.sh "atom reference" cargo test --locked --release -p helicity-laws
-          --test atom_reference -- --ignored
+          --test atom_reference --test ionisation_ladder -- --ignored

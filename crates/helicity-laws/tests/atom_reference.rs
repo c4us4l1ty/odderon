@@ -169,10 +169,12 @@ fn open_method() -> Method {
 /// Where LSDA's own minimum is not the spectroscopic configuration: the functional, not the search,
 /// disagrees with the table. Cross-checked against pyscf (def2-TZVP): its spin-polarised LDA puts titanium
 /// 3d3 4s1 below 3d2 4s2 by 7.6 mHa, the same sign this solver finds (11.4 mHa on the complete grid), and
-/// cobalt 3d8 4s1 below 3d7 4s2 by 26 mHa here. These Z are excluded from the exact-match sweep and held
-/// to the energy bound instead -- PHYSICS forbids a per-element correction that would make them match.
-const LSDA_DISAGREES: [u32; 21] = [
-    22, 23, 27, 28, 40, 45, 57, 58, 61, 62, 64, 72, 73, 74, 76, 77, 78, 89, 90, 91, 92,
+/// cobalt 3d8 4s1 below 3d7 4s2 by 26 mHa here; thulium's filled 4f14 6s1 sits below 4f13 6s2 for the
+/// same reason the lanthanides misplace their f shell. These Z are excluded from the exact-match sweep
+/// and held to the energy bound instead -- PHYSICS forbids a per-element correction that would make them
+/// match.
+const LSDA_DISAGREES: [u32; 22] = [
+    22, 23, 27, 28, 40, 45, 57, 58, 61, 62, 64, 69, 72, 73, 74, 76, 77, 78, 89, 90, 91, 92,
 ];
 
 /// The search's answer for `z`: never above the spectroscopic configuration solved in the same field, and
@@ -184,7 +186,7 @@ fn check_ground(z: u32) -> Result<(), String> {
         .map(|(_, shells)| shells)
         .unwrap_or_else(|| panic!("no configuration for Z={z}"));
     let grid = kohn_sham::mesh(z);
-    let found = ground::ground(z, z as f64, open_method(), &grid)
+    let found = ground::ground(z, z as f64, open_method(), &grid, None)
         .map_err(|error| format!("Z={z}: {error:?}"))?;
     let reference = kohn_sham::solve(z, &shells, open_method(), &grid, None)
         .map_err(|error| format!("Z={z} reference: {error:?}"))?;

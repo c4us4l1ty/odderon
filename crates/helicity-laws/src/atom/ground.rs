@@ -11,7 +11,7 @@
 //! exists only in the exchange splitting, and an unpolarised field over-stabilises every open d shell.
 
 use super::grid::Grid;
-use super::kohn_sham::{self, AtomError, Method, Shell, Solution};
+use super::kohn_sham::{self, AtomError, Field, Method, Shell, Solution};
 use crate::generated_table::AUFBAU;
 use alloc::vec::Vec;
 use helicity_dmath::{fabs, fmax, fmin};
@@ -50,9 +50,15 @@ fn aufbau(electrons: f64) -> Result<Vec<Shell>, AtomError> {
 ///
 /// An anion that the field does not bind comes back as [`AtomError::Unbound`] — the electron has nowhere to
 /// go, which is the physically correct answer for a negative ion with no bound state.
-pub fn ground(z: u32, electrons: f64, method: Method, grid: &Grid) -> Result<Solution, AtomError> {
+pub fn ground(
+    z: u32,
+    electrons: f64,
+    method: Method,
+    grid: &Grid,
+    start: Option<&Field>,
+) -> Result<Solution, AtomError> {
     let mut shells = aufbau(electrons)?;
-    let mut best = kohn_sham::solve(z, &shells, method, grid, None)?;
+    let mut best = kohn_sham::solve(z, &shells, method, grid, start)?;
     for _ in 0..ROUNDS {
         let Some(promoted) = better_configuration(z, method, grid, &shells, &best) else {
             break;

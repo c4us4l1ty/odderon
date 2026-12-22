@@ -842,8 +842,11 @@ pub fn solve(
     let mut memory = Memory(Vec::new());
     let mut previous = f64::INFINITY;
     let mut residual = f64::INFINITY;
-    // The plain damped counterpart of `field`, present only while `field` is an extrapolated one.
-    let mut alternative: Option<Vec<f64>> = None;
+    // The last field that held every bound state, with the direction its output pointed: the base any
+    // recovery step takes. An extrapolated field can poison a density without losing a state, so the
+    // damped counterpart of the same step may unbind too -- recovery then halves the step instead of
+    // giving up, and discards the extrapolation history that carried the poison.
+    let mut salvage: Option<(Vec<f64>, Vec<f64>)> = None;
     let attempt =
         |field: &Field, memory: &mut Memory| -> Result<(Density, Vec<Level>, f64), AtomError> {
             let average: Vec<f64> = (0..n)
@@ -869,15 +872,47 @@ pub fn solve(
     for iteration in 1..=MAX_ITERATIONS {
         let (density, levels, band) = match attempt(&field, &mut memory) {
             Ok(done) => done,
-            Err(err) => match alternative.take() {
-                // An extrapolated potential that loses a bound state is not physical: redo the
-                // step with the plain damped field, which never extrapolates beyond it.
-                Some(linear) => {
-                    field = Field::from_flat(linear, n);
-                    attempt(&field, &mut memory)?
+            Err(err) => {
+                // An extrapolated potential that loses a bound state is not physical: step back to
+                // the last field that held every state and take plain damped steps toward the output
+                // that was being mixed, halving each time. The full step is the old behaviour; a
+                // smaller one means the history itself was the problem, so it is discarded.
+                let mut recovered = None;
+                if let Some((base, direction)) = &salvage {
+                    let mut scale = MIX;
+                    for attempt_index in 0..4 {
+                        let flat: Vec<f64> = base
+                            .iter()
+                            .zip(direction.iter())
+                            .map(|(x, d)| x + scale * d)
+                            .collect();
+                        let candidate = Field::from_flat(flat, n);
+                        match attempt(&candidate, &mut memory) {
+                            Ok(done) => {
+                                recovered = Some((candidate, done, attempt_index));
+                                break;
+                            }
+                            Err(_) => scale *= 0.5,
+                        }
+                    }
                 }
-                None => return Err(err),
-            },
+                match recovered {
+                    Some((candidate, done, 0)) => {
+                        field = candidate;
+                        done
+                    }
+                    Some((candidate, done, _)) => {
+                        field = candidate;
+                        mixer = Mixer {
+                            inputs: Vec::new(),
+                            residuals: Vec::new(),
+                            weight: grid.r.iter().chain(&grid.r).copied().collect(),
+                        };
+                        done
+                    }
+                    None => return Err(err),
+                }
+            }
         };
         let (output, interaction) = potential(grid, method, &density);
         let double: Vec<f64> = (0..n)
@@ -920,8 +955,8 @@ pub fn solve(
             .zip(&input)
             .map(|(o, i)| o - i)
             .collect();
-        let (mixed, linear) = mixer.next(input, difference);
-        alternative = Some(linear);
+        let (mixed, _linear) = mixer.next(input.clone(), difference.clone());
+        salvage = Some((input, difference));
         field = Field::from_flat(mixed, n);
     }
     Err(AtomError::NotConverged { residual })
