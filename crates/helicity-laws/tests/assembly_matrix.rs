@@ -134,6 +134,10 @@ fn the_whole_matrix_reduces_to_the_home_cell_at_gamma() {
 /// off-diagonal
 /// pair would come back conjugated but not equal.
 #[test]
+#[cfg_attr(
+    not(feature = "slow-tests"),
+    ignore = "slow convergence study: cargo test --features slow-tests"
+)]
 fn the_assembled_matrix_is_hermitian() {
     for destination in 0..2 {
         let matrix = exchange(destination, 2, (2, 2), true);

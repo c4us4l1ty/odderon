@@ -1,8 +1,10 @@
 name: ci
 
+# Branches are checked through their pull request; `push` covers only main. Running both for every branch push
+# doubled every run. `workflow_dispatch` checks a branch without a PR.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -33,6 +35,10 @@ jobs:
   # `test (native)` is still the check a branch is judged by, and it is still one check: it is now a job
   # that aggregates the shards and is green only when every one of them is. Renaming it would have quietly
   # dropped whatever requires it, which is exactly the kind of silent change this file is written against.
+  #
+  # `helicity-laws` is split in two (its periodic-SCF unit tests are most of its CPU time), test profiles build
+  # at `opt-level = 3` (Cargo.toml), and two convergence studies that take 7-12 CPU-minutes each sit behind the
+  # `slow-tests` feature, run by `.github/workflows/slow-tests.yml`.
   # -------------------------------------------------------------------------------------------
 
   shard:
@@ -46,6 +52,10 @@ jobs:
             packages: -p helicity-dmath -p helicity-units -p helicity-state
           - shard: laws
             packages: -p helicity-laws
+            filter: "--skip periodic::"
+          - shard: laws-periodic
+            packages: -p helicity-laws --lib
+            filter: "periodic::"
           - shard: astro
             packages: -p helicity-astro
     steps:
@@ -96,8 +106,11 @@ jobs:
         # is never checked is a file, not a fact.
         run: |
           set -o pipefail
-          cargo test --locked ${{ matrix.packages }} --all-targets 2>&1 \
-            | tee /tmp/test.log || true
+          STATUS=0
+          TARGETS=--all-targets
+          case "${{ matrix.packages }}" in *--lib*) TARGETS= ;; esac
+          cargo test --locked ${{ matrix.packages }} $TARGETS --no-fail-fast -- ${{ matrix.filter }} 2>&1 \
+            | tee /tmp/test.log || STATUS=$?
           # Everything below must reach the *annotation*, not just the job log, because the job log
           # is not always readable. Two files, one purpose each: SUMMARY is printed for humans, and
           # the same lines are %0A-encoded for the annotation, which is what a restricted client sees.
@@ -112,7 +125,9 @@ jobs:
             exit 1
           }
 
-          if ! grep -qE "^test result: ok" /tmp/test.log; then
+          # cargo's exit status decides. The log alone cannot: it holds one "test result: ok" per passing binary,
+          # so a failing binary beside a passing one used to leave this step green.
+          if [ "$STATUS" -ne 0 ] || ! grep -qE "^test result: ok" /tmp/test.log; then
             # Keep the line following each panic location: Rust prints the assertion message there.
             # Cap at 80 lines so the %0A-encoded check annotation stays useful; the full log is uploaded below.
             awk '
@@ -218,7 +233,7 @@ jobs:
             if [ "$RESULT" != "success" ]; then FAILED=1; fi
           done
           if [ "$FAILED" -ne 0 ]; then
-            echo "::error title=test (native)::a shard failed; see test (dmath), test (laws), test (astro), battery (B0 metrology)"
+            echo "::error title=test (native)::a shard failed; see the test (*) and battery (B0 metrology) jobs"
             exit 1
           fi
 

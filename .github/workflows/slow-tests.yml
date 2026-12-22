@@ -1,0 +1,29 @@
+name: slow tests
+
+# The convergence studies behind `--features slow-tests`: each takes CPU-minutes, so they run after a merge to
+# main and on demand, not on every pull request (ci.yml).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: slow-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  convergence:
+    name: convergence studies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.83.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: slow
+      - name: cargo test (slow convergence studies)
+        run: >-
+          cargo test --locked -p helicity-laws --features slow-tests
+          --test assembly_matrix --test exchange_energy
