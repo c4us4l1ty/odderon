@@ -104,3 +104,27 @@ Outcomes, once measured, are recorded underneath in a separate results subsectio
 ```sh
 cargo test --release -p helicity-laws --test nist_ie_comparison -- --ignored --nocapture
 ```
+
+### Results (measured after pre-registration; bands unchanged)
+
+Run on 2026-12-22 with `cargo test --release -p helicity-laws --test nist_ie_comparison -- --ignored --nocapture`;
+the harness and bands were committed first (`44eec47`). The per-element table exists only in the ignored
+`data/nist-asd/ie_comparison_report.txt` seam.
+
+**LSDA (primary) — all four bands held:**
+
+| band | threshold | observed |
+|---|---|---|
+| P1 finite & positive | 108/108 | **108/108** |
+| P2 within 1.0 eV | ≥ 75/108 | **79/108** |
+| P3 within 0.30 eV | ≥ 35/108 | **50/108** |
+| P4 mean abs delta | ≤ 1.00 eV | **0.9019 eV** |
+
+Report-only: median |Δ| = 0.3861 eV; max |Δ| = 8.1685 eV at Z=96; sign split 48 negative / 60 positive.
+The sign split runs opposite to the naive underbinding prior written above — recorded as measured, with no
+band attached to it.
+
+**RLDA (secondary, report-only):** 98 of 108 rungs solved. Solver failures: Z=21, 22, 61, 62, 63, 65, 68, 69
+(`NotConverged`) and Z=89, 90 (`Unbound { n: 5, l: 3 }`). Among the solved rungs: 92/98 within 1.0 eV,
+MAE 1.0198 eV, median |Δ| 0.2582 eV — the MAE is dominated by a single 49.06 eV outlier at Z=70. These
+failures are solver-robustness facts for later work packages; the RLDA leg was never gated.

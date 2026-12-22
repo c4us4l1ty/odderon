@@ -83,6 +83,9 @@ fn nist_neutrals() -> Option<Vec<(u32, String, f64)>> {
             continue;
         }
         let cells = fields(line);
+        if cells[0].parse::<u32>().is_err() {
+            break; // the NIST notes footer follows the data rows
+        }
         assert_eq!(cells.len(), 14, "row should carry 13 fields plus the trailing empty cell: {line}");
         if cells[2] != "0" {
             continue;
@@ -106,26 +109,35 @@ struct Stats {
     negative: usize,
     positive: usize,
     nonfinite_or_nonpositive: usize,
+    solve_failures: usize,
+    solved: usize,
 }
 
-fn stats(deltas: &[(u32, f64)]) -> Stats {
+fn stats(deltas: &[(u32, f64)], solve_failures: usize) -> Stats {
     let mut abs: Vec<f64> = deltas.iter().map(|(_, d)| d.abs()).collect();
     abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = abs.len() as f64;
+    let solved = deltas.len();
+    let n = solved.max(1) as f64;
     Stats {
         within_1ev: abs.iter().filter(|a| **a <= 1.0).count(),
         within_03ev: abs.iter().filter(|a| **a <= 0.30).count(),
         mae: abs.iter().sum::<f64>() / n,
-        median: abs[(abs.len() / 2).min(abs.len() - 1)],
-        max_abs: *abs.last().unwrap(),
+        median: if abs.is_empty() {
+            f64::NAN
+        } else {
+            abs[(abs.len() / 2).min(abs.len() - 1)]
+        },
+        max_abs: abs.last().copied().unwrap_or(f64::NAN),
         max_z: deltas
             .iter()
             .max_by(|a, b| a.1.abs().partial_cmp(&b.1.abs()).unwrap())
             .map(|(z, _)| *z)
-            .unwrap(),
+            .unwrap_or(0),
         negative: deltas.iter().filter(|(_, d)| *d < 0.0).count(),
         positive: deltas.iter().filter(|(_, d)| *d > 0.0).count(),
         nonfinite_or_nonpositive: 0,
+        solve_failures,
+        solved,
     }
 }
 
@@ -133,11 +145,20 @@ fn run_method(label: &str, re: Relativity, nist: &[(u32, String, f64)]) -> (Stat
     let method = method(re);
     let mut deltas = Vec::new();
     let mut nonfinite_or_nonpositive = 0usize;
+    let mut solve_failures = 0usize;
     for (z, spectrum, ie_nist) in nist {
         let grid = kohn_sham::mesh(*z);
-        let computed_ha = ladder::first_ionisation(*z, method, &grid)
-            .unwrap_or_else(|error| panic!("Z={z}: {error:?}"));
-        let computed_ev = computed_ha * HARTREE_EV;
+        let computed_ev = match ladder::first_ionisation(*z, method, &grid) {
+            Ok(ha) => ha * HARTREE_EV,
+            Err(error) => {
+                // A failed rung is a reported fact, not a crash: P1 counts it as not-positive,
+                // and the report-only RLDA leg lists it.
+                println!("{label} Z={z:3} {spectrum:7} solver failed: {error:?}");
+                solve_failures += 1;
+                nonfinite_or_nonpositive += 1;
+                continue;
+            }
+        };
         if !computed_ev.is_finite() || computed_ev <= 0.0 {
             nonfinite_or_nonpositive += 1;
         }
@@ -147,16 +168,16 @@ fn run_method(label: &str, re: Relativity, nist: &[(u32, String, f64)]) -> (Stat
         );
         deltas.push((*z, computed_ev - ie_nist));
     }
-    let mut s = stats(&deltas);
+    let mut s = stats(&deltas, solve_failures);
     s.nonfinite_or_nonpositive = nonfinite_or_nonpositive;
     (s, deltas)
 }
 
 fn report(label: &str, s: &Stats) {
     println!(
-        "{label}: within 1.0 eV = {}/108 | within 0.30 eV = {}/108 | MAE = {:.4} eV | median |d| = {:.4} eV | max |d| = {:.4} eV at Z={} | sign: {} negative, {} positive | non-finite/non-positive = {}",
-        s.within_1ev, s.within_03ev, s.mae, s.median, s.max_abs, s.max_z, s.negative, s.positive,
-        s.nonfinite_or_nonpositive
+        "{label}: solved {}/108 ({} solver failures) | within 1.0 eV = {}/108 | within 0.30 eV = {}/108 | MAE = {:.4} eV | median |d| = {:.4} eV | max |d| = {:.4} eV at Z={} | sign: {} negative, {} positive | non-finite/non-positive = {}",
+        s.solved, s.solve_failures, s.within_1ev, s.within_03ev, s.mae, s.median, s.max_abs, s.max_z,
+        s.negative, s.positive, s.nonfinite_or_nonpositive
     );
 }
 
