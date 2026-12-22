@@ -54,10 +54,18 @@ fn nist_shells_rows() -> Option<Vec<(u32, String, String)>> {
         if cells[2] != "0" {
             continue;
         }
-        rows.push((cells[0].parse().expect("neutral Z"), cells[1].clone(), cells[5].clone()));
+        rows.push((
+            cells[0].parse().expect("neutral Z"),
+            cells[1].clone(),
+            cells[5].clone(),
+        ));
     }
     rows.sort_by_key(|(z, _, _)| *z);
-    assert_eq!(rows.len(), 108, "the export must carry exactly the 108 neutrals Z=1..108");
+    assert_eq!(
+        rows.len(),
+        108,
+        "the export must carry exactly the 108 neutrals Z=1..108"
+    );
     Some(rows)
 }
 
@@ -117,7 +125,10 @@ fn parse_token(token: &str) -> (u32, u32, f64) {
             break;
         }
     }
-    assert!(!n_text.is_empty(), "subshell token without a principal number: {token}");
+    assert!(
+        !n_text.is_empty(),
+        "subshell token without a principal number: {token}"
+    );
     let l_char = chars.next().expect("subshell letter");
     let l = match l_char {
         's' => 0,
@@ -140,12 +151,11 @@ fn parse_token(token: &str) -> (u32, u32, f64) {
 /// NIST's ground-shells string (brackets expanded, dots splitting subshells) into sorted shells.
 fn parse_shells(nist: &str) -> Vec<Shell> {
     let mut shells: Vec<Shell> = Vec::new();
-    let mut push = |n: u32, l: u32, electrons: f64| {
-        match shells.iter_mut().find(|s| s.n == n && s.l == l) {
+    let mut push =
+        |n: u32, l: u32, electrons: f64| match shells.iter_mut().find(|s| s.n == n && s.l == l) {
             Some(entry) => entry.electrons += electrons,
             None => shells.push(Shell { n, l, electrons }),
-        }
-    };
+        };
     for raw in nist.trim().split('.') {
         let token = raw.trim();
         if token.is_empty() {
@@ -169,7 +179,10 @@ fn parse_shells(nist: &str) -> Vec<Shell> {
 fn configuration(solution: &Solution) -> Vec<(u32, u32, f64)> {
     let mut shells: Vec<(u32, u32, f64)> = Vec::new();
     for level in &solution.levels {
-        match shells.iter_mut().find(|(n, l, _)| *n == level.n && *l == level.l) {
+        match shells
+            .iter_mut()
+            .find(|(n, l, _)| *n == level.n && *l == level.l)
+        {
             Some(entry) => entry.2 += level.electrons,
             None => shells.push((level.n, level.l, level.electrons)),
         }
@@ -219,7 +232,9 @@ fn the_search_never_sits_above_nists_ground_shells() {
         let reference = match kohn_sham::solve(*z, &shells, open_method(), &grid, None) {
             Ok(solution) => solution,
             Err(error) => {
-                energy_failures.push(format!("Z={z}: NIST configuration failed to solve: {error:?}"));
+                energy_failures.push(format!(
+                    "Z={z}: NIST configuration failed to solve: {error:?}"
+                ));
                 continue;
             }
         };
@@ -231,19 +246,15 @@ fn the_search_never_sits_above_nists_ground_shells() {
             ));
             continue;
         }
-        let nist_triples: Vec<(u32, u32, f64)> = shells
-            .iter()
-            .map(|s| (s.n, s.l, s.electrons))
-            .collect();
+        let nist_triples: Vec<(u32, u32, f64)> =
+            shells.iter().map(|s| (s.n, s.l, s.electrons)).collect();
         let found_triples = configuration(&found);
         if found_triples == nist_triples {
             exact += 1;
             println!("Z={z:3} {spectrum:7} exact   {nist_shells}");
         } else {
             disagreements.push(*z);
-            println!(
-                "Z={z:3} {spectrum:7} differs nist={nist_shells} search={found_triples:?}"
-            );
+            println!("Z={z:3} {spectrum:7} differs nist={nist_shells} search={found_triples:?}");
         }
     }
 
