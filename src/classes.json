@@ -346,7 +346,7 @@
       "licence_url": "https://github.com/yreclab/yrec",
       "commercial_ok": "needs-authorisation",
       "attribution": "N. R. Badnell et al., \"Updated opacities from the Opacity Project\", MNRAS 360, 458 (2005); distributed with the Yale Rotating Evolution Code",
-      "classifier": "helicity maintainer (session 2026-12-22)",
+      "classifier": "AI agent, session 2026-12-22 (not yet reviewed by a person)",
       "notes": "Read 2026-12-22 at commit 9568e136dc860f3d02d9e4539722ee09ce787e87: the repository has no licence file, and its README asks only for citation, which is not a redistribution grant. Nothing is shipped or committed: helicity_laws::opacity parses a file the caller owns, and the CI gate fetches it by commit and checks SHA-256 8150f2f546cc963ec61d074e38c6ef3bd19c89266e1b8c8e455903ad1d30175b (data/opacity/README.md).",
       "retrieved": "2026-12-22"
     },
@@ -366,8 +366,8 @@
       "licence_url": "https://creativecommons.org/licenses/by/4.0/",
       "commercial_ok": "yes",
       "attribution": "Y. Herrera and A. Serenelli, B23/SF-III standard solar models, Zenodo 10.5281/zenodo.10822316; Magg et al. (2022); SF-III, arXiv:2405.06470",
-      "classifier": "helicity maintainer (session 2026-12-22)",
-      "notes": "The licence is as stated by the PEANUTS copy's README; the Zenodo page was not read. Test data only: compared against, never compiled into the kernel.",
+      "classifier": "AI agent, session 2026-12-22 (not yet reviewed by a person)",
+      "notes": "Read 2026-12-22: the Zenodo record 10822316 (v1.2, open access) gives licence id cc-by-4.0, as the README of the PEANUTS copy does. Test data only: compared against, never compiled into the kernel.",
       "retrieved": "2026-12-22"
     }
   ]
