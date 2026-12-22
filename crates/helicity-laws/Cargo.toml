@@ -10,3 +10,8 @@ license.workspace = true
 helicity-dmath = { path = "../helicity-dmath" }
 helicity-state = { path = "../helicity-state" }
 helicity-units = { path = "../helicity-units" }
+
+[features]
+# Convergence studies that cost CPU-minutes each. Off by default so the pull-request gate stays fast; run by
+# `.github/workflows/slow-tests.yml` on main and on demand.
+slow-tests = []

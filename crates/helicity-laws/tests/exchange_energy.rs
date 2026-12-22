@@ -89,6 +89,10 @@ fn exchange_energy(offsets_a: i32, offsets_d: i32) -> f64 {
 /// **What the home cell costs, in hartree.** Three numbers, and the third is the one the block has never had: the home
 /// cell's exchange energy, the cell-converged one, and their difference in absolute units.
 #[test]
+#[cfg_attr(
+    not(feature = "slow-tests"),
+    ignore = "slow convergence study: cargo test --features slow-tests"
+)]
 fn the_home_cell_costs_this_much_exchange_energy() {
     let home = exchange_energy(0, 0);
     let converged = exchange_energy(2, 2);

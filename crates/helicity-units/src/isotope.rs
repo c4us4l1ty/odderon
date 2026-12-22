@@ -34,9 +34,28 @@
 //!
 //! The parenthesised uncertainty is the published one, read the way the notation means it: `(300)` on a value
 //! with twelve decimals is `3.00×10⁻¹⁰`, and `(200)` on one with thirteen is `2.00×10⁻¹¹`. A table that dropped
-//! the parentheses would be a table of numbers with no scale attached, and these five are the only rows of it
-//! this tree has a use for: water's two hydrogens and its oxygen, so that a normal-mode analysis can be done on
-//! `H₂¹⁶O`, `D₂¹⁶O` and `H₂¹⁸O` with the isotope shift measured rather than assumed.
+//! the parentheses would be a table of numbers with no scale attached. These five are the rows [`atomic_mass`]
+//! holds: water's two hydrogens and its oxygen, so that a normal-mode analysis can be done on `H₂¹⁶O`, `D₂¹⁶O`
+//! and `H₂¹⁸O` with the isotope shift measured rather than assumed.
+//!
+//! The reactions of hydrogen burning (`helicity_laws::fusion`) need
+//! twelve more, constants rather than rows, from the same file and commit (the digest below, verified again on
+//! 2026-12-22):
+//!
+//! | nuclide | field, verbatim | line | sigma, u |
+//! |---|---|---|---|
+//! | ³He | `3.0160293219700(600)` | 736 | 6.0e−11 |
+//! | ⁴He | `4.002603254130(160)` | 737 | 1.6e−10 |
+//! | ⁷Li | `7.01600343400(400)` | 747 | 4.0e−9 |
+//! | ⁷Be | `7.0169287100(800)` | 755 | 8.0e−8 |
+//! | ⁸B | `8.02460730(110)` | 764 | 1.1e−6 |
+//! | ¹²C | `12.0(0)` | 780 | exact |
+//! | ¹³C | `13.003354835340(250)` | 781 | 2.5e−10 |
+//! | ¹³N | `13.005738610(290)` | 794 | 2.9e−7 |
+//! | ¹⁴N | `14.003074004250(240)` | 795 | 2.4e−10 |
+//! | ¹⁵N | `15.000108898300(600)` | 796 | 6.0e−10 |
+//! | ¹⁵O | `15.003065600(500)` | 809 | 5.0e−7 |
+//! | ¹⁷F | `17.002095240(270)` | 824 | 2.7e−7 |
 //!
 //! The transcription is public domain. The fetch is on record as a URL, a date and a SHA-256 —
 //! `api.github.com/repos/python-periodictable/periodictable/contents/periodictable/mass.py?ref=38db4f9c`,
@@ -90,6 +109,34 @@ pub const O18: Measured = Measured::new(17.999_159_612_1, 7.0e-10, "ame2020", "2
 /// measured rather than assembled, and the difference `N1 − H1` is the energy a neutron releases on decaying
 /// into an atom of protium.
 pub const N1: Measured = Measured::new(1.008_664_915_9, 4.7e-11, "ame2020", "2020");
+
+// The hydrogen-burning nuclides of the pp chain and the CNO cycle, from the same `mass.py` (lines 736–824), for the
+// reaction energies in `helicity-laws::star`. Constants rather than rows of `atomic_mass`: they are used by name.
+
+/// **³He**, u. AME2020 through `periodictable` 2.0.1.
+pub const HE3: Measured = Measured::new(3.016_029_321_97, 6.0e-11, "ame2020", "2020");
+/// **⁴He**, u.
+pub const HE4: Measured = Measured::new(4.002_603_254_13, 1.6e-10, "ame2020", "2020");
+/// **⁷Li**, u.
+pub const LI7: Measured = Measured::new(7.016_003_434, 4.0e-9, "ame2020", "2020");
+/// **⁷Be**, u.
+pub const BE7: Measured = Measured::new(7.016_928_71, 8.0e-8, "ame2020", "2020");
+/// **⁸B**, u.
+pub const B8: Measured = Measured::new(8.024_607_3, 1.1e-6, "ame2020", "2020");
+/// **¹²C**, u: exactly 12 by the definition of the unit, so not a measurement.
+pub const C12: f64 = 12.0;
+/// **¹³C**, u.
+pub const C13: Measured = Measured::new(13.003_354_835_34, 2.5e-10, "ame2020", "2020");
+/// **¹³N**, u.
+pub const N13: Measured = Measured::new(13.005_738_61, 2.9e-7, "ame2020", "2020");
+/// **¹⁴N**, u.
+pub const N14: Measured = Measured::new(14.003_074_004_25, 2.4e-10, "ame2020", "2020");
+/// **¹⁵N**, u.
+pub const N15: Measured = Measured::new(15.000_108_898_3, 6.0e-10, "ame2020", "2020");
+/// **¹⁵O**, u.
+pub const O15: Measured = Measured::new(15.003_065_6, 5.0e-7, "ame2020", "2020");
+/// **¹⁷F**, u.
+pub const F17: Measured = Measured::new(17.002_095_24, 2.7e-7, "ame2020", "2020");
 
 /// The atomic mass of the neutral atom `(Z, A)`, in atomic mass units, if this table has it.
 ///
