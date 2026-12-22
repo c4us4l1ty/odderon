@@ -9,10 +9,10 @@ permission to redistribute the export.
 
 - `nist_asd_ionization_energies_Z1-110_full_unedited.csv` — primary export: 202 data rows (108 neutrals
   Z=1..108 plus 94 Ds ion-stage rows) and 11 NIST note/footer rows, 22,680 bytes.
-  SHA-256 `f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194`.
+  SHA-256 `baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827`.
 - `nist_asd_neutral_only_derived_Z1-110.csv` — convenience filter of the 108 neutral rows; verified equal to
   the neutral filter of the primary export by the audit. Do not use as the provenance root.
-  SHA-256 `1e9a964943f9b40c156daf822723cf99a3c8519ea6a426deede53f98521d6a9f`.
+  SHA-256 `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
 - `query_details.txt` — query URL, output settings, reported database version and retrieval timestamp.
 
 Format note: NIST's own `format=2` output wraps every field as `="…"` with `""` for embedded quotes. The stored

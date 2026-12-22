@@ -94,13 +94,13 @@
         {
           "path": "nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
           "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
-          "sha256": "f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194",
+          "sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
           "bytes": 22680
         },
         {
           "path": "nist-asd/nist_asd_neutral_only_derived_Z1-110.csv",
           "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
-          "sha256": "1e9a964943f9b40c156daf822723cf99a3c8519ea6a426deede53f98521d6a9f",
+          "sha256": "f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd",
           "bytes": 12075
         },
         {
@@ -109,6 +109,10 @@
         },
         {
           "path": "nist-asd/ie_comparison_report.txt",
+          "derived": true
+        },
+        {
+          "path": "nist-asd/config_comparison_report.txt",
           "derived": true
         }
       ]

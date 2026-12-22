@@ -13,8 +13,8 @@ redistribution rights or certify every underlying evaluated value.
 - DOI: <https://dx.doi.org/10.18434/T4W30F>
 - Source version and terms evidence: NIST landing page and citation block fetched with the export; the
   copyright/charging notice is quoted in `data/nist-asd/README.md`.
-- Primary CSV SHA-256: `f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194`.
-- Derived neutral CSV SHA-256: `1e9a964943f9b40c156daf822723cf99a3c8519ea6a426deede53f98521d6a9f`.
+- Primary CSV SHA-256: `baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827`.
+- Derived neutral CSV SHA-256: `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
 
 The full export contains **202 numeric atomic rows** (108 neutral records plus 94 Ds ion-stage rows) and 11
 trailing NIST note/footer rows. Selecting ion charge 0 yields exactly one neutral-atom record for each Z=1…108.
@@ -128,3 +128,22 @@ band attached to it.
 (`NotConverged`) and Z=89, 90 (`Unbound { n: 5, l: 3 }`). Among the solved rungs: 92/98 within 1.0 eV,
 MAE 1.0198 eV, median |Δ| 0.2582 eV — the MAE is dominated by a single 49.06 eV outlier at Z=70. These
 failures are solver-robustness facts for later work packages; the RLDA leg was never gated.
+
+### Configuration cross-check against the export (WP4)
+
+`crates/helicity-laws/tests/nist_config_comparison.rs` (ignored; needs the local export) parses NIST's
+`Ground Shells` column for all 108 neutrals — bracket legends taken from the export's own Notes block — and
+holds the occupation search to the identical `1e-9 * max(1, |E|)` energy slack `atom_reference` uses, so no
+new tolerance is invented. Measured 2026-12-22:
+
+- every row parses, its electrons sum to Z, and the search never sits above the NIST configuration (hard gate);
+- exact configuration agreement: **73/108**;
+- disagreements at Z = 22, 23, 27, 28, 40, 45, 57, 58, 61, 62, 64, 69, 72, 73, 74, 76, 77, 78, 89, 90, 91,
+  92 — precisely the documented `LSDA_DISAGREES` set, now confirmed against NIST itself rather than only
+  dftatom's spectroscopic table — plus Z = 93, 94, 96–101, 103–106, 108, the actinide/transactinide range
+  the 92-element gate never covered (Z = 95, 102 and 107 agree exactly);
+- per-element detail stays in the local-only `data/nist-asd/config_comparison_report.txt`.
+
+The cross-check caught a transcription error the field-count checks could not: Am's row read
+`[Rn].5f7.6s2`, which expands to an impossible 6s4 shell the solver rightly refuses; NIST reads
+`[Rn].5f7.7s2`. Fixed, and the digests cascaded through the manifest, README, and reference docs.

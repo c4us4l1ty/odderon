@@ -33,7 +33,7 @@
       "version": "NIST SRD 78 v5.12; data content updated November 2024",
       "retrieved_at": "2026-12-22",
       "license_status": "needs_review",
-      "artifact_sha256": "f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194",
+      "artifact_sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
       "artifact_path": "data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv"
     },
     {
@@ -253,7 +253,7 @@
         "retrieved_at_verified": true,
         "redistribution_rights_cleared": false,
         "artifact_path": "data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
-        "artifact_sha256": "f70ac5108c46e32e772f3c0d676f1aaaf2f408bedc98dc666936f5b12f317194",
+        "artifact_sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
         "neutral_z_range": [
           1,
           108
