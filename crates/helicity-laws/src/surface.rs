@@ -105,6 +105,9 @@ pub struct Column {
     pub t: [f64; LAYERS + 1],
     thickness: [f64; LAYERS + 1],
     depth: [f64; LAYERS + 1],
+    /// Downward heat flux below each node in the last step, W m⁻², and the resistance it crossed, K m² W⁻¹.
+    down: [f64; LAYERS + 1],
+    resistance: [f64; LAYERS + 1],
 }
 
 impl Column {
@@ -124,6 +127,8 @@ impl Column {
             t: [t; LAYERS + 1],
             thickness,
             depth,
+            down: [0.0; LAYERS + 1],
+            resistance: [0.0; LAYERS + 1],
         }
     }
 
@@ -134,10 +139,10 @@ impl Column {
         for (i, k) in k.iter_mut().enumerate().skip(1) {
             *k = ground.conductivity_at(self.depth[i], self.t[i]);
         }
-        let mut flux = [0.0; LAYERS + 1]; // flux[i]: into cell i + 1 from above
         for i in 1..LAYERS {
-            let resistance = 0.5 * (self.thickness[i] / k[i] + self.thickness[i + 1] / k[i + 1]);
-            flux[i] = (self.t[i] - self.t[i + 1]) / resistance;
+            self.resistance[i] =
+                0.5 * (self.thickness[i] / k[i] + self.thickness[i + 1] / k[i + 1]);
+            self.down[i] = (self.t[i] - self.t[i + 1]) / self.resistance[i];
         }
         // Surface: εσT⁴ + G (T − T₁) = absorbed.
         let g = k[1] / (0.5 * self.thickness[1]);
@@ -152,16 +157,12 @@ impl Column {
             }
         }
         self.t[0] = ts;
-        flux[0] = g * (ts - self.t[1]);
+        self.down[0] = g * (ts - self.t[1]);
+        self.down[LAYERS] = -ground.geothermal_w_m2;
         for i in 1..=LAYERS {
-            let below = if i == LAYERS {
-                -ground.geothermal_w_m2
-            } else {
-                flux[i]
-            };
             let capacity =
                 ground.density_at(self.depth[i]) * heat_capacity(self.t[i]) * self.thickness[i];
-            self.t[i] += dt * (flux[i - 1] - below) / capacity;
+            self.t[i] += dt * (self.down[i - 1] - self.down[i]) / capacity;
         }
         es * ts * ts * ts * ts
     }
@@ -176,6 +177,9 @@ pub struct Cycle {
     pub absorbed_w_m2: f64,
     /// Mean infrared emitted over the period, W m⁻².
     pub emitted_w_m2: f64,
+    /// Mean temperature over the period at each node (`[0]` the surface), K.
+    pub mean_k: [f64; LAYERS + 1],
+    depth: [f64; LAYERS + 1],
 }
 
 impl Cycle {
@@ -186,6 +190,16 @@ impl Cycle {
         let i = x as usize % SAMPLES;
         let f = x - floor(x);
         self.surface_k[i] + f * (self.surface_k[(i + 1) % SAMPLES] - self.surface_k[i])
+    }
+
+    /// The period's mean temperature at depth `z_m`, linear between nodes: what a room dug there would sit at.
+    pub fn mean_at_depth(&self, z_m: f64) -> f64 {
+        let i = (1..LAYERS)
+            .find(|&i| self.depth[i] >= z_m)
+            .unwrap_or(LAYERS);
+        let (above, below) = (self.depth[i - 1], self.depth[i]);
+        let f = fmin(fmax((z_m - above) / (below - above), 0.0), 1.0);
+        self.mean_k[i - 1] + f * (self.mean_k[i] - self.mean_k[i - 1])
     }
 
     /// Hottest sample.
@@ -222,6 +236,10 @@ pub fn absorbed_w_m2(ground: &Regolith, irradiance: f64, latitude: f64, phase: f
 
 /// Run a column for `periods` rotations from `start_k` and record the last one. `steps` per period is rounded up
 /// to a multiple of [`SAMPLES`]; keep the resulting time step below the stability limit of [`Column::step`].
+///
+/// Layers below a few centimetres take years to settle, far more periods than is worth stepping. After each period
+/// (from the third) they are moved to where the period's mean fluxes say they belong: in the periodic steady state
+/// the mean downward flux across every depth is minus the internal heat flow.
 pub fn diurnal_cycle(
     ground: &Regolith,
     irradiance: f64,
@@ -244,17 +262,38 @@ pub fn diurnal_cycle(
         surface_k: [0.0; SAMPLES],
         absorbed_w_m2: 0.0,
         emitted_w_m2: 0.0,
+        mean_k: [0.0; LAYERS + 1],
+        depth: column.depth,
     };
     for period in 0..periods {
+        let last = period + 1 == periods;
+        let mut down = [0.0; LAYERS + 1];
+        let mut resistance = [0.0; LAYERS + 1];
         for n in 0..steps {
             let absorbed = absorbed_w_m2(ground, irradiance, latitude, n as f64 / steps as f64);
             let emitted = column.step(ground, absorbed, dt);
-            if period + 1 == periods {
+            for i in 0..=LAYERS {
+                down[i] += column.down[i] / steps as f64;
+                resistance[i] += column.resistance[i] / steps as f64;
+            }
+            if last {
                 cycle.absorbed_w_m2 += absorbed / steps as f64;
                 cycle.emitted_w_m2 += emitted / steps as f64;
+                for (mean, t) in cycle.mean_k.iter_mut().zip(column.t) {
+                    *mean += t / steps as f64;
+                }
                 if n % per_sample == 0 {
                     cycle.surface_k[n / per_sample] = column.t[0];
                 }
+            }
+        }
+        if period >= 2 && !last {
+            let mut shift = 0.0;
+            for j in 2..=LAYERS {
+                if column.depth[j - 1] > 0.1 {
+                    shift += (down[j - 1] + ground.geothermal_w_m2) * resistance[j - 1];
+                }
+                column.t[j] += shift;
             }
         }
     }

@@ -254,9 +254,11 @@ fn m5_the_lunar_equator_is_390_k_at_noon_and_95_k_before_dawn() {
         0.0,
         surface::LUNAR_DAY_S,
         250.0,
-        20,
+        40,
         2880,
     );
+    // An independent implementation of the same published regolith (kalast) finds 252.8 K at 0.5 m.
+    assert!((cycle.mean_at_depth(0.5) - 252.8).abs() < 1.0);
     let ledger = (cycle.absorbed_w_m2 + surface::LUNAR.geothermal_w_m2) / cycle.emitted_w_m2 - 1.0;
     println!(
         "Moon equator: max {:.1} K, min {:.1} K, noon {:.1} K, ledger residual {ledger:+.4}",
@@ -291,6 +293,44 @@ fn m5_the_far_and_near_resolutions_agree_on_the_energy_budget() {
         ground.bond_albedo()
     );
     assert!((near / (far + ground.geothermal_w_m2) - 1.0).abs() < 0.01);
+}
+
+/// A room dug into a mare sits at the day's mean temperature of the ground around it. The Apollo heat-flow probes
+/// measured that: 256 K at 1.30 m at Apollo 17 (20.2° N) and 252 K at 0.83 m at Apollo 15 (26.1° N), ± 5 K
+/// (Keihm & Langseth, 1973, as tabulated by Hayne et al. 2017, Table A2). Both sites are mare ground, whose albedo
+/// at normal incidence is 0.07.
+#[test]
+fn m5_a_room_under_a_mare_is_as_warm_as_apollo_found_it() {
+    let s = sunlight();
+    let mare = surface::Regolith {
+        albedo: (0.07, 0.06, 0.25),
+        ..surface::LUNAR
+    };
+    for (site, latitude, depth, measured) in [
+        ("Apollo 17", 20.2f64, 1.30, 256.0),
+        ("Apollo 15", 26.1, 0.83, 252.0),
+    ] {
+        let run = |periods| {
+            surface::diurnal_cycle(
+                &mare,
+                s,
+                latitude.to_radians(),
+                surface::LUNAR_DAY_S,
+                250.0,
+                periods,
+                2880,
+            )
+        };
+        let cycle = run(40);
+        let room = cycle.mean_at_depth(depth);
+        println!(
+            "{site}: {room:.1} K at {depth} m (measured {measured} K), surface mean {:.1} K",
+            cycle.mean_k[0]
+        );
+        assert!((room - measured).abs() < 5.0, "{site}: {room}");
+        // Settled: twenty more periods move it by less than 0.2 K.
+        assert!((run(60).mean_at_depth(depth) - room).abs() < 0.2);
+    }
 }
 
 #[test]
