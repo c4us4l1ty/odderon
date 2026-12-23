@@ -26,14 +26,14 @@
   "sources": [
     {
       "id": "nist-asd-ionization",
-      "title": "NIST Atomic Spectra Database — Ionization Energies",
+      "title": "NIST Atomic Spectra Database \u2014 Ionization Energies",
       "publisher": "National Institute of Standards and Technology",
       "url": "https://physics.nist.gov/PhysRefData/ASD/ionEnergy.html",
-      "scope": "NIST ASD first-ionisation energies. The supplied v5.12 export has neutral atoms only for Z=1–108; Z=109–110 have no neutral record and Z=111–118 are absent. Preserve per-record species, uncertainty markers, and bibliography identifiers.",
+      "scope": "NIST ASD first-ionisation energies. The supplied v5.12 export has neutral atoms only for Z=1\u2013108; Z=109\u2013110 have no neutral record and Z=111\u2013118 are absent. Preserve per-record species, uncertainty markers, and bibliography identifiers.",
       "version": "NIST SRD 78 v5.12; data content updated November 2024",
       "retrieved_at": "2026-12-22",
       "license_status": "needs_review",
-      "artifact_sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
+      "artifact_sha256": "39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901",
       "artifact_path": "data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv"
     },
     {
@@ -41,11 +41,12 @@
       "title": "NIST Chemistry WebBook",
       "publisher": "National Institute of Standards and Technology",
       "url": "https://webbook.nist.gov/chemistry/",
-      "scope": "Atomic electron affinities. Availability verified 2026-12-22: per-element EA determinations with uncertainties, method codes, and primary references exist for bound-EA atoms (F atom page probed: Blondel et al. 2001 and four older determinations); the Ne atom page has no EA section, so unbound sentinels cannot be valued from this source. The compilation is all-rights-reserved, so any capture is local-only.",
-      "version": null,
-      "retrieved_at": null,
-      "license_status": "not_assessed",
-      "artifact_sha256": null
+      "scope": "Atomic electron affinities. Captured 2026-12-22 (local-only, all-rights-reserved): every determination the WebBook prints for the three bound sentinels (13 rows, H/F/Cl) with uncertainties, method codes, and primary references; the selection rule (direct methods, smallest stated uncertainty) is pre-registered in the M2 atomic-source audit. The Ne atom page has no EA section, so the eight unbound sentinels stay typing claims. The comparison gate is crates/helicity-laws/tests/nist_webbook_ea_comparison.rs.",
+      "version": "NIST Chemistry WebBook, Standard Reference Database 69",
+      "retrieved_at": "2026-12-23",
+      "license_status": "restricted",
+      "artifact_sha256": "7dc1a4ce3af39783590a700a43d24887445db6fcbc363cda5be1355851dbf606",
+      "artifact_path": "data/nist-asd/nist_webbook_ea_bound_H_F_Cl.csv"
     },
     {
       "id": "nist-asd-configurations",
@@ -71,7 +72,7 @@
     },
     {
       "id": "nist-webbook-molecular-spectra",
-      "title": "NIST Chemistry WebBook — molecular spectra and thermochemistry",
+      "title": "NIST Chemistry WebBook \u2014 molecular spectra and thermochemistry",
       "publisher": "National Institute of Standards and Technology",
       "url": "https://webbook.nist.gov/chemistry/",
       "scope": "Candidate molecular absorption data; verify availability and conditions per molecule.",
@@ -249,11 +250,11 @@
       "local_source_audit": {
         "status": "local_only_not_accepted",
         "source_version": "NIST SRD 78 v5.12; data content updated November 2024",
-        "reported_retrieved_at": "2026-12-22T17:28:30Z",
+        "reported_retrieved_at": "2026-12-23T14:00:00Z",
         "retrieved_at_verified": true,
         "redistribution_rights_cleared": false,
         "artifact_path": "data/nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
-        "artifact_sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
+        "artifact_sha256": "39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901",
         "neutral_z_range": [
           1,
           108
