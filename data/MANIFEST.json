@@ -1,0 +1,143 @@
+{
+  "//": "DATA-LICENSING.md §3.1: one row per dataset, and no data file under data/ may exist without a row. Checked by tools/check-data-manifest.mjs (file -> row direction; rows may name files absent from a clone, because CI carries only the READMEs). Licence ids: 'none-stated' = the distributor publishes no terms; 'all-rights-reserved' = the distributor asserts copyright. commercial_ok and redistributable are the shipping verdict the build reads. class_record cross-links the same dataset in src/classes.json.",
+  "datasets": [
+    {
+      "id": "bse-basis-sets",
+      "class_record": "bse-basis-sets",
+      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H and O",
+      "publisher": "MolSSI Basis Set Exchange",
+      "distributor": "Basis Set Exchange JSON API (basissetexchange.org)",
+      "retrieved": "2026-12-16",
+      "source_url": "https://www.basissetexchange.org/",
+      "licence_id": "none-stated",
+      "licence_url": null,
+      "commercial_ok": "needs-authorisation",
+      "redistributable": false,
+      "attribution": "Pritchard, Altarawy, Didier, Gibson & Windus, J. Chem. Inf. Model. 59, 4814 (2019); each basis set carries its own original reference (hehre1969a; ditchfield1971a, hehre1972a)",
+      "notes": "Neither served file carries a licence field; classed UNVERIFIED-ASSUME-NC in src/classes.json. A development build may load them; a release build must not. Digests and the exact per-file URLs live in data/basis/README.md.",
+      "files": [
+        {
+          "path": "basis/sto-3g.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=1,8",
+          "sha256": "79ae7d95e182cef5790183863c944e5aa8fb98739e779fea80e53e77def1f319",
+          "bytes": 3329
+        },
+        {
+          "path": "basis/6-31g.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=1,8",
+          "sha256": "3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87",
+          "bytes": 4685
+        }
+      ]
+    },
+    {
+      "id": "ame2020-masses",
+      "class_record": "ame2020-masses",
+      "title": "AME2020 atomic mass evaluation (mass.mas20, A = 0 to 295)",
+      "publisher": "Atomic Mass Evaluation collaboration (AME2020)",
+      "distributor": "IAEA Nuclear Data Services AMDC (www-nds.iaea.org)",
+      "retrieved": "2026-12-17",
+      "source_url": "https://www-nds.iaea.org/amdc/ame2020/mass.mas20.txt",
+      "licence_id": "none-stated",
+      "licence_url": null,
+      "commercial_ok": "needs-authorisation",
+      "redistributable": false,
+      "attribution": "Huang, Wang, Kondev, Audi & Naimi, Chin. Phys. C 45, 030002 (2021); Wang, Huang, Kondev, Audi & Naimi, Chin. Phys. C 45, 030003 (2021)",
+      "notes": "GATED in src/classes.json: the maker is in France, so the sui generis database right attaches whether or not a terms page exists. The mirror instructs citing the evaluations, not the electronic file. Stays behind the NuclideSource seam; the shipped default is a computed mass model labelled Derived. Digests in data/ame2020/README.md.",
+      "files": [
+        {
+          "path": "ame2020/mass.mas20",
+          "source_url": "https://www-nds.iaea.org/amdc/ame2020/mass.mas20.txt",
+          "sha256": "05b054a0538f2c308d061b22096f94a944f1603a5b0948a62e5171657601c674",
+          "bytes": 476239
+        }
+      ]
+    },
+    {
+      "id": "op-opacity-gs98",
+      "class_record": "op-opacity-gs98",
+      "title": "Opacity Project opacities for the Grevesse & Sauval (1998) mixture (GS98.OP17)",
+      "publisher": "The Opacity Project (Badnell et al., MNRAS 360, 458, 2005)",
+      "distributor": "Yale Rotating Evolution Code repository (github.com/yreclab/yrec)",
+      "retrieved": "2026-12-22",
+      "source_url": "https://raw.githubusercontent.com/yreclab/yrec/9568e136dc860f3d02d9e4539722ee09ce787e87/input/opacity/atomic/op05/GS98.OP17",
+      "licence_id": "none-stated",
+      "licence_url": null,
+      "commercial_ok": "needs-authorisation",
+      "redistributable": false,
+      "attribution": "Badnell et al., MNRAS 360, 458 (2005)",
+      "notes": "GATED in src/classes.json: the distributing repository states no licence, so the table is never committed and never compiled in. The source_url pins the commit that byte-matches the digest. The retrieval date is the date the provenance README first recorded the file (the fetching session did not stamp one). Digest in data/opacity/README.md.",
+      "files": [
+        {
+          "path": "opacity/GS98.OP17",
+          "source_url": "https://raw.githubusercontent.com/yreclab/yrec/9568e136dc860f3d02d9e4539722ee09ce787e87/input/opacity/atomic/op05/GS98.OP17",
+          "sha256": "8150f2f546cc963ec61d074e38c6ef3bd19c89266e1b8c8e455903ad1d30175b",
+          "bytes": 1263936
+        }
+      ]
+    },
+    {
+      "id": "nist-asd-ionization",
+      "class_record": null,
+      "title": "NIST ASD Ground States and Ionization Energies export (spectra=H-Mt I;Ds)",
+      "publisher": "National Institute of Standards and Technology (NIST SRD 78, v5.12)",
+      "distributor": "NIST Atomic Spectra Database",
+      "retrieved": "2026-12-22",
+      "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
+      "licence_id": "all-rights-reserved",
+      "licence_url": null,
+      "commercial_ok": "needs-authorisation",
+      "redistributable": false,
+      "attribution": "Kramida, A., Ralchenko, Yu., Reader, J., and NIST ASD Team (2024). NIST Atomic Spectra Database (ver. 5.12). DOI: 10.18434/T4W30F",
+      "notes": "Local-only pending rights review: the NIST landing page states U.S. Department of Commerce copyright, All rights reserved, and reserves the right to charge for these data in the future. The numeric rows must not be copied into tracked benchmark files without rights clearance. Provenance and the pre-registered ladder comparison live in docs/M2-ATOMIC-SOURCE-AUDIT.md; digests in data/nist-asd/README.md.",
+      "files": [
+        {
+          "path": "nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
+          "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
+          "sha256": "39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901",
+          "bytes": 21725
+        },
+        {
+          "path": "nist-asd/nist_asd_neutral_only_derived_Z1-110.csv",
+          "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
+          "sha256": "f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd",
+          "bytes": 12075
+        },
+        {
+          "path": "nist-asd/query_details.txt",
+          "derived": true
+        },
+        {
+          "path": "nist-asd/ie_comparison_report.txt",
+          "derived": true
+        },
+        {
+          "path": "nist-asd/config_comparison_report.txt",
+          "derived": true
+        }
+      ]
+    },
+    {
+      "id": "nist-webbook-electron-affinity",
+      "title": "NIST Chemistry WebBook — atomic electron affinity determinations (H, F, Cl)",
+      "publisher": "National Institute of Standards and Technology",
+      "source_url": "https://webbook.nist.gov/chemistry/ion/",
+      "retrieved": "2026-12-22",
+      "licence_id": "all-rights-reserved",
+      "licence_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C12385136&Units=SI&Mask=20#copyright",
+      "commercial_ok": "no",
+      "redistributable": false,
+      "attribution": "Data compilation by the U.S. Secretary of Commerce on behalf of the U.S.A.",
+      "notes": "Local-only capture of the per-measurement EA tables for the three bound sentinels; same rights regime as the ASD export. Unbound sentinels have no WebBook EA rows (Ne page has no EA section).",
+      "files": [
+        {
+          "path": "nist-asd/nist_webbook_ea_bound_H_F_Cl.csv",
+          "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?Name=hydrogen+atom&Units=SI&Mask=20",
+          "sha256": "7dc1a4ce3af39783590a700a43d24887445db6fcbc363cda5be1355851dbf606",
+          "bytes": 2311
+        }
+      ],
+      "distributor": "NIST WebBook (webbook.nist.gov)"
+    }
+  ]
+}

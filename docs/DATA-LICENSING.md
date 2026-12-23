@@ -110,9 +110,12 @@ Two checks are specified, and one of them has nothing yet to check. Saying which
 section:
 
 1. **Orphan check** — every file under `data/` has a manifest row, and every row's `source_url` resolves
-   to a recorded retrieval date. A data file with no provenance fails the build. **Not written yet:** there
-   is no `data/` directory, so there is no file that could be an orphan. It lands with the first shipped
-   file, which is the first moment it could fail.
+   to a recorded retrieval date. A data file with no provenance fails the build. **Written:**
+   `data/MANIFEST.json` carries one row per dataset (basis sets, AME2020, the opacity table, the NIST
+   export) and `tools/check-data-manifest.mjs` runs as a CI job on every push. The direction checked is
+   file → row — a file present with no row fails — and every present byte is digest-checked against its
+   row, so a changed file fails as loudly as a missing row. Rows may name files absent from a clone,
+   because CI carries only the tracked READMEs.
 2. **Release-profile check** — a `--release` build fails if any *loaded* dataset has
    `redistributable: false`. Development and non-commercial builds may load Tier 1; the release build
    physically cannot. This is the same shape as `GRAPHICS.md` R1 (the zero-bitmap law): a property we

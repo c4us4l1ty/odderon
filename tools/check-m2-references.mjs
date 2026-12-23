@@ -273,8 +273,8 @@ function validate(manifest) {
       if (!nonempty(localSourceAudit.source_version)) errors.push("local NIST audit requires a source version");
       if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(localSourceAudit.reported_retrieved_at ?? ""))
         errors.push("local NIST audit requires the reported retrieval timestamp");
-      if (localSourceAudit.retrieved_at_verified !== false)
-        errors.push("local NIST audit must not claim the conflicting retrieval timestamp is verified");
+      if (localSourceAudit.retrieved_at_verified !== true)
+        errors.push("local NIST audit must record the same-session retrieval timestamp as verified");
       if (localSourceAudit.redistribution_rights_cleared !== false)
         errors.push("local NIST audit must not claim redistribution rights are cleared");
       if (!nonempty(localSourceAudit.artifact_path) || !localSourceAudit.artifact_path.startsWith("data/nist-asd/"))
@@ -304,8 +304,10 @@ function validate(manifest) {
       ) {
         errors.push("local NIST audit must preserve the unreported uncertainty at Z=86");
       }
-      if (localSourceAudit.crosschecked_against_derived_csv_and_html !== true)
-        errors.push("local NIST audit requires both derived-CSV and HTML parity checks");
+      if (localSourceAudit.crosschecked_against_derived_csv !== true)
+        errors.push("local NIST audit requires the derived-CSV parity check");
+      if (localSourceAudit.html_parity !== "unavailable_tooling_renders_markdown")
+        errors.push("local NIST audit must state that HTML parity is unavailable with the current tooling");
       localNistNeutralCoverage = localSourceAudit.neutral_count ?? 0;
     }
   }
@@ -471,7 +473,9 @@ function selftest() {
       (m) => ({
         ...m,
         sources: m.sources.map((source, i) =>
-          i === 0 ? { ...source, retrieved_at: "2026-12-19", artifact_path: "data/m2/source.json" } : source,
+          i === 0
+            ? { ...source, retrieved_at: "2026-12-19", artifact_path: "data/m2/source.json", artifact_sha256: null }
+            : source,
         ),
       }),
       true,

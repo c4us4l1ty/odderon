@@ -337,13 +337,22 @@ jobs:
         if: always()
         run: node tools/check-fixtures.mjs --selftest
       # The data seam keeps non-redistributable inputs out of git: .gitignore stops `git add -A`, this
-      # stops `git add -f`. Only the READMEs that carry provenance for the local bytes may be tracked.
+      # stops `git add -f`. Only the READMEs and the manifest that carry provenance may be tracked.
       - name: data seam
         if: always()
         run: node tools/check-data-seam.mjs
       - name: data seam self-test
         if: always()
         run: node tools/check-data-seam.mjs --selftest
+      # The data manifest is DATA-LICENSING §3.1/§3.2: every data file that exists has a row with a
+      # source, a retrieval date, a licence verdict, and a digest that matches the bytes on disk.
+      # A clone carries only the READMEs, so this proves the rows parse and the absence is recorded.
+      - name: data manifest
+        if: always()
+        run: node tools/check-data-manifest.mjs
+      - name: data manifest self-test
+        if: always()
+        run: node tools/check-data-manifest.mjs --selftest
       # rustfmt reflows code to 100 columns and cannot touch a comment or a string literal, which is exactly
       # where the long lines come from: the worst was a 197-character `note:` and most were doc comments. Two
       # files' worth of exception is recorded in the tool, with the date it ends.
@@ -425,3 +434,20 @@ jobs:
         run: >
           bash ci/annotate.sh "solar model" cargo test --locked --release -p helicity-laws --test solar_model
           -- --ignored --nocapture
+  atom-reference:
+    name: atomic reference table (M2 gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.83.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: atom-reference
+      # Committed fixtures (tests/fixtures/): self-consistent LDA and RLDA for every Z = 1..92 against
+      # dftatom's converged totals (about twenty seconds in release).
+      - name: solve every atom against the reference
+        run: >
+          bash ci/annotate.sh "atom reference" cargo test --locked --release -p helicity-laws
+          --test atom_reference --test ionisation_ladder -- --ignored

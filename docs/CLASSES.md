@@ -26,7 +26,7 @@ So the two gates are complements:
 
 | Gate | Question | Enforced by | Fails on |
 | --- | --- | --- | --- |
-| `DATA-LICENSING.md` §3.2 | May these **files** ship? | `admits` today; the `data/MANIFEST.json` orphan check with the first shipped file | an orphan data file; a non-redistributable dataset in a release build |
+| `DATA-LICENSING.md` §3.2 | May these **files** ship? | `admits` today; `tools/check-data-manifest.mjs` over `data/MANIFEST.json` (a CI job) | an orphan data file; a row whose digest disagrees with the bytes; a non-redistributable dataset in a release build |
 | **this document** | May the **kernel** contain this at all? | `tools/check-classes.mjs` | a class marked `forbidden` appearing in `crates/`; a class marked `must-exist` disappearing |
 | `DATA-LICENSING.md` §3.2 | Is this fixture the file it claims to be? | `tools/check-fixtures.mjs` | a fixture with no sidecar, a stale sidecar, a digest that disagrees |
 
@@ -163,7 +163,7 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "13 OPEN, 8 GATED, 3 present over 181 kernel
+The counts a document quotes about this table — `ROADMAP.md`'s "14 OPEN, 8 GATED, 4 present over 194 kernel
 files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. Kernel files
 means `crates/*/src/**`: the count used to include integration tests, so adding one test file moved the number and
 forced an edit to two documents, which is a checker teaching people to touch prose that has nothing to do with the
@@ -182,6 +182,7 @@ by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kern
 | `body-constants` | OPEN | present | IAU Working Group on Cartographic Coordinates; JPL/EGM | yes |
 | `bse-basis-sets` | GATED | absent | MolSSI / Basis Set Exchange (Pritchard, Altarawy, Didier, Gibson, Windus) / Basis Set Exchange JSON API (basissetexchange.org) | needs-authorisation |
 | `deep-space-ephemeris` | OPEN | absent | JPL / NAIF | yes-with-indemnity |
+| `dftatom-reference-energies` | OPEN | present | Ondrej Certik, Jiri Vackar, John Pask and contributors (dftatom) / github.com/certik/dftatom | yes |
 | `endf-b-viii` | OPEN | absent | CSEWG (US Cross Section Evaluation Working Group) / NNDC, Brookhaven National Laboratory | yes |
 | `exoplanets` | OPEN | absent | NASA/IPAC / NASA Exoplanet Archive | needs-authorisation |
 | `gaia-dr3` | GATED | absent | ESA / DPAC / ESA / CDS | needs-authorisation |
