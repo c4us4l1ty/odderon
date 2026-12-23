@@ -13,7 +13,7 @@ redistribution rights or certify every underlying evaluated value.
 - DOI: <https://dx.doi.org/10.18434/T4W30F>
 - Source version and terms evidence: NIST landing page and citation block fetched with the export; the
   copyright/charging notice is quoted in `data/nist-asd/README.md`.
-- Primary CSV SHA-256: `baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827`.
+- Primary CSV SHA-256: `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`.
 - Derived neutral CSV SHA-256: `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
 
 The full export contains **202 numeric atomic rows** (108 neutral records plus 94 Ds ion-stage rows) and 11
@@ -58,7 +58,7 @@ labelled experimental. The current scope has not been changed.
 
 ## Two blockers before manifest ingestion
 
-1. **Retrieval-date provenance — resolved.** The export was retrieved `2026-12-22T17:28:30Z` (recorded in
+1. **Retrieval-date provenance — resolved.** The export was retrieved `2026-12-23T14:00:00Z` (recorded in
    `data/nist-asd/query_details.txt`), on the current session date. The earlier future-dated-timestamp conflict
    no longer applies to this export. The version/content date is internally consistent.
 2. **Rights.** The NIST landing page says “All rights reserved” and that NIST reserves the right to charge
@@ -168,3 +168,107 @@ and provenance per element" its manifest entry asks for:
 - **Capture plan (deferred):** one page fetch per bound element of `required_ea_z` (H, F, Cl) into
   `data/nist-asd/` with a manifest row, when the EA gate itself is built. This assessment changes no
   counts: the manifest still reports 0/11 EA sentinels.
+
+### Electron-affinity capture (WP3): the bound-sentinel determinations are captured
+
+The deferred capture is done (fetched 2026-12-22): `data/nist-asd/nist_webbook_ea_bound_H_F_Cl.csv`
+(gitignored, pinned by `nist-webbook-electron-affinity` in `data/MANIFEST.json`, digest-checked by the
+manifest gate) carries **every determination the WebBook prints** for the three bound sentinels —
+13 rows: H ×3, F ×5, Cl ×5 — each with value, uncertainty where stated, method code, and the primary
+reference. The selection rule is stated in the file header and pre-registered here:
+
+> among the direct determinations (methods `LPD`, `LPES`, `D-EA`) take the one with the smallest stated
+> uncertainty, reading the uncertainty from the value cell or, failing that, from the row comment
+> (parenthesised last-digit groups count at their digit scale; `cm-1` figures convert at 1 cm⁻¹ =
+> 1.23984 × 10⁻⁴ eV).
+
+Applying it selects: for H the LPES determination of Lykke, Murray, et al., 1991; for F the LPD
+determination of Blondel, Cacciani, et al., 1989; for Cl the LPD determination of Berzinsh,
+Gustafsson, et al., 1995. The selected values themselves stay in the ignored seam (per-element NIST
+values never enter tracked files); the gate prints them only for the local run. The eight unbound
+sentinels remain typing claims: the WebBook carries no EA rows for them (probed: the Ne atom page has
+no EA section), so `expected_ea_binding.unbound` stays exactly that — the solver's `Unbound` verdict
+against the noble gases and alkaline earths.
+
+### Pre-registered electron-affinity gate (WP3)
+
+`crates/helicity-laws/tests/nist_webbook_ea_comparison.rs` (`#[ignore]`d, local-only, skips cleanly
+without the capture) holds the EA sentinels to two things:
+
+1. **Capture validity:** the CSV parses to exactly the 13 determinations, and the selection rule,
+   applied mechanically, yields exactly the three selections named above — pinned by method and
+   reference, not by restating values in the test.
+2. **Solver typing, with a conditional band:** every unbound sentinel must come back
+   `Err(Unbound)`. Every bound sentinel that the anion rung *does* solve must bind positively and sit
+   within **|Δ| ≤ 1.5 eV** of the selected determination. A bound sentinel reported `Unbound` is
+   counted and printed as the documented anion-rung limitation, not a failure; any *other* error is
+   a failure.
+
+- **Rationale for the band:** the pyscf aug-cc-pVTZ LSDA reference recorded in the M2 gates puts
+  spin-polarised LDA's Cl affinity 0.9 eV under the measured value, and LDA's self-interaction error
+  on shallow anions is of exactly that scale; 1.5 eV admits the method class while still failing on
+  sign errors and order-of-magnitude mistakes. It was written **before** any solver value existed —
+  today the anion rung solves none of the three sentinels (probed: neutral-field, cation-field, and
+  Thomas-Fermi seeds all fail `Unbound` for H, F, Cl; the documented iteration limitation in
+  `atom::ladder` covers chlorine and selenium, and the same tail blindness explains the rest), so the
+  band is armed but not yet exercised. The moment the anion rung binds any of them, the comparison
+  engages without another line being edited.
+- **Rights:** the capture is all-rights-reserved WebBook text; per-element values stay in the
+  ignored seam, tracked docs carry the rule and the row/method/reference identities only.
+
+### RLDA rung robustness (WP2): which rung fails, what was fixed, what stands
+
+The ten WP2 RLDA failures plus the Z=70 outlier were probed rung by rung (neutral / cation solved
+separately, cold, cap 320; `tests/rung_probe.rs` diagnostics, since removed):
+
+| Z | neutral | cation | first ionisation |
+|---|---|---|---|
+| 21 Sc | `NotConverged` (residual 0.129) | ok | fails at the neutral |
+| 22 Ti | `NotConverged` (0.275) | ok | fails at the neutral |
+| 61 Pm | `NotConverged` (1.067) | `NotConverged` (0.094) | fails at both rungs |
+| 62 Sm | `NotConverged` (0.554) | `NotConverged` (0.137) | fails at both rungs |
+| 63 Eu | `NotConverged` (0.399) | ok | fails at the neutral |
+| 65 Tb | ok (was residual 0.424 at cap 160) | ok | solved |
+| 68 Er | ok (was residual 4.9×10⁻⁸ but energy-unstable at cap 160) | ok | solved |
+| 69 Tm | ok (was residual 1.9×10⁻⁷ at cap 160) | ok | solved |
+| 70 Yb | ok — spurious shallow-4f basin | ok — deep-4f basin | solved, meaningless |
+| 89 Ac | `Unbound { 5f }` (Madelung base) | ok | fixed by the demotion |
+| 90 Th | `Unbound { 5f }` (Madelung base) | ok | fixed by the demotion |
+
+Two bounded fixes came out of the probe, both conservative:
+
+1. **`MAX_ITERATIONS` 160 → 320** (`kohn_sham.rs`). Er's neutral had already driven the density
+   residual below the 10⁻⁷ threshold and died only on the energy-stability clause; Tm and Tb were
+   close behind. Nothing that converged inside 160 changes — the cap is a resource, not a tolerance.
+2. **Base-configuration demotion** (`ground.rs`). Madelung fills 5f before 6d, and for the early
+   actinides the field binds no such 5f, so the base solve died before the occupation search that
+   would have moved the electrons ever ran. When the failing shell is the outermost occupied f shell
+   *and* the next Madelung subshell has room, the base retries from the demoted filling (Ac 6d1,
+   Th 6d2 — the real ground configurations) and the search refines from there. Everything else —
+   core failures, non-f shells, overfilled targets — keeps the original error, so anion typing is
+   untouched.
+
+A third candidate was **tried and reverted**: seeding the cation (or the neutral) from the other
+rung's converged field. It fixed nothing measurable (Tb/Tm/Yb cations walked out of the seeded basin
+to their electron-count attractor regardless of seed), and under plain LSDA it made Tm's seeded base
+lose its 4f, whose demotion-then-overflow path broke the pre-registered P1 band. Reverted in favour
+of the cold rungs the bands were registered against; the demotion kept a room check out of the same
+lesson. `MIX` was never touched.
+
+**Measured run 4** (2026-12-23, after the fixes, same harness and bands — LSDA leg identical to run 3
+to every recorded digit, which is also the transcription audit of the re-fetched export):
+
+- **LSDA (primary):** P1 108/108, P2 79/108, P3 50/108, P4 MAE 0.9019 eV; median |Δ| 0.3861 eV;
+  max |Δ| 8.1685 eV at Z=96. All four bands held, bit-for-bit the run-3 aggregates.
+- **RLDA (report-only):** **103/108 solved** (was 98/108); within 1.0 eV 94/108; within 0.30 eV
+  60/108; MAE 1.5398 eV; median |Δ| 0.2582 eV. The demotion turned two failures into two of the best
+  values in the leg (Ac Δ +0.166 eV, Th Δ −0.138 eV). The five remaining failures are the
+  `NotConverged` rungs in the table above. The four newly-converged f elements are solved but wrong —
+  Tb Δ −17.28 eV, Er Δ +19.50 eV, Tm Δ +31.84 eV, Yb Δ −49.06 eV — and that is a **documented solver
+  limitation**, not a scatter to be averaged away: the RLDA f elements carry two self-consistent 4f
+  basins per electron count, the neutral and the cation land in different ones, and a difference of
+  rungs across basins is not an ionisation energy. For Yb the probe pinned it: the cation's field
+  holds its 4f electrons at −0.85 hartree while the neutral's holds them at −0.10, putting the cation
+  1.573 hartree *below* its own neutral. The honest statement stands: for Z = 65, 68, 69, 70 the RLDA
+  leg reports basin identities, not binding energies, until the f-element SCF grows a basin-consistent
+  start.

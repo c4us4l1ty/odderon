@@ -9,7 +9,7 @@ permission to redistribute the export.
 
 - `nist_asd_ionization_energies_Z1-110_full_unedited.csv` — primary export: 202 data rows (108 neutrals
   Z=1..108 plus 94 Ds ion-stage rows) and 11 NIST note/footer rows, 22,680 bytes.
-  SHA-256 `baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827`.
+  SHA-256 `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`.
 - `nist_asd_neutral_only_derived_Z1-110.csv` — convenience filter of the 108 neutral rows; verified equal to
   the neutral filter of the primary export by the audit. Do not use as the provenance root.
   SHA-256 `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
@@ -44,7 +44,7 @@ normalised away.
 
 Query scope: `spectra=H-Mt I;Ds` — neutrals for elements 1..108 (NIST has no Mt I or Ds I value, so neither
 appears) plus Ds ion stages VI..CX with stages XXII..XXXII absent because NIST lists no values for them.
-Retrieval at `2026-12-22T17:28:30Z` from
+Retrieval at `2026-12-23T14:00:00Z` from
 `https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on`.
 NIST ASD is Standard Reference Database 78, version 5.12, last data-content update November 2024,
 DOI `10.18434/T4W30F`. These facts do not resolve the redistribution restriction. The current benchmark

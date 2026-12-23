@@ -140,7 +140,7 @@ records for Z=109–110 and no records for Z=111–118; Z=86 lacks a reported un
 
 The export is not ingested into `M2-REFERENCES.json`: the NIST pages state “All rights reserved” and
 reserve the right to charge for data, and no redistribution permission has been established. Retrieval
-provenance is recorded (`2026-12-22T17:28:30Z`, same session) with local-only source retention and the
+provenance is recorded (`2026-12-23T14:00:00Z`, same session) with local-only source retention and the
 timestamp marked verified. The values must not be copied into tracked benchmark files without rights
 clearance. Current accepted coverage remains **0/118**, deliberately; the 10 uncovered
 elements must remain explicit rather than fabricated.

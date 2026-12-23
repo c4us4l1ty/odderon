@@ -94,8 +94,8 @@
         {
           "path": "nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
           "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
-          "sha256": "baccb5c96084a3b038f3effc4e7c390d0e72e11793c81706eefe3bbceb884827",
-          "bytes": 22680
+          "sha256": "39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901",
+          "bytes": 21725
         },
         {
           "path": "nist-asd/nist_asd_neutral_only_derived_Z1-110.csv",
