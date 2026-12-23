@@ -116,6 +116,28 @@
           "derived": true
         }
       ]
+    },
+    {
+      "id": "nist-webbook-electron-affinity",
+      "title": "NIST Chemistry WebBook — atomic electron affinity determinations (H, F, Cl)",
+      "publisher": "National Institute of Standards and Technology",
+      "source_url": "https://webbook.nist.gov/chemistry/ion/",
+      "retrieved": "2026-12-22",
+      "licence_id": "all-rights-reserved",
+      "licence_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C12385136&Units=SI&Mask=20#copyright",
+      "commercial_ok": "no",
+      "redistributable": false,
+      "attribution": "Data compilation by the U.S. Secretary of Commerce on behalf of the U.S.A.",
+      "notes": "Local-only capture of the per-measurement EA tables for the three bound sentinels; same rights regime as the ASD export. Unbound sentinels have no WebBook EA rows (Ne page has no EA section).",
+      "files": [
+        {
+          "path": "nist-asd/nist_webbook_ea_bound_H_F_Cl.csv",
+          "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?Name=hydrogen+atom&Units=SI&Mask=20",
+          "sha256": "7dc1a4ce3af39783590a700a43d24887445db6fcbc363cda5be1355851dbf606",
+          "bytes": 2311
+        }
+      ],
+      "distributor": "NIST WebBook (webbook.nist.gov)"
     }
   ]
 }
