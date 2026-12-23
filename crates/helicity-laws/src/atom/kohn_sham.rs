@@ -28,7 +28,7 @@ const MIX: f64 = 0.35;
 /// Potentials kept for extrapolation.
 const HISTORY: usize = 8;
 /// Self-consistency iterations before giving up.
-const MAX_ITERATIONS: usize = 160;
+const MAX_ITERATIONS: usize = 320;
 
 /// One candidate state of a `m_j` block: energy `⟨2m_j⟩`, and its combination of basis spinors.
 type Candidate = (f64, i32, Vec<(usize, f64)>);

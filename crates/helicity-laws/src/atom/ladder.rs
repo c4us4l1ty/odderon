@@ -45,6 +45,14 @@ pub struct Ladder {
 /// The neutral and the cation are required — an element whose cation does not converge is a solver
 /// failure and comes back as [`AtomError`]. The anion is recorded either way: an unbound extra electron
 /// is [`Rung::Missing`] with [`AtomError::Unbound`], not an error and not a number.
+///
+/// Known limitation, probed 2026-12-23 and documented rather than papered over: seeding the cation
+/// from the neutral's converged field does not keep the two rungs in one self-consistent 4f basin
+/// under RLDA — the f-element cations (Tb, Tm, Yb) walk out of the seeded basin to their own
+/// electron-count attractor, and for Tm under plain LSDA the seeded base configuration even loses
+/// its 4f before the occupation search can run. A cold cation is the behaviour the measured WP2
+/// bands were pre-registered against, so both rungs stay cold and the basin inconsistency between
+/// the f-element rungs is carried as a documented residual (see the audit doc).
 pub fn ladder(z: u32, method: Method, grid: &Grid) -> Result<Ladder, AtomError> {
     let neutral = ground(z, z as f64, method, grid, None)?;
     let cation = ground(z, z as f64 - 1.0, method, grid, None)?;

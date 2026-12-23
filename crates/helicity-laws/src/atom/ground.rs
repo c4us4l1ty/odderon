@@ -58,7 +58,22 @@ pub fn ground(
     start: Option<&Field>,
 ) -> Result<Solution, AtomError> {
     let mut shells = aufbau(electrons)?;
-    let mut best = kohn_sham::solve(z, &shells, method, grid, start)?;
+    let mut best = match kohn_sham::solve(z, &shells, method, grid, start) {
+        Ok(solution) => solution,
+        Err(error) => {
+            // Madelung fills 5f before 6d, and for the early actinides the field binds no such 5f:
+            // the base configuration dies before the promotion search that would move the electrons
+            // ever runs. When the failing shell is the outermost occupied f shell, the demoted
+            // filling is the real ground configuration class (Ac 6d1, Th 6d2), so retry the base
+            // from it and let the search refine. Everything else keeps the original error: an
+            // anion whose valence would not bind is the physically correct [`AtomError::Unbound`],
+            // not a configuration to be shuffled out of existence.
+            match demoted_outer_f(&shells, &error) {
+                Some(demoted) => kohn_sham::solve(z, &demoted, method, grid, start)?,
+                None => return Err(error),
+            }
+        }
+    };
     for _ in 0..ROUNDS {
         let Some(promoted) = better_configuration(z, method, grid, &shells, &best) else {
             break;
@@ -67,6 +82,46 @@ pub fn ground(
         best = promoted.1;
     }
     Ok(best)
+}
+
+/// The Madelung filling with the outermost f shell's electrons moved into the next subshell, if the
+/// failed shell is that shell and the next subshell has room for them. `None` keeps the caller's
+/// error: core failures, failing shells outside the documented 5f/6d anomaly class, and demotions
+/// that would overfill the target (4f12 into a 5d that holds ten) are not demotion candidates.
+fn demoted_outer_f(shells: &[Shell], error: &AtomError) -> Option<Vec<Shell>> {
+    let AtomError::Unbound { n, l: 3 } = *error else {
+        return None;
+    };
+    let last = shells.last()?;
+    if last.n != n || last.l != 3 || last.electrons <= 0.0 {
+        return None;
+    }
+    let position = AUFBAU
+        .iter()
+        .position(|s| s.n as u32 == n && s.l as u32 == 3)?;
+    let target = AUFBAU.get(position + 1)?;
+    let room = target.capacity as f64
+        - shells
+            .iter()
+            .filter(|s| s.n == target.n as u32 && s.l == target.l as u32)
+            .map(|s| s.electrons)
+            .sum::<f64>();
+    if room + 1e-9 < last.electrons {
+        return None;
+    }
+    let mut next: Vec<Shell> = shells[..shells.len() - 1].to_vec();
+    match next
+        .iter_mut()
+        .find(|shell| shell.n == target.n as u32 && shell.l == target.l as u32)
+    {
+        Some(shell) => shell.electrons += last.electrons,
+        None => next.push(Shell {
+            n: target.n as u32,
+            l: target.l as u32,
+            electrons: last.electrons,
+        }),
+    }
+    Some(next)
 }
 
 /// The best strict improvement over `shells` among the promotions its own band energies suggest, if any.
