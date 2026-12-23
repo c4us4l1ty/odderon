@@ -274,21 +274,24 @@ fn the_ea_sentinels_carry_their_typed_binding_against_the_webbook_selections() {
                     delta.abs()
                 );
                 println!(
-                    "bound sentinel {element} (Z={z}): EA = {ea_ev:.6} eV, selected = {:.6} eV, delta = {delta:+.6} eV — inside the band",
+                    "bound sentinel {element} (Z={z}): EA = {ea_ev:.6} eV, selected = {:.6} eV, \
+delta = {delta:+.6} eV — inside the band",
                     selection.ea_ev
                 );
             }
             Err(kohn_sham::AtomError::Unbound { .. }) => {
                 limitations += 1;
                 println!(
-                    "bound sentinel {element} (Z={z}): anion rung Unbound — the documented limitation; band armed, not exercised"
+                    "bound sentinel {element} (Z={z}): anion rung Unbound — \
+the documented limitation; band armed, not exercised"
                 );
             }
             other => panic!("{element}: the anion rung failed outside its typed states: {other:?}"),
         }
     }
     println!(
-        "EA gate: 8/8 unbound sentinels typed Unbound; bound sentinels with an exercised band = {}, documented anion-rung limitations = {}",
+        "EA gate: 8/8 unbound sentinels typed Unbound; \
+bound sentinels with an exercised band = {}, documented anion-rung limitations = {}",
         3 - limitations,
         limitations
     );
