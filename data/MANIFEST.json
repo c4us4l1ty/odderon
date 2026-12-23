@@ -4,7 +4,7 @@
     {
       "id": "bse-basis-sets",
       "class_record": "bse-basis-sets",
-      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H and O",
+      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H, O, and N",
       "publisher": "MolSSI Basis Set Exchange",
       "distributor": "Basis Set Exchange JSON API (basissetexchange.org)",
       "retrieved": "2026-12-16",
@@ -27,6 +27,18 @@
           "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=1,8",
           "sha256": "3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87",
           "bytes": 4685
+        },
+        {
+          "path": "basis/sto-3g-n.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=7",
+          "sha256": "c2ff4888fab447ed7a1de64a89a287249e24de599499a1c5d3914939f3b4b920",
+          "bytes": 2343
+        },
+        {
+          "path": "basis/6-31g-n.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=7",
+          "sha256": "e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559",
+          "bytes": 3222
         }
       ]
     },

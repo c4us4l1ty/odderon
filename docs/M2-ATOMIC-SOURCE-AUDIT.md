@@ -272,3 +272,57 @@ to every recorded digit, which is also the transcription audit of the re-fetched
   1.573 hartree *below* its own neutral. The honest statement stands: for Z = 65, 68, 69, 70 the RLDA
   leg reports basin identities, not binding energies, until the f-element SCF grows a basin-consistent
   start.
+
+### The first diatomic of the molecular set (WP3): N₂, captured, gated, and the two instruments it found
+
+M2's fifth molecule — the first the plan's fixed ten list reaches beyond water — entered the offline
+gate on 2026-12-23. The basis files arrived through the same exchange seam: STO-3G and 6-31G restricted
+to element 7 (`data/basis/sto-3g-n.json`, 2343 bytes, SHA-256 `c2ff4888…b920`; `6-31g-n.json`, 3222
+bytes, `e83216df…0559`), and the two 2026-12-16 H/O files were re-fetched the same day and reproduce
+their original digests byte for byte. Every number below is **PySCF 2.15.1's** — all-electron RHF on
+the same files at the same geometry, minima from a stated bounded Brent scan (xatol 1e-10 bohr), Hessians
+its analytic CPHF second derivative, the wavenumber from `thermo.harmonic_analysis` handed the crate's
+AME2020 ¹⁴N mass — and every tolerance was fixed before the first tree-side number existed.
+
+**What is gated today** (`tests/basis_offline.rs`, `n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_armed`):
+
+- **The parse**: digest cases for both N files — shell/primitive/function counts and the two sums, same
+  shape as H and O's (STO-3G/N is 5 functions, 6-31G/N nine).
+- **The sound-region curve** (STO-3G, bond lengths 70/80/90/100 pm): tree vs PySCF to
+  **6.2×10⁻⁸ … 1.4×10⁻⁷ Ha** against a pre-registered 1e-6 gate — seven times the worst measured
+  residue, which is the two programs' SCF settling floors and nothing else. This is the first
+  multi-centre, multi-electron surface (14 electrons, p functions on *both* centres) the Gaussian
+  engine has carried, and the integrals agree with an independent implementation to 10⁻⁷ everywhere
+  both engines hold the same solution.
+- **The measured bond, armed**: PySCF's RHF/STO-3G energy at the experimental 109.77 pm is pinned
+  (−107.495893308046 Ha) with a pre-registered 1e-8 Ha gate, and the tripwire asserts the *current*
+  fact — the tree's instrument lands above it — so the day the limitation below lifts, the test fails
+  and the gate engages. The 6-31G row is armed on PySCF's numbers only (frozen −108.867763375864,
+  minimum 108.9125 pm / −108.868005026964, k = 1.8769198020 Ha/bohr², ¹⁴N₁⁴N stretch 2661.5243 cm⁻¹).
+
+**Limitation 1 — the contracted surface carries sixteen functions** (`rhf::MAX_FUNCTIONS`). Water/6-31G's
+thirteen was the largest surface gated so far; N₂/6-31G needs eighteen, and the engine now refuses it
+with a named message rather than an index panic (`contraction::solve`: "the contracted surface carries 16
+functions; 18 were asked"). Raising the capacity is an instrument change with storage consequences (the
+packed ERI grows from ~150 KB to ~2 MB) and gets its own increment; until then most of the ten-molecule
+list is past the door.
+
+**Limitation 2 — past ~100 pm the SCF lands in a broken-symmetry root.** Stretched past roughly twice
+its equilibrium, N₂'s Roothaan surface carries several self-consistent densities, and this tree's loop
+converges honestly — stationarity 4×10⁻¹⁵, idempotent density — to one 0.73 Ha above PySCF's: no π
+degeneracy, near-zero HOMO, the textbook stretched-bond instability. The forensics are recorded because
+they exclude the easy fixes: a virtual level shift (0.25 Ha, provably inert on the occupied span) was
+implemented, measured, and **reverted** — it changed nothing, because the walk into the wrong basin is
+occupation-preserving, not an occupied/virtual flip; and the block-diagonal superposed-atomic guess fed
+to PySCF lands in the *same* broken root this tree finds, so the guess is not the differentiator either.
+PySCF holds the covalent root from the same core-Hamiltonian guess, which puts the difference in SCF
+mechanics (its DIIS space and damping details versus this loop's). The relaxed-minimum, Hessian, and
+stretch-wavenumber rows are armed on PySCF's numbers (113.3851 pm / −107.500654262752; k = 1.8886392188
+Ha/bohr²; 2669.8206 cm⁻¹) and engage with the capacity lift and the root-safe SCF path, in either order —
+each pre-registered here before any tree-side value existed.
+
+Also recorded, because a diatomic is the smallest thing that can say it: the physics these numbers
+*should* eventually carry. RHF/STO-3G's relaxed bond (113.4 pm) overshoots the measured 109.77 by 3.3%,
+6-31G's (108.9) undershoots by 0.8%, and both bases' stretches (~2662–2670 cm⁻¹) sit ~13% above the
+measured 2358.6 cm⁻¹ — the correlation the methods do not carry, stated on the record and graded by
+nothing, exactly like the 7% dipole STO-3G misses on water.

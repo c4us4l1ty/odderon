@@ -12,6 +12,13 @@
 //! terms were read as `redistributable: false` on 2026-12-16, so they arrive through the seam and this file is the
 //! seam's offline half — the same shape PySCF has, an oracle that never becomes a dependency.
 //!
+//! **And since 2026-12-23, nitrogen**, for M2's fifth molecule: `sto-3g-n.json` and `6-31g-n.json`, the same two
+//! bases restricted to element 7, served 2026-12-23 — 2343 bytes / SHA-256
+//! `c2ff4888fab447ed7a1de64a89a287249e24de599499a1c5d3914939f3b4b920` and 3222 bytes /
+//! `e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559`. They feed the N₂ test below, the first
+//! diatomic of the ten the M2 plan fixed. (The H/O files were re-fetched the same day and reproduce their
+//! 2026-12-16 digests byte for byte — the exchange's tables have not moved.)
+//!
 //! What is pinned here is a fingerprint of the *parse*, not the parse's input: the counts a basis's name implies,
 //! and two sums a reader that misplaced a decimal point cannot reproduce.
 //!
@@ -100,8 +107,10 @@ fn the_exchange_files_parse_when_somebody_has_them() {
     };
     let sto = load("sto-3g.json");
     let split = load("6-31g.json");
+    let sto_n = load("sto-3g-n.json");
+    let split_n = load("6-31g-n.json");
 
-    let cases: [(&str, &str, u8, Digest); 4] = [
+    let cases: [(&str, &str, u8, Digest); 6] = [
         (
             "sto-3g",
             &sto,
@@ -125,6 +134,18 @@ fn the_exchange_files_parse_when_somebody_has_them() {
             &split,
             8,
             (3, 10, 5, 9, 6_594.038_587_149, 5.673_010_923_6),
+        ),
+        (
+            "sto-3g-n",
+            &sto_n,
+            7,
+            (2, 6, 3, 5, 126.988_808_486_3, 3.489_444_562_7),
+        ),
+        (
+            "6-31g-n",
+            &split_n,
+            7,
+            (3, 10, 5, 9, 5_016.643_334_771_1, 5.708_494_758_1),
         ),
     ];
     for (name, text, z, want) in cases {
@@ -2417,5 +2438,189 @@ fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
             real[2] > 0.0 && real[3] > 0.0,
             "linear {name}: a stretch came out imaginary"
         );
+    }
+}
+
+// -----------------------------------------------------------------------------------------------------------
+// N₂ — the fifth molecule of the ten the M2 plan fixed, and the first diatomic this file carries. Water needed
+// three centres and two internal coordinates; N₂ needs one and has one, which makes every gate below a
+// one-dimensional statement of the same instrument. The geometry is frozen at ¹⁴N₂'s measured equilibrium
+// bond, 109.77 pm (Huber & Herzberg; NIST CCCBDB).
+//
+// All reference numbers are **PySCF 2.15.1's**, all-electron RHF on the same exchange files at the same
+// geometry: the curve energies from a 1e-14 SCF; the minima from a bounded Brent scan of its own energy
+// (xatol 1e-10 bohr — for one coordinate that is the optimiser, and it is stated rather than hidden behind a
+// package); the Hessians its analytic CPHF second derivative in `[atom][axis]` order like water's pin; the
+// wavenumber from `thermo.harmonic_analysis` handed this crate's AME2020 ¹⁴N mass, exactly as water's
+// isotopologues were. Cartesian and spherical bases are the same functions for s and p shells, so the `cart`
+// convention water's runs state makes no digit of difference here.
+//
+// **Two limitations this molecule found, both documented rather than worked around:**
+//
+// 1. **The contracted surface carries 16 functions** (`rhf::MAX_FUNCTIONS`) — water/6-31G's thirteen was the
+//    largest surface gated so far, and N₂/6-31G needs eighteen. The engine refuses the solve, so the 6-31G
+//    row below is armed on PySCF's numbers and exercises nothing: the parse is gated (the digest cases
+//    above), the solve is not. Raising the capacity is an instrument change with storage consequences (the
+//    packed ERI alone grows from ~150 KB to ~2 MB), and it gets its own increment.
+// 2. **Past ~100 pm the SCF lands in a broken-symmetry root.** The loop converges honestly — stationarity
+//    4×10⁻¹⁵, the density idempotent — to a solution 0.73 Ha *above* PySCF's: no π degeneracy, a near-zero
+//    HOMO, the classic stretched-bond RHF instability. A virtual level shift (0.25 Ha, provably inert on the
+//    occupied span) was implemented, measured, and **reverted**: it changed nothing — the walk into the wrong
+//    basin is occupation-preserving, not an occupied-virtual flip. PySCF reaches the covalent root from the
+//    *same* core-Hamiltonian guess, so the difference is SCF mechanics, not the guess: a block-diagonal
+//    superposed-atomic guess fed to PySCF lands in the *same* broken root this tree finds. The measured-bond
+//    gate below is therefore **armed, not exercised** — the numbers are pinned, the tolerance is
+//    pre-registered (1e-8 Ha, water's class), and the tripwire fails the day the SCF instrument grows a
+//    root-safe path, forcing this file's rows to engage.
+
+/// One basis' PySCF row: the sound-region curve (the bond lengths where both engines demonstrably hold the
+/// same root), the frozen-point energy at the measured bond, the relaxed bond and its energy, the analytic
+/// 6×6 Hessian in Ha/bohr², and the stretch wavenumber at the relaxed bond with this crate's ¹⁴N mass.
+struct N2Reference {
+    /// Energies at 70 / 80 / 90 / 100 pm, inside the sound region.
+    curve: [(f64, f64); 4],
+    /// E at the measured 109.77 pm — the armed gate.
+    frozen: f64,
+    /// The relaxed bond, pm, and its energy — armed until the gradient instrument can run there.
+    r_min_pm: f64,
+    e_min: f64,
+    hessian: [[f64; 6]; 6],
+    wavenumber: f64,
+}
+
+/// N₂'s geometry at a bond length in pm: both nuclei on the z axis, ± half the bond about the origin.
+fn n2_at(pm: f64) -> [([f64; 3], f64); 2] {
+    let half = 0.5 * pm / PM_PER_BOHR;
+    [([0.0, 0.0, -half], 7.0), ([0.0, 0.0, half], 7.0)]
+}
+
+/// The RHF energy of N₂ at a bond length of `pm`, in `nitrogen`'s basis.
+fn n2_energy(nitrogen: &Basis, pm: f64) -> f64 {
+    let nuclei = n2_at(pm);
+    let mut functions = Vec::new();
+    append(&mut functions, nuclei[0].0, nitrogen);
+    append(&mut functions, nuclei[1].0, nitrogen);
+    solve(&functions, &nuclei, 14, 200).energy
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_armed() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_n = load("sto-3g-n.json");
+    let split_n = load("6-31g-n.json");
+
+    #[rustfmt::skip]
+    let references = [
+        ("sto-3g", &sto_n, N2Reference {
+            curve: [
+                (70.0, -105.697_412_219_318),
+                (80.0, -106.680_802_460_633),
+                (90.0, -107.187_190_303_243),
+                (100.0, -107.419_532_452_676),
+            ],
+            frozen: -107.495_893_308_046,
+            r_min_pm: 113.3851,
+            e_min: -107.500_654_262_752,
+            hessian: [
+                [-0.0000000714, 0.0000000000, -0.0000000000, 0.0000000714, -0.0000000000, 0.0000000000],
+                [0.0000000000, -0.0000000714, -0.0000000000, -0.0000000000, 0.0000000714, 0.0000000000],
+                [-0.0000000000, -0.0000000000, 1.8886392188, 0.0000000000, 0.0000000000, -1.8886392188],
+                [0.0000000714, -0.0000000000, 0.0000000000, -0.0000000714, 0.0000000000, -0.0000000000],
+                [-0.0000000000, 0.0000000714, 0.0000000000, 0.0000000000, -0.0000000714, -0.0000000000],
+                [0.0000000000, 0.0000000000, -1.8886392188, -0.0000000000, -0.0000000000, 1.8886392188],
+            ],
+            wavenumber: 2669.8206,
+        }),
+        ("6-31g", &split_n, N2Reference {
+            curve: [
+                (70.0, -107.495_770_089_982),
+                (80.0, -108.295_511_332_479),
+                (90.0, -108.679_361_046_961),
+                (100.0, -108.835_236_571_353),
+            ],
+            frozen: -108.867_763_375_864,
+            r_min_pm: 108.9125,
+            e_min: -108.868_005_026_964,
+            hessian: [
+                [0.0000001098, -0.0000000000, 0.0000000000, -0.0000001098, 0.0000000000, -0.0000000000],
+                [-0.0000000000, 0.0000001098, 0.0000000000, 0.0000000000, -0.0000001098, -0.0000000000],
+                [0.0000000000, 0.0000000000, 1.8769198020, -0.0000000000, -0.0000000000, -1.8769198020],
+                [-0.0000001098, 0.0000000000, -0.0000000000, 0.0000001098, 0.0000000000, 0.0000000000],
+                [0.0000000000, -0.0000001098, -0.0000000000, -0.0000000000, 0.0000001098, 0.0000000000],
+                [-0.0000000000, -0.0000000000, -1.8769198020, 0.0000000000, 0.0000000000, 1.8769198020],
+            ],
+            wavenumber: 2661.5243,
+        }),
+    ];
+
+    for (name, text, reference) in references {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        assert!(!admits(BuildProfile::Release, &source), "{name}");
+        let nitrogen = read(&source, 7).expect("nitrogen").basis;
+        assert_eq!(
+            nitrogen.functions(),
+            if name == "sto-3g" { 5 } else { 9 },
+            "{name}"
+        );
+
+        // The sto-3g leg solves; the 6-31g row reports its armed numbers without a solve, because
+        // eighteen functions is past the sixteen the surface carries and the refusal is the point.
+        if name == "sto-3g" {
+            // The sound region: both engines hold the same root here, and the energies agree to the
+            // 1e-7 the two SCF settle floors reach. The gate is 1e-6 — seven times the worst measured
+            // residue, and a thousand times coarser than anything structural (the broken root is
+            // 0.73 Ha away).
+            for (pm, pyscf) in reference.curve {
+                let energy = n2_energy(&nitrogen, pm);
+                println!(
+                    "        {name}: E({pm:.0} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
+                    pyscf,
+                    fabs(energy - pyscf)
+                );
+                assert!(
+                    fabs(energy - pyscf) < 1e-6,
+                    "{name}: E({pm:.0} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
+                );
+            }
+
+            // The measured bond, armed. Today the tree's instrument lands in the documented broken
+            // root; the tripwire holds that fact, and the day the SCF grows a root-safe path it fails
+            // here, which is this file demanding the gate be engaged — the same shape the EA band used.
+            let frozen = n2_energy(&nitrogen, 109.77);
+            println!(
+                "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
+{:.12} — the documented broken root, {:+.4} Ha above it; gate armed at 1e-8 Ha (armed rows: \
+bond {:.4} pm at {:.12} Ha, k = {:.10} Ha/bohr², ¹⁴N₁⁴N stretch {:.2} cm⁻¹)",
+                reference.frozen,
+                frozen - reference.frozen,
+                reference.r_min_pm,
+                reference.e_min,
+                reference.hessian[2][2],
+                reference.wavenumber
+            );
+            assert!(
+                frozen > reference.frozen,
+                "{name}: the armed measured-bond gate now passes — E = {frozen:.12} against \
+PySCF's {:.12}: engage it at 1e-8 and arm the relaxed rows below",
+                reference.frozen
+            );
+        } else {
+            println!(
+                "        {name}: the measured bond is armed at {:.12} Ha (frozen) / {:.12} Ha \
+(minimum), k = {:.10} Ha/bohr², ¹⁴N₁⁴N stretch {:.2} cm⁻¹; eighteen functions is past the \
+sixteen the contracted surface carries, so this row exercises nothing until the capacity \
+is lifted",
+                reference.frozen, reference.e_min, reference.hessian[2][2], reference.wavenumber
+            );
+        }
     }
 }

@@ -1,12 +1,16 @@
 # Basis Set Exchange files (local only — do not commit)
 
-Two files, exactly as the exchange served them on **2026-12-16** (HTTP `Date: Wed, 16 Dec 2026
-15:13:56 GMT`), each restricted to H (`elements=1`) and O (`elements=8`):
+Four files: two restricted to H (`elements=1`) and O (`elements=8`), served **2026-12-16** (HTTP
+`Date: Wed, 16 Dec 2026 15:13:56 GMT`) and re-fetched **2026-12-23** — both reproduce their original
+digests byte for byte — plus two restricted to N (`elements=7`), served **2026-12-23**, for M2's
+fifth molecule (N₂, the first diatomic of the fixed ten):
 
 | File | Source URL | bytes | SHA-256 |
 | --- | --- | --- | --- |
 | `sto-3g.json` | `https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=1,8` | 3329 | `79ae7d95e182cef5790183863c944e5aa8fb98739e779fea80e53e77def1f319` |
 | `6-31g.json` | `https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=1,8` | 4685 | `3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87` |
+| `sto-3g-n.json` | `https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=7` | 2343 | `c2ff4888fab447ed7a1de64a89a287249e24de599499a1c5d3914939f3b4b920` |
+| `6-31g-n.json` | `https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=7` | 3222 | `e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559` |
 
 Both are `molssi_bse_schema` 0.1, revision `2018-06-19` ("Data from Gaussian09" / "Data from Gaussian
 09/GAMESS"). Neither carries a licence field. Class `UNVERIFIED-ASSUME-NC`, `redistributable: false`,
@@ -20,11 +24,14 @@ cd data/basis
 sha256sum -c <<'EOF'
 79ae7d95e182cef5790183863c944e5aa8fb98739e779fea80e53e77def1f319  sto-3g.json
 3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87  6-31g.json
+c2ff4888fab447ed7a1de64a89a287249e24de599499a1c5d3914939f3b4b920  sto-3g-n.json
+e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559  6-31g-n.json
 EOF
 ```
 
-The digests are also compiled into `crates/helicity-laws/tests/basis_offline.rs` and
-`src/classes.json`; a mismatch means the wrong bytes, not a stale hash.
+The digests are also compiled into `crates/helicity-laws/tests/basis_offline.rs` (the N files') and
+recorded in `src/classes.json`; a mismatch means the wrong bytes, not a stale hash. Every served
+file ends without a trailing newline — a capture that adds one will not reproduce these digests.
 
 ## Run the gate
 
