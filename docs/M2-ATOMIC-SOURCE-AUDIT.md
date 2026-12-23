@@ -13,8 +13,12 @@ redistribution rights or certify every underlying evaluated value.
 - DOI: <https://dx.doi.org/10.18434/T4W30F>
 - Source version and terms evidence: NIST landing page and citation block fetched with the export; the
   copyright/charging notice is quoted in `data/nist-asd/README.md`.
-- Primary CSV SHA-256: `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`.
-- Derived neutral CSV SHA-256: `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
+- Primary CSV SHA-256: `48578cb73510957df39cac1c375706ff57b6aabe8e9c3ff10edafc2bf72c8256` (re-capture of
+  2026-12-23T19:07Z; the 14:00Z original — `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`,
+  21725 bytes — was lost with its workspace, and the re-capture is verified by the export audit and by both
+  consuming gates reproducing the documented aggregates; see `data/nist-asd/README.md`).
+- Derived neutral CSV SHA-256: `606183d22ddb9843bae94d0481facdf34607813a2c3cd1ded203a5ec228bdb4f`
+  (re-capture; original `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`).
 
 The full export contains **202 numeric atomic rows** (108 neutral records plus 94 Ds ion-stage rows) and 11
 trailing NIST note/footer rows. Selecting ion charge 0 yields exactly one neutral-atom record for each Z=1…108.
