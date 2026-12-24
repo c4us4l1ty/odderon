@@ -83,7 +83,7 @@ fn a_polarisation_function_is_what_beryllium_was_missing() {
 fn the_block_transform_is_the_identity_when_the_orbitals_are() {
     let n = 4;
     let occupied = 2;
-    let mut eri = [[0.0; PAIRS]; PAIRS];
+    let mut eri = alloc::boxed::Box::new([[0.0; PAIRS]; PAIRS]);
     for p in 0..PAIRS {
         for q in 0..PAIRS {
             eri[p][q] = ((p * 7 + q * 13) % 11) as f64 - 5.0;
