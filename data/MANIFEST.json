@@ -4,7 +4,7 @@
     {
       "id": "bse-basis-sets",
       "class_record": "bse-basis-sets",
-      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H and O",
+      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H, O, and N",
       "publisher": "MolSSI Basis Set Exchange",
       "distributor": "Basis Set Exchange JSON API (basissetexchange.org)",
       "retrieved": "2026-12-16",
@@ -27,6 +27,18 @@
           "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=1,8",
           "sha256": "3718fca408906bab94cc8efa10d8fb8eedf2d813bc572e0a1711c07d8eee4a87",
           "bytes": 4685
+        },
+        {
+          "path": "basis/sto-3g-n.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=7",
+          "sha256": "c2ff4888fab447ed7a1de64a89a287249e24de599499a1c5d3914939f3b4b920",
+          "bytes": 2343
+        },
+        {
+          "path": "basis/6-31g-n.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=7",
+          "sha256": "e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559",
+          "bytes": 3222
         }
       ]
     },
@@ -94,14 +106,14 @@
         {
           "path": "nist-asd/nist_asd_ionization_energies_Z1-110_full_unedited.csv",
           "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
-          "sha256": "39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901",
-          "bytes": 21725
+          "sha256": "48578cb73510957df39cac1c375706ff57b6aabe8e9c3ff10edafc2bf72c8256",
+          "bytes": 22676
         },
         {
           "path": "nist-asd/nist_asd_neutral_only_derived_Z1-110.csv",
           "source_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
-          "sha256": "f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd",
-          "bytes": 12075
+          "sha256": "606183d22ddb9843bae94d0481facdf34607813a2c3cd1ded203a5ec228bdb4f",
+          "bytes": 11965
         },
         {
           "path": "nist-asd/query_details.txt",

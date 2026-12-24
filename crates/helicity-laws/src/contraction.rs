@@ -936,6 +936,12 @@ pub fn solve(
     electrons: usize,
     iterations: usize,
 ) -> Solution {
+    assert!(
+        functions.len() <= MAX_FUNCTIONS,
+        "the contracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        functions.len()
+    );
     roothaan(&assemble(functions, nuclei), electrons, iterations).solution
 }
 

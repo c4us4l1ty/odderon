@@ -7,12 +7,22 @@ permission to redistribute the export.
 
 ## Files retained in this workspace
 
+The seam was re-captured on **2026-12-23T19:07Z** from the same query URL after the original local bytes
+(2026-12-23T14:00Z, full CSV SHA-256 `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`,
+21725 bytes) were lost with their workspace. The re-capture went through the same page-fetch tooling, so the
+stored byte form is this capture's normalisation (plain CSV quoting) rather than a bit-copy of the lost file;
+content integrity is established by `tools/audit-nist-asd-ionization.mjs` (PASS: 202 numeric rows, 108
+neutrals Z=1..108 exactly, Rn's missing uncertainty preserved, derived parity) and by both consuming gates
+reproducing the documented aggregates from the rebuilt files (`nist_ie_comparison`: LDA 108/108 solved, 79
+within 1.0 eV, 50 within 0.30 eV; `nist_config_comparison`: 73/108 exact with the documented disagreement
+set).
+
 - `nist_asd_ionization_energies_Z1-110_full_unedited.csv` — primary export: 202 data rows (108 neutrals
-  Z=1..108 plus 94 Ds ion-stage rows) and 11 NIST note/footer rows, 22,680 bytes.
-  SHA-256 `39bf6b87eb1b09e426a69af3fa3f34a9aee6a81cf02e61849fe06f438eb2f901`.
+  Z=1..108 plus 94 Ds ion-stage rows) and 11 NIST note/footer rows, 22,676 bytes.
+  SHA-256 `48578cb73510957df39cac1c375706ff57b6aabe8e9c3ff10edafc2bf72c8256`.
 - `nist_asd_neutral_only_derived_Z1-110.csv` — convenience filter of the 108 neutral rows; verified equal to
   the neutral filter of the primary export by the audit. Do not use as the provenance root.
-  SHA-256 `f54c2103c04124cde73882b5300309371ac6e9951106132819062795b56190cd`.
+  SHA-256 `606183d22ddb9843bae94d0481facdf34607813a2c3cd1ded203a5ec228bdb4f`.
 - `query_details.txt` — query URL, output settings, reported database version and retrieval timestamp.
 
 Format note: NIST's own `format=2` output wraps every field as `="…"` with `""` for embedded quotes. The stored
@@ -44,7 +54,7 @@ normalised away.
 
 Query scope: `spectra=H-Mt I;Ds` — neutrals for elements 1..108 (NIST has no Mt I or Ds I value, so neither
 appears) plus Ds ion stages VI..CX with stages XXII..XXXII absent because NIST lists no values for them.
-Retrieval at `2026-12-23T14:00:00Z` from
+Re-capture at `2026-12-23T19:07:00Z` from
 `https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Mt+I%3BDs&units=1&format=2&order=0&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on`.
 NIST ASD is Standard Reference Database 78, version 5.12, last data-content update November 2024,
 DOI `10.18434/T4W30F`. These facts do not resolve the redistribution restriction. The current benchmark
