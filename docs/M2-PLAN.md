@@ -169,15 +169,33 @@ Ha/bohr², wavenumber residues 0.003 / 0.005 cm⁻¹.
 
 CO, the sixth molecule and first heteronuclear one, follows the same pattern with two additions: the
 surface is single-rooted (PySCF's core-guess and minao walks agree to the settle floor out to 180 pm, so
-no root forensics are needed), and **both atoms are closed-shell in RHF** (C 6e, O 8e), so the
-reaction-energy observable is measured inside the same gate — E(C) and E(O) agree with PySCF to 4×10⁻⁸ Ha
-and Dₑ to 1.4×10⁻⁸ Ha (STO-3G: 0.474045968439, over-binding the measured 0.413164 Ha by 1.66 eV; 6-31G:
-0.423204985201, over-binding by 0.27 eV, the documented RHF basis gap). The curve, frozen bond, relaxed
-bond (residues 3.2×10⁻⁵ / 5.1×10⁻⁵ pm), stretch curvature (6.3×10⁻⁷ / 1.0×10⁻⁶ Ha/bohr²), ¹²C¹⁶O
-wavenumber (0.0005 / 0.0009 cm⁻¹) and the dipole (1.2×10⁻⁷ / 3.8×10⁻⁸ e·a₀ against a PySCF pin taken at
-tightened SCF gradient convergence) are all engaged. N₂'s atomization stays open — the N atom is 7
-electrons, odd, and the closed-shell surface cannot carry it; an open-shell reference is the remaining
-instrument on that row.
+no root forensics are needed), and the reaction-energy observable is measured inside the same gate. The
+atoms are open-shell — C 2p², O 2p⁴ — so their terms come from the spin-polarized Hund walk (plain UHF,
+`contraction::solve_atom`, the convention PySCF's own unrestricted atoms define): E(C) and E(O) agree
+with PySCF to 2.8×10⁻⁸ Ha and Dₑ to 7.5×10⁻⁹ Ha (STO-3G: 0.222906709618, under-binding the measured
+0.413164 Ha by 5.18 eV; 6-31G: 0.209075018351, under-binding by 5.55 eV — Hartree–Fock's honest
+direction, since correlation favours the molecule's pairs over the separated open-shell atoms). An
+earlier reading of this row used the closed-shell RHF atoms; C's paired-2p⁴ singlet is an excited term,
+not a ground state, so that row overstated binding (0.474/0.423 Ha, "over-binds by 1.66/0.27 eV") and
+was replaced on 2026-12-24 by the Hund-rule atoms — with them, the atomization error points the way
+correlation physics says it must. The curve, frozen bond, relaxed bond (residues 3.2×10⁻⁵ / 5.1×10⁻⁵
+pm), stretch curvature (6.3×10⁻⁷ / 1.0×10⁻⁶ Ha/bohr²), ¹²C¹⁶O wavenumber (0.0005 / 0.0009 cm⁻¹) and the
+dipole (1.2×10⁻⁷ / 3.8×10⁻⁸ e·a₀ against a PySCF pin taken at tightened SCF gradient convergence) are
+all engaged.
 
-Remaining on this leg: N₂ atomization (open-shell reference), then water's split-basis surface and the
-rest of the ten-molecule list per WP3's order.
+N₂'s atomization — the row that needed the open-shell reference — is engaged on the same instrument: the
+molecule stays RHF at the measured 109.77 pm bond, the atoms are the ⁴S Hund term, and Dₑ = 2E(N) −
+E(N₂) agrees with PySCF's own unrestricted atoms to 1.3×10⁻⁹ / 4.3×10⁻⁸ Ha (STO-3G: 0.057872984134;
+6-31G: 0.097747909304), under-binding the measured 0.364009 Ha (D₀ 78 715 cm⁻¹, Huber & Herzberg 1979,
+plus the zero-point half-stretch) by 8.33 / 7.24 eV — again the direction Hartree–Fock must under-bind
+in. The instrument itself carries a lesson worth keeping: the Hund counts are read once off the spherical
+core Hamiltonian — at a single centre it is exactly spherical, so its degenerate groups *are* the shells —
+never off the self-consistent Fock. A spin density that has already broken the atom's symmetry splits its
+own shell into singletons; a count pass that re-reads them pairs those singletons; and the walk then holds
+a stationary spin=0 solution (oxygen 4α/4β at −73.7567 against the true 5α/3β at −73.8042 in STO-3G) that
+idempotence and stationarity both bless. Convergence checks say "fixed point"; only the shell structure
+says "which one".
+
+Remaining on this leg: CO₂ (needs the 27-function lift — 9 C + 2×9 O in 6-31g against today's 18) and
+CH₄ (17 functions, fits the surface as it stands) per the agreed order, then water's split-basis surface
+and the rest of the ten-molecule list per WP3's order.

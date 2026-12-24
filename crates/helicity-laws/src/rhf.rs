@@ -697,7 +697,7 @@ pub(crate) fn fock(eri: &Eri, h: &Matrix, density: &Matrix, n: usize) -> Matrix 
 }
 
 /// Unrestricted Fock matrix: Coulomb from both spins, exchange only with the matching spin density.
-fn fock_unrestricted(
+pub(crate) fn fock_unrestricted(
     eri: &Eri,
     h: &Matrix,
     density_total: &Matrix,

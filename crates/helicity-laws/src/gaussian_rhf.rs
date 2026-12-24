@@ -52,11 +52,12 @@
 //! A third gate needs no data either and uses two centres: the H₂ energy must fall monotonically as the basis
 //! grows and must never go below the Hartree–Fock limit at that separation.
 
-use helicity_dmath::{fabs, sqrt};
+use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix, MAX_FUNCTIONS, PAIRS,
+    fock, fock_unrestricted, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix,
+    MAX_FUNCTIONS, PAIRS,
 };
 
 /// Linear mixing of successive densities, used only until there is enough history to extrapolate. Stiff enough for
@@ -386,6 +387,282 @@ fn solve_small(
         solution[row] = acc / system[row][row];
     }
     true
+}
+
+/// The spin-polarized open-shell atom over already-assembled integrals: one nucleus, the Hund rule.
+///
+/// Each iteration's eigenvalues are filled ascending, two electrons per orbital's capacity, with a
+/// degenerate group's electrons **Hund-allocated**: the first `min(e, g)` members take an alpha electron
+/// each before any member takes a beta one — nitrogen's 2p trio is 2p¹x 2p¹y 2p¹z, carbon's two 2p
+/// electrons are two alphas, oxygen's fourth is the beta opposite 2p¹x. The walk is the closed-shell
+/// loop twice: two densities, two Fock matrices — Coulomb from both spins, exchange only with the
+/// matching spin density, which is exactly [`fock_unrestricted`](crate::rhf::fock_unrestricted)'s
+/// contract — one Pulay history per spin, and the same convergence pair taken over both spins at once.
+/// This is the proper Hartree–Fock atom: a single electron carries no self-interaction, unlike any
+/// fractional-occupation reading of the multiplet average (which puts a spurious ¼J on every
+/// singly-occupied orbital and would land the H atom above its exact one-electron energy). That is what
+/// makes the atomization rows physically honest — the measured dissociation energies printed beside the
+/// gates sit in the right direction, because Hartree–Fock under-binds: correlation favours the molecule's
+/// pairs over the separated atoms.
+///
+/// The energy is `½ Σ_σ tr[D_σ(H + F_σ)]`, which [`total`](crate::rhf::total) already is per spin; the
+/// idempotency metric is the closed-shell statement per spin (`|D_σ S D_σ − D_σ|` — the spin densities
+/// are occupation projectors with eigenvalues in {0, 1}, so the closed-shell `|P S P − 2P|` carries no
+/// factor of two here).
+///
+/// # Panics
+///
+/// If `n` is zero or above [`MAX_FUNCTIONS`], or if `electrons` exceeds twice the basis size.
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn roothaan_polarized(
+    integrals: &Integrals,
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
+    #[cfg(test)]
+    rebuild_trace::scf();
+    let n = integrals.n;
+    assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
+    assert!(
+        (1..=2 * n).contains(&electrons),
+        "occupation {} in a basis of {}",
+        electrons,
+        n
+    );
+
+    // By reference: `Integrals` carries the packed ERI tensor and copying it would move a quarter
+    // megabyte per call.
+    let s = &integrals.s;
+    let t = &integrals.t;
+    let v = &integrals.v;
+    let h = &integrals.h;
+    let tensor = &integrals.eri;
+    let nuclear_repulsion = integrals.nuclear;
+
+    let x = orthonormaliser(s, n);
+    // The Hund counts are a property of the atom's shell structure, read once off the core Hamiltonian:
+    // at a single centre the core Hamiltonian is exactly spherical, so its degenerate groups are the
+    // shells themselves (1s, 2s, the 2p trio, …), which is what the Hund rule needs. Reading them off the
+    // *self-consistent* Fock instead would be a trap: a spin density that has already broken the atom's
+    // symmetry splits its own degenerate shell into singletons, the group pass then pairs those
+    // singletons, and the walk holds a spin=0 solution that is stationary but not the Hund ground state
+    // (oxygen: 4α/4β at −73.7567 against the true 5α/3β at −73.8042 in STO-3G).
+    let (core_eps, _) = solve_generalised(h, &x, n);
+    let (n_alpha, n_beta) = {
+        let mut alphas = 0usize;
+        let mut betas = 0usize;
+        let mut remaining = electrons;
+        let mut at = 0usize;
+        while at < n && remaining > 0 {
+            let mut group = 1usize;
+            while at + group < n && core_eps[at + group] - core_eps[at] < 1e-8 {
+                group += 1;
+            }
+            let e = if remaining < 2 * group {
+                remaining
+            } else {
+                2 * group
+            };
+            let counted = if e < group { e } else { group };
+            alphas += counted;
+            betas += e - counted;
+            remaining -= e;
+            at += group;
+        }
+        (alphas, betas)
+    };
+    let mut density_alpha = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut density_beta = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    // The first guess is the core Hamiltonian for both spins: a zero density has a zero error vector,
+    // and Pulay's extrapolation cannot start from a direction that is identically nothing.
+    let mut current_alpha = *h;
+    let mut current_beta = *h;
+    const DEPTH: usize = DIIS_DEPTH;
+    let mut focks_alpha: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
+    let mut errors_alpha: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
+    let mut focks_beta: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
+    let mut errors_beta: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
+    let mut history = 0usize;
+    let mut converged = false;
+    let mut used = 0;
+    let mut extrapolated = false;
+    for iteration in 0..iterations {
+        let (_, c_alpha) = solve_generalised(&current_alpha, &x, n);
+        let (_, c_beta) = solve_generalised(&current_beta, &x, n);
+        // Each spin fills its own ascending eigenvalues strictly, one electron per orbital, under the
+        // fixed Hund counts: the two Fock matrices need not share an ordering once a spin density breaks
+        // the atom's symmetry — oxygen's beta 2p¹x lifts its own trio, so the beta electron belongs on
+        // *beta's* lowest p orbital, not on whichever member happens to sort first for alpha.
+        let mut occupations_alpha = [0.0; MAX_FUNCTIONS];
+        let mut occupations_beta = [0.0; MAX_FUNCTIONS];
+        for slot in occupations_alpha.iter_mut().take(n_alpha) {
+            *slot = 1.0;
+        }
+        for slot in occupations_beta.iter_mut().take(n_beta) {
+            *slot = 1.0;
+        }
+        let mut next_alpha = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let mut next_beta = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = 0.0;
+                for (o, &weight) in occupations_alpha.iter().enumerate().take(n) {
+                    if weight != 0.0 {
+                        acc += weight * c_alpha[i][o] * c_alpha[j][o];
+                    }
+                }
+                next_alpha[i][j] = acc;
+                let mut acc = 0.0;
+                for (o, &weight) in occupations_beta.iter().enumerate().take(n) {
+                    if weight != 0.0 {
+                        acc += weight * c_beta[i][o] * c_beta[j][o];
+                    }
+                }
+                next_beta[i][j] = acc;
+            }
+        }
+        let mut change = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                let delta = fabs(next_alpha[i][j] - density_alpha[i][j]);
+                if delta > change {
+                    change = delta;
+                }
+                let delta = fabs(next_beta[i][j] - density_beta[i][j]);
+                if delta > change {
+                    change = delta;
+                }
+            }
+        }
+        // The closed-shell damping policy verbatim, applied to each spin density: never on an
+        // extrapolated step or the first one, MIX otherwise.
+        if iteration > 0 && !extrapolated {
+            for i in 0..n {
+                for j in 0..n {
+                    next_alpha[i][j] = MIX * next_alpha[i][j] + (1.0 - MIX) * density_alpha[i][j];
+                    next_beta[i][j] = MIX * next_beta[i][j] + (1.0 - MIX) * density_beta[i][j];
+                }
+            }
+        }
+        density_alpha = next_alpha;
+        density_beta = next_beta;
+        let mut total_density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..n {
+            for j in 0..n {
+                total_density[i][j] = density_alpha[i][j] + density_beta[i][j];
+            }
+        }
+        let built_alpha = fock_unrestricted(tensor, h, &total_density, &density_alpha, n);
+        let built_beta = fock_unrestricted(tensor, h, &total_density, &density_beta, n);
+        let error_alpha = residual(&built_alpha, &density_alpha, s, n);
+        let error_beta = residual(&built_beta, &density_beta, s, n);
+        if history < DEPTH {
+            focks_alpha[history] = built_alpha;
+            errors_alpha[history] = error_alpha;
+            focks_beta[history] = built_beta;
+            errors_beta[history] = error_beta;
+            history += 1;
+        } else {
+            for slot in 1..DEPTH {
+                focks_alpha[slot - 1] = focks_alpha[slot];
+                errors_alpha[slot - 1] = errors_alpha[slot];
+                focks_beta[slot - 1] = focks_beta[slot];
+                errors_beta[slot - 1] = errors_beta[slot];
+            }
+            focks_alpha[DEPTH - 1] = built_alpha;
+            errors_alpha[DEPTH - 1] = error_alpha;
+            focks_beta[DEPTH - 1] = built_beta;
+            errors_beta[DEPTH - 1] = error_beta;
+        }
+        used = iteration as u32 + 1;
+        if change < CONVERGED
+            && stationarity(&built_alpha, &density_alpha, s, n) < STATIONARY
+            && stationarity(&built_beta, &density_beta, s, n) < STATIONARY
+        {
+            converged = true;
+            break;
+        }
+        current_alpha = built_alpha;
+        current_beta = built_beta;
+        extrapolated = false;
+        if history >= 3 {
+            if let Some(blend) = extrapolate(&focks_alpha, &errors_alpha, history, n) {
+                current_alpha = blend;
+                extrapolated = true;
+            }
+            if let Some(blend) = extrapolate(&focks_beta, &errors_beta, history, n) {
+                current_beta = blend;
+                extrapolated = true;
+            }
+        }
+    }
+
+    let mut summed = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            summed[i][j] = density_alpha[i][j] + density_beta[i][j];
+        }
+    }
+    let final_alpha = fock_unrestricted(tensor, h, &summed, &density_alpha, n);
+    let final_beta = fock_unrestricted(tensor, h, &summed, &density_beta, n);
+    let energy = total(h, &final_alpha, &density_alpha, n)
+        + total(h, &final_beta, &density_beta, n)
+        + nuclear_repulsion;
+    let mut one = 0.0;
+    let mut two = 0.0;
+    let mut kin = 0.0;
+    let mut attr = 0.0;
+    for i in 0..n {
+        for j in 0..n {
+            one += summed[i][j] * h[i][j];
+            two += density_alpha[i][j] * final_alpha[i][j] + density_beta[i][j] * final_beta[i][j];
+            kin += summed[i][j] * t[i][j];
+            attr += summed[i][j] * v[i][j];
+        }
+    }
+
+    // Per-spin occupation projectors: `D_σ S D_σ` must return `D_σ` — the closed-shell metric with no
+    // factor of two, because the spin densities' eigenvalues are the occupations themselves.
+    let mut idempotency = 0.0;
+    for spin in [&density_alpha, &density_beta] {
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = 0.0;
+                for k in 0..n {
+                    for l in 0..n {
+                        acc += spin[i][k] * s[k][l] * spin[l][j];
+                    }
+                }
+                let deviation = fabs(acc - spin[i][j]);
+                if deviation > idempotency {
+                    idempotency = deviation;
+                }
+            }
+        }
+    }
+
+    let (eigenvalues, coefficients) = solve_generalised(&final_alpha, &x, n);
+    let solution = Solution {
+        energy,
+        iterations: used,
+        idempotency,
+        stationarity: fmax(
+            stationarity(&final_alpha, &density_alpha, s, n),
+            stationarity(&final_beta, &density_beta, s, n),
+        ),
+        kinetic: kin,
+        attraction: attr,
+        repulsion: 0.5 * (two - one),
+        nuclear: nuclear_repulsion,
+        eigenvalues,
+        occupied: electrons,
+    };
+    Reference {
+        solution,
+        coefficients,
+        eri: *tensor,
+        converged,
+    }
 }
 
 /// The closed-shell Roothaan loop over already-assembled integrals.

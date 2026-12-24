@@ -59,7 +59,7 @@ use helicity_dmath::{fabs, sqrt, PI};
 use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
     curvature, curvature_cartesian, dipole, dipole_in_field, gradient, minimise,
-    minimise_by_gradient, modes, placement, scan, solve, solve_in_field, Function,
+    minimise_by_gradient, modes, placement, scan, solve, solve_atom, solve_in_field, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
@@ -2492,6 +2492,17 @@ struct N2Reference {
     wavenumber: f64,
 }
 
+/// N₂'s atomization row for one basis: the molecule's frozen energy at the measured bond, the
+/// spin-polarized atom's energy, and the reaction energy 2E(N) − E(N₂) they compose.
+struct N2Atomization {
+    /// E(N₂) at the measured 109.77 pm, PySCF RHF — the curve gate's frozen pin.
+    frozen: f64,
+    /// E(N), PySCF UHF, the Hund-rule ⁴S atom.
+    atom: f64,
+    /// 2E(N) − E(N₂), PySCF's atomization energy in this basis.
+    de: f64,
+}
+
 /// N₂'s geometry at a bond length in pm: both nuclei on the z axis, ± half the bond about the origin.
 fn n2_at(pm: f64) -> [([f64; 3], f64); 2] {
     let half = 0.5 * pm / PM_PER_BOHR;
@@ -2698,6 +2709,92 @@ at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
     }
 }
 
+// -----------------------------------------------------------------------------------------------------------
+// N₂'s atomization — the row the open-shell instrument was built for. The molecule is closed-shell RHF at
+// the measured 109.77 pm bond (the curve gate's frozen row); the atoms are the Hund-rule ⁴S term from the
+// spin-polarized walk, PySCF's own unrestricted atom on the same files. Mixing the two conventions is
+// exactly what an atomization energy is. And Hartree–Fock's verdict here is honest physics, not a
+// deficiency to hide: with no correlation it under-binds — the measured Dₑ is 79 890.7 cm⁻¹ = 0.364 009 Ha
+// (D₀ = 78 715 cm⁻¹, Huber & Herzberg 1979, plus the zero-point half-stretch), and both bases miss it by
+// ~8.3 and ~7.2 eV **in the under-binding direction**, the classic RHF signature. The paired-2p⁴ singlet
+// nitrogen the closed-shell walk would solve instead is an excited term ~0.15 Ha above the ⁴S ground
+// state, and borrowing it would have flattered the molecule by twice that — the direction of the error is
+// part of what this row grades.
+//
+// The atom pins are unique-root: PySCF's four init guesses (minao, 1e, atom, hf) agree to 3×10⁻¹⁴ in both
+// bases, and this tree's walk enters the same basin from its own core-Hamiltonian guess with the Hund
+// counts read off the spherical core Hamiltonian once (see `gaussian_rhf::roothaan_polarized` for why the
+// counts must not be re-read off the self-consistent Fock).
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn n2_the_atomization_row_is_the_polarized_atoms_and_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_n = load("sto-3g-n.json");
+    let split_n = load("6-31g-n.json");
+
+    // The pins, PySCF 2.15.1: RHF for the molecule at the measured bond — the curve gate's own frozen
+    // row — and UHF for the atoms. Dₑ = 2E(N) − E(N₂).
+    #[rustfmt::skip]
+    let references = [
+        ("sto-3g", &sto_n, N2Atomization {
+            frozen: -107.495_893_308_046,
+            atom: -53.719_010_162_594,
+            de: 0.057_872_982_858,
+        }),
+        ("6-31g", &split_n, N2Atomization {
+            frozen: -108.867_763_375_864,
+            atom: -54.385_007_712_011,
+            de: 0.097_747_951_842,
+        }),
+    ];
+
+    for (name, nitrogen_text, reference) in references {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: nitrogen_text,
+        };
+        let nitrogen = read(&source, 7).expect("nitrogen").basis;
+
+        let frozen = n2_energy(&nitrogen, 109.77);
+        let atom = atom_energy(&nitrogen, 7.0, 7);
+        let de = 2.0 * atom - frozen;
+        println!(
+            "        {name}: E(N₂ @ 109.77 pm) = {frozen:.12} Ha (PySCF RHF {:.12}, residue {:+.2e}); \
+E(N) = {atom:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \
+Dₑ = {de:.12} Ha against PySCF's {:.12} (residue {:+.2e}); the measured Dₑ is 0.364 009 Ha, \
+so this basis' RHF under-binds it by {:.3} eV",
+            reference.frozen,
+            frozen - reference.frozen,
+            reference.atom,
+            atom - reference.atom,
+            reference.de,
+            de - reference.de,
+            (0.364_008_812_792 - de) * 27.211_386_245_988
+        );
+        assert!(
+            fabs(frozen - reference.frozen) < 1e-6,
+            "{name}: E(N₂) is {frozen:.12} Ha against PySCF's {}",
+            reference.frozen
+        );
+        assert!(
+            fabs(atom - reference.atom) < 1e-6,
+            "{name}: E(N) is {atom:.12} Ha against PySCF's {}",
+            reference.atom
+        );
+        assert!(
+            fabs(de - reference.de) < 1e-6,
+            "{name}: Dₑ is {de:.12} Ha against PySCF's {}",
+            reference.de
+        );
+    }
+}
+
 /// CO's geometry at a bond length in pm: carbon at the origin, oxygen at +r on the axis.
 ///
 /// Heteronuclear, so the symmetric ±r/2 placement of [`n2_at`] would not carry the meaning: `r` is the
@@ -2715,11 +2812,15 @@ fn co_energy(carbon: &Basis, oxygen: &Basis, pm: f64) -> f64 {
     solve(&functions, &nuclei, 14, 200).energy
 }
 
-/// A closed-shell atom's energy in a basis: one nucleus at the origin, its functions placed there.
+/// A spin-polarized atom's energy in a basis: one nucleus at the origin, its functions placed there,
+/// the Hund rule from the [`solve_atom`](helicity_laws::contraction::solve_atom) walk — plain UHF, the
+/// ground-state term (N 4α/3β, C 3α/3β, O 4α/4β, H 1α). The closed-shell RHF walk would solve the paired
+/// 2p⁴ singlet for nitrogen — an excited term ~0.15 Ha above the ⁴S ground state, and the difference
+/// between an atomization row that under-binds and one that flatters the molecule.
 fn atom_energy(element: &Basis, charge: f64, electrons: usize) -> f64 {
     let mut functions = Vec::new();
     append(&mut functions, [0.0; 3], element);
-    solve(&functions, &[([0.0; 3], charge)], electrons, 200).energy
+    solve_atom(&functions, charge, electrons, 200).energy
 }
 
 #[test]
@@ -2735,13 +2836,14 @@ fn co_the_heteronuclear_leg_is_pyscfs() {
     let split_c = load("6-31g-c.json");
     let split_o = load("6-31g.json");
 
-    // The pins, PySCF 2.15.1 RHF at the same geometries with the same 2018-06-19 basis files. Unlike
-    // N₂ this surface is single-rooted — its core-Hamiltonian walk and its minao walk agree to the last
-    // bit out to 180 pm — so the sound region runs straight through the minimum. The measured bond is
-    // rₑ = 1.128 Å (NIST CCCBDB experimental geometry); the measured dissociation energy is
-    // 90 679.1 ± 6.0 cm⁻¹ (Coxon & Hajigeorgiou, J. Phys. B 47, 045101 (2014)) = 0.413 164 Ha, which the
-    // atomization rows print for context: RHF with neither basis is expected to sit well above it, and
-    // the gates grade the *same-basis* agreement with PySCF, not the basis error.
+    // The pins, PySCF 2.15.1 at the same geometries with the same 2018-06-19 basis files — RHF for the
+    // molecule, UHF for the atoms. Unlike N₂ this surface is single-rooted — its core-Hamiltonian walk
+    // and its minao walk agree to the last bit out to 180 pm — so the sound region runs straight through
+    // the minimum. The measured bond is rₑ = 1.128 Å (NIST CCCBDB experimental geometry); the measured
+    // dissociation energy is 90 679.1 ± 6.0 cm⁻¹ (Coxon & Hajigeorgiou, J. Phys. B 47, 045101 (2014)) =
+    // 0.413 164 Ha, which the atomization rows print for context: Hartree–Fock with neither basis
+    // under-binds it, because correlation favours the molecule's pairs over the separated open-shell
+    // atoms, and the gates grade the *same-basis* agreement with PySCF, not the basis error.
     let references = [
         (
             "sto-3g",
@@ -2758,9 +2860,9 @@ fn co_the_heteronuclear_leg_is_pyscfs() {
             -111.225_449_514_135,
             1.573_827_552_0,
             2462.8663,
-            -37.089_586_639_433,
-            -73.661_816_897_901,
-            0.474_045_976_801,
+            -37.198_392_563_732,
+            -73.804_150_233_256,
+            0.222_906_717_147,
             0.048_932_043_662,
         ),
         (
@@ -2778,9 +2880,9 @@ fn co_the_heteronuclear_leg_is_pyscfs() {
             -112.667_221_943_030,
             1.355_970_295_1,
             2286.0586,
-            -37.588_204_018_350,
-            -74.655_812_953_603,
-            0.423_204_971_077,
+            -37.677_837_034_860,
+            -74.780_309_890_288,
+            0.209_075_017_882,
             -0.225_366_793_626,
         ),
     ];
@@ -2935,20 +3037,22 @@ at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
             "{name}: the ¹²C¹⁶O stretch is {wavenumber:.4} cm⁻¹ against PySCF's {omega_pin}"
         );
 
-        // The atomization: both atoms are closed-shell in RHF (C 6e, O 8e), so the same surface gives
-        // the reaction energy — the first molecule of the ten where every term is inside this tree.
+        // The atomization: carbon and oxygen are open-shell (2p² and 2p⁴), so their terms come from the
+        // spin-polarized walk — the Hund-rule ground states, PySCF's own unrestricted atoms — while the
+        // molecule stays closed-shell RHF. Mixing the two conventions is exactly what an atomization
+        // energy is: every term is inside this tree, and both sides of the comparison agree on it.
         let e_carbon = atom_energy(&carbon, 6.0, 6);
         let e_oxygen = atom_energy(&oxygen, 8.0, 8);
         let de = e_carbon + e_oxygen - bond_energy;
         println!(
-            "        {name}: E(C) = {e_carbon:.12} Ha (PySCF {c_pin:.12}, residue {:+.2e}), \
-E(O) = {e_oxygen:.12} Ha (PySCF {o_pin:.12}, residue {:+.2e}); \
+            "        {name}: E(C) = {e_carbon:.12} Ha (PySCF UHF {c_pin:.12}, residue {:+.2e}), \
+E(O) = {e_oxygen:.12} Ha (PySCF UHF {o_pin:.12}, residue {:+.2e}); \
 Dₑ = {de:.12} Ha against PySCF's {de_pin:.12} (residue {:+.2e}); the measured Dₑ is 0.413 164 Ha, \
-so this basis pair's RHF over-binds by {:+.3} eV",
+so this basis pair's RHF under-binds it by {:.3} eV",
             e_carbon - c_pin,
             e_oxygen - o_pin,
             de - de_pin,
-            (de - 0.413_164_380_031_566) * 27.211_386_245_988
+            (0.413_164_380_031_566 - de) * 27.211_386_245_988
         );
         assert!(
             fabs(e_carbon - c_pin) < 1e-6,

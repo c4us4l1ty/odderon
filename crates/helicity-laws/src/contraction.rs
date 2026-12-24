@@ -58,7 +58,7 @@ use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
-use crate::gaussian_rhf::{roothaan, Integrals, Reference, Solution};
+use crate::gaussian_rhf::{roothaan, roothaan_polarized, Integrals, Reference, Solution};
 use crate::rhf::{jacobi, orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
@@ -1062,6 +1062,44 @@ pub fn solve(
         electrons,
         iterations,
         seed.as_ref(),
+    )
+    .solution
+}
+
+/// The spin-polarized open-shell atom: one nucleus at the origin, the Hund rule.
+///
+/// Every function must sit at the origin — the atom's nucleus — and `electrons` may be odd; the walk
+/// fills each iteration's orbitals ascending and Hund-allocates every exactly degenerate group (see
+/// `gaussian_rhf::roothaan_polarized`). This is the proper Hartree–Fock atom — nitrogen solved as the
+/// ⁴S determinant 1s²2s²2p¹x↑2p¹y↑2p¹z↑ — which is what the atomization rows are pinned against on
+/// both sides of the comparison: PySCF's own unrestricted atom, no occupation overrides.
+///
+/// # Panics
+///
+/// If the basis is empty or larger than [`MAX_FUNCTIONS`], if `electrons` exceeds twice the number of
+/// functions, or if a function's centre is not the origin.
+pub fn solve_atom(
+    functions: &[Function],
+    charge: f64,
+    electrons: usize,
+    iterations: usize,
+) -> Solution {
+    assert!(
+        functions.len() <= MAX_FUNCTIONS,
+        "the contracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        functions.len()
+    );
+    for function in functions {
+        assert!(
+            function.centre() == [0.0; 3],
+            "an atom's functions sit at its nucleus"
+        );
+    }
+    roothaan_polarized(
+        &assemble(functions, &[([0.0; 3], charge)]),
+        electrons,
+        iterations,
     )
     .solution
 }
