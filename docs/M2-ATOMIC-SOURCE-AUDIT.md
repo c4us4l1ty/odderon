@@ -175,7 +175,10 @@ and provenance per element" its manifest entry asks for:
 
 ### Electron-affinity capture (WP3): the bound-sentinel determinations are captured
 
-The deferred capture is done (fetched 2026-12-22): `data/nist-asd/nist_webbook_ea_bound_H_F_Cl.csv`
+The deferred capture is done (fetched 2026-12-22; re-captured 2026-12-24 from the same three pages —
+tables unchanged, all three selections reproduce; sha-256 `e2c709f49b0c529544f95e963d5c48c36b9ec5a6ee39206da32ec1cf55e41db0`,
+2590 bytes, with the page's ± glyph transcribed as ASCII `+-` so the mechanical rule reads every stated
+uncertainty): `data/nist-asd/nist_webbook_ea_bound_H_F_Cl.csv`
 (gitignored, pinned by `nist-webbook-electron-affinity` in `data/MANIFEST.json`, digest-checked by the
 manifest gate) carries **every determination the WebBook prints** for the three bound sentinels —
 13 rows: H ×3, F ×5, Cl ×5 — each with value, uncertainty where stated, method code, and the primary

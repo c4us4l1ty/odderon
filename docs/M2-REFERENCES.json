@@ -41,11 +41,11 @@
       "title": "NIST Chemistry WebBook",
       "publisher": "National Institute of Standards and Technology",
       "url": "https://webbook.nist.gov/chemistry/",
-      "scope": "Atomic electron affinities. Captured 2026-12-22 (local-only, all-rights-reserved): every determination the WebBook prints for the three bound sentinels (13 rows, H/F/Cl) with uncertainties, method codes, and primary references; the selection rule (direct methods, smallest stated uncertainty) is pre-registered in the M2 atomic-source audit. The Ne atom page has no EA section, so the eight unbound sentinels stay typing claims. The comparison gate is crates/helicity-laws/tests/nist_webbook_ea_comparison.rs.",
+      "scope": "Atomic electron affinities. Captured 2026-12-22, re-captured 2026-12-24 from the same three pages (local-only, all-rights-reserved): every determination the WebBook prints for the three bound sentinels (13 rows, H/F/Cl) with uncertainties, method codes, and primary references (the page's ± glyph is transcribed as ASCII +- so the mechanical rule reads every stated uncertainty); the selection rule (direct methods, smallest stated uncertainty) is pre-registered in the M2 atomic-source audit. The Ne atom page has no EA section, so the eight unbound sentinels stay typing claims. The comparison gate is crates/helicity-laws/tests/nist_webbook_ea_comparison.rs.",
       "version": "NIST Chemistry WebBook, Standard Reference Database 69",
-      "retrieved_at": "2026-12-23",
+      "retrieved_at": "2026-12-24",
       "license_status": "restricted",
-      "artifact_sha256": "7dc1a4ce3af39783590a700a43d24887445db6fcbc363cda5be1355851dbf606",
+      "artifact_sha256": "e2c709f49b0c529544f95e963d5c48c36b9ec5a6ee39206da32ec1cf55e41db0",
       "artifact_path": "data/nist-asd/nist_webbook_ea_bound_H_F_Cl.csv"
     },
     {
