@@ -282,5 +282,11 @@ fn a_basis_too_large_is_refused() {
         charge: 2.0,
     }];
     let error = periodic_fock(&basis, &occupation(2.0), &sites, 4.0, split(4.0, 1.0, 2.0));
-    assert!(matches!(error, Err(EwaldError::Basis { shells: 17 })));
+    match error {
+        Ok(_) => panic!("a basis past the fixed matrices should be refused"),
+        Err(EwaldError::Basis { shells }) => assert_eq!(shells, MAX_FUNCTIONS + 1),
+        Err(other) => {
+            panic!("a basis past the fixed matrices should be refused as Basis, got {other:?}")
+        }
+    }
 }

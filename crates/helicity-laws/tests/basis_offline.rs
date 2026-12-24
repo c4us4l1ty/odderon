@@ -2457,21 +2457,22 @@ fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
 //
 // **Two limitations this molecule found, both documented rather than worked around:**
 //
-// 1. **The contracted surface carries 16 functions** (`rhf::MAX_FUNCTIONS`) — water/6-31G's thirteen was the
-//    largest surface gated so far, and N₂/6-31G needs eighteen. The engine refuses the solve, so the 6-31G
-//    row below is armed on PySCF's numbers and exercises nothing: the parse is gated (the digest cases
-//    above), the solve is not. Raising the capacity is an instrument change with storage consequences (the
-//    packed ERI alone grows from ~150 KB to ~2 MB), and it gets its own increment.
-// 2. **Past ~100 pm the SCF lands in a broken-symmetry root.** The loop converges honestly — stationarity
+// 1. **The contracted surface carries 18 functions** (`rhf::MAX_FUNCTIONS`, lifted from sixteen for this
+//    molecule: nine is what a first-row atom carries in a split-valence basis, so the first-row diatomics
+//    fit). The packed pair-indexed ERI grows from 136² to 171² doubles (~148 KB → ~234 KB), the gradient
+//    tensors the same way per nuclear component — fixed arrays either way, no allocation. The 6-31g row
+//    below now solves and exercises its gate.
+// 2. **Past ~100 pm the STO-3G SCF lands in a broken-symmetry root.** The loop converges honestly — stationarity
 //    4×10⁻¹⁵, the density idempotent — to a solution 0.73 Ha *above* PySCF's: no π degeneracy, a near-zero
 //    HOMO, the classic stretched-bond RHF instability. A virtual level shift (0.25 Ha, provably inert on the
 //    occupied span) was implemented, measured, and **reverted**: it changed nothing — the walk into the wrong
 //    basin is occupation-preserving, not an occupied-virtual flip. PySCF reaches the covalent root from the
 //    *same* core-Hamiltonian guess, so the difference is SCF mechanics, not the guess: a block-diagonal
-//    superposed-atomic guess fed to PySCF lands in the *same* broken root this tree finds. The measured-bond
-//    gate below is therefore **armed, not exercised** — the numbers are pinned, the tolerance is
-//    pre-registered (1e-8 Ha, water's class), and the tripwire fails the day the SCF instrument grows a
-//    root-safe path, forcing this file's rows to engage.
+//    superposed-atomic guess fed to PySCF lands in the *same* broken root this tree finds. At the measured
+//    bond the split-valence walk does *not* fall into that basin — it reaches the covalent root at the
+//    ~1e-7 the two SCF settle floors differ by — so the 6-31g frozen gate below is **engaged at 1e-6 Ha**
+//    while the sto-3g one stays a tripwire. The relaxed rows (bond, curvature, wavenumber) stay **armed**
+//    on PySCF's numbers for both rows until the gradient instrument measures them.
 
 /// One basis' PySCF row: the sound-region curve (the bond lengths where both engines demonstrably hold the
 /// same root), the frozen-point energy at the measured bond, the relaxed bond and its energy, the analytic
@@ -2572,40 +2573,34 @@ fn n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_armed() {
             "{name}"
         );
 
-        // The sto-3g leg solves; the 6-31g row reports its armed numbers without a solve, because
-        // eighteen functions is past the sixteen the surface carries and the refusal is the point.
-        if name == "sto-3g" {
-            // The sound region: both engines hold the same root here, and the energies agree to the
-            // 1e-7 the two SCF settle floors reach. The gate is 1e-6 — seven times the worst measured
-            // residue, and a thousand times coarser than anything structural (the broken root is
-            // 0.73 Ha away).
-            for (pm, pyscf) in reference.curve {
-                let energy = n2_energy(&nitrogen, pm);
-                println!(
-                    "        {name}: E({pm:.0} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
-                    pyscf,
-                    fabs(energy - pyscf)
-                );
-                assert!(
-                    fabs(energy - pyscf) < 1e-6,
-                    "{name}: E({pm:.0} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
-                );
-            }
+        // Both legs solve: the capacity lift (`MAX_FUNCTIONS` 16 → 18) brought the split-valence diatomic
+        // inside the surface. The sound region: both engines hold the same root here, and the energies
+        // agree to the 1e-7 the two SCF settle floors reach. The gate is 1e-6 — a thousand times coarser
+        // than anything structural (the broken root is ~0.7 Ha away).
+        for (pm, pyscf) in reference.curve {
+            let energy = n2_energy(&nitrogen, pm);
+            println!(
+                "        {name}: E({pm:.0} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
+                pyscf,
+                fabs(energy - pyscf)
+            );
+            assert!(
+                fabs(energy - pyscf) < 1e-6,
+                "{name}: E({pm:.0} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
+            );
+        }
 
-            // The measured bond, armed. Today the tree's instrument lands in the documented broken
-            // root; the tripwire holds that fact, and the day the SCF grows a root-safe path it fails
-            // here, which is this file demanding the gate be engaged — the same shape the EA band used.
-            let frozen = n2_energy(&nitrogen, 109.77);
+        // The measured bond. Two documented behaviours: sto-3g walks into the broken-symmetry basin
+        // (the tripwire holds that fact, and fails the day the SCF grows a root-safe path); 6-31g
+        // reaches the covalent root at the settle-floor offset, so its gate is engaged at 1e-6 Ha —
+        // twelve times the measured 8.1e-8 residue.
+        let frozen = n2_energy(&nitrogen, 109.77);
+        if name == "sto-3g" {
             println!(
                 "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
-{:.12} — the documented broken root, {:+.4} Ha above it; gate armed at 1e-8 Ha (armed rows: \
-bond {:.4} pm at {:.12} Ha, k = {:.10} Ha/bohr², ¹⁴N₁⁴N stretch {:.2} cm⁻¹)",
+{:.12} — the documented broken root, {:+.4} Ha above it; gate armed at 1e-8 Ha",
                 reference.frozen,
-                frozen - reference.frozen,
-                reference.r_min_pm,
-                reference.e_min,
-                reference.hessian[2][2],
-                reference.wavenumber
+                frozen - reference.frozen
             );
             assert!(
                 frozen > reference.frozen,
@@ -2615,12 +2610,22 @@ PySCF's {:.12}: engage it at 1e-8 and arm the relaxed rows below",
             );
         } else {
             println!(
-                "        {name}: the measured bond is armed at {:.12} Ha (frozen) / {:.12} Ha \
-(minimum), k = {:.10} Ha/bohr², ¹⁴N₁⁴N stretch {:.2} cm⁻¹; eighteen functions is past the \
-sixteen the contracted surface carries, so this row exercises nothing until the capacity \
-is lifted",
-                reference.frozen, reference.e_min, reference.hessian[2][2], reference.wavenumber
+                "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
+{:.12} Ha (residue {:+.2e} Ha) — the split-valence walk reaches the covalent root; gate engaged \
+at 1e-6 Ha",
+                reference.frozen,
+                frozen - reference.frozen
+            );
+            assert!(
+                fabs(frozen - reference.frozen) < 1e-6,
+                "{name}: E(109.77 pm) is {frozen:.12} Ha against PySCF's covalent root {pyscf:.12}",
+                pyscf = reference.frozen
             );
         }
+        println!(
+            "        {name}: relaxed rows armed: bond {:.4} pm at {:.12} Ha, k = {:.10} Ha/bohr², \
+¹⁴N₁⁴N stretch {:.2} cm⁻¹ — engaged when the gradient instrument measures them",
+            reference.r_min_pm, reference.e_min, reference.hessian[2][2], reference.wavenumber
+        );
     }
 }

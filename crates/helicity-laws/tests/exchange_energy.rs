@@ -22,8 +22,9 @@ use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::exact_exchange_split;
 use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
+use helicity_laws::rhf::MAX_FUNCTIONS;
 
-const CAPACITY: usize = 16;
+const CAPACITY: usize = MAX_FUNCTIONS;
 const SIDE: f64 = 6.0;
 
 fn basis() -> [Function; 2] {

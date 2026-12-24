@@ -295,26 +295,36 @@ AME2020 ¹⁴N mass — and every tolerance was fixed before the first tree-side
 
 - **The parse**: digest cases for both N files — shell/primitive/function counts and the two sums, same
   shape as H and O's (STO-3G/N is 5 functions, 6-31G/N nine).
-- **The sound-region curve** (STO-3G, bond lengths 70/80/90/100 pm): tree vs PySCF to
-  **6.2×10⁻⁸ … 1.4×10⁻⁷ Ha** against a pre-registered 1e-6 gate — seven times the worst measured
-  residue, which is the two programs' SCF settling floors and nothing else. This is the first
-  multi-centre, multi-electron surface (14 electrons, p functions on *both* centres) the Gaussian
-  engine has carried, and the integrals agree with an independent implementation to 10⁻⁷ everywhere
-  both engines hold the same solution.
-- **The measured bond, armed**: PySCF's RHF/STO-3G energy at the experimental 109.77 pm is pinned
-  (−107.495893308046 Ha) with a pre-registered 1e-8 Ha gate, and the tripwire asserts the *current*
-  fact — the tree's instrument lands above it — so the day the limitation below lifts, the test fails
-  and the gate engages. The 6-31G row is armed on PySCF's numbers only (frozen −108.867763375864,
-  minimum 108.9125 pm / −108.868005026964, k = 1.8769198020 Ha/bohr², ¹⁴N₁⁴N stretch 2661.5243 cm⁻¹).
+- **The sound-region curve** (bond lengths 70/80/90/100 pm, **both bases**): tree vs PySCF against a
+  pre-registered 1e-6 gate. STO-3G holds **6.2×10⁻⁸ … 1.4×10⁻⁷ Ha**; 6-31G holds
+  **2.5×10⁻⁸ … 4.9×10⁻⁷ Ha** (worst at 70 pm, a factor-two margin — recorded as measured). These are
+  the two programs' SCF settling floors and nothing else. This is the first multi-centre,
+  multi-electron surface (14 electrons, p functions on *both* centres) the Gaussian engine has
+  carried, and the integrals agree with an independent implementation to 10⁻⁷ everywhere both
+  engines hold the same solution — in both bases.
+- **The measured bond, split behaviour**: STO-3G stays **armed** — PySCF's RHF/STO-3G energy at the
+  experimental 109.77 pm is pinned (−107.495893308046 Ha) with a pre-registered 1e-8 Ha gate, and the
+  tripwire asserts the *current* fact — the tree's instrument lands 0.73 Ha above it — so the day the
+  root limitation below lifts, the test fails and the gate engages. The **6-31G frozen gate is
+  engaged**: the split-valence walk from the same guess reaches the covalent root, residue
+  **8.1×10⁻⁸ Ha** against PySCF's −108.867763375864 (settle-floor scale), held at 1e-6 Ha — twelve
+  times the measured residue. The relaxed rows are armed on PySCF's numbers for both bases
+  (STO-3G: 113.3851 pm / −107.500654262752; 6-31G: 108.9125 pm / −108.868005026964; k = 1.8886392188
+  / 1.8769198020 Ha/bohr²; ¹⁴N₁⁴N stretch 2669.8206 / 2661.5243 cm⁻¹) until the gradient instrument
+  measures them.
 
-**Limitation 1 — the contracted surface carries sixteen functions** (`rhf::MAX_FUNCTIONS`). Water/6-31G's
-thirteen was the largest surface gated so far; N₂/6-31G needs eighteen, and the engine now refuses it
-with a named message rather than an index panic (`contraction::solve`: "the contracted surface carries 16
-functions; 18 were asked"). Raising the capacity is an instrument change with storage consequences (the
-packed ERI grows from ~150 KB to ~2 MB) and gets its own increment; until then most of the ten-molecule
-list is past the door.
+**Limitation 1 — lifted (2026-12-24): the contracted surface carries eighteen functions.** `rhf::MAX_FUNCTIONS`
+went 16 → 18: nine is what a first-row atom carries in a split-valence basis, so the first-row diatomics
+(N₂, CO, F₂) fit. `PAIRS` follows at 171, the packed pair-indexed ERI from 136² to 171² doubles
+(~148 KB → ~234 KB) and the gradient tensors the same way per nuclear component — fixed arrays either
+way, no allocation, and the water gates reproduce bit for bit after the lift. The named refusal
+(`contraction::solve`: "the contracted surface carries N functions; M were asked") still guards the
+bound; the periodic refusal gates moved with it (basis-past-the-matrices now refused at
+`MAX_FUNCTIONS + 1`, the complex Hermitian embedding at `MAX_FUNCTIONS / 2 + 1` — its ceiling rose from
+eight to nine with the surface), and the fixed-array test fixtures now track the constant instead of
+restating sixteen.
 
-**Limitation 2 — past ~100 pm the SCF lands in a broken-symmetry root.** Stretched past roughly twice
+**Limitation 2 — past ~100 pm the STO-3G SCF lands in a broken-symmetry root.** Stretched past roughly twice
 its equilibrium, N₂'s Roothaan surface carries several self-consistent densities, and this tree's loop
 converges honestly — stationarity 4×10⁻¹⁵, idempotent density — to one 0.73 Ha above PySCF's: no π
 degeneracy, near-zero HOMO, the textbook stretched-bond instability. The forensics are recorded because
@@ -323,10 +333,14 @@ implemented, measured, and **reverted** — it changed nothing, because the walk
 occupation-preserving, not an occupied/virtual flip; and the block-diagonal superposed-atomic guess fed
 to PySCF lands in the *same* broken root this tree finds, so the guess is not the differentiator either.
 PySCF holds the covalent root from the same core-Hamiltonian guess, which puts the difference in SCF
-mechanics (its DIIS space and damping details versus this loop's). The relaxed-minimum, Hessian, and
+mechanics (its DIIS space and damping details versus this loop's). **At the measured bond the
+split-valence walk does not fall into that basin** — it reaches the covalent root at the settle-floor
+offset (the engaged 6-31G gate above is the evidence) — so the broken basin is, on this path, the
+minimal-basis behaviour; the stretched-surface root problem remains open for root-tracking SCF
+mechanics. The relaxed-minimum, Hessian, and
 stretch-wavenumber rows are armed on PySCF's numbers (113.3851 pm / −107.500654262752; k = 1.8886392188
-Ha/bohr²; 2669.8206 cm⁻¹) and engage with the capacity lift and the root-safe SCF path, in either order —
-each pre-registered here before any tree-side value existed.
+Ha/bohr²; 2669.8206 cm⁻¹) and engage with the root-safe SCF path — each pre-registered here before any
+tree-side value existed.
 
 Also recorded, because a diatomic is the smallest thing that can say it: the physics these numbers
 *should* eventually carry. RHF/STO-3G's relaxed bond (113.4 pm) overshoots the measured 109.77 by 3.3%,

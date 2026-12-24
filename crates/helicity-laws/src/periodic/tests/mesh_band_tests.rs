@@ -198,12 +198,14 @@ fn the_ceilings_are_refusals() {
     let sites = sites();
     let density = density();
     let shell = Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]);
-    let wide = [shell; 9];
+    let wide = [shell; MAX_FUNCTIONS / 2 + 1];
     let mut values = [[0.0; MAX_FUNCTIONS]; 8];
     let mesh = MonkhorstPack::new(1, side).unwrap();
     match mesh_bands(&wide, &sites, &density, mesh, side, split, &mut values) {
-        Err(EwaldError::Complex { shells }) => assert_eq!(shells, 9),
-        other => panic!("nine shells should be refused, got {other:?}"),
+        Err(EwaldError::Complex { shells }) => {
+            assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
+        }
+        other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
     }
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let basis = basis();

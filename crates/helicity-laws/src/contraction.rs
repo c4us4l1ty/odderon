@@ -1521,7 +1521,7 @@ pub fn curvature_cartesian<const N: usize>(
 ///
 /// # Panics
 ///
-/// If `3N` exceeds [`MAX_FUNCTIONS`] — the same dense cap the rest of this file lives under, `16`, so five nuclei —
+/// If `3N` exceeds [`MAX_FUNCTIONS`] — the same dense cap the rest of this file lives under, `18`, so six nuclei —
 /// if `out` has fewer than `3N` slots, or if a mass is not positive: the square root of a negative mass is not a
 /// number, and every eigenvalue downstream would follow it there.
 pub fn modes<const N: usize>(
@@ -1557,7 +1557,7 @@ pub fn modes<const N: usize>(
     out[..count].copy_from_slice(&values[..count]);
     // Ascending, because the interesting end of a spectrum is the soft one: an imaginary mode is the *first* entry,
     // and a rotation left over from an unrelaxed geometry would hide at the bottom of the list otherwise. Insertion
-    // sort: `3N ≤ 16`, and a real sort here would be an allocation or a dependency for nine numbers.
+    // sort: `3N ≤ 18`, and a real sort here would be an allocation or a dependency for nine numbers.
     for slot in 1..count {
         let mut at = slot;
         while at > 0 && out[at - 1] > out[at] {
