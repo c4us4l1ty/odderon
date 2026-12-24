@@ -196,6 +196,19 @@ a stationary spin=0 solution (oxygen 4α/4β at −73.7567 against the true 5α/
 idempotence and stationarity both bless. Convergence checks say "fixed point"; only the shell structure
 says "which one".
 
-Remaining on this leg: CO₂ (needs the 27-function lift — 9 C + 2×9 O in 6-31g against today's 18) and
-CH₄ (17 functions, fits the surface as it stands) per the agreed order, then water's split-basis surface
-and the rest of the ten-molecule list per WP3's order.
+CO₂, the seventh molecule and first triatomic, engaged on the surface the 27-function lift made room for —
+9 C + 2×9 O in 6-31g is exactly the new bound, where the old eighteen turned the split basis away (STO-3G's
+fifteen never needed it). D∞h gives the row a gate none of the diatomics could carry: **the dipole is zero**,
+asserted to a numerical floor (−1.3×10⁻¹³ / −3.1×10⁻¹² e·a₀) rather than a tolerance, because a centrosymmetric
+molecule has no moment by construction — the kind of statement a painted surface could not make. The curve and
+frozen rows agree with PySCF to 4.6×10⁻⁸ / 9.5×10⁻⁹ Ha (PySCF's gradient criterion stalls near the flat top and
+drops its conv flag; its four init guesses agree to 3.4×10⁻¹³, which is what the gates need); the relaxed bond
+residues are −3.3×10⁻⁶ / 2.9×10⁻⁵ pm; the 9×9 Hessian at PySCF's minimum carries the five flat directions of a
+linear triatomic, a bend degenerate to 1.6×10⁻⁹ cm⁻¹, and two stretches agreeing to 4.1×10⁻³ cm⁻¹ worst; the
+polarisability — pinned by the water gate's finite-field instrument — lands within 1.1×10⁻⁶ a.u. with the
+perpendicular pair degenerate to 2.3×10⁻⁷; and the atomization row composes the spin-polarized C and O atoms
+with the RHF molecule to 6.9×10⁻⁹ / 2.3×10⁻⁸ Ha, under-binding the measured 0.620277 Ha (ATcT 1.122's 0 K
+ΔfH plus the 2536.1 cm⁻¹ zero-point half-sum) by 9.76 / 9.36 eV.
+
+Remaining on this leg: CH₄ (17 functions, fits the surface as it stands) per the agreed order, then water's
+split-basis surface and the rest of the ten-molecule list per WP3's order.

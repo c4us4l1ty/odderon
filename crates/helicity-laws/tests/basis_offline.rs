@@ -3094,3 +3094,436 @@ so this basis pair's RHF under-binds it by {:.3} eV",
         );
     }
 }
+
+// -----------------------------------------------------------------------------------------------------------
+// CO₂ — the seventh molecule, the first triatomic, and the row the 27-function surface was lifted for: three
+// first-row atoms in 6-31g are 9 C + 2×9 O = 27 functions, exactly the new bound (STO-3G's fifteen fits under
+// the old eighteen; the split basis does not). D∞h: the carbon sits at the centre and each oxygen at the bond
+// distance r from it — the placement that makes every observable below a statement about one bond. (Not the
+// ±half of [`n2_at`]: there both ends are bond ends; here the bond ends are the oxygens and the carbon is the
+// centre. Getting this wrong by a factor of two in the bond puts the SCF inside the nuclear cores, and the
+// energies it returns are not about CO₂ at all.)
+//
+// All reference numbers are PySCF 2.15.1's, all-electron RHF on the same exchange files at the same geometry:
+// the curve energies from a 1e-14 SCF (its gradient criterion stalls near the flat top — the conv flag drops —
+// but the root is unique: minao, 1e, atom and hf agree to 3.4×10⁻¹³ in both bases, which is what the gates
+// actually need); the minimum from a bounded Brent scan of its own energy; the Hessian its analytic CPHF
+// second derivative at the relaxed bond; the wavenumbers the mass-weighted eigenvalues of that Hessian with
+// **this crate's AME2020 ¹⁶O/¹²C masses and the crate's hartree-to-wavenumber constant** — the same
+// instrument the water and N₂ gates use, so the residues grade the Hessian and the SCF, not a mass table;
+// the polarisability the same finite-field instrument the water gate's tensor was pinned with (this wheel
+// ships no `pyscf.prop`, so the field is added to the one-electron Hamiltonian and the energy differenced
+// twice at δ = 1e−3 — a different program's integrals and a different SCF, the same question).
+//
+// The measured bond is rₑ(C=O) = 1.162 Å (NIST CCCBDB experimental geometry). The measured atomization energy
+// is built from ATcT 1.122's 0 K enthalpies of formation — C(g) 711.401, O(g) 246.844, CO₂(g) −393.109
+// kJ/mol — plus the harmonic zero-point half-sum of the measured fundamentals,
+// ½(1388.185 + 2×667.402 + 2349.145) = 2536.1 cm⁻¹: 1628.536 kJ/mol = 0.620277 Ha. The gates grade the
+// same-basis agreement with PySCF; the atomization row prints the measured number for context, and
+// Hartree–Fock under-binds it by 9.76 / 9.36 eV — the same honest direction the N₂ and CO rows carry, since
+// correlation favours the molecule's pairs over the separated open-shell atoms.
+//
+// And the symmetry row: CO₂ carries no dipole. Not a small one — none. The gate asserts the moment is zero to
+// a numerical floor in both bases, which is the kind of statement a painted surface could never make.
+
+/// CO₂'s row for one basis: the sound-region curve, the frozen-point energy at the measured bond, the relaxed
+/// bond and its energy, the three distinct wavenumbers (the bend is doubly degenerate), the polarisability's
+/// two independent components, and the atomization energy with its pinned terms.
+struct CO2Reference {
+    /// Energies at 105 / 110 / 120 pm, inside the sound region.
+    curve: [(f64, f64); 3],
+    /// E at the measured 116.2 pm.
+    frozen: f64,
+    /// The relaxed bond, pm, and its energy.
+    r_min_pm: f64,
+    e_min: f64,
+    /// The doubly degenerate bend, the symmetric stretch, the antisymmetric stretch, cm⁻¹ at the relaxed
+    /// bond, in this crate's mass convention.
+    bend: f64,
+    symmetric: f64,
+    antisymmetric: f64,
+    /// Polarisability at the measured bond: perpendicular (x, y — degenerate by symmetry) and parallel (z).
+    alpha_perpendicular: f64,
+    alpha_parallel: f64,
+    /// The spin-polarized atoms' energies, PySCF UHF.
+    c_pin: f64,
+    o_pin: f64,
+    /// E(C) + 2E(O) − E(CO₂), PySCF's atomization energy in this basis.
+    de_pin: f64,
+}
+
+/// CO₂'s geometry at a bond length in pm: carbon at the origin, each oxygen at the bond distance from it on
+/// the z axis, so C–O = r and O–O = 2r.
+fn co2_at(pm: f64) -> [([f64; 3], f64); 3] {
+    let r = pm / PM_PER_BOHR;
+    [([0.0, 0.0, -r], 8.0), ([0.0; 3], 6.0), ([0.0, 0.0, r], 8.0)]
+}
+
+/// CO₂'s energy at a bond length: both oxygens' and the carbon's functions placed, solved for twenty-two
+/// electrons.
+fn co2_energy(carbon: &Basis, oxygen: &Basis, pm: f64) -> f64 {
+    let nuclei = co2_at(pm);
+    let mut functions = Vec::new();
+    append(&mut functions, nuclei[0].0, oxygen);
+    append(&mut functions, nuclei[1].0, carbon);
+    append(&mut functions, nuclei[2].0, oxygen);
+    solve(&functions, &nuclei, 22, 200).energy
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn co2_the_centrosymmetric_triatomic_is_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_c = load("sto-3g-c.json");
+    let sto_o = load("sto-3g.json");
+    let split_c = load("6-31g-c.json");
+    let split_o = load("6-31g.json");
+
+    #[rustfmt::skip]
+    let references = [
+        ("sto-3g", &sto_c, &sto_o, CO2Reference {
+            curve: [
+                (105.0, -184.952_439_107_021),
+                (110.0, -185.026_442_749_601),
+                (120.0, -185.067_758_248_748),
+            ],
+            frozen: -185.065_220_119_894,
+            r_min_pm: 118.7926,
+            e_min: -185.068_390_563_978,
+            bend: 566.0690,
+            symmetric: 1435.4324,
+            antisymmetric: 2536.1678,
+            alpha_perpendicular: 2.228_163_993,
+            alpha_parallel: 14.346_083_901,
+            c_pin: -37.198_392_563_732,
+            o_pin: -73.804_150_233_256,
+            de_pin: 0.261_697_533_734,
+        }),
+        ("6-31g", &split_c, &split_o, CO2Reference {
+            curve: [
+                (105.0, -187.446_027_440_309),
+                (110.0, -187.496_521_970_705),
+                (120.0, -187.509_011_164_207),
+            ],
+            frozen: -187.514_948_803_708,
+            r_min_pm: 116.1010,
+            e_min: -187.514_952_988_201,
+            bend: 656.5728,
+            symmetric: 1407.4426,
+            antisymmetric: 2374.4651,
+            alpha_perpendicular: 5.644_000_538,
+            alpha_parallel: 22.069_141_323,
+            c_pin: -37.677_837_034_860,
+            o_pin: -74.780_309_890_288,
+            de_pin: 0.276_496_172_765,
+        }),
+    ];
+
+    for (name, carbon_text, oxygen_text, reference) in references {
+        let carbon_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: carbon_text,
+        };
+        let oxygen_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: oxygen_text,
+        };
+        assert!(
+            !admits(BuildProfile::Release, &carbon_source),
+            "{name} carbon basis must refuse a release build"
+        );
+        assert!(
+            !admits(BuildProfile::Release, &oxygen_source),
+            "{name} oxygen basis must refuse a release build"
+        );
+        let carbon = read(&carbon_source, 6).expect("carbon").basis;
+        let oxygen = read(&oxygen_source, 8).expect("oxygen").basis;
+        let expect = if name == "sto-3g" { 15 } else { 27 };
+        let carried = carbon.functions() + 2 * oxygen.functions();
+        assert_eq!(
+            carried, expect,
+            "{name}: C + 2×O carries {carried} functions"
+        );
+        if name == "6-31g" {
+            println!("        {name}: 9 C + 2×9 O = 27 functions — the bound the lift was for");
+        }
+
+        // The sound region, on either side of both bases' minima. Root-uniqueness is the gate's licence to
+        // compare energies at all (see the header).
+        for (pm, pyscf) in reference.curve {
+            let energy = co2_energy(&carbon, &oxygen, pm);
+            println!(
+                "        {name}: E({pm:.0} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
+                pyscf,
+                fabs(energy - pyscf)
+            );
+            assert!(
+                fabs(energy - pyscf) < 1e-6,
+                "{name}: E({pm:.0} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
+            );
+        }
+
+        // The measured bond, frozen.
+        let frozen = co2_energy(&carbon, &oxygen, 116.2);
+        println!(
+            "        {name}: E(116.2 pm) = {frozen:.12} Ha against PySCF's {:.12} Ha (residue \
+{:+.2e} Ha) at the measured rₑ = 1.162 Å; gate engaged at 1e-6 Ha",
+            reference.frozen,
+            frozen - reference.frozen
+        );
+        assert!(
+            fabs(frozen - reference.frozen) < 1e-6,
+            "{name}: E(116.2 pm) is {frozen:.12} Ha against PySCF's {}",
+            reference.frozen
+        );
+
+        // The relaxed bond: the symmetric-stretch coordinate, both oxygens moving by half the step in
+        // opposite directions, so dE/dr is the average of the two axial slopes (which are negatives of
+        // each other by symmetry — the carbon, centred, never moves).
+        let (bond, bond_energy) = minimise_by_gradient(
+            |r| {
+                let nuclei = co2_at(r[0]);
+                let mut functions = Vec::new();
+                append(&mut functions, nuclei[0].0, &oxygen);
+                append(&mut functions, nuclei[1].0, &carbon);
+                append(&mut functions, nuclei[2].0, &oxygen);
+                let mut slope = [[0.0; 3]; 3];
+                let energy = gradient(&functions, &nuclei, 22, 200, &mut slope).energy;
+                (energy, [(slope[2][2] - slope[0][2]) / 2.0])
+            },
+            [reference.r_min_pm],
+            [[reference.r_min_pm - 5.0, reference.r_min_pm + 5.0]],
+            1e-10,
+        )
+        .expect("PySCF's minimum is inside the bracket");
+        let bond = bond[0];
+        println!(
+            "        {name}: relaxed bond {:.4} pm at {bond_energy:.12} Ha against PySCF's {:.4} pm \
+at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
+            bond,
+            reference.r_min_pm,
+            reference.e_min,
+            bond - reference.r_min_pm,
+            bond_energy - reference.e_min
+        );
+        assert!(
+            fabs(bond - reference.r_min_pm) < 5e-2,
+            "{name}: the relaxed bond is {bond:.4} pm against PySCF's {}",
+            reference.r_min_pm
+        );
+        assert!(
+            fabs(bond_energy - reference.e_min) < 1e-6,
+            "{name}: E at the relaxed bond is {bond_energy:.12} Ha against PySCF's {}",
+            reference.e_min
+        );
+
+        // The spectrum at PySCF's own minimum: the 9×9 Cartesian Hessian of the three-atom molecule, both
+        // oxygens free, as a central difference of this tree's analytic gradient; the mass-weighted
+        // eigenvalues with the crate's AME2020 masses. A linear triatomic has five flat directions (three
+        // translations, two rotations — a linear molecule cannot rotate about its axis), a doubly degenerate
+        // bend, and two stretches; the eigenvalues arrive ascending, so the bend is the first real pair.
+        let nuclei = co2_at(reference.r_min_pm);
+        let mut positions = [[0.0; 3]; 3];
+        for (index, (centre, _)) in nuclei.iter().enumerate() {
+            positions[index] = *centre;
+        }
+        let cartesian_slope = |p: &[[f64; 3]; 3]| {
+            let mut functions = Vec::new();
+            append(&mut functions, p[0], &oxygen);
+            append(&mut functions, p[1], &carbon);
+            append(&mut functions, p[2], &oxygen);
+            let here = [(p[0], 8.0), (p[1], 6.0), (p[2], 8.0)];
+            let mut slope = [[0.0; 3]; 3];
+            gradient(&functions, &here, 22, 200, &mut slope);
+            slope
+        };
+        let mut hessian = [[[[0.0; 3]; 3]; 3]; 3];
+        curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+        let mut weighted = [0.0; 9];
+        assert_eq!(
+            modes(&hessian, &[O16.value(), C12, O16.value()], &mut weighted),
+            9
+        );
+        let alpha = 1.0 / ALPHA_INV.value();
+        let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+        let wavenumbers = |weighted: &[f64; 9]| {
+            let mut lines = [0.0; 9];
+            for (index, line) in lines.iter_mut().enumerate() {
+                let square = weighted[index] * M_E.value() / ATOMIC_MASS_UNIT.value();
+                *line = if square < 0.0 {
+                    -sqrt(-square)
+                } else {
+                    sqrt(square)
+                } * hartree_in_cm;
+            }
+            lines
+        };
+        let lines = wavenumbers(&weighted);
+        for flat in lines.iter().take(5) {
+            assert!(
+                fabs(*flat) < 1.0,
+                "{name}: a linear triatomic has five flat directions, one reads {flat:.4} cm⁻¹"
+            );
+        }
+        println!(
+            "        {name}: bend {:.4} cm⁻¹ twice over (degenerate to {:.1e}), symmetric \
+stretch {:.4} cm⁻¹, antisymmetric {:.4} cm⁻¹ against PySCF's {:.4} / {:.4} / {:.4}",
+            lines[5],
+            fabs(lines[5] - lines[6]),
+            lines[7],
+            lines[8],
+            reference.bend,
+            reference.symmetric,
+            reference.antisymmetric
+        );
+        assert!(
+            fabs(lines[5] - lines[6]) < 1e-4,
+            "{name}: the bend's two copies differ by {:+.2e} cm⁻¹, which is not a degeneracy",
+            lines[5] - lines[6]
+        );
+        assert!(
+            fabs(lines[5] - reference.bend) < 5e-2,
+            "{name}: the bend is {:.4} cm⁻¹ against PySCF's {}",
+            lines[5],
+            reference.bend
+        );
+        assert!(
+            fabs(lines[7] - reference.symmetric) < 5e-2,
+            "{name}: the symmetric stretch is {:.4} cm⁻¹ against PySCF's {}",
+            lines[7],
+            reference.symmetric
+        );
+        assert!(
+            fabs(lines[8] - reference.antisymmetric) < 5e-2,
+            "{name}: the antisymmetric stretch is {:.4} cm⁻¹ against PySCF's {}",
+            lines[8],
+            reference.antisymmetric
+        );
+        assert!(
+            lines[8] > lines[7],
+            "{name}: the antisymmetric stretch {:.4} is not stiffer than the symmetric {:.4}",
+            lines[8],
+            lines[7]
+        );
+
+        // The symmetry row: D∞h carries no dipole — the nuclear moments cancel by construction and the
+        // centrosymmetric density carries the electronic one to zero. Assert the floor, not a tolerance
+        // borrowed from a gate that has something to measure.
+        let nuclei_measured = co2_at(116.2);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei_measured[0].0, &oxygen);
+        append(&mut functions, nuclei_measured[1].0, &carbon);
+        append(&mut functions, nuclei_measured[2].0, &oxygen);
+        let moment = dipole(&functions, &nuclei_measured, 22, 200).moment;
+        for (axis, component) in moment.iter().enumerate() {
+            assert!(
+                fabs(*component) < 1e-9,
+                "{name}: axis {axis} carries a dipole of {component:+.3e} e·a₀; D∞h has none"
+            );
+        }
+        println!(
+            "        {name}: dipole zero by symmetry — components {:+.2e}, {:+.2e}, {:+.2e} e·a₀",
+            moment[0], moment[1], moment[2]
+        );
+
+        // The polarisability at the measured bond: the energy differenced twice at δ = 1e−3 in fields along
+        // x (perpendicular) and z (parallel), the moment's slope beside it as the second route. The
+        // perpendicular pair must be degenerate — x and y enter the Hamiltonian identically — and the
+        // parallel component must be stiffer than either.
+        let unsuffixed = solve(&functions, &nuclei_measured, 22, 200).energy;
+        let delta = 1e-3;
+        let mut measured = [0.0; 3];
+        for axis in [0usize, 1, 2] {
+            let mut forward = [0.0; 3];
+            forward[axis] = delta;
+            let mut backward = [0.0; 3];
+            backward[axis] = -delta;
+            let ahead = solve_in_field(&functions, &nuclei_measured, 22, 200, forward).energy;
+            let behind = solve_in_field(&functions, &nuclei_measured, 22, 200, backward).energy;
+            measured[axis] = -(ahead - 2.0 * unsuffixed + behind) / (delta * delta);
+            let ahead_moment =
+                dipole_in_field(&functions, &nuclei_measured, 22, 200, forward).moment;
+            let behind_moment =
+                dipole_in_field(&functions, &nuclei_measured, 22, 200, backward).moment;
+            let from_moment = (ahead_moment[axis] - behind_moment[axis]) / (2.0 * delta);
+            assert!(
+                fabs(measured[axis] - from_moment) < 1e-5 * measured[axis] + 1e-6,
+                "{name}: axis {axis} gives {:.6e} a.u. from the energy and {from_moment:.6e} from the moment",
+                measured[axis]
+            );
+        }
+        println!(
+            "        {name}: α⊥ = {:.6} a.u. (x, y degenerate to {:.1e}), α∥ = {:.6} a.u. against \
+PySCF's {:.6} / {:.6}",
+            measured[0],
+            fabs(measured[0] - measured[1]),
+            measured[2],
+            reference.alpha_perpendicular,
+            reference.alpha_parallel
+        );
+        assert!(
+            fabs(measured[0] - measured[1]) < 1e-6,
+            "{name}: x and y are the same axis by symmetry; their α differ by {:+.2e}",
+            measured[0] - measured[1]
+        );
+        assert!(
+            fabs(measured[0] - reference.alpha_perpendicular) < 1e-5,
+            "{name}: α⊥ is {:.6} a.u. against PySCF's {}",
+            measured[0],
+            reference.alpha_perpendicular
+        );
+        assert!(
+            fabs(measured[2] - reference.alpha_parallel) < 1e-5,
+            "{name}: α∥ is {:.6} a.u. against PySCF's {}",
+            measured[2],
+            reference.alpha_parallel
+        );
+        assert!(
+            measured[2] > measured[0],
+            "{name}: the parallel α {:.6} is not larger than the perpendicular {:.6}",
+            measured[2],
+            measured[0]
+        );
+
+        // The atomization: carbon and oxygen are open-shell, so the atoms come from the spin-polarized
+        // walk — the Hund-rule ground states, PySCF's own unrestricted atoms — while the molecule stays
+        // closed-shell RHF, exactly the CO gate's convention.
+        let e_carbon = atom_energy(&carbon, 6.0, 6);
+        let e_oxygen = atom_energy(&oxygen, 8.0, 8);
+        let de = e_carbon + 2.0 * e_oxygen - bond_energy;
+        println!(
+            "        {name}: E(C) = {e_carbon:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}), \
+E(O) = {e_oxygen:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \
+Dₑ = {de:.12} Ha against PySCF's {:.12} (residue {:+.2e}); the measured Dₑ is 0.620277 Ha, \
+so this basis' RHF under-binds it by {:.3} eV",
+            reference.c_pin,
+            e_carbon - reference.c_pin,
+            reference.o_pin,
+            e_oxygen - reference.o_pin,
+            reference.de_pin,
+            de - reference.de_pin,
+            (0.620_277 - de) * 27.211_386_245_988
+        );
+        assert!(
+            fabs(e_carbon - reference.c_pin) < 1e-6,
+            "{name}: E(C) is {e_carbon:.12} Ha against PySCF's {}",
+            reference.c_pin
+        );
+        assert!(
+            fabs(e_oxygen - reference.o_pin) < 1e-6,
+            "{name}: E(O) is {e_oxygen:.12} Ha against PySCF's {}",
+            reference.o_pin
+        );
+        assert!(
+            fabs(de - reference.de_pin) < 1e-6,
+            "{name}: Dₑ is {de:.12} Ha against PySCF's {}",
+            reference.de_pin
+        );
+    }
+}
