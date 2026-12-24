@@ -1025,8 +1025,8 @@ pub(crate) fn superposed_atomic_density(
         for a in 0..m {
             for b in 0..m {
                 let mut acc = 0.0;
-                for o in 0..m {
-                    acc += occ[o] * c[a][o] * c[b][o];
+                for (o, &weight) in occ.iter().enumerate().take(m) {
+                    acc += weight * c[a][o] * c[b][o];
                 }
                 density[slots[a]][slots[b]] += acc;
             }
