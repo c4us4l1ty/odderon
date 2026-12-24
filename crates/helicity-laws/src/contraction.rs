@@ -447,7 +447,7 @@ fn assemble_with_screen(
         }
     }
     let mut skipped = 0;
-    let mut tensor = [[0.0; crate::rhf::PAIRS]; crate::rhf::PAIRS];
+    let mut tensor = alloc::boxed::Box::new([[0.0; crate::rhf::PAIRS]; crate::rhf::PAIRS]);
     for i in 0..n {
         for j in 0..=i {
             for k in 0..n {
@@ -2116,7 +2116,7 @@ mod integral_audit {
         compare(case, "S", [&a.s, &b.s, &c.s]);
         compare(case, "T", [&a.t, &b.t, &c.t]);
         compare(case, "V", [&a.v, &b.v, &c.v]);
-        compare(case, "ERI", [&a.eri, &b.eri, &c.eri]);
+        compare(case, "ERI", [&a.eri, &b.eri, &c.eri].map(|r| &**r as &[_]));
     }
 
     #[test]

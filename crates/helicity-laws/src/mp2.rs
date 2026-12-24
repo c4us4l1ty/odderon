@@ -299,9 +299,16 @@ fn second_order(e_hf: f64, occupied: usize, eps: &[f64], c: &Matrix, eri: &Eri, 
 /// Two half-transforms, each over the pair table: the first sums the `(i,a)` density against the first pair index,
 /// the second sums the `(j,b)` density against the second. The density of a pair index has to carry both
 /// orderings, because the table stores `μ ≤ ν` once: `C_μi C_νa + C_νi C_μa` off the diagonal, one term on it.
-fn block(eri: &Eri, c: &Matrix, n: usize, occupied: usize) -> [[f64; BLOCK]; BLOCK] {
-    let mut half = [[0.0; PAIRS]; BLOCK];
-    let mut t = [[0.0; BLOCK]; BLOCK];
+fn block(
+    eri: &Eri,
+    c: &Matrix,
+    n: usize,
+    occupied: usize,
+) -> alloc::boxed::Box<[[f64; BLOCK]; BLOCK]> {
+    // Boxed: `half` alone is PAIRS × BLOCK doubles (~0.5 MB at twenty-seven functions), and this frame
+    // sits under an SCF that already holds an `Integrals`.
+    let mut half = alloc::boxed::Box::new([[0.0; PAIRS]; BLOCK]);
+    let mut t = alloc::boxed::Box::new([[0.0; BLOCK]; BLOCK]);
 
     for i in 0..occupied {
         for a in occupied..n {

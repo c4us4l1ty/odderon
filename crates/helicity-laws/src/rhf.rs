@@ -70,6 +70,7 @@
 // would obscure which index is which, so the range loops stay.
 #![allow(clippy::needless_range_loop)]
 
+use alloc::boxed::Box;
 use helicity_dmath::{exp, fabs, ipow, sqrt};
 use helicity_units::constants::ELEMENTARY_CHARGE;
 
@@ -89,8 +90,11 @@ pub const H: f64 = R_MAX / POINTS as f64;
 
 /// Largest basis this module carries. Nine is what a first-row atom carries in a split-valence basis — three
 /// `s` shells and two `sp` shells, arriving as one component plus three — so eighteen holds the first-row
-/// diatomics (N₂, CO, F₂) at 6-31G; the limit is a fixed-array bound, not physics.
-pub const MAX_FUNCTIONS: usize = 18;
+/// diatomics (N₂, CO, F₂) at 6-31G, and twenty-seven holds the first triatomic of the ten, CO₂'s 9 C + 2×9 O;
+/// the limit is a fixed-array bound, not physics. The packed ERI the bound implies grows as PAIRS² — 234 KB at
+/// eighteen, 1.1 MB at twenty-seven — so the gradient and field walks keep assembling per term and never hold a
+/// whole [`Integrals`](crate::gaussian_rhf::Integrals) in a nested frame.
+pub const MAX_FUNCTIONS: usize = 27;
 
 /// Index pairs `μ ≤ ν`. A two-electron integral is symmetric in each pair, so the pairs, not the functions, are
 /// what it takes to store one.
@@ -638,8 +642,10 @@ fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
 /// The sum over `k` runs over the multipoles the pair `(λ, σ)` can carry — `k = 1` for `s`–`p`, `k = 0` and
 /// `k = 2` for `p`–`p` — and [`angular`] returns zero for every `k` the other pair cannot, so a pair-indexed
 /// loop does the work of the full table without ever assembling it.
-fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Eri {
-    let mut eri = [[0.0; PAIRS]; PAIRS];
+fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Box<Eri> {
+    // Boxed: at twenty-seven functions the packed tensor is 1.1 MB, and the mean-field ladder's frames
+    // nest — a test thread's stack does not carry that.
+    let mut eri = alloc::boxed::Box::new([[0.0; PAIRS]; PAIRS]);
     let mut pair = [0.0; POINTS + 1];
     let mut y = [0.0; POINTS + 1];
     let mut block = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -815,7 +821,9 @@ pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolutio
         nelec
     );
 
-    let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
+    // Boxed: 27 × 4001 doubles is 864 KB, and the frames below it nest — a test thread's stack does
+    // not carry that (see the boxed ERIs for the same lesson at the same scale).
+    let mut phi = alloc::boxed::Box::new([[0.0; POINTS + 1]; MAX_FUNCTIONS]);
     tabulate(&mut phi, basis);
     let eri = integrals(&phi, basis, n);
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -1000,8 +1008,9 @@ pub(crate) struct Reference {
     pub solution: Solution,
     /// Molecular orbitals, `C[μ][o]`, columns in ascending orbital energy.
     pub coefficients: Matrix,
-    /// `(μν|λσ)` over the atomic basis, indexed by [`pair_index`].
-    pub eri: Eri,
+    /// `(μν|λσ)` over the atomic basis, indexed by [`pair_index`]. Boxed, never a stack local: the
+    /// packed tensor is 1.1 MB at twenty-seven functions and the mean-field ladder's frames nest.
+    pub eri: Box<Eri>,
 }
 
 /// Run the Roothaan loop and keep the orbitals and integrals as well as the energy.
@@ -1012,7 +1021,9 @@ pub(crate) fn reference(z: f64, nelec: usize, basis: &[Function]) -> Reference {
     assert!(nelec % 2 == 0, "closed shells only, got {}", nelec);
     assert!((1..=n).contains(&occupied), "occupation {}", nelec);
 
-    let mut phi = [[0.0; POINTS + 1]; MAX_FUNCTIONS];
+    // Boxed: 27 × 4001 doubles is 864 KB, and the frames below it nest — a test thread's stack does
+    // not carry that (see the boxed ERIs for the same lesson at the same scale).
+    let mut phi = alloc::boxed::Box::new([[0.0; POINTS + 1]; MAX_FUNCTIONS]);
     tabulate(&mut phi, basis);
     let eri = integrals(&phi, basis, n);
 

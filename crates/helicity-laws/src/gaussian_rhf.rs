@@ -52,6 +52,7 @@
 //! A third gate needs no data either and uses two centres: the H₂ energy must fall monotonically as the basis
 //! grows and must never go below the Hartree–Fock limit at that separation.
 
+use alloc::boxed::Box;
 use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
@@ -144,7 +145,10 @@ pub fn solve(
 pub(crate) struct Reference {
     pub solution: Solution,
     pub coefficients: Matrix,
-    pub eri: Eri,
+    /// Boxed, never a stack local: at twenty-seven functions the packed tensor is 1.1 MB, and a caller
+    /// three frames deep holding three of them would blow a test thread's stack. (See the contraction
+    /// module's own history: the walk used to assemble whole integrals in nested frames and paid for it.)
+    pub eri: Box<Eri>,
     pub converged: bool,
 }
 
@@ -188,7 +192,9 @@ pub(crate) struct Integrals {
     pub t: Matrix,
     pub v: Matrix,
     pub h: Matrix,
-    pub eri: Eri,
+    /// Boxed for the same reason [`Reference`]'s is: `assemble` builds this in the box and the walks
+    /// borrow it, so no frame ever carries 1.1 MB of stack at twenty-seven functions.
+    pub eri: Box<Eri>,
     pub nuclear: f64,
     pub n: usize,
 }
@@ -238,7 +244,7 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
         }
     }
 
-    let mut tensor = [[0.0; PAIRS]; PAIRS];
+    let mut tensor = Box::new([[0.0; PAIRS]; PAIRS]);
     for i in 0..n {
         for j in 0..=i {
             for k in 0..n {
@@ -436,7 +442,7 @@ pub(crate) fn roothaan_polarized(
     let t = &integrals.t;
     let v = &integrals.v;
     let h = &integrals.h;
-    let tensor = &integrals.eri;
+    let tensor: &Eri = &integrals.eri;
     let nuclear_repulsion = integrals.nuclear;
 
     let x = orthonormaliser(s, n);
@@ -660,7 +666,7 @@ pub(crate) fn roothaan_polarized(
     Reference {
         solution,
         coefficients,
-        eri: *tensor,
+        eri: integrals.eri.clone(),
         converged,
     }
 }
@@ -701,7 +707,7 @@ pub(crate) fn roothaan(
     let t = &integrals.t;
     let v = &integrals.v;
     let h = &integrals.h;
-    let tensor = &integrals.eri;
+    let tensor: &Eri = &integrals.eri;
     let nuclear_repulsion = integrals.nuclear;
 
     let x = orthonormaliser(s, n);
@@ -848,7 +854,7 @@ pub(crate) fn roothaan(
         coefficients,
         // The one place the tensor is copied out: the caller (MP2) needs it after the loop, and there is nowhere
         // else for it to live.
-        eri: *tensor,
+        eri: integrals.eri.clone(),
         converged,
     }
 }
