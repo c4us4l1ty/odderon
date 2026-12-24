@@ -165,5 +165,19 @@ failure past ~100 pm was traced to the starting density and lifted with a superp
 corrected an earlier wrong claim in `docs/M2-ATOMIC-SOURCE-AUDIT.md`, are recorded there. The relaxed rows
 (bond, stretch curvature, ¹⁴N₂ wavenumber) are engaged on this tree's own gradient instruments against
 PySCF's analytic values: bond residues 1.4×10⁻⁵ / 2.5×10⁻⁵ pm, curvature residues 4.3×10⁻⁶ / 7.5×10⁻⁶
-Ha/bohr², wavenumber residues 0.003 / 0.005 cm⁻¹. Remaining on this leg: atomization energy against the
-atomic references, then water's split-basis surface and the rest of the ten-molecule list per WP3's order.
+Ha/bohr², wavenumber residues 0.003 / 0.005 cm⁻¹.
+
+CO, the sixth molecule and first heteronuclear one, follows the same pattern with two additions: the
+surface is single-rooted (PySCF's core-guess and minao walks agree to the settle floor out to 180 pm, so
+no root forensics are needed), and **both atoms are closed-shell in RHF** (C 6e, O 8e), so the
+reaction-energy observable is measured inside the same gate — E(C) and E(O) agree with PySCF to 4×10⁻⁸ Ha
+and Dₑ to 1.4×10⁻⁸ Ha (STO-3G: 0.474045968439, over-binding the measured 0.413164 Ha by 1.66 eV; 6-31G:
+0.423204985201, over-binding by 0.27 eV, the documented RHF basis gap). The curve, frozen bond, relaxed
+bond (residues 3.2×10⁻⁵ / 5.1×10⁻⁵ pm), stretch curvature (6.3×10⁻⁷ / 1.0×10⁻⁶ Ha/bohr²), ¹²C¹⁶O
+wavenumber (0.0005 / 0.0009 cm⁻¹) and the dipole (1.2×10⁻⁷ / 3.8×10⁻⁸ e·a₀ against a PySCF pin taken at
+tightened SCF gradient convergence) are all engaged. N₂'s atomization stays open — the N atom is 7
+electrons, odd, and the closed-shell surface cannot carry it; an open-shell reference is the remaining
+instrument on that row.
+
+Remaining on this leg: N₂ atomization (open-shell reference), then water's split-basis surface and the
+rest of the ten-molecule list per WP3's order.
