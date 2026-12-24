@@ -3,6 +3,7 @@ use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
 use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
+use helicity_laws::rhf::MAX_FUNCTIONS;
 use std::io::Write;
 
 fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, gamma: bool) -> f64 {
@@ -34,7 +35,7 @@ fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, g
         ]
     };
     let density: HomeCellMatrix = {
-        let mut matrix = [[(0.0, 0.0); 16]; 16];
+        let mut matrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
         matrix[0][0] = (1.0, 0.3);
         matrix
     };

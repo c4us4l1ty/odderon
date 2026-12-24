@@ -252,7 +252,8 @@ fn two_sites_occupy_two_levels() {
 
 /// **The ceilings that are refusals.** An odd electron count has no closed shell; more occupied orbitals than the
 /// basis holds cannot be filled; a density slice that is not one matrix per point describes a cell the mesh does
-/// not; and nine shells will not fit the Hermitian embedding. Each is a number the caller gets instead of a
+/// not; and a basis one past the Hermitian embedding's half (the embedding doubles the matrix, so
+/// `MAX_FUNCTIONS` / 2 is its ceiling) will not fit. Each is a number the caller gets instead of a
 /// matrix of nonsense.
 #[test]
 fn the_ceilings_are_refusals() {
@@ -283,10 +284,12 @@ fn the_ceilings_are_refusals() {
         other => panic!("a one-matrix slice for eight points should be refused: {other:?}"),
     }
     let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
-    let tall = [shell; 9];
+    let tall = [shell; MAX_FUNCTIONS / 2 + 1];
     let mut eight = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     match mesh_scf(&tall, &mut eight, &sites, mesh, side, split, 2, 10) {
-        Err(EwaldError::Complex { shells }) => assert_eq!(shells, 9),
-        other => panic!("nine shells should be refused, got {other:?}"),
+        Err(EwaldError::Complex { shells }) => {
+            assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
+        }
+        other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
     }
 }

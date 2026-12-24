@@ -87,10 +87,10 @@ pub const R_MAX: f64 = 20.0;
 /// Grid step, bohr radii.
 pub const H: f64 = R_MAX / POINTS as f64;
 
-/// Largest basis this module carries. Fifteen is what neon needs — three ζ per shell, and each `p` radial function
-/// arrives as three `m` components — and sixteen leaves one slot of slack; the limit is a fixed-array bound, not
-/// physics.
-pub const MAX_FUNCTIONS: usize = 16;
+/// Largest basis this module carries. Nine is what a first-row atom carries in a split-valence basis — three
+/// `s` shells and two `sp` shells, arriving as one component plus three — so eighteen holds the first-row
+/// diatomics (N₂, CO, F₂) at 6-31G; the limit is a fixed-array bound, not physics.
+pub const MAX_FUNCTIONS: usize = 18;
 
 /// Index pairs `μ ≤ ν`. A two-electron integral is symmetric in each pair, so the pairs, not the functions, are
 /// what it takes to store one.
