@@ -64,7 +64,7 @@ use helicity_laws::contraction::{
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
 use helicity_units::constants::{ALPHA_INV, ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
-use helicity_units::isotope::{H1, H2, N14, O16, O18};
+use helicity_units::isotope::{C12, H1, H2, N14, O16, O18};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -2694,6 +2694,299 @@ at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
             fabs(wavenumber - reference.wavenumber) < 5e-2,
             "{name}: the ¹⁴N₁⁴N stretch is {wavenumber:.4} cm⁻¹ against PySCF's {}",
             reference.wavenumber
+        );
+    }
+}
+
+/// CO's geometry at a bond length in pm: carbon at the origin, oxygen at +r on the axis.
+///
+/// Heteronuclear, so the symmetric ±r/2 placement of [`n2_at`] would not carry the meaning: `r` is the
+/// C→O distance and the descent below differentiates with the carbon held where it is.
+fn co_at(pm: f64) -> [([f64; 3], f64); 2] {
+    [([0.0, 0.0, 0.0], 6.0), ([0.0, 0.0, pm / PM_PER_BOHR], 8.0)]
+}
+
+/// CO's energy at a bond length: both atoms' functions placed, solved for fourteen electrons.
+fn co_energy(carbon: &Basis, oxygen: &Basis, pm: f64) -> f64 {
+    let nuclei = co_at(pm);
+    let mut functions = Vec::new();
+    append(&mut functions, nuclei[0].0, carbon);
+    append(&mut functions, nuclei[1].0, oxygen);
+    solve(&functions, &nuclei, 14, 200).energy
+}
+
+/// A closed-shell atom's energy in a basis: one nucleus at the origin, its functions placed there.
+fn atom_energy(element: &Basis, charge: f64, electrons: usize) -> f64 {
+    let mut functions = Vec::new();
+    append(&mut functions, [0.0; 3], element);
+    solve(&functions, &[([0.0; 3], charge)], electrons, 200).energy
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn co_the_heteronuclear_leg_is_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_c = load("sto-3g-c.json");
+    let sto_o = load("sto-3g.json");
+    let split_c = load("6-31g-c.json");
+    let split_o = load("6-31g.json");
+
+    // The pins, PySCF 2.15.1 RHF at the same geometries with the same 2018-06-19 basis files. Unlike
+    // N₂ this surface is single-rooted — its core-Hamiltonian walk and its minao walk agree to the last
+    // bit out to 180 pm — so the sound region runs straight through the minimum. The measured bond is
+    // rₑ = 1.128 Å (NIST CCCBDB experimental geometry); the measured dissociation energy is
+    // 90 679.1 ± 6.0 cm⁻¹ (Coxon & Hajigeorgiou, J. Phys. B 47, 045101 (2014)) = 0.413 164 Ha, which the
+    // atomization rows print for context: RHF with neither basis is expected to sit well above it, and
+    // the gates grade the *same-basis* agreement with PySCF, not the basis error.
+    let references = [
+        (
+            "sto-3g",
+            &sto_c,
+            &sto_o,
+            [
+                (100.0, -111.143_611_707_486),
+                (110.0, -111.219_048_454_936),
+                (120.0, -111.217_981_350_407),
+                (130.0, -111.176_122_341_815),
+            ],
+            -111.224_558_695_692,
+            114.5481,
+            -111.225_449_514_135,
+            1.573_827_552_0,
+            2462.8663,
+            -37.089_586_639_433,
+            -73.661_816_897_901,
+            0.474_045_976_801,
+            0.048_932_043_662,
+        ),
+        (
+            "6-31g",
+            &split_c,
+            &split_o,
+            [
+                (100.0, -112.610_824_523_180),
+                (110.0, -112.664_778_326_822),
+                (120.0, -112.657_242_160_804),
+                (130.0, -112.618_949_961_091),
+            ],
+            -112.667_204_558_886,
+            113.0672,
+            -112.667_221_943_030,
+            1.355_970_295_1,
+            2286.0586,
+            -37.588_204_018_350,
+            -74.655_812_953_603,
+            0.423_204_971_077,
+            -0.225_366_793_626,
+        ),
+    ];
+
+    for (
+        name,
+        carbon_text,
+        oxygen_text,
+        curve,
+        frozen_pin,
+        r_min,
+        e_min,
+        k_pin,
+        omega_pin,
+        c_pin,
+        o_pin,
+        de_pin,
+        dipole_pin,
+    ) in references
+    {
+        let carbon_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: carbon_text,
+        };
+        let oxygen_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: oxygen_text,
+        };
+        assert!(
+            !admits(BuildProfile::Release, &carbon_source),
+            "{name} carbon basis must refuse a release build"
+        );
+        assert!(
+            !admits(BuildProfile::Release, &oxygen_source),
+            "{name} oxygen basis must refuse a release build"
+        );
+        let carbon = read(&carbon_source, 6).expect("carbon").basis;
+        let oxygen = read(&oxygen_source, 8).expect("oxygen").basis;
+        let expect = if name == "sto-3g" { 5 } else { 9 };
+        assert_eq!(carbon.functions(), expect, "{name}");
+
+        // The sound region: 100–130 pm across the minimum. Both engines hold the same root on this
+        // whole stretch (PySCF's core-guess and minao walks agree to the settle floor out to 180 pm),
+        // and the residues are the two SCFs' settle floors.
+        for (pm, pyscf) in curve {
+            let energy = co_energy(&carbon, &oxygen, pm);
+            println!(
+                "        {name}: E({pm:.0} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
+                pyscf,
+                fabs(energy - pyscf)
+            );
+            assert!(
+                fabs(energy - pyscf) < 1e-6,
+                "{name}: E({pm:.0} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
+            );
+        }
+
+        // The measured bond, frozen.
+        let frozen = co_energy(&carbon, &oxygen, 112.8);
+        println!(
+            "        {name}: E(112.8 pm) = {frozen:.12} Ha against PySCF's {:.12} Ha (residue \
+{:+.2e} Ha) at the measured rₑ = 1.128 Å; gate engaged at 1e-6 Ha",
+            frozen_pin,
+            frozen - frozen_pin
+        );
+        assert!(
+            fabs(frozen - frozen_pin) < 1e-6,
+            "{name}: E(112.8 pm) is {frozen:.12} Ha against PySCF's {frozen_pin:.12}"
+        );
+
+        // The relaxed bond: gradient descent with the carbon held at the origin, so the stretch's
+        // derivative is the oxygen's axial component.
+        let (bond, bond_energy) = minimise_by_gradient(
+            |r| {
+                let nuclei = co_at(r[0]);
+                let mut functions = Vec::new();
+                append(&mut functions, nuclei[0].0, &carbon);
+                append(&mut functions, nuclei[1].0, &oxygen);
+                let mut slope = [[0.0; 3]; 2];
+                let energy = gradient(&functions, &nuclei, 14, 200, &mut slope).energy;
+                (energy, [slope[1][2]])
+            },
+            [r_min],
+            [[r_min - 5.0, r_min + 5.0]],
+            1e-10,
+        )
+        .expect("PySCF's minimum is inside the bracket");
+        let bond = bond[0];
+        println!(
+                "        {name}: relaxed bond {:.4} pm at {bond_energy:.12} Ha against PySCF's {:.4} pm \
+at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
+                bond,
+                r_min,
+                e_min,
+                bond - r_min,
+                bond_energy - e_min
+            );
+        assert!(
+            fabs(bond - r_min) < 5e-2,
+            "{name}: the relaxed bond is {bond:.4} pm against PySCF's {r_min}"
+        );
+        assert!(
+            fabs(bond_energy - e_min) < 1e-6,
+            "{name}: E at the relaxed bond is {bond_energy:.12} Ha against PySCF's {e_min:.12}"
+        );
+
+        // The curvature at PySCF's own minimum, both atoms free — the same convention as the N₂ and
+        // water gates: a central difference of this tree's analytic gradient at h = 1e−3 bohr against
+        // PySCF's analytic Hessian, one point, no projection between them.
+        let nuclei = co_at(r_min);
+        let mut positions = [[0.0; 3]; 2];
+        for (index, (centre, _)) in nuclei.iter().enumerate() {
+            positions[index] = *centre;
+        }
+        let cartesian_slope = |p: &[[f64; 3]; 2]| {
+            let mut functions = Vec::new();
+            append(&mut functions, p[0], &carbon);
+            append(&mut functions, p[1], &oxygen);
+            let here = [(p[0], 6.0), (p[1], 8.0)];
+            let mut slope = [[0.0; 3]; 2];
+            gradient(&functions, &here, 14, 200, &mut slope);
+            slope
+        };
+        let mut hessian = [[[[0.0; 3]; 2]; 3]; 2];
+        curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+        let k = hessian[0][2][0][2];
+        let cross = hessian[0][2][1][2];
+        let alpha = 1.0 / ALPHA_INV.value();
+        let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+        // ¹²C¹⁶O reduced mass: C12 is exact by definition, O16 from AME2020, both through the crate's
+        // CODATA atomic-mass-unit and electron mass.
+        let mu = C12 * O16.value() / (C12 + O16.value()) * ATOMIC_MASS_UNIT.value() / M_E.value();
+        let wavenumber = sqrt(k / mu) * hartree_in_cm;
+        println!(
+            "        {name}: k = {k:.10} Ha/bohr² (cross {cross:.10}, PySCF {k_pin:.10} / \
+{:.10}), ¹²C¹⁶O stretch {wavenumber:.4} cm⁻¹ against PySCF's {omega_pin:.4}",
+            -k_pin
+        );
+        assert!(
+            fabs(k - k_pin) < 2e-5,
+            "{name}: the stretch curvature is {k:.10} Ha/bohr² against PySCF's {k_pin}"
+        );
+        assert!(
+            fabs(cross + k_pin) < 2e-5,
+            "{name}: the stretch cross term is {cross:.10} Ha/bohr² against PySCF's {}",
+            -k_pin
+        );
+        assert!(
+            fabs(wavenumber - omega_pin) < 5e-2,
+            "{name}: the ¹²C¹⁶O stretch is {wavenumber:.4} cm⁻¹ against PySCF's {omega_pin}"
+        );
+
+        // The atomization: both atoms are closed-shell in RHF (C 6e, O 8e), so the same surface gives
+        // the reaction energy — the first molecule of the ten where every term is inside this tree.
+        let e_carbon = atom_energy(&carbon, 6.0, 6);
+        let e_oxygen = atom_energy(&oxygen, 8.0, 8);
+        let de = e_carbon + e_oxygen - bond_energy;
+        println!(
+            "        {name}: E(C) = {e_carbon:.12} Ha (PySCF {c_pin:.12}, residue {:+.2e}), \
+E(O) = {e_oxygen:.12} Ha (PySCF {o_pin:.12}, residue {:+.2e}); \
+Dₑ = {de:.12} Ha against PySCF's {de_pin:.12} (residue {:+.2e}); the measured Dₑ is 0.413 164 Ha, \
+so this basis pair's RHF over-binds by {:+.3} eV",
+            e_carbon - c_pin,
+            e_oxygen - o_pin,
+            de - de_pin,
+            (de - 0.413_164_380_031_566) * 27.211_386_245_988
+        );
+        assert!(
+            fabs(e_carbon - c_pin) < 1e-6,
+            "{name}: E(C) is {e_carbon:.12} Ha against PySCF's {c_pin:.12}"
+        );
+        assert!(
+            fabs(e_oxygen - o_pin) < 1e-6,
+            "{name}: E(O) is {e_oxygen:.12} Ha against PySCF's {o_pin:.12}"
+        );
+        assert!(
+            fabs(de - de_pin) < 1e-6,
+            "{name}: Dₑ is {de:.12} Ha against PySCF's {de_pin:.12}"
+        );
+
+        // And the heteronuclear instrument: the dipole at PySCF's minimum, z along C→O. Same
+        // convention on both sides — nuclear sum minus the electronic moment. The pin is taken with
+        // PySCF's SCF gradient criterion tightened to 1e−12: its default 3.2e−5 leaves ~2.5e−6 e·a₀
+        // of unconverged density in the moment, which is the one property here that is not stationary
+        // at the minimum.
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &carbon);
+        append(&mut functions, nuclei[1].0, &oxygen);
+        let dipole = dipole(&functions, &nuclei, 14, 200);
+        println!(
+            "        {name}: dipole moment {:+.9} e·a₀ against PySCF's {dipole_pin:+.9} \
+(residue {:+.2e})",
+            dipole.moment[2],
+            dipole.moment[2] - dipole_pin
+        );
+        assert!(
+            fabs(dipole.moment[0]) < 1e-12 && fabs(dipole.moment[1]) < 1e-12,
+            "{name}: the moment has an off-axis component: {:?}",
+            dipole.moment
+        );
+        assert!(
+            fabs(dipole.moment[2] - dipole_pin) < 1e-6,
+            "{name}: the dipole is {:+.9} e·a₀ against PySCF's {dipole_pin:+.9}",
+            dipole.moment[2]
         );
     }
 }

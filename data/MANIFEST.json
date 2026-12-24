@@ -4,17 +4,17 @@
     {
       "id": "bse-basis-sets",
       "class_record": "bse-basis-sets",
-      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H, O, and N",
+      "title": "Basis Set Exchange: STO-3G and 6-31G restricted to H, O, N, and C",
       "publisher": "MolSSI Basis Set Exchange",
       "distributor": "Basis Set Exchange JSON API (basissetexchange.org)",
-      "retrieved": "2026-12-16",
+      "retrieved": "2026-12-24",
       "source_url": "https://www.basissetexchange.org/",
       "licence_id": "none-stated",
       "licence_url": null,
       "commercial_ok": "needs-authorisation",
       "redistributable": false,
       "attribution": "Pritchard, Altarawy, Didier, Gibson & Windus, J. Chem. Inf. Model. 59, 4814 (2019); each basis set carries its own original reference (hehre1969a; ditchfield1971a, hehre1972a)",
-      "notes": "Neither served file carries a licence field; classed UNVERIFIED-ASSUME-NC in src/classes.json. A development build may load them; a release build must not. Digests and the exact per-file URLs live in data/basis/README.md.",
+      "notes": "Neither served file carries a licence field; classed UNVERIFIED-ASSUME-NC in src/classes.json. A development build may load them; a release build must not. Digests, the exact per-file URLs, and the per-file retrieval dates live in data/basis/README.md.",
       "files": [
         {
           "path": "basis/sto-3g.json",
@@ -38,6 +38,18 @@
           "path": "basis/6-31g-n.json",
           "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=7",
           "sha256": "e83216df39497b46130065f6e6c0ed32fdb5f073c78da1ab44dc6e2ad3320559",
+          "bytes": 3222
+        },
+        {
+          "path": "basis/sto-3g-c.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=6",
+          "sha256": "12172e55c15160ed36722e279e5451add50c1dd4a1576fd50db25918b0e73541",
+          "bytes": 2343
+        },
+        {
+          "path": "basis/6-31g-c.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=6",
+          "sha256": "4df5155ea48d6fba5c8dda5fd312cab7603e9a0ef63de8685dfb0afdb15d2248",
           "bytes": 3222
         }
       ]
