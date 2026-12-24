@@ -324,23 +324,33 @@ bound; the periodic refusal gates moved with it (basis-past-the-matrices now ref
 eight to nine with the surface), and the fixed-array test fixtures now track the constant instead of
 restating sixteen.
 
-**Limitation 2 — past ~100 pm the STO-3G SCF lands in a broken-symmetry root.** Stretched past roughly twice
-its equilibrium, N₂'s Roothaan surface carries several self-consistent densities, and this tree's loop
-converges honestly — stationarity 4×10⁻¹⁵, idempotent density — to one 0.73 Ha above PySCF's: no π
-degeneracy, near-zero HOMO, the textbook stretched-bond instability. The forensics are recorded because
-they exclude the easy fixes: a virtual level shift (0.25 Ha, provably inert on the occupied span) was
-implemented, measured, and **reverted** — it changed nothing, because the walk into the wrong basin is
-occupation-preserving, not an occupied/virtual flip; and the block-diagonal superposed-atomic guess fed
-to PySCF lands in the *same* broken root this tree finds, so the guess is not the differentiator either.
-PySCF holds the covalent root from the same core-Hamiltonian guess, which puts the difference in SCF
-mechanics (its DIIS space and damping details versus this loop's). **At the measured bond the
-split-valence walk does not fall into that basin** — it reaches the covalent root at the settle-floor
-offset (the engaged 6-31G gate above is the evidence) — so the broken basin is, on this path, the
-minimal-basis behaviour; the stretched-surface root problem remains open for root-tracking SCF
-mechanics. The relaxed-minimum, Hessian, and
-stretch-wavenumber rows are armed on PySCF's numbers (113.3851 pm / −107.500654262752; k = 1.8886392188
-Ha/bohr²; 2669.8206 cm⁻¹) and engage with the root-safe SCF path — each pre-registered here before any
-tree-side value existed.
+**Limitation 2 — past ~100 pm the STO-3G SCF lands in a broken-symmetry root; LIFTED (2026-12-24) by the
+superposed-atomic Hund-rule seed.** Stretched past roughly twice its equilibrium, N₂'s Roothaan surface
+carries several self-consistent densities, and a core-Hamiltonian walk converges honestly — stationarity
+4×10⁻¹⁵, idempotent density — to one 0.73 Ha above PySCF's: no π degeneracy, near-zero HOMO, the textbook
+stretched-bond instability. The forensics are recorded because they exclude the easy fixes: a virtual level
+shift (0.25 Ha, provably inert on the occupied span) was implemented, measured, and **reverted** — it changed
+nothing, because the walk into the wrong basin is occupation-preserving, not an occupied/virtual flip; and no
+damping schedule or DIIS variant (mix 0.3–1.0, extrapolation on and off, never/first-steps only) moved the
+basin either. The guess is the whole story, verified directly against PySCF 2.15.1: from the core-Hamiltonian
+guess **PySCF lands in the same broken root this tree found** — the earlier note here claimed otherwise and
+was wrong. What separates PySCF's default run is its starting density: its minao guess is the superposed
+atomic densities with each atom's shells **Hund-filled** (nitrogen 1s²2s²2p¹x2p¹y2p¹z — the p trio singly and
+spherically). This tree now builds the same seed per nucleus (`contraction::superposed_atomic_density`:
+the atom's own core Hamiltonian, ascending levels, electrons filled two per level but one per member of a
+degenerate group first) and both bases hold the covalent root at the measured bond at the settle-floor
+offset. Closed-shell atomic seeds (6e or 8e per atom) land in the broken root like the core guess — the
+open-shell spherical occupation is what carries the covalent basin. The 6-31G walk held the covalent root
+from the core guess even at the measured bond; with the seed both bases behave identically. The
+relaxed-minimum, Hessian, and stretch-wavenumber rows are **engaged** on this tree's own gradient
+instruments (bond by gradient descent, curvature by a central difference of the analytic gradient at
+PySCF's geometry, wavenumber from the ¹⁴N reduced mass) against PySCF's analytic values (113.3851 pm /
+−107.500654262752; k = 1.8886392188 Ha/bohr²; 2669.8206 cm⁻¹) — each pre-registered here before any
+tree-side value existed. Two mechanics notes recorded with the lift: the seed builds one-electron matrices
+only (a full per-nucleus `assemble` would put a quarter-megabyte ERI on the caller's stack, which overflowed
+the field-tensor test), and the seeded walk runs **undamped** — the 0.5 mixing that steadies the core guess
+quadruples the iteration count against a seed already in the right basin (water STO-3G: fifty damped steps
+against ten undamped), so the damping now stays on the core-guess fallback alone.
 
 Also recorded, because a diatomic is the smallest thing that can say it: the physics these numbers
 *should* eventually carry. RHF/STO-3G's relaxed bond (113.4 pm) overshoots the measured 109.77 by 3.3%,

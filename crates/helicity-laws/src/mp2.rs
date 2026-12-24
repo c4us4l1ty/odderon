@@ -221,6 +221,7 @@ pub fn contracted_correlation(
         &crate::contraction::assemble(functions, nuclei),
         electrons,
         iterations,
+        crate::contraction::superposed_atomic_density(functions, nuclei).as_ref(),
     );
     assert!(
         reference.converged,

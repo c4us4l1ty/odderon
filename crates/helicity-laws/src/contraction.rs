@@ -59,7 +59,7 @@ use helicity_dmath::{fabs, fmax, sqrt};
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
 use crate::gaussian_rhf::{roothaan, Integrals, Reference, Solution};
-use crate::rhf::{jacobi, Matrix, MAX_FUNCTIONS};
+use crate::rhf::{jacobi, orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
 ///
@@ -690,7 +690,8 @@ fn gradient_from_integrals(
         nuclei.len(),
         out.len()
     );
-    let reference = roothaan(integrals, electrons, iterations);
+    let seed = superposed_atomic_density(functions, nuclei);
+    let reference = roothaan(integrals, electrons, iterations, seed.as_ref());
     let solution = reference.solution;
     let n = functions.len();
     let coefficients = &reference.coefficients;
@@ -924,6 +925,119 @@ fn gradient_from_integrals(
     solution
 }
 
+/// The superposed-atomic-density guess, each atom carrying its **Hund-rule occupation**.
+///
+/// Every discovered root-failure this surface has produced traced back to its starting density: from the
+/// core-Hamiltonian guess (or from superposed *closed-shell* atomic densities, whose 2p pair sits anisotropically
+/// in one Cartesian direction) the stretched-N₂ walk converges honestly into the charge-localised basin 0.73 Ha
+/// above the covalent root, and no damping schedule or DIIS variant moves it. What moves it is the seed every
+/// production code in this family uses — the isolated atoms' densities with their open shells filled singly and
+/// spherically (nitrogen: 1s² 2s² 2p¹x 2p¹y 2p¹z). Built here per nucleus: the atom's own placed functions, its
+/// core Hamiltonian, ascending eigenvalues, electrons filled two per level but **one per member of a degenerate
+/// group before any is doubled**. Returns `None` when a function's centre matches no nucleus, and the caller
+/// falls back to the core guess.
+///
+/// The occupation fill is deterministic: groups are compared at 1e−8 on the core eigenvalues, which separates
+/// every shell of a first-row atom in any symmetry-complete basis (the Cartesian p trio is degenerate to ~1e−14
+/// by the atom's own symmetry) while keeping distinct shells distinct.
+pub(crate) fn superposed_atomic_density(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+) -> Option<Matrix> {
+    let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut claimed = 0usize;
+    for &(centre, charge) in nuclei {
+        let mut subset = [Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]); MAX_FUNCTIONS];
+        let mut slots = [0usize; MAX_FUNCTIONS];
+        let mut m = 0usize;
+        for (index, function) in functions.iter().enumerate() {
+            if function.primitive(0).centre == centre {
+                subset[m] = *function;
+                slots[m] = index;
+                m += 1;
+            }
+        }
+        claimed += m;
+        if m == 0 {
+            return None;
+        }
+        // One-electron matrices only, built the same way `assemble_with_screen` builds its rows: the seed never
+        // touches the two-electron tensor, and building one per nucleus would put a quarter-megabyte ERI on the
+        // caller's stack — inside gradient and field walks that are already deep.
+        let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let mut h = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..m {
+            for j in 0..=i {
+                let mut ov = 0.0;
+                let mut tk = 0.0;
+                let mut at = 0.0;
+                for a in 0..subset[i].count {
+                    for b in 0..subset[j].count {
+                        let weight = subset[i].coefficients[a] * subset[j].coefficients[b];
+                        let (pa, pb) = (&subset[i].primitives[a], &subset[j].primitives[b]);
+                        ov += weight * overlap(pa, pb);
+                        tk += weight * kinetic(pa, pb);
+                        at += weight * nuclear(pa, pb, charge, centre);
+                    }
+                }
+                s[i][j] = ov;
+                s[j][i] = ov;
+                h[i][j] = tk + at;
+                h[j][i] = tk + at;
+            }
+        }
+        let x = orthonormaliser(&s, m);
+        let (eps, c) = solve_generalised(&h, &x, m);
+        // Ascending, with the permutation carried so the columns follow: the Hund fill walks the
+        // shells from the bottom, and jacobi's eigenvalues come out in sweep order, not energy order.
+        let mut order = [0usize; MAX_FUNCTIONS];
+        for (slot, value) in order.iter_mut().enumerate().take(m) {
+            *value = slot;
+        }
+        for slot in 1..m {
+            let mut at = slot;
+            while at > 0 && eps[order[at - 1]] > eps[order[at]] {
+                order.swap(at - 1, at);
+                at -= 1;
+            }
+        }
+        let remaining_start = charge as usize;
+        let mut occ = [0.0f64; MAX_FUNCTIONS];
+        let mut remaining = remaining_start;
+        let mut at = 0usize;
+        while at < m && remaining > 0 {
+            let mut group = 1usize;
+            while at + group < m && fabs(eps[order[at + group]] - eps[order[at]]) < 1e-8 {
+                group += 1;
+            }
+            let singles = if remaining < group { remaining } else { group };
+            for slot in order.iter().take(at + singles).skip(at) {
+                occ[*slot] += 1.0;
+            }
+            remaining -= singles;
+            let pairs = if remaining < group { remaining } else { group };
+            for slot in order.iter().take(at + pairs).skip(at) {
+                occ[*slot] += 1.0;
+            }
+            remaining -= pairs;
+            at += group;
+        }
+        for a in 0..m {
+            for b in 0..m {
+                let mut acc = 0.0;
+                for o in 0..m {
+                    acc += occ[o] * c[a][o] * c[b][o];
+                }
+                density[slots[a]][slots[b]] += acc;
+            }
+        }
+    }
+    if claimed != functions.len() {
+        return None;
+    }
+    Some(density)
+}
+
 /// Run the closed-shell Roothaan loop in a contracted basis.
 ///
 /// # Panics
@@ -942,7 +1056,14 @@ pub fn solve(
         MAX_FUNCTIONS,
         functions.len()
     );
-    roothaan(&assemble(functions, nuclei), electrons, iterations).solution
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan(
+        &assemble(functions, nuclei),
+        electrons,
+        iterations,
+        seed.as_ref(),
+    )
+    .solution
 }
 
 /// The electric dipole moment of a molecule in a contracted basis, in units of `e·a₀`.
@@ -1019,7 +1140,8 @@ fn fielded(
         nuclear -= strength * nuclear_moment;
     }
     integrals.nuclear = nuclear;
-    let reference = roothaan(&integrals, electrons, iterations);
+    let seed = superposed_atomic_density(functions, nuclei);
+    let reference = roothaan(&integrals, electrons, iterations, seed.as_ref());
     (integrals, reference)
 }
 
@@ -1066,7 +1188,7 @@ pub fn dipole(
     electrons: usize,
     iterations: usize,
 ) -> Dipole {
-    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations);
+    let reference = roothaan(&assemble(functions, nuclei), electrons, iterations, None);
     moment(functions, nuclei, &reference)
 }
 

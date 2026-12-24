@@ -155,3 +155,15 @@ any tracked values are added — the retrieval timestamp is now same-session and
 closed. In parallel, continue the solver and molecule work against local references where possible, preserving
 Z=86's unknown uncertainty and the NIST coverage gap at Z=109–118. Do not call the milestone complete while any
 source, solver, or molecular exit gate remains open.
+
+**Molecular-leg progress (2026-12-24).** N₂, the first molecule on WP3's list, now carries same-basis
+external validation on both production bases: the STO-3G and 6-31G sound-region curves agree with PySCF
+2.15.1 to 1e-7 Ha at 70–100 pm; the measured-bond energies agree to the settle-floor offset (≤8.1×10⁻⁸ Ha)
+after the contracted surface was widened to 18 functions for the split-valence diatomic; and the root
+failure past ~100 pm was traced to the starting density and lifted with a superposed-atomic Hund-rule seed
+(`contraction::superposed_atomic_density`) — the forensics, including a direct PySCF experiment that
+corrected an earlier wrong claim in `docs/M2-ATOMIC-SOURCE-AUDIT.md`, are recorded there. The relaxed rows
+(bond, stretch curvature, ¹⁴N₂ wavenumber) are engaged on this tree's own gradient instruments against
+PySCF's analytic values: bond residues 1.4×10⁻⁵ / 2.5×10⁻⁵ pm, curvature residues 4.3×10⁻⁶ / 7.5×10⁻⁶
+Ha/bohr², wavenumber residues 0.003 / 0.005 cm⁻¹. Remaining on this leg: atomization energy against the
+atomic references, then water's split-basis surface and the rest of the ten-molecule list per WP3's order.

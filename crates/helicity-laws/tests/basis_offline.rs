@@ -64,7 +64,7 @@ use helicity_laws::contraction::{
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
 use helicity_units::constants::{ALPHA_INV, ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
-use helicity_units::isotope::{H1, H2, O16, O18};
+use helicity_units::isotope::{H1, H2, N14, O16, O18};
 
 /// An element's parse, reduced to the integers and two sums.
 type Digest = (usize, usize, usize, usize, f64, f64);
@@ -2462,17 +2462,20 @@ fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
 //    fit). The packed pair-indexed ERI grows from 136² to 171² doubles (~148 KB → ~234 KB), the gradient
 //    tensors the same way per nuclear component — fixed arrays either way, no allocation. The 6-31g row
 //    below now solves and exercises its gate.
-// 2. **Past ~100 pm the STO-3G SCF lands in a broken-symmetry root.** The loop converges honestly — stationarity
-//    4×10⁻¹⁵, the density idempotent — to a solution 0.73 Ha *above* PySCF's: no π degeneracy, a near-zero
-//    HOMO, the classic stretched-bond RHF instability. A virtual level shift (0.25 Ha, provably inert on the
-//    occupied span) was implemented, measured, and **reverted**: it changed nothing — the walk into the wrong
-//    basin is occupation-preserving, not an occupied-virtual flip. PySCF reaches the covalent root from the
-//    *same* core-Hamiltonian guess, so the difference is SCF mechanics, not the guess: a block-diagonal
-//    superposed-atomic guess fed to PySCF lands in the *same* broken root this tree finds. At the measured
-//    bond the split-valence walk does *not* fall into that basin — it reaches the covalent root at the
-//    ~1e-7 the two SCF settle floors differ by — so the 6-31g frozen gate below is **engaged at 1e-6 Ha**
-//    while the sto-3g one stays a tripwire. The relaxed rows (bond, curvature, wavenumber) stay **armed**
-//    on PySCF's numbers for both rows until the gradient instrument measures them.
+// 2. **Past ~100 pm the STO-3G SCF lands in a broken-symmetry root — unless the walk *starts* on the
+//    covalent side.** The core-Hamiltonian walk converges honestly — stationarity 4×10⁻¹⁵, the density
+//    idempotent — to a solution 0.73 Ha *above* PySCF's: no π degeneracy, a near-zero HOMO, the classic
+//    stretched-bond RHF instability. The guess is the whole story: PySCF 2.15.1 from its own
+//    core-Hamiltonian guess lands in the *same* broken root (verified directly), and so did every damping
+//    schedule, DIIS variant, and closed-shell superposed-atomic seed this tree tried. What moves the walk
+//    is the seed every production code in this family uses — the superposed atomic densities with each
+//    atom's shells **Hund-filled** (nitrogen: 1s² 2s² 2p¹x 2p¹y 2p¹z, the p trio singly and spherically).
+//    With it both bases hold the covalent root at the measured bond at the ~1e-7 the two SCF settle floors
+//    differ by, and both frozen gates below are **engaged at 1e-6 Ha**. A virtual level shift (0.25 Ha,
+//    provably inert on the occupied span) was implemented, measured, and **reverted**: it changed nothing —
+//    the walk into the wrong basin is occupation-preserving, not an occupied-virtual flip. The relaxed
+//    rows (bond, curvature, wavenumber) are **engaged** below on this tree's own gradient instruments
+//    against PySCF's analytic values.
 
 /// One basis' PySCF row: the sound-region curve (the bond lengths where both engines demonstrably hold the
 /// same root), the frozen-point energy at the measured bond, the relaxed bond and its energy, the analytic
@@ -2480,9 +2483,9 @@ fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
 struct N2Reference {
     /// Energies at 70 / 80 / 90 / 100 pm, inside the sound region.
     curve: [(f64, f64); 4],
-    /// E at the measured 109.77 pm — the armed gate.
+    /// E at the measured 109.77 pm — the engaged gate.
     frozen: f64,
-    /// The relaxed bond, pm, and its energy — armed until the gradient instrument can run there.
+    /// The relaxed bond, pm, and its energy.
     r_min_pm: f64,
     e_min: f64,
     hessian: [[f64; 6]; 6],
@@ -2506,7 +2509,7 @@ fn n2_energy(nitrogen: &Basis, pm: f64) -> f64 {
 
 #[test]
 #[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
-fn n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_armed() {
+fn n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_engaged() {
     let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
     let load = |name: &str| {
         let path = format!("{dir}/{name}");
@@ -2590,42 +2593,107 @@ fn n2_the_sound_curve_is_pyscfs_and_the_measured_bond_is_armed() {
             );
         }
 
-        // The measured bond. Two documented behaviours: sto-3g walks into the broken-symmetry basin
-        // (the tripwire holds that fact, and fails the day the SCF grows a root-safe path); 6-31g
-        // reaches the covalent root at the settle-floor offset, so its gate is engaged at 1e-6 Ha —
-        // twelve times the measured 8.1e-8 residue.
+        // The measured bond. Both walks hold the covalent root: the superposed-atomic guess — each atom
+        // carrying its Hund-rule occupation, 1s²2s²2p¹x2p¹y2p¹z for nitrogen — enters the covalent basin
+        // that the core-Hamiltonian guess misses by 0.73 Ha, and no damping schedule or DIIS variant had
+        // moved it. The gates engage at 1e-6 Ha: twenty times (minimal) and twelve times (split) the
+        // measured settle-floor residues.
         let frozen = n2_energy(&nitrogen, 109.77);
-        if name == "sto-3g" {
-            println!(
-                "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
-{:.12} — the documented broken root, {:+.4} Ha above it; gate armed at 1e-8 Ha",
-                reference.frozen,
-                frozen - reference.frozen
-            );
-            assert!(
-                frozen > reference.frozen,
-                "{name}: the armed measured-bond gate now passes — E = {frozen:.12} against \
-PySCF's {:.12}: engage it at 1e-8 and arm the relaxed rows below",
-                reference.frozen
-            );
-        } else {
-            println!(
-                "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
-{:.12} Ha (residue {:+.2e} Ha) — the split-valence walk reaches the covalent root; gate engaged \
-at 1e-6 Ha",
-                reference.frozen,
-                frozen - reference.frozen
-            );
-            assert!(
-                fabs(frozen - reference.frozen) < 1e-6,
-                "{name}: E(109.77 pm) is {frozen:.12} Ha against PySCF's covalent root {pyscf:.12}",
-                pyscf = reference.frozen
-            );
-        }
         println!(
-            "        {name}: relaxed rows armed: bond {:.4} pm at {:.12} Ha, k = {:.10} Ha/bohr², \
-¹⁴N₁⁴N stretch {:.2} cm⁻¹ — engaged when the gradient instrument measures them",
-            reference.r_min_pm, reference.e_min, reference.hessian[2][2], reference.wavenumber
+            "        {name}: E(109.77 pm) = {frozen:.12} Ha against PySCF's covalent root \
+{:.12} Ha (residue {:+.2e} Ha) — the walk holds the covalent root; gate engaged at 1e-6 Ha",
+            reference.frozen,
+            frozen - reference.frozen
+        );
+        assert!(
+            fabs(frozen - reference.frozen) < 1e-6,
+            "{name}: E(109.77 pm) is {frozen:.12} Ha against PySCF's covalent root {}",
+            reference.frozen
+        );
+
+        // The relaxed rows, engaged. The bond: a gradient descent on the stretch coordinate
+        // (`∂E/∂r = (∂E/∂z₂ − ∂E/∂z₁)/2` for the pair at ∓r/2 on the axis), started at PySCF's own
+        // minimum. The curvature: a central difference of this tree's analytic gradient at h = 1e−3 bohr
+        // **at PySCF's geometry**, so both Hessians describe one point — the same convention as the water
+        // gate. The wavenumber: the ¹⁴N₁⁴N reduced mass and the alpha-built hartree-to-cm⁻¹ the water
+        // spectrum uses; the pin reproduces to 3×10⁻⁵ cm⁻¹ from the pinned k alone.
+        let (bond, bond_energy) = minimise_by_gradient(
+            |r| {
+                let nuclei = n2_at(r[0]);
+                let mut functions = Vec::new();
+                append(&mut functions, nuclei[0].0, &nitrogen);
+                append(&mut functions, nuclei[1].0, &nitrogen);
+                let mut slope = [[0.0; 3]; 2];
+                let energy = gradient(&functions, &nuclei, 14, 200, &mut slope).energy;
+                (energy, [0.5 * (slope[1][2] - slope[0][2])])
+            },
+            [reference.r_min_pm],
+            [[reference.r_min_pm - 5.0, reference.r_min_pm + 5.0]],
+            1e-10,
+        )
+        .expect("PySCF's minimum is inside the bracket");
+        let bond = bond[0];
+        println!(
+            "        {name}: relaxed bond {:.4} pm at {bond_energy:.12} Ha against PySCF's {:.4} pm \
+at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
+            bond,
+            reference.r_min_pm,
+            reference.e_min,
+            bond - reference.r_min_pm,
+            bond_energy - reference.e_min
+        );
+        assert!(
+            fabs(bond - reference.r_min_pm) < 5e-2,
+            "{name}: the relaxed bond is {bond:.4} pm against PySCF's {}",
+            reference.r_min_pm
+        );
+        assert!(
+            fabs(bond_energy - reference.e_min) < 1e-6,
+            "{name}: E at the relaxed bond is {bond_energy:.12} Ha against PySCF's {}",
+            reference.e_min
+        );
+
+        let nuclei = n2_at(reference.r_min_pm);
+        let mut positions = [[0.0; 3]; 2];
+        for (index, (centre, _)) in nuclei.iter().enumerate() {
+            positions[index] = *centre;
+        }
+        let cartesian_slope = |p: &[[f64; 3]; 2]| {
+            let mut functions = Vec::new();
+            append(&mut functions, p[0], &nitrogen);
+            append(&mut functions, p[1], &nitrogen);
+            let here = [(p[0], 7.0), (p[1], 7.0)];
+            let mut slope = [[0.0; 3]; 2];
+            gradient(&functions, &here, 14, 200, &mut slope);
+            slope
+        };
+        let mut hessian = [[[[0.0; 3]; 2]; 3]; 2];
+        curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+        let k = hessian[0][2][0][2];
+        let cross = hessian[0][2][1][2];
+        let alpha = 1.0 / ALPHA_INV.value();
+        let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+        let mass = N14.value() * ATOMIC_MASS_UNIT.value() / M_E.value();
+        let wavenumber = sqrt(2.0 * k / mass) * hartree_in_cm;
+        println!(
+            "        {name}: k = {k:.10} Ha/bohr² (cross {cross:.10}, PySCF {:.10} / {:.10}), \
+¹⁴N₁⁴N stretch {wavenumber:.4} cm⁻¹ against PySCF's {:.4}",
+            reference.hessian[2][2], reference.hessian[2][5], reference.wavenumber
+        );
+        assert!(
+            fabs(k - reference.hessian[2][2]) < 2e-5,
+            "{name}: the stretch curvature is {k:.10} Ha/bohr² against PySCF's {}",
+            reference.hessian[2][2]
+        );
+        assert!(
+            fabs(cross - reference.hessian[2][5]) < 2e-5,
+            "{name}: the stretch cross term is {cross:.10} Ha/bohr² against PySCF's {}",
+            reference.hessian[2][5]
+        );
+        assert!(
+            fabs(wavenumber - reference.wavenumber) < 5e-2,
+            "{name}: the ¹⁴N₁⁴N stretch is {wavenumber:.4} cm⁻¹ against PySCF's {}",
+            reference.wavenumber
         );
     }
 }

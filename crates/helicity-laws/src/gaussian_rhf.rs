@@ -154,7 +154,27 @@ pub(crate) fn reference(
     electrons: usize,
     iterations: usize,
 ) -> Reference {
-    roothaan(&assemble(basis, nuclei), electrons, iterations)
+    // The seed builder speaks `Function`, and a one-primitive contraction *is* the primitive bit-for-bit
+    // (`Function::new` leaves the no-op contraction alone), so the uncontracted path seeds exactly as the
+    // contracted one does.
+    let mut wrapped =
+        [crate::contraction::Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]); MAX_FUNCTIONS];
+    assert!(
+        basis.len() <= MAX_FUNCTIONS,
+        "the uncontracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        basis.len()
+    );
+    for (slot, primitive) in basis.iter().enumerate() {
+        wrapped[slot] = crate::contraction::Function::new(&[*primitive], &[1.0]);
+    }
+    let seed = crate::contraction::superposed_atomic_density(&wrapped[..basis.len()], nuclei);
+    roothaan(
+        &assemble(basis, nuclei),
+        electrons,
+        iterations,
+        seed.as_ref(),
+    )
 }
 
 /// Every integral the closed-shell loop needs, in whatever basis was asked for.
@@ -370,11 +390,21 @@ fn solve_small(
 
 /// The closed-shell Roothaan loop over already-assembled integrals.
 ///
+/// `seed` is the starting density — [`superposed_atomic_density`](crate::contraction::superposed_atomic_density)
+/// when the caller has the nuclei, `None` falling back to the core Hamiltonian. The seed is *not* counted as the
+/// first iteration: the loop proper begins from the Fock matrix it builds, exactly as the core guess did, so
+/// convergence bounds and iteration counts mean the same thing they always did.
+///
 /// # Panics
 ///
 /// If `n` is zero or above [`MAX_FUNCTIONS`], or if `electrons` is odd or does not fit `n` closed shells.
 #[allow(clippy::needless_range_loop)]
-pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usize) -> Reference {
+pub(crate) fn roothaan(
+    integrals: &Integrals,
+    electrons: usize,
+    iterations: usize,
+    seed: Option<&Matrix>,
+) -> Reference {
     #[cfg(test)]
     rebuild_trace::scf();
     let n = integrals.n;
@@ -399,9 +429,21 @@ pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usiz
 
     let x = orthonormaliser(s, n);
     let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    // The first guess is the core Hamiltonian rather than the zero matrix: a zero density has a zero error vector,
-    // and Pulay's extrapolation cannot start from a direction that is identically nothing.
-    let mut current = *h;
+    // The starting density, when a superposed-atomic one is available; the first Fock matrix is built from it and
+    // the walk proper begins there. Without one the first guess is the core Hamiltonian rather than the zero
+    // matrix: a zero density has a zero error vector, and Pulay's extrapolation cannot start from a direction that
+    // is identically nothing.
+    if let Some(seed) = seed {
+        density.copy_from_slice(seed);
+    }
+    let mut current = if seed.is_some() {
+        // The seeded walk begins from the Fock matrix of the atomic density — solving the bare core
+        // Hamiltonian instead would discard the seed on the first orbital build, and with it the whole
+        // point of carrying one.
+        fock(tensor, h, &density, n)
+    } else {
+        *h
+    };
     // Pulay's history: each Fock matrix beside the residual it produced. Both are kept because the extrapolation is
     // a blend of *Fock matrices* whose coefficients come from the *errors*, and the two are not interchangeable.
     let mut focks: [Matrix; DIIS_DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DIIS_DEPTH];
@@ -431,10 +473,13 @@ pub(crate) fn roothaan(integrals: &Integrals, electrons: usize, iterations: usiz
                 }
             }
         }
-        // Damped mixing for every step that was not itself extrapolated, and never on the core-guess step: blending an
-        // orbital set with a zero density is half a step wasted, and halving a Pulay step would throw away what the
-        // extrapolation was for.
-        if iteration > 0 && !extrapolated {
+        // Damped mixing for every step that was not itself extrapolated, and never on the first step: blending an
+        // orbital set back against the guess is half a step wasted, and halving a Pulay step would throw away what
+        // the extrapolation was for. A seeded walk damps *never*: the atomic density is already in the right
+        // basin, and halving every correction against it quadruples the iteration count where it matters (water,
+        // STO-3G: fifty damped steps against ten undamped) while the extrapolation carries the walk alone. The
+        // damping stays on the core-guess fallback, where the first steps are the wild ones.
+        if iteration > 0 && !extrapolated && seed.is_none() {
             for i in 0..n {
                 for j in 0..n {
                     next[i][j] = MIX * next[i][j] + (1.0 - MIX) * density[i][j];
