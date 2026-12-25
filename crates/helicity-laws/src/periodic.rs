@@ -3019,6 +3019,11 @@ pub fn mesh_scf(
     )
 }
 
+/// The two boxed tensors the mesh loop carries, aliased so the signatures stay legible
+/// (a 64-point mesh of 66x66 complex matrices is the whole story, in two lines).
+type MeshDensityArray = [[[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+type MeshCoefficientArray = [[[(f64, f64); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+
 /// **The same loop with a Fermi–Dirac occupation: B3.27.**
 ///
 /// B3.24 occupied the lowest `N_e/2` levels at every point, and every ceiling since repeated the consequence: no band
@@ -3115,13 +3120,9 @@ fn mesh_solve(
     // a two-MiB test-thread stack first, which is the overflow `the_converged_energy_does_not_depend_on_the_split`
     // hit in CI. `zeroed_box` goes straight to `alloc_zeroed`. `levels` stays an array: 64 × 66 f64 is
     // 34 kB.
-    let mut next: alloc::boxed::Box<
-        [[[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS],
-    > = zeroed_box();
+    let mut next: alloc::boxed::Box<MeshDensityArray> = zeroed_box();
     let mut levels = [[0.0f64; MAX_FUNCTIONS]; MAX_MESH_POINTS];
-    let mut coefficients: alloc::boxed::Box<
-        [[[(f64, f64); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS],
-    > = zeroed_box();
+    let mut coefficients: alloc::boxed::Box<MeshCoefficientArray> = zeroed_box();
     let mut chemical = 0.0;
     let mut fractional = 0.0;
     let mut previous = f64::MAX;
