@@ -224,4 +224,15 @@ ways and almost cancelling, the story the CO row told with its gap — and by 4.
 honest direction. The textbook number is on the gate too: E(RHF/STO-3G CH₄) = −39.726810 Ha, the value every
 computational-chemistry course quotes, now produced by the same surface that produces the periodic table.
 
-Remaining on this leg: water's split-basis surface and the rest of the ten-molecule list per WP3's order.
+Water's split-basis surface is now complete, and the row that closes it is the one the older water gates
+predated: the **atomization**, engaged in both bases at once — the RHF molecule at the measured geometry (the
+exchange gate's own frozen row, −74.962949849429 / −75.983970590002), the separated atoms from the
+spin-polarized Hund walk (the ³P oxygen, 5α/3β, agreeing with PySCF's unrestricted atom to 2.8×10⁻⁸ / 5.2×10⁻⁹
+Ha; hydrogens that are their exact one-electron answers to 8.2×10⁻¹⁰ / 1.5×10⁻⁹ Ha), Dₑ = E(O) + 2E(H) − E(H₂O)
+agreeing with PySCF to 5.3×10⁻⁹ / 9.2×10⁻⁹ Ha (STO-3G: 0.225635911743; 6-31G: 0.207194869080), under-binding
+the measured 0.370107 Ha (ATcT 1.122's 0 K ΔfH — O(g) 246.844, H(g) 216.034, H₂O(g) −238.931 kJ/mol, D₀
+9.5128 eV — plus the 4503.515 cm⁻¹ harmonic zero-point half-sum of Shimanouchi's measured fundamentals) by
+3.93 / 4.43 eV: Hartree–Fock's honest direction, with no minimal-basis cancellation to hide it — water's pairs
+are worth more than the split basis discounts, and correlation's missing share shows at full strength.
+
+Remaining on this leg: the rest of the ten-molecule list per WP3's order.
