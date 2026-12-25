@@ -2242,6 +2242,121 @@ fn water_in_a_split_basis_has_its_own_modes() {
     println!("        6-31g hessian: largest magnitude element {worst:.6e} Ha/bohr²");
 }
 
+// -----------------------------------------------------------------------------------------------------------
+// Water's atomization row — the last convention the older water gates predate. Every molecule from CO on
+// carries one: the RHF molecule at the measured geometry, the separated atoms from the spin-polarized Hund
+// walk (`contraction::solve_atom`, the convention PySCF's own unrestricted atoms define), and Dₑ = E(O) +
+// 2E(H) − E(H₂O). Water's atoms are the ³P oxygen (2p⁴, Hund-allocated 5α/3β) and the exact one-electron
+// hydrogen, so the row is the same instrument the CO row's atoms use, at the geometry the exchange test
+// above pins — and in both bases at once, which is what "the split-basis surface" was still missing.
+//
+// The measured row: ATcT 1.122's 0 K enthalpies of formation — O(g) 246.844, H(g) 216.034, H₂O(g) −238.931
+// kJ/mol, summing to 917.843 kJ/mol (D₀ = 9.5128 eV) — plus the harmonic zero-point half-sum of the measured
+// fundamentals (Shimanouchi 1972 via the NIST WebBook, gas phase), ½(3656.65 + 1594.59 + 3755.79) =
+// 4503.515 cm⁻¹: 971.717 kJ/mol = 0.370107 Ha. Hartree–Fock under-binds it by 3.93 eV in STO-3G and 4.43 eV
+// in 6-31G — the honest direction, and the missing correlation's share here is *not* offset by the minimal
+// basis' missing polarisation the way CH₄'s row almost cancelled, because water's pairs are already worth
+// more than the minimal basis discounts.
+
+/// Water's atomization row for one basis: the frozen molecule at the measured geometry, the
+/// spin-polarized oxygen and the exact hydrogen, and the reaction energy they compose.
+struct WaterAtomization {
+    /// E(H₂O) at O–H 95.72 pm, H–O–H 104.45° — the exchange gate's own frozen row, PySCF RHF.
+    frozen: f64,
+    /// E(O), PySCF UHF, the Hund-rule ³P atom.
+    oxygen: f64,
+    /// E(H), PySCF UHF — the exact one-electron answer in any basis.
+    hydrogen: f64,
+    /// E(O) + 2E(H) − E(H₂O), PySCF's atomization energy in this basis.
+    de: f64,
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn water_the_atomization_row_is_the_polarized_atoms_and_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto = load("sto-3g.json");
+    let split = load("6-31g.json");
+
+    // The pins, PySCF 2.15.1: RHF for the molecule at the measured geometry — the exchange gate's own
+    // frozen row, reproduced here so the reaction energy's three terms are graded in one place — and UHF
+    // for the atoms. Dₑ = E(O) + 2E(H) − E(H₂O).
+    #[rustfmt::skip]
+    let references = [
+        ("sto-3g", &sto, WaterAtomization {
+            frozen: -74.962_949_849_429,
+            oxygen: -73.804_150_233_256,
+            hydrogen: -0.466_581_849_557,
+            de: 0.225_635_917_059,
+        }),
+        ("6-31g", &split, WaterAtomization {
+            frozen: -75.983_970_590_002,
+            oxygen: -74.780_309_890_288,
+            hydrogen: -0.498_232_910_729,
+            de: 0.207_194_878_256,
+        }),
+    ];
+
+    for (name, text, reference) in references {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        assert!(
+            !admits(BuildProfile::Release, &source),
+            "{name} basis must refuse a release build"
+        );
+        let oxygen = read(&source, 8).expect("oxygen").basis;
+        let hydrogen = read(&source, 1).expect("hydrogen").basis;
+
+        let frozen = water_energy(&oxygen, &hydrogen, 95.72, 104.45);
+        let atom_oxygen = atom_energy(&oxygen, 8.0, 8);
+        let atom_hydrogen = atom_energy(&hydrogen, 1.0, 1);
+        let de = atom_oxygen + 2.0 * atom_hydrogen - frozen;
+        println!(
+            "        {name}: E(H₂O) = {frozen:.12} Ha (PySCF RHF {:.12}, residue {:+.2e}); \
+E(O) = {atom_oxygen:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \
+E(H) = {atom_hydrogen:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \
+Dₑ = {de:.12} Ha against PySCF's {:.12} (residue {:+.2e}); the measured Dₑ is 0.370 107 Ha, \
+so this basis' RHF under-binds it by {:.3} eV",
+            reference.frozen,
+            frozen - reference.frozen,
+            reference.oxygen,
+            atom_oxygen - reference.oxygen,
+            reference.hydrogen,
+            atom_hydrogen - reference.hydrogen,
+            reference.de,
+            de - reference.de,
+            (0.370_107 - de) * 27.211_386_245_988
+        );
+        assert!(
+            fabs(frozen - reference.frozen) < 1e-6,
+            "{name}: E(H₂O) is {frozen:.12} Ha against PySCF's {}",
+            reference.frozen
+        );
+        assert!(
+            fabs(atom_oxygen - reference.oxygen) < 1e-6,
+            "{name}: E(O) is {atom_oxygen:.12} Ha against PySCF's {}",
+            reference.oxygen
+        );
+        assert!(
+            fabs(atom_hydrogen - reference.hydrogen) < 1e-6,
+            "{name}: E(H) is {atom_hydrogen:.12} Ha against PySCF's {}",
+            reference.hydrogen
+        );
+        assert!(
+            fabs(de - reference.de) < 1e-6,
+            "{name}: Dₑ is {de:.12} Ha against PySCF's {}",
+            reference.de
+        );
+    }
+}
+
 #[test]
 #[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
 fn the_linear_saddle_has_a_doubly_degenerate_imaginary_bend() {
