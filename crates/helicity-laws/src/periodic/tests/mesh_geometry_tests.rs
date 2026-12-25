@@ -345,7 +345,8 @@ fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let destination = 0;
     let source = 1;
-    let mut points = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    // Heap again: eight matrices do not belong on a two-MiB test-thread stack.
+    let mut points = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     let rho = (0.6, -0.25);
     points[source][1][0] = rho;
     let got = home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();

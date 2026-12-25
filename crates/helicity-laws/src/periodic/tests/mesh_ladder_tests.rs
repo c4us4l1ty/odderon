@@ -11,6 +11,7 @@
 
 use super::mesh_scf_tests::cheap;
 use super::*;
+use alloc::vec;
 
 /// The production split rule of B3.14, as the `k = 0` tests use it: derived, so two of them at different `α`
 /// differ in every count and the comparison between them is a comparison of two real summations. It is also the
@@ -30,7 +31,8 @@ pub(super) fn rung(
 ) -> MeshScf {
     let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
     let points = mesh.points();
-    let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
+    // Heap, not ~4.5 MB of fixed array on a two-MiB test-thread stack.
+    let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
     mesh_scf(
         basis,
         &mut density[..points],

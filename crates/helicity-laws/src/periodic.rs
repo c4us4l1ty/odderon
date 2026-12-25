@@ -52,7 +52,7 @@ use crate::gaussian_rhf::{
     extrapolate, residual, stationarity, CONVERGED, DIIS_DEPTH, MIX, STATIONARY,
 };
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, Matrix, MAX_FUNCTIONS,
+    fock, orthonormaliser, pair_index, solve_generalised, total, zeroed_box, Matrix, MAX_FUNCTIONS,
 };
 
 /// A point charge in a cell, in fractional coordinates of the cell's cubic side.
@@ -3110,14 +3110,18 @@ fn mesh_solve(
     let overlap = real_to_complex(&home_overlap, shells);
     let x = orthonormaliser(&home_overlap, shells);
     let points = mesh.points();
-    // Boxed: `next` alone is 64 × 36² complexes (~1.3 MB) and the mesh frames nest — the same lesson
-    // the packed ERIs taught at the same scale.
-    let mut next =
-        alloc::boxed::Box::new([[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS]);
+    // Zeroed on the heap without a stack temporary: `next` alone is 64 × 66² complexes (~4.5 MB) and
+    // `coefficients` is 64 × 33 × 66 complexes (~2.2 MB) — `Box::new(array)` would materialise each on
+    // a two-MiB test-thread stack first, which is the overflow `the_converged_energy_does_not_depend_on_the_split`
+    // hit in CI. `zeroed_box` goes straight to `alloc_zeroed`. `levels` stays an array: 64 × 66 f64 is
+    // 34 kB.
+    let mut next: alloc::boxed::Box<
+        [[[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS],
+    > = zeroed_box();
     let mut levels = [[0.0f64; MAX_FUNCTIONS]; MAX_MESH_POINTS];
-    let mut coefficients = alloc::boxed::Box::new(
-        [[[(0.0, 0.0); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS],
-    );
+    let mut coefficients: alloc::boxed::Box<
+        [[[(f64, f64); MAX_COMPLEX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS],
+    > = zeroed_box();
     let mut chemical = 0.0;
     let mut fractional = 0.0;
     let mut previous = f64::MAX;

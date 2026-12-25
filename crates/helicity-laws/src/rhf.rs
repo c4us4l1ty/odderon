@@ -650,9 +650,10 @@ fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
 pub(crate) fn zeroed_box<T>() -> Box<T> {
     let layout = core::alloc::Layout::new::<T>();
     // SAFETY: the global allocator returns either null or a live, well-aligned region of
-    // `size_of::<T>()` bytes, all zero. `T` here is always an array of `f64` (an `Eri`, a TDA
-    // transform box), for which the all-zero bit pattern is a valid value, so the pointer names an
-    // initialised `T` and `Box::from_raw` owns it with exactly the layout it was allocated at.
+    // `size_of::<T>()` bytes, all zero. `T` here is always an array of `f64` or of `(f64, f64)` pairs
+    // (an `Eri`, a TDA transform box, a mesh's boxed density or levels), for which the all-zero bit
+    // pattern is a valid value, so the pointer names an initialised `T` and `Box::from_raw` owns it
+    // with exactly the layout it was allocated at.
     let pointer = unsafe { alloc::alloc::alloc_zeroed(layout) as *mut T };
     assert!(!pointer.is_null(), "the zeroed allocation failed");
     unsafe { Box::from_raw(pointer) }
