@@ -223,7 +223,9 @@ mod tests {
             ticks: 10_000_000_000_000_000 - 20 - 10_000,
         };
         assert_eq!(
-            seam_minus_twenty.in_epoch(Epoch::DarkAges).map(CosmicTime::epoch),
+            seam_minus_twenty
+                .in_epoch(Epoch::DarkAges)
+                .map(|t| t.epoch()),
             Some(Epoch::DarkAges)
         );
         // And the seam itself is refused: it belongs to the next epoch alone.
@@ -243,7 +245,8 @@ mod tests {
         assert!(CosmicTime::at(Epoch::Recombination, last).is_none());
         assert!(CosmicTime::at(Epoch::Recombination, last - 1).is_some());
         assert_eq!(Epoch::containing(boundary), Some(Epoch::DarkAges));
-        let first = CosmicTime::at(Epoch::DarkAges, 0).expect("the boundary is DarkAges' first tick");
+        let first =
+            CosmicTime::at(Epoch::DarkAges, 0).expect("the boundary is DarkAges' first tick");
         assert_eq!(first.seconds(), boundary);
 
         // The half-tick hand-off stays exact: the last representable tick of one epoch reaches the next

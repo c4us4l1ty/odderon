@@ -22,7 +22,7 @@ use crate::gaussian_rhf::Reference;
 use crate::rhf::{pair_index, MAX_FUNCTIONS};
 use alloc::vec;
 use alloc::vec::Vec;
-use helicity_dmath::{fabs, sqrt};
+use helicity_dmath::{fabs, fmin, sqrt};
 
 /// One optical row: the vertical excitation energy above the reference's ground state, and the strength
 /// with which the molecule absorbs it — the length-gauge oscillator strength `f = ⅔ ω |⟨0|r|n⟩|²`, the
@@ -66,7 +66,9 @@ pub fn singlet_tda(
     );
     assert!(
         !reference.spin_polarized,
-        "the singlet TDA is a closed-shell instrument: an open-shell reference has no spin-adapted single-excitation space, and its reference carries the alpha columns only — refusing, not mis-reading"
+        "the singlet TDA is a closed-shell instrument: an open-shell reference has no spin-adapted \
+         single-excitation space, and its reference carries the alpha columns only — refusing, not \
+         mis-reading"
     );
     let occupied = reference.solution.occupied;
     assert!(occupied >= 1, "nothing to excite from");
@@ -246,8 +248,10 @@ pub fn singlet_tda(
 
     // Transition dipoles. The AO moment matrix is transformed once per axis into the occ–virt block; the
     // CIS singlet's transition dipole carries a √2 because the spin-adapted promotion is two determinants.
-    let mut excitations = Vec::with_capacity(nstates.min(singles));
-    for state in 0..nstates.min(singles) {
+    // `fmin` rather than `.min()`: the latter is a host method and rule 1 does not care that it is an integer.
+    let take = fmin(nstates as f64, singles as f64) as usize;
+    let mut excitations = Vec::with_capacity(take);
+    for state in 0..take {
         let mut dipole = [0.0; 3];
         for (axis, component) in dipole.iter_mut().enumerate() {
             let d = moment_matrix(functions, axis);
@@ -298,7 +302,8 @@ pub fn dynamic_polarizability(states: &[Excitation], omega: f64) -> [f64; 3] {
     for state in states {
         let denominator = state.energy * state.energy - omega * omega;
         for (axis, component) in out.iter_mut().enumerate() {
-            *component += 2.0 * state.energy * state.dipole[axis] * state.dipole[axis] / denominator;
+            *component +=
+                2.0 * state.energy * state.dipole[axis] * state.dipole[axis] / denominator;
         }
     }
     out

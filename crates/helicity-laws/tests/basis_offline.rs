@@ -4361,7 +4361,8 @@ fn benzene_the_hexagonal_molecule_is_pyscfs() {
         );
         assert!(
             stretch_cc > 0.0 && stretch_ch > 0.0,
-            "{name}: both principal curvatures must be positive at the relaxed ring; got {stretch_cc:.6e} and {stretch_ch:.6e}"
+            "{name}: both principal curvatures must be positive at the relaxed ring; \
+             got {stretch_cc:.6e} and {stretch_ch:.6e}"
         );
         // The symmetry rows: D₆h carries no dipole, and its polarisability is isotropic in-plane — x and y
         // the same axis, z their own.
@@ -4469,7 +4470,11 @@ PySCF's {:.6} / {:.6}",
                 );
             }
         }
-        let (pair_a, pair_b) = if matches!(name, "sto-3g") { (3, 4) } else { (2, 3) };
+        let (pair_a, pair_b) = if matches!(name, "sto-3g") {
+            (3, 4)
+        } else {
+            (2, 3)
+        };
         let pair_measured = states[pair_a].oscillator_strength + states[pair_b].oscillator_strength;
         let pair_pins = reference.tda[pair_a].1 + reference.tda[pair_b].1;
         assert!(
@@ -4567,7 +4572,8 @@ fn alpha_sos_check(
             for axis in 0..3 {
                 assert!(
                     measured[axis] >= previous[axis],
-                    "{name}: α must rise monotonically toward the first pole on axis {axis}; ω = {:.2} reads {:.9} against ω = {:.2}'s {:.9}",
+                    "{name}: α must rise monotonically toward the first pole on axis {axis}; \
+                     ω = {:.2} reads {:.9} against ω = {:.2}'s {:.9}",
                     omega,
                     measured[axis],
                     frequencies[index - 1],
@@ -4591,45 +4597,97 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
     let split_o = load("6-31g.json");
     let sto_c = load("sto-3g-c.json");
     let split_c = load("6-31g-c.json");
-    let oxygen_sto = read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &sto_o }, 8)
-        .expect("oxygen")
-        .basis;
-    let oxygen_split =
-        read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &split_o }, 8)
-            .expect("oxygen")
-            .basis;
-    let hydrogen_sto =
-        read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &sto_o }, 1)
-            .expect("hydrogen")
-            .basis;
-    let hydrogen_split =
-        read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &split_o }, 1)
-            .expect("hydrogen")
-            .basis;
-    let carbon_sto = read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &sto_c }, 6)
-        .expect("carbon")
-        .basis;
-    let carbon_split =
-        read(&Files { dataset: "bse-offline-gate", revision: "2018-06-19", text: &split_c }, 6)
-            .expect("carbon")
-            .basis;
+    let oxygen_sto = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &sto_o,
+        },
+        8,
+    )
+    .expect("oxygen")
+    .basis;
+    let oxygen_split = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &split_o,
+        },
+        8,
+    )
+    .expect("oxygen")
+    .basis;
+    let hydrogen_sto = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &sto_o,
+        },
+        1,
+    )
+    .expect("hydrogen")
+    .basis;
+    let hydrogen_split = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &split_o,
+        },
+        1,
+    )
+    .expect("hydrogen")
+    .basis;
+    let carbon_sto = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &sto_c,
+        },
+        6,
+    )
+    .expect("carbon")
+    .basis;
+    let carbon_split = read(
+        &Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: &split_c,
+        },
+        6,
+    )
+    .expect("carbon")
+    .basis;
 
     // Water at the same two geometries the molecule gates pin (98.93/100.02 STO-3G, 94.9628/111.5471 6-31g).
     for (name, oxygen, hydrogen, pm, degrees, pins) in [
-        ("water/sto-3g", &oxygen_sto, &hydrogen_sto, 98.93, 100.02, [
-            [6.019_293_871_336, 3.023_908_941_783, 0.043_326_146_006],
-            [6.045_333_402_496, 3.034_195_823_760, 0.043_846_521_856],
-            [6.124_826_447_803, 3.065_609_884_585, 0.045_485_453_570],
-            [6.262_082_696_946, 3.119_908_198_276, 0.048_507_368_061],
-            [6.464_955_090_477, 3.200_380_024_552, 0.053_481_802_521],
-        ]),
-        ("water/6-31g", &oxygen_split, &hydrogen_split, 94.9628, 111.5471, [
-            [5.429_617_537, 3.118_789_927, 0.369_771_044],
-            [5.472_125_407, 3.149_576_989, 0.377_519_844],
-            [5.603_838_486, 3.246_562_975, 0.402_845_541],
-            [5.838_433_559, 3.425_686_754, 0.453_556_493],
-            [6.203_004_035, 3.722_404_540, 0.550_589_412],
-        ]),
+        (
+            "water/sto-3g",
+            &oxygen_sto,
+            &hydrogen_sto,
+            98.93,
+            100.02,
+            [
+                [6.019_293_871_336, 3.023_908_941_783, 0.043_326_146_006],
+                [6.045_333_402_496, 3.034_195_823_760, 0.043_846_521_856],
+                [6.124_826_447_803, 3.065_609_884_585, 0.045_485_453_570],
+                [6.262_082_696_946, 3.119_908_198_276, 0.048_507_368_061],
+                [6.464_955_090_477, 3.200_380_024_552, 0.053_481_802_521],
+            ],
+        ),
+        (
+            "water/6-31g",
+            &oxygen_split,
+            &hydrogen_split,
+            94.9628,
+            111.5471,
+            [
+                [5.429_617_537, 3.118_789_927, 0.369_771_044],
+                [5.472_125_407, 3.149_576_989, 0.377_519_844],
+                [5.603_838_486, 3.246_562_975, 0.402_845_541],
+                [5.838_433_559, 3.425_686_754, 0.453_556_493],
+                [6.203_004_035, 3.722_404_540, 0.550_589_412],
+            ],
+        ),
     ] {
         let nuclei = water_at(pm, degrees);
         let mut functions = Vec::new();
@@ -4642,20 +4700,30 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
     // CH₄ at the measured bond (both bases): the truncated ladder is anisotropic in STO-3G (the full
     // manifold is not) and isotropic in 6-31g, and both read PySCF's own SOS to the settle floor.
     for (name, carbon, hydrogen, pins) in [
-        ("ch4/sto-3g", &carbon_sto, &hydrogen_sto, [
-            [2.732_260_978, 1.478_944_523, 2.004_803_247],
-            [2.740_932_185, 1.483_638_157, 2.011_165_766],
-            [2.767_279_212, 1.497_899_530, 2.030_497_963],
-            [2.812_334_846, 1.522_287_677, 2.063_557_645],
-            [2.877_935_044, 1.557_796_383, 2.111_691_953],
-        ]),
-        ("ch4/6-31g", &carbon_split, &hydrogen_split, [
-            [5.265_263_977, 5.265_263_932, 5.265_263_892],
-            [5.315_435_884, 5.315_435_838, 5.315_435_798],
-            [5.471_857_395, 5.471_857_348, 5.471_857_307],
-            [5.754_073_470, 5.754_073_421, 5.754_073_377],
-            [6.201_888_834, 6.201_888_780, 6.201_888_733],
-        ]),
+        (
+            "ch4/sto-3g",
+            &carbon_sto,
+            &hydrogen_sto,
+            [
+                [2.732_260_978, 1.478_944_523, 2.004_803_247],
+                [2.740_932_185, 1.483_638_157, 2.011_165_766],
+                [2.767_279_212, 1.497_899_530, 2.030_497_963],
+                [2.812_334_846, 1.522_287_677, 2.063_557_645],
+                [2.877_935_044, 1.557_796_383, 2.111_691_953],
+            ],
+        ),
+        (
+            "ch4/6-31g",
+            &carbon_split,
+            &hydrogen_split,
+            [
+                [5.265_263_977, 5.265_263_932, 5.265_263_892],
+                [5.315_435_884, 5.315_435_838, 5.315_435_798],
+                [5.471_857_395, 5.471_857_348, 5.471_857_307],
+                [5.754_073_470, 5.754_073_421, 5.754_073_377],
+                [6.201_888_834, 6.201_888_780, 6.201_888_733],
+            ],
+        ),
     ] {
         let nuclei = ch4_at(108.7);
         let mut functions = Vec::new();
@@ -4673,7 +4741,15 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
     let nuclei = benzene_at(138.6887, 108.2692);
     let mut functions = Vec::new();
     for (index, (centre, _)) in nuclei.iter().enumerate() {
-        append(&mut functions, *centre, if index < 6 { &carbon_sto } else { &hydrogen_sto });
+        append(
+            &mut functions,
+            *centre,
+            if index < 6 {
+                &carbon_sto
+            } else {
+                &hydrogen_sto
+            },
+        );
     }
     let pins: [[f64; 3]; 5] = [
         [24.986_111_898, 24.986_095_468, 0.0],
@@ -4684,7 +4760,6 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
     ];
     alpha_sos_check("benzene/sto-3g", &functions, &nuclei, 42, &pins);
 }
-
 
 // -----------------------------------------------------------------------------------------------------------
 // The last four molecules of the ten, and the refusal that guards the instrument they share. O₂ (molecule
