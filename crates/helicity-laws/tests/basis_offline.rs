@@ -3527,3 +3527,450 @@ so this basis' RHF under-binds it by {:.3} eV",
         );
     }
 }
+
+// -----------------------------------------------------------------------------------------------------------
+// CH₄ — the eighth molecule, and the one that needed no new instrument: tetrahedral, ten electrons, nine
+// functions in STO-3G and seventeen in 6-31g (9 C + 4×2 H — inside even the old eighteen, but riding the
+// lifted surface). What it buys over the diatomics is degeneracy in two flavours at once: ν₄ and ν₃ are
+// triply degenerate (t₂) and ν₂ is doubly degenerate (e), so the spectrum asserts three separate degeneracy
+// statements, and T_d gives it the symmetry rows CO₂ had — **no dipole**, to the floor, and a polarisability
+// that must be *isotropic*: x, y and z are the same axis, all three components equal, to the settle floor.
+//
+// The geometry is the ideal tetrahedron the measurement confirms: rₑ(C–H) = 1.087 Å (Hirota 1979, NIST
+// CCCBDB), the H–C–H angle 109.471° (Sverdlov 1974) — the carbon at the centre, four hydrogens on the cube
+// diagonals. All reference numbers are PySCF 2.15.1's, all-electron RHF on the same exchange files: curve
+// and frozen energies from a 1e-14 SCF (root-unique: all four init guesses agree to the last digit in both
+// bases), the minimum from a bounded Brent scan, the 15×15 Hessian its analytic CPHF second derivative, the
+// wavenumbers mass-weighted with **this crate's AME2020 ¹²C/¹H masses and the crate's
+// hartree-to-wavenumber constant**, the polarisability by the finite-field instrument the water and CO₂
+// gates pin with.
+//
+// The measured atomization row: ATcT 1.122's 0 K enthalpies of formation — C(g) 711.401, H(g) 216.034,
+// CH₄(g) −66.550 kJ/mol, summing to 1642.087 kJ/mol, the same 1642.1 ATcT's own provenance table carries —
+// plus the harmonic zero-point half-sum of the measured fundamentals, ½(2917 + 2×1534 + 3×3019 + 3×1306) =
+// 9480 cm⁻¹: 1755.493 kJ/mol = 0.668632 Ha. Hartree–Fock under-binds it by 4.32 eV in 6-31g; in STO-3G the
+// row almost cancels (0.18 eV) — the missing correlation's under-binding against the minimal basis' missing
+// polarisation, two errors pointing opposite ways, which is the basis-error story the CO row told with its
+// gap and this row tells with its cancellation.
+//
+// And the textbook number: E(RHF/STO-3G CH₄) = −39.726810, the value every computational-chemistry course
+// quotes — now produced by the same surface that produces the periodic table.
+
+/// CH₄'s row for one basis: the sound-region curve, the frozen-point energy at the measured bond, the
+/// relaxed bond and its energy, the four distinct wavenumbers (ν₄ and ν₃ triply degenerate, ν₂ doubly), the
+/// isotropic polarisability, and the atomization energy with its pinned terms.
+struct CH4Reference {
+    /// Energies at 104 / 106.5 / 111 pm, inside the sound region.
+    curve: [(f64, f64); 3],
+    /// E at the measured 108.7 pm.
+    frozen: f64,
+    /// The relaxed bond, pm, and its energy.
+    r_min_pm: f64,
+    e_min: f64,
+    /// ν₄ (t₂ bend), ν₂ (e bend), ν₁ (a₁ symmetric stretch), ν₃ (t₂ antisymmetric stretch), cm⁻¹ at the
+    /// relaxed bond, in this crate's mass convention.
+    nu4: f64,
+    nu2: f64,
+    nu1: f64,
+    nu3: f64,
+    /// Polarisability at the measured bond — isotropic, one number for all three axes.
+    alpha: f64,
+    /// The spin-polarized carbon's and the exact hydrogen's energies, PySCF UHF.
+    c_pin: f64,
+    h_pin: f64,
+    /// E(C) + 4E(H) − E(CH₄), PySCF's atomization energy in this basis.
+    de_pin: f64,
+}
+
+/// CH₄'s geometry at a C–H bond length in pm: carbon at the origin, four hydrogens on the cube diagonals at
+/// the bond distance from it — the ideal tetrahedron, angle 109.471° by construction.
+fn ch4_at(pm: f64) -> [([f64; 3], f64); 5] {
+    let r = pm / PM_PER_BOHR;
+    let a = r / sqrt(3.0);
+    [
+        ([0.0; 3], 6.0),
+        ([a, a, a], 1.0),
+        ([a, -a, -a], 1.0),
+        ([-a, a, -a], 1.0),
+        ([-a, -a, a], 1.0),
+    ]
+}
+
+/// CH₄'s energy at a C–H bond length: the carbon's and four hydrogens' functions placed, solved for ten
+/// electrons.
+fn ch4_energy(carbon: &Basis, hydrogen: &Basis, pm: f64) -> f64 {
+    let nuclei = ch4_at(pm);
+    let mut functions = Vec::new();
+    append(&mut functions, nuclei[0].0, carbon);
+    for (centre, _) in nuclei.iter().skip(1) {
+        append(&mut functions, *centre, hydrogen);
+    }
+    solve(&functions, &nuclei, 10, 200).energy
+}
+
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn ch4_the_tetrahedral_molecule_is_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_c = load("sto-3g-c.json");
+    let sto_h = load("sto-3g.json");
+    let split_c = load("6-31g-c.json");
+    let split_h = load("6-31g.json");
+
+    #[rustfmt::skip]
+    let references = [
+        ("sto-3g", &sto_c, &sto_h, CH4Reference {
+            curve: [
+                (104.0, -39.720_147_431_620),
+                (106.5, -39.725_733_073_465),
+                (111.0, -39.724_499_251_408),
+            ],
+            frozen: -39.726_810_114_798,
+            r_min_pm: 108.3010,
+            e_min: -39.726_863_679_856,
+            nu4: 1675.7558,
+            nu2: 1903.7187,
+            nu1: 3525.9153,
+            nu3: 3786.6269,
+            alpha: 5.618_878_006,
+            c_pin: -37.198_392_563_732,
+            h_pin: -0.466_581_849_557,
+            de_pin: 0.662_143_717_896,
+        }),
+        ("6-31g", &split_c, &split_h, CH4Reference {
+            curve: [
+                (104.0, -40.175_271_534_378),
+                (106.5, -40.179_721_640_556),
+                (111.0, -40.178_513_197_577),
+            ],
+            frozen: -40.180_488_704_089,
+            r_min_pm: 108.2106,
+            e_min: -40.180_554_178_381,
+            nu4: 1516.9725,
+            nu2: 1708.8225,
+            nu1: 3181.8913,
+            nu3: 3296.4915,
+            alpha: 12.102_073_029,
+            c_pin: -37.677_837_034_860,
+            h_pin: -0.498_232_910_729,
+            de_pin: 0.509_785_500_605,
+        }),
+    ];
+
+    for (name, carbon_text, hydrogen_text, reference) in references {
+        let carbon_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: carbon_text,
+        };
+        let hydrogen_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: hydrogen_text,
+        };
+        assert!(
+            !admits(BuildProfile::Release, &carbon_source),
+            "{name} carbon basis must refuse a release build"
+        );
+        assert!(
+            !admits(BuildProfile::Release, &hydrogen_source),
+            "{name} hydrogen basis must refuse a release build"
+        );
+        let carbon = read(&carbon_source, 6).expect("carbon").basis;
+        let hydrogen = read(&hydrogen_source, 1).expect("hydrogen").basis;
+        let expect = if name == "sto-3g" { 9 } else { 17 };
+        let carried = carbon.functions() + 4 * hydrogen.functions();
+        assert_eq!(
+            carried, expect,
+            "{name}: C + 4×H carries {carried} functions"
+        );
+
+        // The sound region, on either side of both bases' minima.
+        for (pm, pyscf) in reference.curve {
+            let energy = ch4_energy(&carbon, &hydrogen, pm);
+            println!(
+                "        {name}: E({pm} pm) = {energy:.12} Ha, PySCF {:.12} (residue {:.2e} Ha)",
+                pyscf,
+                fabs(energy - pyscf)
+            );
+            assert!(
+                fabs(energy - pyscf) < 1e-6,
+                "{name}: E({pm} pm) is {energy:.12} Ha against PySCF's {pyscf:.12}"
+            );
+        }
+
+        // The measured bond, frozen — the textbook STO-3G total energy among the pins.
+        let frozen = ch4_energy(&carbon, &hydrogen, 108.7);
+        println!(
+            "        {name}: E(108.7 pm) = {frozen:.12} Ha against PySCF's {:.12} Ha (residue \
+{:+.2e} Ha) at the measured rₑ = 1.087 Å; gate engaged at 1e-6 Ha",
+            reference.frozen,
+            frozen - reference.frozen
+        );
+        assert!(
+            fabs(frozen - reference.frozen) < 1e-6,
+            "{name}: E(108.7 pm) is {frozen:.12} Ha against PySCF's {}",
+            reference.frozen
+        );
+
+        // The relaxed bond: the symmetric stretch, all four hydrogens moving radially by half the step
+        // each, so dE/dr is the radial slope summed over the four of them.
+        let (bond, bond_energy) = minimise_by_gradient(
+            |r| {
+                let nuclei = ch4_at(r[0]);
+                let mut functions = Vec::new();
+                append(&mut functions, nuclei[0].0, &carbon);
+                for (centre, _) in nuclei.iter().skip(1) {
+                    append(&mut functions, *centre, &hydrogen);
+                }
+                let mut slope = [[0.0; 3]; 5];
+                let energy = gradient(&functions, &nuclei, 10, 200, &mut slope).energy;
+                let mut radial = 0.0;
+                for (index, (centre, _)) in nuclei.iter().enumerate().skip(1) {
+                    for axis in 0..3 {
+                        radial += slope[index][axis] * centre[axis] / r[0];
+                    }
+                }
+                (energy, [radial / PM_PER_BOHR])
+            },
+            [reference.r_min_pm],
+            [[reference.r_min_pm - 5.0, reference.r_min_pm + 5.0]],
+            1e-10,
+        )
+        .expect("PySCF's minimum is inside the bracket");
+        let bond = bond[0];
+        println!(
+            "        {name}: relaxed bond {:.4} pm at {bond_energy:.12} Ha against PySCF's {:.4} pm \
+at {:.12} Ha (residues {:.2e} pm, {:+.2e} Ha)",
+            bond,
+            reference.r_min_pm,
+            reference.e_min,
+            bond - reference.r_min_pm,
+            bond_energy - reference.e_min
+        );
+        assert!(
+            fabs(bond - reference.r_min_pm) < 5e-2,
+            "{name}: the relaxed bond is {bond:.4} pm against PySCF's {}",
+            reference.r_min_pm
+        );
+        assert!(
+            fabs(bond_energy - reference.e_min) < 1e-6,
+            "{name}: E at the relaxed bond is {bond_energy:.12} Ha against PySCF's {}",
+            reference.e_min
+        );
+
+        // The spectrum at PySCF's own minimum: the 15×15 Cartesian Hessian of the five-atom molecule, all
+        // four hydrogens free, as a central difference of this tree's analytic gradient; mass-weighted with
+        // the crate's AME2020 masses. A tetrahedral molecule has six flat directions (three translations,
+        // three rotations) and nine real modes: ν₄ triply degenerate, ν₂ doubly, ν₁ singly, ν₃ triply.
+        let nuclei = ch4_at(reference.r_min_pm);
+        let mut positions = [[0.0; 3]; 5];
+        for (index, (centre, _)) in nuclei.iter().enumerate() {
+            positions[index] = *centre;
+        }
+        let cartesian_slope = |p: &[[f64; 3]; 5]| {
+            let mut functions = Vec::new();
+            append(&mut functions, p[0], &carbon);
+            for centre in p.iter().skip(1) {
+                append(&mut functions, *centre, &hydrogen);
+            }
+            let here = [
+                (p[0], 6.0),
+                (p[1], 1.0),
+                (p[2], 1.0),
+                (p[3], 1.0),
+                (p[4], 1.0),
+            ];
+            let mut slope = [[0.0; 3]; 5];
+            gradient(&functions, &here, 10, 200, &mut slope);
+            slope
+        };
+        let mut hessian = [[[[0.0; 3]; 5]; 3]; 5];
+        curvature_cartesian(cartesian_slope, &positions, 1e-3, &mut hessian);
+        let mut weighted = [0.0; 15];
+        assert_eq!(
+            modes(
+                &hessian,
+                &[C12, H1.value(), H1.value(), H1.value(), H1.value()],
+                &mut weighted
+            ),
+            15
+        );
+        let alpha = 1.0 / ALPHA_INV.value();
+        let hartree_in_cm = alpha * alpha * M_E.value() * C * C / (H * C) / 100.0;
+        let wavenumbers = |weighted: &[f64; 15]| {
+            let mut lines = [0.0; 15];
+            for (index, line) in lines.iter_mut().enumerate() {
+                let square = weighted[index] * M_E.value() / ATOMIC_MASS_UNIT.value();
+                *line = if square < 0.0 {
+                    -sqrt(-square)
+                } else {
+                    sqrt(square)
+                } * hartree_in_cm;
+            }
+            lines
+        };
+        let lines = wavenumbers(&weighted);
+        // The flat directions are instrument, not physics: a central-difference Hessian carries the
+        // stencil's truncation into the rotational zeros, and both programs show it — PySCF's own analytic
+        // Hessian leaves them at ±0.7 cm⁻¹ here, this tree's difference stencil at ±2.5. What the gate
+        // refuses is a mode that has gone *stiff*, which would mean the molecule is not free to rotate.
+        for flat in lines.iter().take(6) {
+            assert!(
+                fabs(*flat) < 5.0,
+                "{name}: a nonlinear molecule has six flat directions, one reads {flat:.4} cm⁻¹"
+            );
+        }
+        // Three separate degeneracy statements: the t₂ bend thrice, the e bend twice, the t₂ stretch
+        // thrice. Each is a symmetry claim, not a numerology one — if the tetrahedron leans, one member
+        // moves off its partners and the split shows here first.
+        let (bend_t2, bend_e, stretch_a1, stretch_t2) = (lines[6], lines[9], lines[11], lines[12]);
+        for (label, group) in [
+            ("ν₄", &lines[6..9]),
+            ("ν₂", &lines[9..11]),
+            ("ν₃", &lines[12..15]),
+        ] {
+            let spread = group.iter().fold(0.0f64, |m, &v| m.max(fabs(v - group[0])));
+            assert!(
+                spread < 1e-4,
+                "{name}: {label}'s degeneracy is split by {spread:.2e} cm⁻¹, which is not a degeneracy"
+            );
+        }
+        println!(
+            "        {name}: ν₄ {:.4} ×3, ν₂ {:.4} ×2, ν₁ {:.4}, ν₃ {:.4} ×3 cm⁻¹ against PySCF's \
+{:.4} / {:.4} / {:.4} / {:.4}",
+            bend_t2,
+            bend_e,
+            stretch_a1,
+            stretch_t2,
+            reference.nu4,
+            reference.nu2,
+            reference.nu1,
+            reference.nu3
+        );
+        assert!(
+            fabs(bend_t2 - reference.nu4) < 5e-2,
+            "{name}: ν₄ is {bend_t2:.4} cm⁻¹ against PySCF's {}",
+            reference.nu4
+        );
+        assert!(
+            fabs(bend_e - reference.nu2) < 5e-2,
+            "{name}: ν₂ is {bend_e:.4} cm⁻¹ against PySCF's {}",
+            reference.nu2
+        );
+        assert!(
+            fabs(stretch_a1 - reference.nu1) < 5e-2,
+            "{name}: ν₁ is {stretch_a1:.4} cm⁻¹ against PySCF's {}",
+            reference.nu1
+        );
+        assert!(
+            fabs(stretch_t2 - reference.nu3) < 5e-2,
+            "{name}: ν₃ is {stretch_t2:.4} cm⁻¹ against PySCF's {}",
+            reference.nu3
+        );
+
+        // The symmetry rows: T_d carries no dipole, and its polarisability is isotropic — x, y and z are
+        // the same axis, all three components equal.
+        let nuclei_measured = ch4_at(108.7);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei_measured[0].0, &carbon);
+        for (centre, _) in nuclei_measured.iter().skip(1) {
+            append(&mut functions, *centre, &hydrogen);
+        }
+        let moment = dipole(&functions, &nuclei_measured, 10, 200).moment;
+        for (axis, component) in moment.iter().enumerate() {
+            assert!(
+                fabs(*component) < 1e-9,
+                "{name}: axis {axis} carries a dipole of {component:+.3e} e·a₀; T_d has none"
+            );
+        }
+        println!(
+            "        {name}: dipole zero by symmetry — components {:+.2e}, {:+.2e}, {:+.2e} e·a₀",
+            moment[0], moment[1], moment[2]
+        );
+        let unsuffixed = solve(&functions, &nuclei_measured, 10, 200).energy;
+        let delta = 1e-3;
+        let mut measured = [0.0; 3];
+        for axis in 0..3 {
+            let mut forward = [0.0; 3];
+            forward[axis] = delta;
+            let mut backward = [0.0; 3];
+            backward[axis] = -delta;
+            let ahead = solve_in_field(&functions, &nuclei_measured, 10, 200, forward).energy;
+            let behind = solve_in_field(&functions, &nuclei_measured, 10, 200, backward).energy;
+            measured[axis] = -(ahead - 2.0 * unsuffixed + behind) / (delta * delta);
+            let ahead_moment =
+                dipole_in_field(&functions, &nuclei_measured, 10, 200, forward).moment;
+            let behind_moment =
+                dipole_in_field(&functions, &nuclei_measured, 10, 200, backward).moment;
+            let from_moment = (ahead_moment[axis] - behind_moment[axis]) / (2.0 * delta);
+            assert!(
+                fabs(measured[axis] - from_moment) < 1e-5 * measured[axis] + 1e-6,
+                "{name}: axis {axis} gives {:.6e} a.u. from the energy and {from_moment:.6e} from the moment",
+                measured[axis]
+            );
+        }
+        println!(
+            "        {name}: α = {:.6} / {:.6} / {:.6} a.u. (isotropic to {:.1e}) against PySCF's \
+{:.6}",
+            measured[0],
+            measured[1],
+            measured[2],
+            (measured[0] - measured[1])
+                .abs()
+                .max((measured[1] - measured[2]).abs()),
+            reference.alpha
+        );
+        for (axis, value) in measured.iter().enumerate() {
+            assert!(
+                fabs(*value - reference.alpha) < 1e-5,
+                "{name}: α along axis {axis} is {:.6} a.u. against PySCF's {}",
+                value,
+                reference.alpha
+            );
+        }
+        assert!(
+            fabs(measured[0] - measured[1]) < 1e-6 && fabs(measured[1] - measured[2]) < 1e-6,
+            "{name}: T_d's polarisability is isotropic; the components differ"
+        );
+
+        // The atomization: the carbon open-shell (2p²) from the spin-polarized walk, each hydrogen its
+        // exact one-electron answer, the molecule closed-shell RHF — the convention every atomization row
+        // in this file now shares.
+        let e_carbon = atom_energy(&carbon, 6.0, 6);
+        let e_hydrogen = atom_energy(&hydrogen, 1.0, 1);
+        let de = e_carbon + 4.0 * e_hydrogen - bond_energy;
+        println!(
+            "        {name}: E(C) = {e_carbon:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}), \
+E(H) = {e_hydrogen:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \
+Dₑ = {de:.12} Ha against PySCF's {:.12} (residue {:+.2e}); the measured Dₑ is 0.668632 Ha, \
+so this basis' RHF under-binds it by {:.3} eV",
+            reference.c_pin,
+            e_carbon - reference.c_pin,
+            reference.h_pin,
+            e_hydrogen - reference.h_pin,
+            reference.de_pin,
+            de - reference.de_pin,
+            (0.668_632 - de) * 27.211_386_245_988
+        );
+        assert!(
+            fabs(e_carbon - reference.c_pin) < 1e-6,
+            "{name}: E(C) is {e_carbon:.12} Ha against PySCF's {}",
+            reference.c_pin
+        );
+        assert!(
+            fabs(e_hydrogen - reference.h_pin) < 1e-6,
+            "{name}: E(H) is {e_hydrogen:.12} Ha against PySCF's {}",
+            reference.h_pin
+        );
+        assert!(
+            fabs(de - reference.de_pin) < 1e-6,
+            "{name}: Dₑ is {de:.12} Ha against PySCF's {}",
+            reference.de_pin
+        );
+    }
+}
