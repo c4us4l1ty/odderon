@@ -3731,8 +3731,8 @@ fn ch4_the_tetrahedral_molecule_is_pyscfs() {
                 let energy = gradient(&functions, &nuclei, 10, 200, &mut slope).energy;
                 let mut radial = 0.0;
                 for (index, (centre, _)) in nuclei.iter().enumerate().skip(1) {
-                    for axis in 0..3 {
-                        radial += slope[index][axis] * centre[axis] / r[0];
+                    for (axis, component) in centre.iter().enumerate() {
+                        radial += slope[index][axis] * component / r[0];
                     }
                 }
                 (energy, [radial / PM_PER_BOHR])
