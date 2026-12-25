@@ -210,5 +210,18 @@ perpendicular pair degenerate to 2.3×10⁻⁷; and the atomization row composes
 with the RHF molecule to 6.9×10⁻⁹ / 2.3×10⁻⁸ Ha, under-binding the measured 0.620277 Ha (ATcT 1.122's 0 K
 ΔfH plus the 2536.1 cm⁻¹ zero-point half-sum) by 9.76 / 9.36 eV.
 
-Remaining on this leg: CH₄ (17 functions, fits the surface as it stands) per the agreed order, then water's
-split-basis surface and the rest of the ten-molecule list per WP3's order.
+CH₄, the eighth molecule and the tetrahedron, needed no new instrument and no new basis file — 9 C + 4×2 H
+in 6-31g is seventeen functions, inside even the old eighteen — but it is the first row with **degeneracy in
+two flavours at once**: ν₄ and ν₃ are triply degenerate (t₂) and ν₂ doubly (e), so the spectrum gate asserts
+three separate degeneracy statements (spread < 10⁻⁴ cm⁻¹ each), and T_d gives it the symmetry rows CO₂ had —
+the dipole is zero to 8×10⁻¹⁵ e·a₀ and the polarisability is isotropic, x = y = z to 1.3×10⁻⁷ a.u. The curve,
+frozen and relaxed rows agree with PySCF to 9×10⁻⁹ Ha and −1.8×10⁻⁶ pm (STO-3G's relaxed bond lands on
+108.3010 pm to 2.9×10⁻⁵ pm); the four distinct wavenumbers agree to 2×10⁻³ cm⁻¹ worst; the atomization composes
+the spin-polarized carbon with hydrogens that are their exact one-electron answers to 8.2×10⁻¹⁰ Ha — Dₑ agrees
+with PySCF to 1.1×10⁻⁸ / 2.4×10⁻⁸ Ha, under-binding the measured 0.668632 Ha (ATcT 1.122's 0 K ΔfH plus the
+9480 cm⁻¹ harmonic zero-point half-sum) by 0.177 eV in STO-3G — the row's two basis errors pointing opposite
+ways and almost cancelling, the story the CO row told with its gap — and by 4.322 eV in 6-31G, Hartree–Fock's
+honest direction. The textbook number is on the gate too: E(RHF/STO-3G CH₄) = −39.726810 Ha, the value every
+computational-chemistry course quotes, now produced by the same surface that produces the periodic table.
+
+Remaining on this leg: water's split-basis surface and the rest of the ten-molecule list per WP3's order.
