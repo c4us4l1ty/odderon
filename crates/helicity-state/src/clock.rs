@@ -82,7 +82,9 @@ impl Epoch {
         }
     }
 
-    /// The largest tick count this epoch admits. Must fit `i64`, and a test says it does.
+    /// The number of ticks this epoch spans: `span / tick`, truncated. An instant's tick count runs from
+    /// `0` to `capacity - 1` (half-open), so the boundary instant belongs to the next epoch alone and no two
+    /// epochs represent the same instant.
     pub fn capacity(self) -> i64 {
         (self.span() / self.tick()) as i64
     }
@@ -107,9 +109,10 @@ pub struct CosmicTime {
 }
 
 impl CosmicTime {
-    /// An instant, if the tick count lies inside its epoch.
+    /// An instant, if the tick count lies inside its epoch. Half-open: the boundary instant is the next
+    /// epoch's tick 0, never this epoch's `capacity`, so no two epochs both contain it.
     pub fn at(epoch: Epoch, ticks: i64) -> Option<CosmicTime> {
-        if ticks >= 0 && ticks <= epoch.capacity() {
+        if ticks >= 0 && ticks < epoch.capacity() {
             Some(CosmicTime { epoch, ticks })
         } else {
             None
@@ -135,13 +138,23 @@ impl CosmicTime {
     ///
     /// `None` when the instant is not inside the target epoch: a hand-off cannot invent a time the clock does
     /// not cover. The rounding is half-up in tick units, so the cost of the hand-off is at most half a tick of
-    /// the epoch being entered.
+    /// the epoch being entered. An instant strictly inside the epoch whose rounded tick would land on the
+    /// exclusive boundary (or past it, when the span is not a whole number of ticks) is filed on the epoch's
+    /// last representable tick rather than dropped.
     pub fn in_epoch(&self, to: Epoch) -> Option<CosmicTime> {
         let q = (self.seconds() - to.origin()) / to.tick();
-        if q < 0.0 {
+        if !q.is_finite() || q < 0.0 {
             return None;
         }
-        CosmicTime::at(to, (q + 0.5) as i64)
+        let raw = (q + 0.5) as i64;
+        let last = to.capacity() - 1;
+        if raw > last {
+            if self.seconds() < to.origin() + to.span() {
+                return CosmicTime::at(to, last);
+            }
+            return None;
+        }
+        CosmicTime::at(to, raw)
     }
 }
 
@@ -150,7 +163,6 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use helicity_dmath::fabs;
 
     /// A Julian year, the unit the epoch boundaries in this project are quoted in.
     const YEAR: f64 = 31_557_600.0;
@@ -202,19 +214,44 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_off_at_the_boundary_is_exact() {
-        // The only instant two epochs share is the boundary: the last tick of one is the first tick of the next.
+    fn a_hand_off_near_the_seam_stays_inside_the_epoch() {
+        // The last fifth of a tick before the seam rounds onto the exclusive boundary; the hand-off must
+        // file the instant on the epoch's last representable tick, not drop the instant.
+        // 1e16 s - 20 s is an even integer and exactly representable; it is DarkAges' last fifth-tick window.
+        let seam_minus_twenty = CosmicTime {
+            epoch: Epoch::Recombination,
+            ticks: 10_000_000_000_000_000 - 20 - 10_000,
+        };
+        assert_eq!(
+            seam_minus_twenty.in_epoch(Epoch::DarkAges).map(CosmicTime::epoch),
+            Some(Epoch::DarkAges)
+        );
+        // And the seam itself is refused: it belongs to the next epoch alone.
+        let seam = CosmicTime {
+            epoch: Epoch::Stellar,
+            ticks: 0,
+        };
+        assert_eq!(seam.in_epoch(Epoch::DarkAges), None);
+    }
+
+    #[test]
+    fn the_boundary_instant_belongs_to_the_next_epoch_alone() {
+        // The epochs tile half-open: capacity is the tick count the span holds, and ticks run 0..capacity.
+        // The boundary is the next epoch's origin, so this epoch cannot construct it and its neighbour can.
+        let boundary = Epoch::Recombination.origin() + Epoch::Recombination.span();
         let last = Epoch::Recombination.capacity();
-        let fine = CosmicTime::at(Epoch::Recombination, last).unwrap();
-        let maybe = fine.in_epoch(Epoch::DarkAges);
-        let dark = maybe.expect("the first dark tick");
-        assert_eq!(dark.ticks(), 0);
-        let maybe_back = dark.in_epoch(Epoch::Recombination);
-        let back = maybe_back.expect("and back");
-        let drift = fabs(back.seconds() - fine.seconds());
-        assert_eq!(drift, 0.0);
-        let want = CosmicTime::at(Epoch::Recombination, last).unwrap();
-        assert_eq!(back, want);
+        assert!(CosmicTime::at(Epoch::Recombination, last).is_none());
+        assert!(CosmicTime::at(Epoch::Recombination, last - 1).is_some());
+        assert_eq!(Epoch::containing(boundary), Some(Epoch::DarkAges));
+        let first = CosmicTime::at(Epoch::DarkAges, 0).expect("the boundary is DarkAges' first tick");
+        assert_eq!(first.seconds(), boundary);
+
+        // The half-tick hand-off stays exact: the last representable tick of one epoch reaches the next
+        // epoch's first tick, and no instant is representable twice.
+        let fine = CosmicTime::at(Epoch::DarkAges, 0).expect("the boundary tick");
+        let stand = fine.seconds();
+        let back = Epoch::containing(stand);
+        assert_eq!(back, Some(Epoch::DarkAges));
     }
 
     #[test]

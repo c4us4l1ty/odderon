@@ -323,6 +323,14 @@ jobs:
       - name: M2 reference inventory self-test
         if: always()
         run: node tools/check-m2-references.mjs --selftest
+      # M2's molecular fidelity matrix: thirty rows (ten molecules x three instruments), tree vs PySCF vs
+      # measurement. The self-test proves the checker refuses invented passes and hidden residues.
+      - name: M2 fidelity matrix
+        if: always()
+        run: node tools/check-m2-fidelity.mjs
+      - name: M2 fidelity matrix self-test
+        if: always()
+        run: node tools/check-m2-fidelity.mjs --selftest
       - name: NIST ASD export auditor self-test
         if: always()
         run: node tools/audit-nist-asd-ionization.mjs --selftest

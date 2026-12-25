@@ -11,7 +11,8 @@
 //!   "this law is conservative" is not a comment.
 //! * The energy book opens at the energy the law assigns to the initial configuration, so a drift is measured
 //!   against the truth rather than against the first step's rounding.
-//! * A replay is bit-identical: [`System::fingerprint`] hashes the state's bits, not its decimals.
+//! * A replay is bit-identical: [`System::fingerprint`] hashes the state's bits — and the step count — not its
+//!   decimals. The law's parameters and the data revision sit outside this crate; a replay bundle carries those.
 //!
 //! Nothing here is softened and nothing is clamped. Coincident bodies produce an infinite acceleration, which
 //! shows up as a non-finite drift and a failing audit — the propagator does not pretend to have survived it.
@@ -134,7 +135,8 @@ impl Law for NewtonianGravity {
 pub struct StepReport {
     /// Total energy after the step, in the law's units.
     pub energy: f64,
-    /// The drift since the first step, relative to `|E₀|`.
+    /// The drift since the first step, as the ledger's scale-aware residual: `2(E − E₀) / (|E₀| + |E|)`, so a
+    /// system whose energy crosses zero (a parabolic orbit, E₀ = 0) reads a finite residual, not NaN.
     pub drift: f64,
 }
 
@@ -300,11 +302,21 @@ impl<const N: usize> System<N> {
         }
         self.steps += 1;
         let energy = law.energy(&self.bodies);
-        let drift = (energy - self.energy_at_start) / fabs(self.energy_at_start);
+        let scale = fabs(self.energy_at_start) + fabs(energy);
+        let drift = if scale > 0.0 {
+            2.0 * (energy - self.energy_at_start) / scale
+        } else {
+            0.0
+        };
         StepReport { energy, drift }
     }
 
     /// A bit-exact fingerprint of the state, so a replay is compared without a tolerance.
+    ///
+    /// Two execution histories that arrive at the same body state at different step counts are different
+    /// trajectories; the step count is mixed in so the fingerprint is the identity of the run as reached,
+    /// not of the bodies alone. What it still does not identify — and cannot, from this crate — is the law
+    /// instance, its parameters, or the data revision: a replay bundle has to carry those itself.
     pub fn fingerprint(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for b in &self.bodies {
@@ -314,6 +326,7 @@ impl<const N: usize> System<N> {
             }
             h = mix(h, b.mass.to_bits());
         }
+        h = mix(h, self.steps);
         h
     }
 }

@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
- * Validate the M2 benchmark inventory without pretending an empty inventory is scientific validation.
+ * Validate the M2 benchmark manifest without pretending a partial manifest is scientific validation.
  *
- * `docs/M2-REFERENCES.json` is currently an inventory of intended reference sources and targets. This
- * checker validates its schema/provenance rules, prints actual coverage, and refuses a `complete` claim
- * until the atomic and molecule requirements are present. It does not fetch data or certify a source.
+ * `docs/M2-REFERENCES.json` registers the candidate reference sources and carries the accepted records.
+ * Since 2026-12-22 the atomic leg is populated from the MIT-licensed mendeleev-data redistribution
+ * (Z=1..108 first-IE, the 11 EA sentinels, 118 ground configurations) after the rights seam blocked the
+ * all-rights-reserved NIST export from tracked files; Z=109..118 have no measured neutral first
+ * ionisation energy anywhere and stay absent. The molecule half is still empty (0/30), so the manifest
+ * claims `partial`, and this checker refuses a `complete` claim until the molecule requirements and a
+ * predeclared tolerance block are present. It does not fetch data or certify a source.
  *
  * Usage: node tools/check-m2-references.mjs [--selftest]
  */
@@ -67,6 +71,11 @@ function check_record(
     record.binding_status === "unbound" &&
     record.value == null &&
     record.uncertainty == null;
+  const notPublished = record.uncertainty_status === "not_published";
+  if (notPublished && record.uncertainty !== null)
+    errors.push(`${label}: uncertainty_status "not_published" requires uncertainty: null, not a number`);
+  if (record.uncertainty_status != null && !notPublished)
+    errors.push(`${label}: uncertainty_status must be "not_published" when present`);
   if (
     requireValue &&
     !unboundWithoutNumericAffinity &&
@@ -85,11 +94,12 @@ function check_record(
   if (
     requireValue &&
     !unboundWithoutNumericAffinity &&
+    !notPublished &&
     !is_finite_scalar(record.uncertainty) &&
     !Array.isArray(record.uncertainty)
   ) {
     errors.push(
-      `${label}: uncertainty must be non-negative, except for an unbound case with no numeric affinity`,
+      `${label}: uncertainty must be non-negative, or null with uncertainty_status "not_published" when the source publishes none`,
     );
   }
   if (
@@ -210,9 +220,9 @@ function validate(manifest) {
   }
 
   const atomicSets = [
-    ["first_ionization_energy", "nist-asd-ionization", new Set(requiredZ), true, false],
-    ["electron_affinity", "nist-webbook-electron-affinity", new Set(requiredEaZ), true, true],
-    ["ground_configuration", "nist-asd-configurations", new Set(requiredZ), false, false],
+    ["first_ionization_energy", "mendeleev-data-atomic", new Set(requiredZ), true, false],
+    ["electron_affinity", "mendeleev-data-atomic", new Set(requiredEaZ), true, true],
+    ["ground_configuration", "mendeleev-data-atomic", new Set(requiredZ), false, false],
   ];
   const atomicCoverage = {};
   for (const [key, expectedSource, required, hasValue, allowUnboundNull] of atomicSets) {
@@ -396,7 +406,7 @@ function validate(manifest) {
 function selftest() {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
   const cases = [
-    ["current inventory is valid but incomplete", (m) => m, false, "inventory_only"],
+    ["current manifest is valid but incomplete", (m) => m, false, "incomplete"],
     [
       "cannot claim complete with empty data",
       (m) => ({ ...m, manifest_status: "complete" }),
@@ -453,9 +463,9 @@ function selftest() {
                 value: 0.1,
                 uncertainty: 0.01,
                 unit: "eV",
-                source_id: "nist-webbook-electron-affinity",
+                source_id: "mendeleev-data-atomic",
                 source_record_id: "synthetic-selftest",
-                reference_url: "https://webbook.nist.gov/chemistry/",
+                reference_url: "https://github.com/lmmentel/mendeleev-data",
                 retrieved_at: "2026-12-19",
                 conditions: "synthetic self-test only",
                 tolerance: 0.02,
@@ -487,7 +497,7 @@ function selftest() {
     const result = validate(change(structuredClone(manifest)));
     const ok =
       result.errors.length > 0 === wantErrors &&
-      (wantCoverage !== "inventory_only" || manifest.manifest_status === "inventory_only");
+      (wantCoverage !== "incomplete" || manifest.manifest_status !== "complete");
     console.log(`${ok ? "ok  " : "FAIL"}  ${label}${result.errors.length ? ` — ${result.errors[0]}` : ""}`);
     passed &&= ok;
   }

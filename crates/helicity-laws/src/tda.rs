@@ -42,7 +42,7 @@ pub struct Excitation {
 /// `basis_size` is the assembled basis the reference was solved in. The ground state must be closed-shell
 /// RHF ([`Solution.occupied`](crate::gaussian_rhf::Solution) is the occupied count) and
 /// [`Reference.eri`](crate::gaussian_rhf::Reference) the packed AO tensor it was solved with. The matrix
-/// entries are built once in the MO basis — `A_ia,jb = (εa − εi) δij δab + 2(ia|jb) − (ib|ja)`, the
+/// entries are built once in the MO basis — `A_ia,jb = (εa − εi) δij δab + 2(ia|jb) − (ij|ab)`, the
 /// spin-adapted singlet CIS Hamiltonian, the same matrix the comparator builds — and diagonalised by
 /// cyclic Jacobi over a dynamic buffer, because the singles space of a 36-function surface (benzene:
 /// 315×315) is far past the fixed [`MAX_FUNCTIONS`] square the rest of the tree diagonalises.
@@ -279,6 +279,29 @@ pub fn singlet_tda(
         });
     }
     excitations
+}
+
+/// The diagonal frequency-dependent polarisability from a TDA singlet ladder:
+/// `α_aa(ω) = Σₙ 2 Ωₙ |μ_aa(n)|² / (Ωₙ² − ω²)` — the sum over the states this module just printed,
+/// continued in the photon frequency. It is the exact response *inside* the TDA single-excitation space at
+/// the reference's geometry, length gauge — and only inside it: the ladder is truncated to the states the
+/// caller asked to see (the rest of the sum is above the pinned window), no orbital relaxation is included
+/// (the finite-field route's response is a different, larger object), and the poles are exactly the pinned
+/// singlet energies, so a caller wanting absorption should read [`Excitation`] directly — this is
+/// refraction's instrument. What the function is for is the *window*: the shape of α between the poles,
+/// which is where refraction lives.
+///
+/// Below the first pole the curve is positive and rises monotonically toward the nearest resonance; above
+/// it the sign tracks the enclosing pole structure. `ω` is in hartree and must not sit on a pole.
+pub fn dynamic_polarizability(states: &[Excitation], omega: f64) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for state in states {
+        let denominator = state.energy * state.energy - omega * omega;
+        for (axis, component) in out.iter_mut().enumerate() {
+            *component += 2.0 * state.energy * state.dipole[axis] * state.dipole[axis] / denominator;
+        }
+    }
+    out
 }
 
 /// Cyclic Jacobi over a dynamic square, `a` row-major and destroyed, eigenvectors returned as columns.

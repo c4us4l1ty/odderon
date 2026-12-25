@@ -420,6 +420,166 @@ them ever depended on the room. `GAME-DESIGN-BIBLE.md` §17's block ladder remai
 room whose warmth is a reading of the star's ledger — that is a long silence, and the page that renders
 nothing is the honest statement of it. `PHYSICS.md` §9 is a plan with no code behind it yet.
 
+### D14 — The 2026-12-22 external architecture audit: what is accepted, what is not (opened 2026-12-22)
+
+**What this is.** An outside reviewer (an LLM-based audit, delivered 2026-12-22, static review only — it
+ran no code and verified no numerics) made fifteen major findings on this tree. This entry is the ruling on
+each, made by the project, so the audit's recommendations do not get adopted silently. The full text lives
+in the conversation that produced this row; its numbered sections are cited below.
+
+**Verified true, fixed in the same commit as this row.**
+
+- §II / §XI — `System::step` reports the drift as `ΔE/|E₀|`, which is NaN for a zero-energy system; the
+  ledger already carries a scale-aware form, and `StepReport::drift` now uses it. A law that produces a
+  zero-energy configuration (a parabolic orbit) no longer reports NaN.
+- §XI — `System::fingerprint` hashed only body bits, so two executions that reached the same body state at
+  different step counts were indistinguishable; the step count is now mixed in. What fingerprint still
+  cannot see (law parameters, data revision) is documented on the method, not hidden.
+- §V / §XI — `CosmicTime::at` accepted `ticks == capacity`, letting the boundary instant exist in both the
+  epoch it ends and the epoch it begins; epochs are now half-open everywhere (`at`, `containing`), and the
+  double-representation test was rewritten into a half-open boundary test.
+- §X — `docs/README.md` carried "749 tests" and "62 gates" against a root README reporting 961 tests and a
+  tools/ row that had already retired the "62 gates" claim; both stale sentences now point at their
+  authorities instead of pinning a number that rots.
+
+**Verified true, not accepted as framed — the slogan is a status label, not a hidden defect.**
+
+- §I / §IV — "three competing definitions of reality" and "chemistry is applied QED": `PHYSICS.md` has
+  carried "Status: plan, v3 … No simulation code is written against it" since 2026-12-13 (D13), and the
+  M2 implementation is HF/MP2 with basis/correlation honesty labels everywhere, never a claim of solving
+  QED. The slogan is doing philosophical work with D12/D13's refusals beside it; it is not a claim that
+  electronic structure here is a QED result. Rewording the slogan was considered and rejected — it is the
+  thesis, and its scope lives in D12/D13 and in every M2 gate's comments.
+- §VIII — "vertical integration / one propulsion slice before more universe": direction change. B0–M6 is
+  the standing order (`PHYSICS.md` §9, `BLOCKS.md` Part B0, this page's §3, last row), and REMAINING.md's
+  analysis of sequencing is the operative one. No milestone is re-sequenced by this row.
+- §II — "ledger is a diagnostic, not enforcement": accurate as a description of `System::step` — the
+  ledger never gates a transition — and the acceptance of that is deliberate for the orbit propagator
+  (a leapfrog's error is bounded and measured; rejecting a state on residual would make replay data-dependent).
+  Binding `Books` to law instances structurally (`Law::MOVES` on every `move_*` call) was considered and
+  deferred: it is an API change to `helicity-state` used by the wasm and astro layers, and the honest first
+  step is the documentation that now exists on `fingerprint`. If the audit is right that propagation must be
+  transactional, that is a design that needs its own gate set, not a patch.
+- §III — "determinism proves less than claimed": correct and already documented in `DETERMINISM.md`
+  (native-vs-wasm fingerprint over 34 probes is a gate, not a theorem; the replay identity is now bigger by
+  the step count above). The four-layer replay-verification architecture (arithmetic / solver / world /
+  artifact) is a real proposal; adopting it is a tooling decision for the owner, not a doc patch.
+- §VI — "one integrator is not universal": correct; the tree already has per-domain integrators (leapfrog
+  for orbits in `helicity-state`, DP5(4)/universal-variables in `helicity-astro`, TDA's Jacobi in
+  `helicity-laws`), and no law is routed through `System::step` that does not fit it. The proposal to add
+  stiff/implicit families lands with M3's finite-rate chemistry, not before.
+- §VII — metamorphic and out-of-domain tests, uncertainty propagation: accepted as gaps, not as blockers.
+  The electronic-structure gates already grade against an outside oracle (PySCF) and carry sign-of-error
+  analysis; the gravitation suite carries scaling arguments. A systematic metamorphic suite and Jacobian
+  covariance propagation are listed as open work.
+- §IV.4.2 — "thirty numbers" (`GENESIS.md`): the document carries its own corrections beside the slogan and
+  is an authority for what may be authored, not a computable theory; the audit reads the slogan as a claim
+  the document does not make.
+- §IX — "analytical geometry is not free": already `GRAPHICS.md`'s position; no action.
+
+**Not adopted.** Wholesale re-architecture, documentation-manifest CI (a real tool that would be worth
+building only when there is a single status source to read), typed time coordinates (`TdbMicroseconds` and
+kin: the behavioural fix for the one concrete defect — the double-represented boundary — is landed half-open
+above; a full coordinate lattice is M4's ephemeris problem, not today's), and a second-pass line-by-line
+kernel audit (queued behind the M2–M6 order; the atomization gate this audit would benefit from most landed
+today).
+
+**The two deferred items are scoped** as decision-grade work in `docs/AUDIT-D14-SCOPE.md` (A1 grant-token
+ledger binding, A2 transactional transitions, B Layer 1–4 replay verification) — written so the owner can
+accept, trim or reject them without re-reading the audit. Nothing there is built; the sequencing rule
+(after M2 closes) and the open questions for the owner are stated there, not here.
+
+**The standing cost.** `docs/README.md` can still drift from the code between edits; the defence is the
+per-commit rule (this row's sibling edits in the same commit) and, later, the manifest checker the owner
+may commission. Nobody should read "CI is green" as "the audit's P0/P1 list is closed."
+
+---
+
+### D15 — The M2 rights seam is closed for the tracked manifest by an MIT-licensed redistribution, not by waiver (2026-12-22)
+
+**What was blocked.** The M2 atomic leg could not lawfully carry measured per-element values into
+tracked files: the NIST ASD export and WebBook pages are "All rights reserved" (see
+`docs/M2-ATOMIC-SOURCE-AUDIT.md`, `data/MANIFEST.json`). The benchmark manifest therefore reported
+0/118 first-IE records, 0/11 EA sentinels and 0/118 ground configurations, and the NIST comparison
+gates could run only against the ignored local seam with aggregate-counts-only output.
+
+**The solution, directed by the owner 2026-12-22 ("find another solution").** The same evaluated
+facts, redistributed by the mendeleev project under the MIT license, were ingested into
+`docs/M2-REFERENCES.json` with full attribution:
+
+- Source: `mendeleev-data` v1.2.0 (accompanying mendeleev v1.2.0), pinned at commit
+  `665935bc115d1aaed8a8264ce4cb54c9be8b75f7`, retrieved 2026-12-22. MIT License, Copyright (c) 2024
+  Lukasz Mentel — the permission notice is tracked at `data/atomic/mendeleev-v1.2.0/LICENSE` and the
+  MIT obligation (notice accompanying copies of the data) is satisfied there. Provenance row
+  `mendeleev-data-atomic` in `data/MANIFEST.json` (`licence_id: MIT`, `redistributable: true`).
+- Ingested (generated by `tools/extract-mendeleev-atomic.mjs`, enforced by
+  `tools/check-m2-references.mjs`, regeneration documented in `data/atomic/mendeleev-v1.2.0/README.md`):
+  108 neutral first ionisation energies (Z=1…108, eV, with tabulated uncertainties where published —
+  Rn Z=86 publishes none, carried as `uncertainty_status: "not_published"`), the 11 pre-registered EA
+  sentinels (H/F/Cl bound; He/Be/Ar/Xe negative = unbound; Ne/Mg/Kr/Rn publish no value and carry
+  explicit `null` records labelled as the pre-registered sentinel classification, never as measured
+  values), and 118 ground configurations (Cr/Cu promotions included, e.g. `[Ar] 3d5 4s`).
+- The manifest moved `inventory_only` → `partial`. `manifest_status: "complete"` remains refused by
+  the checker until the molecule half (0/30) and a predeclared tolerance block exist.
+- The pre-registered WP2 comparison bands (P1–P4 in `docs/M2-ATOMIC-SOURCE-AUDIT.md`, measured
+  against the local NIST seam) are unchanged and were not re-armed by this row; the manifest's
+  per-record tolerance is the same P2 1.0 eV band, with the reference's own tabulated uncertainty
+  recorded separately.
+
+**What this is not, stated plainly.** (1) Not independent of NIST/CRC — these are the same evaluated
+facts with redistribution rights granted by the mendeleev author, and every record says so.
+(2) Not clearance for game builds: no number here is compiled into the kernel; this is benchmark
+reference data, and a release build carrying it as game content is a new decision.
+(3) Not the M2 exit: the atomic ladder gates still grade the *computed* table against this reference;
+WP1 (d/f multiplets) and WP2 remain open work; Z=109–118 stay unmeasured (nobody has neutral
+measurements there) and unsupported. (4) The local NIST seam is untouched and remains restricted;
+the `nist_ie_comparison` / `nist_config_comparison` ignored gates still read it locally only.
+(5) The molecule inventory (0/30 records in this manifest) is unresolved by this row; the optical measured-row question is resolved in D16 below.
+
+**Deleted or changed as a result.** `docs/M2-REFERENCES.json` (status partial; mendeleev records);
+`tools/check-m2-references.mjs` (expected sources re-pointed; explicit `uncertainty_status:
+"not_published"` rule — a value may be null only as an explicitly labelled absence, never silently;
+selftest updated); `tools/extract-mendeleev-atomic.mjs` (new); `data/atomic/mendeleev-v1.2.0/README.md`
+and `LICENSE` (new, tracked); `data/MANIFEST.json` (mendeleev row + the previously orphaned
+`data/basis/*-cl.json` / `*-na.json` now digest-registered, README updated to match); the "rights
+seam" blocker language in `docs/M2-PLAN.md` and `docs/M2-ATOMIC-SOURCE-AUDIT.md` is annotated to
+point here. The NIST-based gates' semantics are unchanged.
+
+---
+
+### D16 — Measured optical rows enter the matrix from open literature, not from NIST copies (2026-12-22)
+
+**What was blocked.** Every optical row in `docs/M2-FIDELITY-MATRIX.json` carried 0/10 measured values;
+the planned source was the NIST WebBook, whose bytes this tree may not copy (all-rights-reserved, same
+regime as the ASD export; `docs/M2-ATOMIC-SOURCE-AUDIT.md`).
+
+**Decision.** Transcribe single physical facts — one absorption wavelength each, gas phase — from openly
+accessible primary/review literature, with the citation kept beside the number per row, never by copying
+a compiled table. Bare numeric physical constants/facts are not copyrightable; the manifest records
+source URL, conditions (phase, band assignment, roughly), the approximate photon energy (via hc, exact
+relation), and the honest direction of the mean-field error (RHF/TDA sits above measurement by eV, and
+the ledger says so). Rows whose instrument cannot grade them stay `unsupported` with the measured value
+recorded anyway: O₂ (triplet ground state vs the closed-shell singlet instrument — the typed refusal is
+the row) and CH₄ (no singlet TDA ladder in-tree; optical claim is the Td symmetry rows). The other eight
+rows moved `unsupported` → `pass` with unchanged tree-vs-PySCF legs.
+
+**What changed as a result.** `docs/M2-FIDELITY-MATRIX.json` (measured blocks, summary coverage 0/10 →
+10/10 recorded; 8 pass rows, 2 instrument-blocked), `docs/M2-FIDELITY-MATRIX.md`, `docs/M2-PLAN.md`,
+`docs/M2-ATOMIC-SOURCE-AUDIT.md` (pointer), `tools/check-m2-fidelity.mjs` (header wording only; the
+checker's rules are unchanged and still refuse a `complete` claim on <30 pass rows). The H₂ row records
+the 110.8 nm photodissociation threshold (van Dishoeck & Visser / Heays et al.); water 166.5 nm (Mota et
+al. 2005 + the UCI handout); CO₂ 148 nm weaker band (Lischka et al., arXiv:1304.2469; PMC3816442); CO
+≈154 nm (Bass/Simmons/Tilford/Hulburt; REMPI study); N₂ 145.03 nm (ApJ 746, Table 1, gas-phase LBH 0-0);
+O₂ 242.4 nm Herzberg onset (ScienceDirect Topics; Nicolet 1983); NH₃ ≈210 nm (Ashfold et al., Phil.
+Trans. R. Soc. A 1996; MDPI Proc. 2504-3900/2/13/876); CH₄ ≈127.4 nm (ApJ 746 Table 1; J. Photochem.
+Photobiol. A 2020); NaCl ≈287 nm (Spectrochim. Acta B 1999 alkali-alkali-halide furnace study; Weng et
+al., Appl. Spectrosc. 2018 DOI 10.1177/0003702818763819); benzene ≈255 nm (B-band E1u←A1g, ε≈200–215).
+
+**What this is not.** Not a WebBook extract; no WebBook/ASD byte entered the tree. Not a claim that the
+singlet ladder reproduces these wavelengths — it does not, and each row's note says how far above
+measurement the mean-field excitation sits. Not the M2 exit: instrument gaps (triplet TDA; CH₄ singlet
+ladder) and the WP1/WP2 solver packages remain.
+
 ---
 
 ## 3. Contradictions left open on purpose

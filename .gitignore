@@ -35,3 +35,6 @@ npm-debug.log*
 !/data/nist-asd/README.md
 /data/opacity/*
 !/data/opacity/README.md
+/data/atomic/*/*
+!/data/atomic/*/README.md
+!/data/atomic/*/LICENSE

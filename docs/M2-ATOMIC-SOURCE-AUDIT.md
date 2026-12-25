@@ -1,9 +1,12 @@
 # M2 atomic reference source audit — NIST ASD export
 
-**Disposition: primary-source export structurally verified; benchmark ingestion pending.** The NIST Atomic
-Spectra Database (ASD) Ionization Energies export and its query evidence were retrieved for the M2 audit in this
-workspace. The audit below checks structure, coverage, and cross-file consistency. It does not grant
-redistribution rights or certify every underlying evaluated value.
+**Disposition: primary-source export structurally verified; tracked-manifest ingestion resolved elsewhere.** The
+NIST Atomic Spectra Database (ASD) Ionization Energies export and its query evidence were retrieved for the M2 audit
+in this workspace. The audit below checks structure, coverage, and cross-file consistency. It does not grant
+redistribution rights or certify every underlying evaluated value. As of 2026-12-22 the tracked benchmark manifest
+(`docs/M2-REFERENCES.json`) no longer waits on this seam: it is populated from the MIT-licensed mendeleev-data
+redistribution of the same evaluated facts (`docs/DECISIONS.md` D15). The export remains local-only and feeds the
+ignored comparison gates; nothing here changed hands.
 
 ## Source and query
 
@@ -68,8 +71,11 @@ labelled experimental. The current scope has not been changed.
 2. **Rights.** The NIST landing page says “All rights reserved” and that NIST reserves the right to charge
    for these data in the future. No redistribution permission has been established. Retention is local-only.
    The source bytes are retained only in the ignored, local `data/nist-asd/` workspace seam; they are
-   deliberately not checked into Git. Do not copy the numeric rows into a tracked manifest or fixture without rights
-   clearance. The NIST quality disclaimer also disclaims warranties for errors or omissions.
+   deliberately not checked into Git. Do not copy the numeric rows into a tracked manifest or fixture without
+   rights clearance — **resolved 2026-12-22 by not copying this export at all**: the tracked manifest ingests
+   the MIT-licensed mendeleev-data redistribution (same evaluated facts, redistribution rights granted by the
+   mendeleev author). See `docs/DECISIONS.md` D15. The NIST quality disclaimer also disclaims warranties for
+   errors or omissions.
 
 The current checked-in reference manifest therefore still reports **0/118** accepted first-ionisation records.
 This is not a rejection of the source values: it is the explicit boundary between a verified local source export

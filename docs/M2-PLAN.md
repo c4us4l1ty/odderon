@@ -150,11 +150,15 @@ source, retrieval date, licence verdict and digests, enforced by `tools/check-da
 job, and the first numerical tolerances were pre-registered before measurement for the ionisation curve
 (`docs/M2-ATOMIC-SOURCE-AUDIT.md`, bands P1–P4 — all held).
 
-**Immediate next action:** keep the NIST export behind the local-only seam and obtain rights clearance before
-any tracked values are added — the retrieval timestamp is now same-session and verified, so that blocker is
-closed. In parallel, continue the solver and molecule work against local references where possible, preserving
-Z=86's unknown uncertainty and the NIST coverage gap at Z=109–118. Do not call the milestone complete while any
-source, solver, or molecular exit gate remains open.
+**Immediate next action:** the tracked manifest no longer waits on NIST rights clearance — on 2026-12-22 the
+MIT-licensed mendeleev-data redistribution of the same evaluated facts was ingested (Z=1…108 IEs, the 11 EA
+sentinels, 118 configurations; `docs/DECISIONS.md` D15, `tools/extract-mendeleev-atomic.mjs`). The NIST export
+stays behind the local-only seam for the ignored comparison gates (P1–P4 unchanged). The remaining source gap is
+not legal but physical — no measured neutral first-IE exists for Z=109–118 — and remains explicitly unsupported.
+Preserving Z=86's unknown uncertainty applies to the local seam only: the tracked manifest now carries Z=86 as
+`uncertainty_status: "not_published"`. In parallel, continue the solver and molecule work; the molecule inventory
+(0/30 records in `docs/M2-REFERENCES.json`) is still open. Do not call the milestone complete while any source,
+solver, or molecular exit gate remains open.
 
 **Molecular-leg progress (2026-12-24).** N₂, the first molecule on WP3's list, now carries same-basis
 external validation on both production bases: the STO-3G and 6-31G sound-region curves agree with PySCF
@@ -289,7 +293,52 @@ only since Rust 1.92 while this tree's toolchain contract is 1.83; the CI pins r
 after. The instrument stack is now exercised at the sixty-six-function bound and the ten-molecule list
 stands at nine engaged.
 
-Remaining on this leg: benzene, the tenth molecule (36 STO-3G / 66 6-31g functions — the lift's stated
-purpose), then WP4's fidelity matrix and the frequency-dependent response rung that the optical-absorption
-gates name; the atomic WP1/WP2 packages (d/f multiplets, the Z-curve against the local NIST seam) remain
-behind the rights-clearance seam as documented above.
+Remaining on this leg at the time of writing (2026-12-22): benzene, the tenth molecule (36 STO-3G / 66 6-31g
+functions — the lift's stated purpose), then WP4's fidelity matrix and the frequency-dependent response rung
+that the optical-absorption gates name; the atomic WP1/WP2 packages (d/f multiplets, the Z-curve against
+the local NIST seam) — see D15: the tracked manifest is now populated from the MIT mendeleev redistribution. (Benzene, the fidelity
+matrix and the response rung have all since landed — see the dated 2026-12-22 paragraphs below, which
+supersede this one.)
+
+**Benzene, the tenth molecule, 2026-12-22.** The ring is engaged as far as the instrument extends: frozen
+rows in both bases (STO-3G residues 1.7e-8 Ha, 6-31g at the same settle floor), the measured-geometry
+energy, the relaxed-ring vertex of a five-point two-coordinate grid (second differences
+h = 1 pm; rCC and rCH curvatures 1.466609e-3 / 1.046228e-3 against PySCF's identical same-step values to
+9.2e-12 / 7.7e-12 Ha/pm²), the in-plane polarisability (Finite-field, components per field axis), the
+dipole (zero, D₆h) and the six singlet excitations S1..S6 (STO-3G: 0.286076575 / 0.307091918 /
+0.383419935 / 0.392042432 / 0.392042432 / 0.401104387 Ha against PySCF's, degenerate E1u pair S4/S5 split
+by 2e-12 Ha; out-of-plane row exactly 0). The π system carries f ≈ 4.90 on the E1u pair (length gauge) —
+which is the row the benzene row had to get right, and the failure mode it caught was the same
+instrument-vs-energy one the diatomic leg taught: **the length-gauge oscillator strength is a dipole, not
+an energy**. The atomization composes the measured-geometry RHF molecule with the spin-polarized Hund-rule
+carbon atoms (E(C) gate pins), Dₑ agreeing with PySCF; the measured row (ATcT 1.122 C 711.401 / H 216.034
+/ C₆H₆ 100.62 kJ/mol, ZPE 21 392.5 cm⁻¹ Shimanouchi half-sum) under-binds by 7.54 / 16.61 eV — the
+π-cloud's delocalisation is not a mean-field closed shell, and the sign and magnitude say so. The full
+36×36 Cartesian Hessian (72 analytic gradients ≥ 6 h) was not purchased; the two principal ring curvatures
+carry the harmonic ruling instead, and the gate says exactly that.
+
+**WP4's molecular half, 2026-12-22.** `docs/M2-FIDELITY-MATRIX.json` — thirty rows (ten molecules ×
+reaction / vibration / optical), tree vs PySCF residues recomputed by `tools/check-m2-fidelity.mjs`
+(CI-gated, with a `--selftest` proving refusal behaviours), measured values included only where a source is
+transcribed in-tree. 2026-12-22, later the same day: **10/10 atomization rows pass against measurement,
+8/10 vibrational rows, and 10/10 optical rows now carry a measured absorption wavelength** (8 pass; O₂ and
+CH₄ stay `unsupported` because the tree's instrument cannot grade them — the triplet refusal and the missing
+singlet ladder — with the measured value transcribed anyway). The λ values were transcribed from open
+literature with per-row citations (no WebBook/ASD bytes). The 118-element atomic reference is
+populated via the MIT mendeleev redistribution (D15) and completeness still requires the solver gates (`docs/M2-ATOMIC-SOURCE-AUDIT.md`); this is the molecular leg's ledger, not the M2 exit.
+
+**The frequency-dependent response rung, 2026-12-22.** `helicity_laws::tda::dynamic_polarizability` is the
+sum-over-states dynamic α — α_aa(ω) = Σₙ 2 Ωₙ μ_aa²/(Ωₙ² − ω²) over the pinned singlet ladder (length
+gauge), with a doc contract that says exactly what it is not: the truncated ladder is not the finite-field
+polarisability (benzene's six-state ladder gives 24.99 against the finite-field 45.20 at ω = 0), the poles
+are the singlet energies, and orbital relaxation is out of scope. The gate
+`response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs` (`tests/basis_offline.rs`) pins the ω = 0 …
+0.20 Ha ladder for water, CH₄ and benzene in STO-3G and 6-31g against PySCF's own TDA transition dipoles
+(same A matrix, `(εa − εi) δij δab + 2(ia|jb) − (ij|ab)`), asserts per-axis agreement < 1e-5 and the
+monotonic rise toward the first pole; absorption proper is read off `Excitation.oscillator_strength`
+directly, not through α(ω).
+
+Remaining on this leg: the 118-element atomic exits (reference manifest populated 2026-12-22 via D15; the
+atomic exit is the solver gates, not rights), the optical acceptance's instrument side (a triplet instrument
+for O₂, a singlet TDA ladder for CH₄ — the measured wavelengths are now in the ledger), and the atomic
+WP1/WP2 packages (d/f multiplets, the Z-curve). The ten-molecule list is fully engaged.
