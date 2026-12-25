@@ -106,8 +106,8 @@ pub fn singlet_tda(
             for lambda in 0..n {
                 for sigma in 0..n {
                     let mut acc = 0.0;
-                    for mu in 0..n {
-                        acc += c[mu][i] * full[mu][nu][lambda][sigma];
+                    for (mu, row) in c.iter().enumerate().take(n) {
+                        acc += row[i] * full[mu][nu][lambda][sigma];
                     }
                     t1[i][nu][lambda][sigma] = acc;
                 }
@@ -122,8 +122,8 @@ pub fn singlet_tda(
             for lambda in 0..n {
                 for sigma in 0..n {
                     let mut acc = 0.0;
-                    for nu in 0..n {
-                        acc += c[nu][m] * t1[i][nu][lambda][sigma];
+                    for (nu, row) in c.iter().enumerate().take(n) {
+                        acc += row[m] * t1[i][nu][lambda][sigma];
                     }
                     t2[i][a][lambda][sigma] = acc;
                 }
@@ -137,8 +137,8 @@ pub fn singlet_tda(
             for j in 0..occupied {
                 for sigma in 0..n {
                     let mut acc = 0.0;
-                    for lambda in 0..n {
-                        acc += c[lambda][j] * t2[i][a][lambda][sigma];
+                    for (lambda, row) in c.iter().enumerate().take(n) {
+                        acc += row[j] * t2[i][a][lambda][sigma];
                     }
                     t3[i][a][j][sigma] = acc;
                 }
@@ -155,8 +155,8 @@ pub fn singlet_tda(
             for j in 0..occupied {
                 for b in 0..virtuals {
                     let mut acc = 0.0;
-                    for sigma in 0..n {
-                        acc += c[sigma][occupied + b] * t3[i][a][j][sigma];
+                    for (sigma, row) in c.iter().enumerate().take(n) {
+                        acc += row[occupied + b] * t3[i][a][j][sigma];
                     }
                     mo[at(i, a, j, b)] = acc;
                 }
@@ -181,8 +181,8 @@ pub fn singlet_tda(
             for a in 0..virtuals {
                 for sigma in 0..n {
                     let mut acc = 0.0;
-                    for lambda in 0..n {
-                        acc += t1[i][nu][lambda][sigma] * c[lambda][occupied + a];
+                    for (lambda, row) in c.iter().enumerate().take(n) {
+                        acc += t1[i][nu][lambda][sigma] * row[occupied + a];
                     }
                     half[half_at(i, nu, a, sigma)] = acc;
                 }
@@ -194,12 +194,12 @@ pub fn singlet_tda(
             for a in 0..virtuals {
                 for b in 0..virtuals {
                     let mut acc = 0.0;
-                    for nu in 0..n {
+                    for (nu, row) in c.iter().enumerate().take(n) {
                         let mut inner = 0.0;
-                        for sigma in 0..n {
-                            inner += half[half_at(i, nu, a, sigma)] * c[sigma][occupied + b];
+                        for (sigma, row) in c.iter().enumerate().take(n) {
+                            inner += half[half_at(i, nu, a, sigma)] * row[occupied + b];
                         }
-                        acc += c[nu][j] * inner;
+                        acc += row[j] * inner;
                     }
                     exch[exch_at(i, j, a, b)] = acc;
                 }
@@ -260,9 +260,9 @@ pub fn singlet_tda(
                 for a in 0..virtuals {
                     let m = occupied + a;
                     let mut acc = 0.0;
-                    for mu in 0..n {
-                        for nu in 0..n {
-                            acc += c[mu][i] * c[nu][m] * d[mu][nu];
+                    for (mu, row_i) in c.iter().enumerate().take(n) {
+                        for (nu, row_m) in c.iter().enumerate().take(n) {
+                            acc += row_i[i] * row_m[m] * d[mu][nu];
                         }
                     }
                     mo_dipole[i * virtuals + a] = acc;

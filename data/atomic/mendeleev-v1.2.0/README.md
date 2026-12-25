@@ -1,8 +1,11 @@
 # mendeleev-data atomic tables — local capture seam (the tracked record is elsewhere)
 
 This directory is the capture seam for the MIT-licensed redistribution of evaluated atomic data that
-feeds `docs/M2-REFERENCES.json`. Only this README and the `LICENSE` are tracked; the upstream CSVs are
-not committed (they are reproducible byte-for-byte from the pinned commit) and are git-ignored here.
+feeds `docs/M2-REFERENCES.json`. Only this README is tracked. The upstream CSVs are not committed (they
+are reproducible byte-for-byte from the pinned commit) and the `LICENSE` sits beside them in this local
+seam with its bytes digest-pinned in `data/MANIFEST.json` — the repository's data-seam gate allows only
+READMEs and the manifest to be tracked, so the notice is reproduced verbatim below and rides the tracked
+copies of the data (this file and the `license_notice` in `docs/M2-REFERENCES.json`).
 
 **What this is.** The M2 atomic benchmark was blocked because the authoritative NIST ASD export is
 "All rights reserved" (see `docs/M2-ATOMIC-SOURCE-AUDIT.md` and `data/MANIFEST.json`,
@@ -28,8 +31,9 @@ affinity value publish no uncertainty in this source; records carry
 
 - Upstream: https://github.com/lmmentel/mendeleev-data @ `665935bc115d1aaed8a8264ce4cb54c9be8b75f7`
   (mendeleev-data v1.2.0, accompanying mendeleev v1.2.0), retrieved 2026-12-22.
-- `LICENSE` — MIT, Copyright (c) 2024 Lukasz Mentel (tracked beside this README; the MIT permission
-  notice must accompany every copy of the data, including `docs/M2-REFERENCES.json`).
+- `LICENSE` — MIT, Copyright (c) 2024 Lukasz Mentel (local seam; the permission notice must accompany
+  every copy of the data — this README reproduces it verbatim below, and `docs/M2-REFERENCES.json`
+  carries it in `license_notice`).
 - `data/csv/ionizationenergies.csv` — sha256 `93e7af787fcf953aded6f8dd69891872c59bca394ef2dd4d8dc7a9d99a7c623d` (486553 B)
 - `data/csv/elements.csv` — sha256 `62f1baf8c9a4d9fbc85cff9e3eb950ac5d3af14f08d935bd55dce61a1c93c796` (118240 B)
 
@@ -47,6 +51,30 @@ node tools/check-m2-references.mjs && node tools/check-m2-references.mjs --selft
 The extractor refuses to run on bytes that do not reproduce the pinned digests, and rewrites only the
 mendeleev-backed sections of the manifest (the NIST local-only audit block and the molecule inventory
 are untouched).
+
+**The permission notice, verbatim** (`LICENSE`, the MIT License):
+
+> MIT License
+>
+> Copyright (c) 2024 Lukasz Mentel
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 **Licensing record.** `data/MANIFEST.json` (`mendeleev-data-atomic`): `licence_id MIT`,
 `commercial_ok yes`, `redistributable true`. `src/classes.json` carries no record because nothing here

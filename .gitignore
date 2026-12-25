@@ -37,4 +37,3 @@ npm-debug.log*
 !/data/opacity/README.md
 /data/atomic/*/*
 !/data/atomic/*/README.md
-!/data/atomic/*/LICENSE

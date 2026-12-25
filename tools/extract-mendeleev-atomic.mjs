@@ -190,7 +190,7 @@ const mendeleevSource = {
   retrieved_at: RETRIEVED_AT,
   license_status: "permissive",
   license_notice:
-    "MIT License — Copyright (c) 2024 Lukasz Mentel. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the condition that the above copyright notice and this permission notice are included in all copies or substantial portions of the Software. The notice itself lives beside the data at data/atomic/mendeleev-v1.2.0/LICENSE.",
+    "MIT License — Copyright (c) 2024 Lukasz Mentel. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the condition that the above copyright notice and this permission notice are included in all copies or substantial portions of the Software. It is reproduced verbatim in data/atomic/mendeleev-v1.2.0/README.md; the LICENSE bytes stay in the git-ignored seam (data-seam gate).",
   artifact_sha256: IE_SHA256,
   artifact_path: "data/atomic/mendeleev-v1.2.0/ionizationenergies.csv",
 };
