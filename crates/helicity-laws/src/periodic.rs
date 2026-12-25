@@ -52,7 +52,7 @@ use crate::gaussian_rhf::{
     extrapolate, residual, stationarity, CONVERGED, DIIS_DEPTH, MIX, STATIONARY,
 };
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, Matrix, MAX_FUNCTIONS, PAIRS,
+    fock, orthonormaliser, pair_index, solve_generalised, total, Matrix, MAX_FUNCTIONS,
 };
 
 /// A point charge in a cell, in fractional coordinates of the cell's cubic side.
@@ -2079,7 +2079,7 @@ pub fn periodic_fock(
     // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs whole — their `G = 0` terms
     // included, since a periodic integral is a well-defined object on its own: half the storage, and the pair
     // symmetries a property of the index rather than eight assignments that have to agree.
-    let mut eri = alloc::boxed::Box::new([[0.0; PAIRS]; PAIRS]);
+    let mut eri: alloc::boxed::Box<crate::rhf::Eri> = crate::rhf::zeroed_box();
     for mu in 0..shells {
         for nu in 0..=mu {
             let p = pair_index(mu, nu);
@@ -3110,7 +3110,7 @@ fn mesh_solve(
     let overlap = real_to_complex(&home_overlap, shells);
     let x = orthonormaliser(&home_overlap, shells);
     let points = mesh.points();
-    // Boxed: `next` alone is 64 × 27² complexes (~0.75 MB) and the mesh frames nest — the same lesson
+    // Boxed: `next` alone is 64 × 36² complexes (~1.3 MB) and the mesh frames nest — the same lesson
     // the packed ERIs taught at the same scale.
     let mut next =
         alloc::boxed::Box::new([[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS]);
