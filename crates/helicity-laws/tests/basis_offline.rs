@@ -4487,7 +4487,7 @@ PySCF's {:.6} / {:.6}",
         // in this file now shares.
         let e_carbon = atom_energy(&carbon, 6.0, 6);
         let e_hydrogen = atom_energy(&hydrogen, 1.0, 1);
-        let de = e_carbon + 6.0 * e_hydrogen - relaxed_energy;
+        let de = 6.0 * e_carbon + 6.0 * e_hydrogen - relaxed_energy;
         println!(
             "        {name}: E(C) = {e_carbon:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}), \\
 E(H) = {e_hydrogen:.12} Ha (PySCF UHF {:.12}, residue {:+.2e}); \\

@@ -395,8 +395,11 @@ fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
 /// Mirror a density through the mesh's inversion: `out[mirror(q)] = points[q]`, where `mirror(q)` is the point
 /// with `−k_q`. `mesh_weights_and_inversion` asserts that pairing for every order, so this is a permutation and not
 /// an approximation.
-fn turned(points: &[HomeCellMatrix], mesh: MonkhorstPack) -> [HomeCellMatrix; 8] {
-    let mut out = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+fn turned(points: &[HomeCellMatrix], mesh: MonkhorstPack) -> Vec<HomeCellMatrix> {
+    // Heap, not `[HomeCellMatrix; 8]`: one matrix is 66 x 66 x 16 bytes (~68 kB), eight of them are ~0.5 MB,
+    // and a fixed array that size on a two-MiB test-thread stack is how this test overflowed (ee74ad2, CI run
+    // on 2026-12-25). `vec!` builds in place on the heap; the element temporary is one matrix wide.
+    let mut out = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; points.len()];
     for (q, point) in points.iter().enumerate() {
         out[mesh.points() - 1 - q] = *point;
     }
@@ -434,7 +437,8 @@ fn the_transfer_convention_is_a_gauge_choice() {
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let destination = 1;
 
-    let symmetric = [real_density(); 8];
+    // Heap again, for the same reason: eight matrices are half a megabyte.
+    let symmetric = vec![real_density(); 8];
     let mirrored = turned(&symmetric, mesh);
     let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, side, split)
         .expect("the straight sum");
@@ -467,7 +471,7 @@ fn the_transfer_convention_is_a_gauge_choice() {
     );
 
     // Complex, Hermitian, and different at each point: `D(−k) = D(k)` fails, so the rename is not a symmetry.
-    let mut twisted = [hermitian_density(); 8];
+    let mut twisted = vec![hermitian_density(); 8];
     for (q, point) in twisted.iter_mut().enumerate() {
         let weight = 1.0 + 0.4 * q as f64;
         for row in point.iter_mut().take(2) {
