@@ -1,4 +1,6 @@
 use super::*;
+use alloc::vec;
+use alloc::vec::Vec;
 
 #[test]
 fn mesh_weights_and_inversion() {
