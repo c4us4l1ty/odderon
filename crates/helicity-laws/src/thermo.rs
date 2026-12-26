@@ -721,7 +721,7 @@ mod tests {
         let dq = exchange_between(&mut a, &mut b, 10.0, 60.0);
         assert!(dq > 0.0);
         let h1 = a.enthalpy_j() + b.enthalpy_j();
-        assert!(near(h1, h0, h0.abs() * 1e-12), "h0={h0} h1={h1}");
+        assert!(near(h1, h0, fabs(h0) * 1e-12), "h0={h0} h1={h1}");
         // Temperatures meet: the limit did its job in one step.
         assert!(near(a.temperature_k(), b.temperature_k(), 0.05));
         // No driving difference, no flow.
@@ -763,14 +763,18 @@ mod tests {
             let r = ice.reading();
             if r.melt_fraction > 0.0 && r.melt_fraction < 1.0 {
                 // On the plateau the temperature is pinned, whatever the heat flux.
-                assert!(near(r.temperature_k, 273.15, 1e-9), "step {step} t={}", r.temperature_k);
+                assert!(
+                    near(r.temperature_k, 273.15, 1e-9),
+                    "step {step} t={}",
+                    r.temperature_k
+                );
             }
             if r.melt_fraction >= 1.0 && melted_at.is_none() {
                 melted_at = Some(step);
             }
         }
         let h1 = hot.enthalpy_j() + ice.enthalpy_j();
-        assert!(near(h1, h0, h0.abs() * 1e-9), "h0={h0} h1={h1}");
+        assert!(near(h1, h0, fabs(h0) * 1e-9), "h0={h0} h1={h1}");
         assert!(
             melted_at.is_some(),
             "ice must fully melt by conduction alone"
