@@ -76,7 +76,7 @@ configurations from an MIT-licensed redistribution, `DECISIONS.md` D15/D16).
 **What does not exist, stated plainly:**
 
 - **No star catalogue.** No `data/` directory; the shipped binary has zero stars. The `Survey` *seam* is
-  built; no backend is. `CLASSES.md` §4 lists 18 of 22 classes as `absent`.
+  built; no backend is. `CLASSES.md` §4 lists 17 of 22 classes as `absent`.
 - **No ephemeris** (`deep-space-ephemeris`), no surface path, no frame *graph*, no Life bundle format, no
   scene manifest. `SCALE.md`, `INTERACTION.md` and `LIFE.md` describe these as plans and say so in their
   own text.

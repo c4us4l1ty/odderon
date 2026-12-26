@@ -25,7 +25,7 @@
 //! model), and no pressure dependence of the melting point. Each is a declared simplification
 //! with a named upgrade path, not a silent one.
 
-use helicity_dmath::{fmax, fmin};
+use helicity_dmath::{fabs, fmax, fmin};
 use helicity_units::STEFAN_BOLTZMANN;
 
 /// Why a material description or a source was refused. A refusal with a name, like everywhere in
@@ -400,6 +400,62 @@ impl PhaseCell {
     }
 }
 
+/// Heat exchanged between two cells through a face of conductance `conductance_w_per_k`
+/// (W/K: for a planar face, `k_face · A / Δx` with the caller choosing the face conductivity),
+/// over `dt_s` seconds. Returns the signed joules moved from `a` to `b` (negative when `b` is
+/// hotter).
+///
+/// The transfer is the explicit step `G·(T_a − T_b)·dt`, limited to the energy that would
+/// equalise the two *sensible* temperatures, `|T_a − T_b| / (1/C_a + 1/C_b)` with `C` the
+/// sensible heat capacities. The limit is what keeps a stiff face (a metal against a gas, a
+/// long step) from overshooting: without it the explicit step oscillates and manufactures
+/// energy, which is worse than being slow. A cell sitting on a phase plateau has its sensible
+/// temperature pinned, so its neighbour keeps delivering heat step after step while the
+/// enthalpy quietly converts to latent storage — melting by conduction, with no rule that
+/// mentions melting.
+pub fn exchange_between(
+    a: &mut PhaseCell,
+    b: &mut PhaseCell,
+    conductance_w_per_k: f64,
+    dt_s: f64,
+) -> f64 {
+    if !conductance_w_per_k.is_finite() || !dt_s.is_finite() {
+        return 0.0;
+    }
+    if conductance_w_per_k <= 0.0 || dt_s <= 0.0 {
+        return 0.0;
+    }
+    let ta = a.temperature_k();
+    let tb = b.temperature_k();
+    let dt_face = ta - tb;
+    if dt_face == 0.0 {
+        return 0.0;
+    }
+    let ca = a.sensible_heat_capacity_j_k();
+    let cb = b.sensible_heat_capacity_j_k();
+    let raw = conductance_w_per_k * dt_face * dt_s;
+    let equalising = fabs(dt_face) / (1.0 / ca + 1.0 / cb);
+    let magnitude = fmin(fabs(raw), equalising);
+    let dq = if dt_face > 0.0 { magnitude } else { -magnitude };
+    a.add_heat_j(-dq);
+    b.add_heat_j(dq);
+    dq
+}
+
+/// Radiate from a cell to an environment at `environment_k` for `dt_s` seconds over `area_m2`.
+/// Returns the joules *lost* by the cell (negative when the environment is hotter). The energy
+/// leaves through [`PhaseCell::add_heat_j`], so a radiating mushy cell pays its radiation out of
+/// latent storage at fixed temperature — a melting surface radiates at the melting point, not at
+/// some sensible temperature it does not have.
+pub fn apply_radiation(cell: &mut PhaseCell, area_m2: f64, environment_k: f64, dt_s: f64) -> f64 {
+    if !area_m2.is_finite() || !environment_k.is_finite() || !dt_s.is_finite() {
+        return 0.0;
+    }
+    let lost = cell.net_radiative_loss_w(area_m2, environment_k) * dt_s;
+    cell.add_heat_j(-lost);
+    lost
+}
+
 /// A finite store of releasable energy with a maximum release rate: fuel. The pairing with
 /// [`PhaseCell`] is the whole point — energy leaves the source only by arriving somewhere, so a
 /// fire fed by a finite source cools as its fuel fails, and the grid's enthalpy audit closes.
@@ -642,6 +698,85 @@ mod tests {
             PhaseCell::new(water(), 0.0, 300.0).err(),
             Some(ThermoError::NonPositive)
         );
+    }
+
+    #[test]
+    fn exchange_conserves_and_equalises() {
+        let copper = MaterialProps {
+            density_kg_m3: 8960.0,
+            conductivity_w_m_k: 401.0,
+            emissivity: 0.05,
+            cp_solid_j_kg_k: 385.0,
+            cp_liquid_j_kg_k: 385.0,
+            cp_gas_j_kg_k: 385.0,
+            melt_k: None,
+            latent_fusion_j_kg: 0.0,
+            boil_k: None,
+            latent_vaporisation_j_kg: 0.0,
+        };
+        let mut a = PhaseCell::new(copper, 1.0, 800.0).expect("copper");
+        let mut b = PhaseCell::new(water(), 1.0, 300.0).expect("water");
+        let h0 = a.enthalpy_j() + b.enthalpy_j();
+        // A stiff step: raw transfer would overshoot the equalisation energy several-fold.
+        let dq = exchange_between(&mut a, &mut b, 10.0, 60.0);
+        assert!(dq > 0.0);
+        let h1 = a.enthalpy_j() + b.enthalpy_j();
+        assert!(near(h1, h0, h0.abs() * 1e-12), "h0={h0} h1={h1}");
+        // Temperatures meet: the limit did its job in one step.
+        assert!(near(a.temperature_k(), b.temperature_k(), 0.05));
+        // No driving difference, no flow.
+        assert!(near(
+            exchange_between(&mut a, &mut b, 10.0, 60.0),
+            0.0,
+            1e-6
+        ));
+        // Zero conductance or timestep: nothing moves, whatever the temperatures.
+        let mut c = PhaseCell::new(copper, 1.0, 900.0).expect("copper");
+        assert!(near(
+            exchange_between(&mut c, &mut b, 0.0, 60.0),
+            0.0,
+            1e-12
+        ));
+        assert!(near(c.temperature_k(), 900.0, 1e-12));
+    }
+
+    #[test]
+    fn conduction_melts_ice_without_any_melting_rule() {
+        let copper = MaterialProps {
+            density_kg_m3: 8960.0,
+            conductivity_w_m_k: 401.0,
+            emissivity: 0.05,
+            cp_solid_j_kg_k: 385.0,
+            cp_liquid_j_kg_k: 385.0,
+            cp_gas_j_kg_k: 385.0,
+            melt_k: None,
+            latent_fusion_j_kg: 0.0,
+            boil_k: None,
+            latent_vaporisation_j_kg: 0.0,
+        };
+        let mut hot = PhaseCell::new(copper, 2.0, 1000.0).expect("copper");
+        let mut ice = PhaseCell::new(water(), 1.0, 263.15).expect("ice");
+        let h0 = hot.enthalpy_j() + ice.enthalpy_j();
+        let mut melted_at = None;
+        for step in 0..20_000 {
+            exchange_between(&mut hot, &mut ice, 5.0, 10.0);
+            let r = ice.reading();
+            if r.melt_fraction > 0.0 && r.melt_fraction < 1.0 {
+                // On the plateau the temperature is pinned, whatever the heat flux.
+                assert!(near(r.temperature_k, 273.15, 1e-9), "step {step} t={}", r.temperature_k);
+            }
+            if r.melt_fraction >= 1.0 && melted_at.is_none() {
+                melted_at = Some(step);
+            }
+        }
+        let h1 = hot.enthalpy_j() + ice.enthalpy_j();
+        assert!(near(h1, h0, h0.abs() * 1e-9), "h0={h0} h1={h1}");
+        assert!(
+            melted_at.is_some(),
+            "ice must fully melt by conduction alone"
+        );
+        assert!(near(hot.temperature_k(), ice.temperature_k(), 0.2));
+        assert!(ice.temperature_k() > 273.15);
     }
 
     #[test]
