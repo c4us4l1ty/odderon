@@ -137,6 +137,8 @@ pub const N15: Measured = Measured::new(15.000_108_898_3, 6.0e-10, "ame2020", "2
 pub const O15: Measured = Measured::new(15.003_065_6, 5.0e-7, "ame2020", "2020");
 /// **¹⁷F**, u.
 pub const F17: Measured = Measured::new(17.002_095_24, 2.7e-7, "ame2020", "2020");
+pub const NA23: Measured = Measured::new(22.989_769_282_0, 2.3e-9, "ame2020", "2020");
+pub const CL35: Measured = Measured::new(34.968_852_682, 3.7e-9, "ame2020", "2020");
 
 /// The atomic mass of the neutral atom `(Z, A)`, in atomic mass units, if this table has it.
 ///

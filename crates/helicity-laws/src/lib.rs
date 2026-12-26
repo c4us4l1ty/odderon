@@ -84,6 +84,7 @@ pub mod state;
 pub mod stellar;
 pub mod structure;
 pub mod surface;
+pub mod tda;
 pub mod two_slit;
 pub mod xc;
 

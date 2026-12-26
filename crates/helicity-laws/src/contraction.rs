@@ -58,7 +58,10 @@ use helicity_dmath::{fabs, fmax, sqrt};
 
 use crate::basis::Basis;
 use crate::gaussian::{eri, kinetic, nuclear, nuclear_centre_derivative, overlap, Primitive};
-use crate::gaussian_rhf::{roothaan, roothaan_polarized, Integrals, Reference, Solution};
+use crate::gaussian_rhf::{
+    roothaan, roothaan_polarized, roothaan_polarized_explicit,
+    roothaan_polarized_explicit_with_beta, Integrals, Reference, Solution,
+};
 use crate::rhf::{jacobi, orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIONS};
 
 /// The most primitives one function may be built from.
@@ -262,7 +265,6 @@ pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> In
 /// A V entry additionally requires the entire ordered nuclear configuration to match.
 /// Moving a nucleus invalidates V even for basis functions on a fixed atom. No ERI,
 /// density or derivative is cached, and no tolerance is used to identify geometry.
-#[derive(Default)]
 pub struct GradientCache {
     functions: [Option<Function>; MAX_FUNCTIONS],
     nuclei: [([f64; 3], f64); MAX_FUNCTIONS],
@@ -272,6 +274,21 @@ pub struct GradientCache {
     v: Matrix,
     #[cfg(test)]
     hits: [usize; 2],
+}
+
+impl Default for GradientCache {
+    fn default() -> Self {
+        Self {
+            functions: core::array::from_fn(|_| None),
+            nuclei: [([0.0; 3], 0.0); MAX_FUNCTIONS],
+            nucleus_count: None,
+            s: [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS],
+            t: [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS],
+            v: [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS],
+            #[cfg(test)]
+            hits: [0; 2],
+        }
+    }
 }
 
 fn same_position(a: [f64; 3], b: [f64; 3]) -> bool {
@@ -447,7 +464,10 @@ fn assemble_with_screen(
         }
     }
     let mut skipped = 0;
-    let mut tensor = alloc::boxed::Box::new([[0.0; crate::rhf::PAIRS]; crate::rhf::PAIRS]);
+    // `zeroed_box`, not `Box::new([0.0; …])`: the array literal is a 39 MB stack temporary at the
+    // sixty-six-function bound, and the stack is where test threads go to die. Zeroed-on-heap is the
+    // same zeros without the trip through the stack.
+    let mut tensor: alloc::boxed::Box<crate::rhf::Eri> = crate::rhf::zeroed_box();
     for i in 0..n {
         for j in 0..=i {
             for k in 0..n {
@@ -537,7 +557,7 @@ impl Dipole {
 ///
 /// The sums are the same shape as [`assemble`]'s: a primitive pair contributes its own dipole integral weighted by
 /// the two contraction coefficients.
-fn moment_matrix(functions: &[Function], axis: usize) -> Matrix {
+pub(crate) fn moment_matrix(functions: &[Function], axis: usize) -> Matrix {
     let n = functions.len();
     let mut d = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for p in 0..n {
@@ -664,6 +684,81 @@ pub fn gradient(
     gradient_impl(functions, nuclei, electrons, iterations, out, None)
 }
 
+/// The unrestricted twin of [`gradient`]: same analytic derivative core, the density and the metric weight
+/// built from **both** spins' orbitals — `P = P_α + P_β`, one electron per occupied orbital, and the
+/// `Tr(W Ṡ)` term summed over each spin's own orbital energies. This is the instrument the open-shell
+/// molecule's curvature needs: O₂'s triplet has no closed-shell reference to differentiate, and an energy
+/// difference quotient is hopeless at the settle floor (`3ε/h²` with ε ≈ 1e−8 buries any step that still
+/// resolves a diatomic's force constant).
+///
+/// # Panics
+///
+/// As [`solve_molecule_spin_polarized`]; plus if `out` is shorter than `nuclei`.
+#[allow(clippy::needless_range_loop)]
+pub fn gradient_polarized(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+    out: &mut [[f64; 3]],
+) -> Solution {
+    assert!(
+        out.len() >= nuclei.len(),
+        "{} nuclei and {} gradient slots",
+        nuclei.len(),
+        out.len()
+    );
+    let integrals = assemble_with_screen(functions, nuclei, true, None).0;
+    let seed = superposed_atomic_density(functions, nuclei);
+    let (reference, coefficients_beta, eigenvalues_beta) = roothaan_polarized_explicit_with_beta(
+        &integrals,
+        n_alpha,
+        n_beta,
+        iterations,
+        seed.as_ref(),
+    );
+    let solution = reference.solution;
+    let n = functions.len();
+    let coefficients = &reference.coefficients;
+
+    let mut density = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut density_alpha = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut density_beta = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut weighted = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            let mut alpha = 0.0;
+            let mut weight_alpha = 0.0;
+            for i in 0..n_alpha {
+                alpha += coefficients[p][i] * coefficients[q][i];
+                weight_alpha += solution.eigenvalues[i] * coefficients[p][i] * coefficients[q][i];
+            }
+            let mut beta = 0.0;
+            let mut weight_beta = 0.0;
+            for i in 0..n_beta {
+                beta += coefficients_beta[p][i] * coefficients_beta[q][i];
+                weight_beta +=
+                    eigenvalues_beta[i] * coefficients_beta[p][i] * coefficients_beta[q][i];
+            }
+            density_alpha[p][q] = alpha;
+            density_beta[p][q] = beta;
+            density[p][q] = alpha + beta;
+            weighted[p][q] = weight_alpha + weight_beta;
+        }
+    }
+
+    gradient_from_density(
+        functions,
+        nuclei,
+        &density,
+        Some((&density_alpha, &density_beta)),
+        &weighted,
+        solution,
+        out,
+    )
+}
+
 fn gradient_impl(
     functions: &[Function],
     nuclei: &[([f64; 3], f64)],
@@ -707,6 +802,35 @@ fn gradient_from_integrals(
         }
     }
 
+    let mut weighted = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for p in 0..n {
+        for q in 0..n {
+            let mut sum = 0.0;
+            for i in 0..solution.occupied {
+                sum += solution.eigenvalues[i] * coefficients[p][i] * coefficients[q][i];
+            }
+            weighted[p][q] = 2.0 * sum;
+        }
+    }
+
+    gradient_from_density(functions, nuclei, &density, None, &weighted, solution, out)
+}
+
+/// The gradient's derivative core, shared by the closed-shell and unrestricted walks: everything after
+/// the density is built. The two densities carry every convention difference there is — the closed shell's
+/// `2 C Cᵀ` and its `2 Σ εᵢ C Cᵀ` metric weight, the unrestricted pair's one-electron-per-orbital sums —
+/// and the derivative machinery itself reads only the total density and the weighted matrix.
+#[allow(clippy::needless_range_loop)]
+fn gradient_from_density(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    density: &Matrix,
+    exchange: Option<(&Matrix, &Matrix)>,
+    weighted: &Matrix,
+    solution: Solution,
+    out: &mut [[f64; 3]],
+) -> Solution {
+    let n = functions.len();
     for slot in out.iter_mut().take(nuclei.len()) {
         *slot = [0.0; 3];
     }
@@ -801,36 +925,56 @@ fn gradient_from_integrals(
                 // derivatives carries a −½ and the ket arrives with its indices swapped: `(∂p r|q s)`, not
                 // `(∂p q|r s)`. It is not a small correction — at a symmetric geometry it is the whole of what is
                 // left after the Coulomb part cancels.
-                let mut exchange = 0.0;
-                for r in 0..n {
-                    for s in 0..n {
-                        let weight = density[r][s];
-                        if weight == 0.0 {
-                            continue;
-                        }
-                        let mut integral = 0.0;
-                        for &(coefficient, shifted) in terms.iter().take(count) {
-                            for e in 0..functions[r].count() {
-                                for b in 0..q_count {
-                                    for f in 0..functions[s].count() {
-                                        integral += coefficient
-                                            * functions[r].coefficient(e)
-                                            * functions[q].coefficient(b)
-                                            * functions[s].coefficient(f)
-                                            * eri(
-                                                &shifted,
-                                                functions[r].primitive(e),
-                                                functions[q].primitive(b),
-                                                functions[s].primitive(f),
-                                            );
-                                    }
+                //
+                // Both weights come from the *same* density, and which density that is depends on the reference:
+                // the closed shell's exchange is `−¼ Σ P P (pr|qs)` with P the total, so one contraction with the
+                // total in both slots (the `None` arm — the water/CO/CO₂/CH₄-verified path) is the whole story.
+                // The unrestricted exchange is `−½ Σ_σ Σ P_σ P_σ (pr|qs)` — same-spin densities in both slots —
+                // and a total-density contraction would smuggle in the α/β cross terms, which are Coulomb and
+                // already counted. O₂'s triplet: the per-spin path is the difference between the pinned
+                // 1.3205 Ha/bohr² and a force constant 17 % too soft.
+                match exchange {
+                    None => {
+                        let mut exchange = 0.0;
+                        for r in 0..n {
+                            for s in 0..n {
+                                let weight = density[r][s];
+                                if weight == 0.0 {
+                                    continue;
                                 }
+                                exchange += weight
+                                    * exchange_integral(functions, terms, count, q, q_count, r, s);
                             }
                         }
-                        exchange += weight * integral;
+                        two_electron -= 0.5 * density[p][q] * exchange;
+                    }
+                    Some((alpha, beta)) => {
+                        let mut exchange = 0.0;
+                        for r in 0..n {
+                            for s in 0..n {
+                                let weight = alpha[r][s];
+                                if weight == 0.0 {
+                                    continue;
+                                }
+                                exchange += weight
+                                    * exchange_integral(functions, terms, count, q, q_count, r, s);
+                            }
+                        }
+                        two_electron -= alpha[p][q] * exchange;
+                        let mut exchange = 0.0;
+                        for r in 0..n {
+                            for s in 0..n {
+                                let weight = beta[r][s];
+                                if weight == 0.0 {
+                                    continue;
+                                }
+                                exchange += weight
+                                    * exchange_integral(functions, terms, count, q, q_count, r, s);
+                            }
+                        }
+                        two_electron -= beta[p][q] * exchange;
                     }
                 }
-                two_electron -= 0.5 * density[p][q] * exchange;
             }
             out[a][axis] += 2.0 * (one_electron + two_electron);
         }
@@ -845,16 +989,6 @@ fn gradient_from_integrals(
     // This is the term a frozen-density difference quotient cannot see — it is zero by construction there — and it is
     // the one this file was missing. At water's geometry it is 0.31 Ha/bohr on an oxygen component whose whole
     // gradient is 0.06, so it is not a correction, it is the force.
-    let mut weighted = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    for p in 0..n {
-        for q in 0..n {
-            let mut sum = 0.0;
-            for i in 0..solution.occupied {
-                sum += solution.eigenvalues[i] * coefficients[p][i] * coefficients[q][i];
-            }
-            weighted[p][q] = 2.0 * sum;
-        }
-    }
     for p in 0..n {
         let a = owner[p];
         for axis in 0..3 {
@@ -923,6 +1057,39 @@ fn gradient_from_integrals(
     }
 
     solution
+}
+/// One exchange-family derivative integral, the inner contraction the exchange half repeats per density:
+/// the derivative sits on the bra's moving function, the ket's indices arrive swapped, `(∂p r|q s)`.
+#[allow(clippy::too_many_arguments)]
+fn exchange_integral(
+    functions: &[Function],
+    terms: [(f64, Primitive); 2 * MAX_CONTRACTED],
+    count: usize,
+    q: usize,
+    q_count: usize,
+    r: usize,
+    s: usize,
+) -> f64 {
+    let mut integral = 0.0;
+    for &(coefficient, shifted) in terms.iter().take(count) {
+        for e in 0..functions[r].count() {
+            for b in 0..q_count {
+                for f in 0..functions[s].count() {
+                    integral += coefficient
+                        * functions[r].coefficient(e)
+                        * functions[q].coefficient(b)
+                        * functions[s].coefficient(f)
+                        * eri(
+                            &shifted,
+                            functions[r].primitive(e),
+                            functions[q].primitive(b),
+                            functions[s].primitive(f),
+                        );
+                }
+            }
+        }
+    }
+    integral
 }
 
 /// The superposed-atomic-density guess, each atom carrying its **Hund-rule occupation**.
@@ -1066,6 +1233,63 @@ pub fn solve(
     .solution
 }
 
+/// [`solve`] with the whole reference kept: the coefficients and the packed AO tensor the response
+/// instruments ([`tda::singlet_tda`](crate::tda::singlet_tda)) read, not just the solution's numbers.
+///
+/// # Panics
+///
+/// As [`solve`].
+pub fn solve_reference(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
+    assert!(
+        functions.len() <= MAX_FUNCTIONS,
+        "the contracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        functions.len()
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan(
+        &assemble(functions, nuclei),
+        electrons,
+        iterations,
+        seed.as_ref(),
+    )
+}
+
+/// [`solve_molecule_spin_polarized`] with the whole reference kept — for the closed-shell instruments'
+/// refusal paths: handing the triplet's reference to [`tda::singlet_tda`](crate::tda::singlet_tda) must
+/// stop loudly, and the test that pins that refusal needs the reference itself.
+///
+/// # Panics
+///
+/// As [`solve_molecule_spin_polarized`].
+pub fn solve_molecule_spin_polarized_reference(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+) -> Reference {
+    assert!(
+        n_alpha >= n_beta && n_beta >= 1,
+        "counts {}α/{}β",
+        n_alpha,
+        n_beta
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan_polarized_explicit(
+        &assemble(functions, nuclei),
+        n_alpha,
+        n_beta,
+        iterations,
+        seed.as_ref(),
+    )
+}
+
 /// The spin-polarized open-shell atom: one nucleus at the origin, the Hund rule.
 ///
 /// Every function must sit at the origin — the atom's nucleus — and `electrons` may be odd; the walk
@@ -1100,6 +1324,40 @@ pub fn solve_atom(
         &assemble(functions, &[([0.0; 3], charge)]),
         electrons,
         iterations,
+    )
+    .solution
+}
+
+/// The open-shell *molecule*: the same assembled surface [`solve`], walked spin-polarized with **stated**
+/// multiplicities — the ground term's `n_alpha`/`n_beta`, held fixed for every iteration (see
+/// `gaussian_rhf::roothaan_polarized_explicit` for why a molecule's core Hamiltonian must not be trusted
+/// to count: O₂'s core guess orders σg(2p) above the πu pair, and a Hund pass over core groups misses the
+/// triplet's 9α/7β).
+///
+/// # Panics
+///
+/// If the basis is empty or larger than [`MAX_FUNCTIONS`], if `n_alpha < n_beta` or either count exceeds
+/// the number of functions, or if a function's centre is not one of the nuclei.
+pub fn solve_molecule_spin_polarized(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+) -> Solution {
+    assert!(
+        n_alpha >= n_beta && n_beta >= 1,
+        "counts {}α/{}β",
+        n_alpha,
+        n_beta
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan_polarized_explicit(
+        &assemble(functions, nuclei),
+        n_alpha,
+        n_beta,
+        iterations,
+        seed.as_ref(),
     )
     .solution
 }

@@ -90,11 +90,14 @@ pub const H: f64 = R_MAX / POINTS as f64;
 
 /// Largest basis this module carries. Nine is what a first-row atom carries in a split-valence basis — three
 /// `s` shells and two `sp` shells, arriving as one component plus three — so eighteen holds the first-row
-/// diatomics (N₂, CO, F₂) at 6-31G, and twenty-seven holds the first triatomic of the ten, CO₂'s 9 C + 2×9 O;
-/// the limit is a fixed-array bound, not physics. The packed ERI the bound implies grows as PAIRS² — 234 KB at
-/// eighteen, 1.1 MB at twenty-seven — so the gradient and field walks keep assembling per term and never hold a
-/// whole [`Integrals`](crate::gaussian_rhf::Integrals) in a nested frame.
-pub const MAX_FUNCTIONS: usize = 27;
+/// diatomics (N₂, CO, F₂) at 6-31G, twenty-seven holds the first triatomic of the ten, CO₂'s 9 C + 2×9 O,
+/// thirty-six holds benzene's 6×5 C + 6×1 H in STO-3G, forty-two holds NaCl's split row (9 Na + 3×2 H-ward
+/// shells... nine Na plus twenty-one Cl), and sixty-six holds benzene's 6-31G row (6×9 C + 6×2 H) — the
+/// last molecule of the ten. The limit is a fixed-array bound, not physics. The packed ERI the bound
+/// implies grows as PAIRS² — 1.1 MB at twenty-seven, 3.5 MB at thirty-six, 39.1 MB at sixty-six — so the
+/// gradient and field walks keep assembling per term and never hold a whole
+/// [`Integrals`](crate::gaussian_rhf::Integrals) in a nested frame.
+pub const MAX_FUNCTIONS: usize = 66;
 
 /// Index pairs `μ ≤ ν`. A two-electron integral is symmetric in each pair, so the pairs, not the functions, are
 /// what it takes to store one.
@@ -639,13 +642,30 @@ fn weighted(a: &[f64], b: &[f64], w: &[f64]) -> f64 {
 /// Exchange is `(μλ|νσ)`, not `(μλ|σν)`, and when both indices were free in the loop the off-diagonal came
 /// out in the wrong place by 4.5×10⁻³ Ha on helium.
 ///
+/// A heap-allocated, zero-initialised `T` whose zeros never pass through the stack. `Box::new_zeroed`
+/// would do, but it is stable only since 1.92 and this tree's toolchain contract is 1.83 — so the job
+/// goes to `alloc_zeroed`, stable since 1.0, which asks the allocator for all-zero bytes directly. At
+/// the sixty-six-function bound the array-literal alternative is a 39–151 MB stack temporary, and the
+/// stack is where test threads go to die.
+pub(crate) fn zeroed_box<T>() -> Box<T> {
+    let layout = core::alloc::Layout::new::<T>();
+    // SAFETY: the global allocator returns either null or a live, well-aligned region of
+    // `size_of::<T>()` bytes, all zero. `T` here is always an array of `f64` or of `(f64, f64)` pairs
+    // (an `Eri`, a TDA transform box, a mesh's boxed density or levels), for which the all-zero bit
+    // pattern is a valid value, so the pointer names an initialised `T` and `Box::from_raw` owns it
+    // with exactly the layout it was allocated at.
+    let pointer = unsafe { alloc::alloc::alloc_zeroed(layout) as *mut T };
+    assert!(!pointer.is_null(), "the zeroed allocation failed");
+    unsafe { Box::from_raw(pointer) }
+}
+
 /// The sum over `k` runs over the multipoles the pair `(λ, σ)` can carry — `k = 1` for `s`–`p`, `k = 0` and
 /// `k = 2` for `p`–`p` — and [`angular`] returns zero for every `k` the other pair cannot, so a pair-indexed
 /// loop does the work of the full table without ever assembling it.
 fn integrals(phi: &[Grid; MAX_FUNCTIONS], basis: &[Function], n: usize) -> Box<Eri> {
     // Boxed: at twenty-seven functions the packed tensor is 1.1 MB, and the mean-field ladder's frames
     // nest — a test thread's stack does not carry that.
-    let mut eri = alloc::boxed::Box::new([[0.0; PAIRS]; PAIRS]);
+    let mut eri: alloc::boxed::Box<Eri> = zeroed_box();
     let mut pair = [0.0; POINTS + 1];
     let mut y = [0.0; POINTS + 1];
     let mut block = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -821,7 +841,7 @@ pub fn solve_average(z: f64, nelec: usize, basis: &[Function]) -> AverageSolutio
         nelec
     );
 
-    // Boxed: 27 × 4001 doubles is 864 KB, and the frames below it nest — a test thread's stack does
+    // Boxed: 36 × 4001 doubles is 1.15 MB, and the frames below it nest — a test thread's stack does
     // not carry that (see the boxed ERIs for the same lesson at the same scale).
     let mut phi = alloc::boxed::Box::new([[0.0; POINTS + 1]; MAX_FUNCTIONS]);
     tabulate(&mut phi, basis);
@@ -1021,7 +1041,7 @@ pub(crate) fn reference(z: f64, nelec: usize, basis: &[Function]) -> Reference {
     assert!(nelec % 2 == 0, "closed shells only, got {}", nelec);
     assert!((1..=n).contains(&occupied), "occupation {}", nelec);
 
-    // Boxed: 27 × 4001 doubles is 864 KB, and the frames below it nest — a test thread's stack does
+    // Boxed: 36 × 4001 doubles is 1.15 MB, and the frames below it nest — a test thread's stack does
     // not carry that (see the boxed ERIs for the same lesson at the same scale).
     let mut phi = alloc::boxed::Box::new([[0.0; POINTS + 1]; MAX_FUNCTIONS]);
     tabulate(&mut phi, basis);

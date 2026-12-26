@@ -51,6 +51,30 @@
           "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=6",
           "sha256": "4df5155ea48d6fba5c8dda5fd312cab7603e9a0ef63de8685dfb0afdb15d2248",
           "bytes": 3222
+        },
+        {
+          "path": "basis/sto-3g-cl.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=17",
+          "sha256": "0fb626ceb4223a703fb434d6faa53ead78bc281f5a91b336a85f5e94039fee84",
+          "bytes": 3218
+        },
+        {
+          "path": "basis/6-31g-cl.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=17",
+          "sha256": "fe63f949fd767e263d6d89ab8a25aab7fd246c96920cb6c2de1a15f8a3def880",
+          "bytes": 4735
+        },
+        {
+          "path": "basis/sto-3g-na.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/sto-3g/format/json/?elements=11",
+          "sha256": "e3a4714dd4413d519377a81f531fb19f4bdef9ab7149f8ba03ead46b3afeb0db",
+          "bytes": 3218
+        },
+        {
+          "path": "basis/6-31g-na.json",
+          "source_url": "https://www.basissetexchange.org/api/basis/6-31g/format/json/?elements=11",
+          "sha256": "1b6730f2742fa18acdfca2ec8862c0ce1d901bfa80f99722d94a2c1d76382236",
+          "bytes": 4736
         }
       ]
     },
@@ -162,6 +186,41 @@
         }
       ],
       "distributor": "NIST WebBook (webbook.nist.gov)"
+    },
+    {
+      "id": "mendeleev-data-atomic",
+      "class_record": null,
+      "title": "mendeleev-data v1.2.0 element tables (first-IE Z<=108, EA sentinels, ground configurations)",
+      "publisher": "Lukasz Mentel (mendeleev project)",
+      "distributor": "GitHub (github.com/lmmentel/mendeleev-data)",
+      "retrieved": "2026-12-22",
+      "source_url": "https://github.com/lmmentel/mendeleev-data/tree/665935bc115d1aaed8a8264ce4cb54c9be8b75f7",
+      "licence_id": "MIT",
+      "licence_url": "https://github.com/lmmentel/mendeleev-data/blob/665935bc115d1aaed8a8264ce4cb54c9be8b75f7/LICENSE",
+      "commercial_ok": "yes",
+      "redistributable": true,
+      "attribution": "Copyright (c) 2024 Lukasz Mentel, MIT License. Data release accompanying mendeleev v1.2.0.",
+      "notes": "MIT: redistribution permitted with the copyright/permission notice, reproduced verbatim in the tracked README (atomic/mendeleev-v1.2.0/README.md) and in docs/M2-REFERENCES.json (license_notice); the LICENSE bytes stay in the local seam. The values are NOT independent measurements of NIST/CRC - they are the same evaluated facts under a redistributable licence (IE traces to NIST ASD-family sources; EA to Haynes 2014 CRC / Andersen 2004; configurations to mendeleev's curated table). Tracked benchmark use: values ingested into docs/M2-REFERENCES.json (2026-12-22, status partial; molecule 0/30). NOT compiled into the kernel - benchmark reference only, like the NIST seam it replaces for tracked purposes. Z=109..118 have no measured neutral IE anywhere and are absent. Digests and regeneration: data/atomic/mendeleev-v1.2.0/README.md and tools/extract-mendeleev-atomic.mjs.",
+      "files": [
+        {
+          "path": "atomic/mendeleev-v1.2.0/ionizationenergies.csv",
+          "source_url": "https://github.com/lmmentel/mendeleev-data/blob/665935bc115d1aaed8a8264ce4cb54c9be8b75f7/data/csv/ionizationenergies.csv",
+          "sha256": "93e7af787fcf953aded6f8dd69891872c59bca394ef2dd4d8dc7a9d99a7c623d",
+          "bytes": 486553
+        },
+        {
+          "path": "atomic/mendeleev-v1.2.0/elements.csv",
+          "source_url": "https://github.com/lmmentel/mendeleev-data/blob/665935bc115d1aaed8a8264ce4cb54c9be8b75f7/data/csv/elements.csv",
+          "sha256": "62f1baf8c9a4d9fbc85cff9e3eb950ac5d3af14f08d935bd55dce61a1c93c796",
+          "bytes": 118240
+        },
+        {
+          "path": "atomic/mendeleev-v1.2.0/LICENSE",
+          "source_url": "https://github.com/lmmentel/mendeleev-data/blob/665935bc115d1aaed8a8264ce4cb54c9be8b75f7/LICENSE",
+          "sha256": "bcbc87d5f4ce66074a3a51d84a44df0de94d0f1a4cc794e4c17bc497b226e5eb",
+          "bytes": 1070
+        }
+      ]
     }
   ]
 }

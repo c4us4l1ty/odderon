@@ -107,6 +107,15 @@ jobs:
         run: |
           set -o pipefail
           STATUS=0
+          # The periodic shard walks fixed-size 64 x 66 complex matrices in nested debug frames
+          # and two MiB of default test-thread stack is not enough (three overflows in three
+          # runs: the_transfer_convention_is_a_gauge_choice, the_converged_energy_does_not_depend_on_the_split,
+          # the_mesh_step_is_the_larger_error). The assertions are unchanged; only the thread
+          # stack is sized for the arithmetic. 64 MiB caps the DEBUG path, which is where
+          # unoptimised temporaries live — release passes with room to spare.
+          if [ "${{ matrix.shard }}" = "laws-periodic" ]; then
+            export RUST_MIN_STACK=67108864
+          fi
           TARGETS=--all-targets
           case "${{ matrix.packages }}" in *--lib*) TARGETS= ;; esac
           cargo test --locked ${{ matrix.packages }} $TARGETS --no-fail-fast -- ${{ matrix.filter }} 2>&1 \
@@ -323,6 +332,14 @@ jobs:
       - name: M2 reference inventory self-test
         if: always()
         run: node tools/check-m2-references.mjs --selftest
+      # M2's molecular fidelity matrix: thirty rows (ten molecules x three instruments), tree vs PySCF vs
+      # measurement. The self-test proves the checker refuses invented passes and hidden residues.
+      - name: M2 fidelity matrix
+        if: always()
+        run: node tools/check-m2-fidelity.mjs
+      - name: M2 fidelity matrix self-test
+        if: always()
+        run: node tools/check-m2-fidelity.mjs --selftest
       - name: NIST ASD export auditor self-test
         if: always()
         run: node tools/audit-nist-asd-ionization.mjs --selftest

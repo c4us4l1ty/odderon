@@ -41,9 +41,14 @@ it is binding, and it is the first place to look before changing a number that a
 
 ## Where the project stands
 
-Status as of 2026-12-09. **The status of record is [`BUILD-PLAN.md` §4b](BUILD-PLAN.md)** — that table is
+Status as of 2026-12-22. **The status of record is [`BUILD-PLAN.md` §4b](BUILD-PLAN.md)** — that table is
 kept current, rung by rung, with the measurement that closed each row. This section is a summary and is
-deliberately not allowed to contradict it.
+deliberately not allowed to contradict it. On the chemistry leg specifically, the ledger is
+[`M2-PLAN.md`](M2-PLAN.md) with its two enforced artifacts: the ten-molecule fidelity matrix
+[`M2-FIDELITY-MATRIX.json`](M2-FIDELITY-MATRIX.json) (30/30 tree-vs-PySCF pinned; measured: atomization
+10/10, vibration 8/10, optical 10/10 recorded — 8 pass, O₂/CH₄ instrument-blocked) and the atomic reference
+manifest [`M2-REFERENCES.json`](M2-REFERENCES.json) (`partial`; Z=1…108 IE, 11 EA sentinels and 118
+configurations from an MIT-licensed redistribution, `DECISIONS.md` D15/D16).
 
 **What exists and is tested:**
 
@@ -55,17 +60,18 @@ deliberately not allowed to contradict it.
   transfers, Schwarzschild periapsis advance (Mercury's 43.0″/century within 1 %), time systems
   (UTC 1972–2026, leap-second table, typed refusals), ground stations, pass prediction, thermal network,
   company/economy/city/contracts, anomaly and Elo, survey seam, `Prov` provenance.
-- **The determinism gate is armed** at `0xde40c5c2bd62aadb`, reproduced natively and in wasm32 by CI.
+- **The determinism gate is armed** — reproduced natively and in wasm32 by CI; the committed hash and its history live in [`DETERMINISM.md`](DETERMINISM.md) §1.4 (this page does not pin a hash that moves).
 - **The shell renders and has been measured on real silicon** — Reference B, Mali-G51: full shade 26.63 ms,
   `blitFramebuffer` 1.27 ms, texture-read pass 1.65 ms. R2 is *supported* (1.27 ms against a 1.5 ms
   budget) and **claim 4 is still open** because no single direct per-frame measurement exists (§4b).
 - **The playable session exists**: Blocks 20–27 — mission arc, orbital mission with light-cone, ghost run,
   protégé, survey/museum/mail, clipboard, ending, anomaly resolve — each with its own `check-*-session.mjs`
-  gate. **62 gates** in `tools/`.
+  gate. The CI gate list is row 5d's, not a count quoted here.
 - **The frame ladder is tested at 4,000 and 8,000 ly** (`tests/frame-ladder.rs`, 6 tests) — the first
   arithmetic in the repository that touches 10¹⁹ m, and it corrected `SCALE.md` on its first run.
-- **749 tests** pass natively on the 1.85.0 sandbox toolchain, plus a clean `wasm32` release build, a clean
-  `clippy -D warnings`, and a clean `cargo fmt --check`.
+- **The root README carries the current test count** (counted by grep; it rots with every commit); a number
+  on this page is not the authority and this page no longer carries one. CI is the gate — this line was
+  "749 tests" until 2026-12-22, when the stale counts were retired rather than re-pinned.
 
 **What does not exist, stated plainly:**
 

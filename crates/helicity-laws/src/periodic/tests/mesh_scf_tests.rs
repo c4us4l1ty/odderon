@@ -7,6 +7,7 @@
 //! the *same* on both sides, which is what makes the comparison a comparison of loops.
 
 use super::*;
+use alloc::vec;
 
 /// A split small enough to run a hundred passes in a test, and identical on both sides of every comparison.
 /// Convergence of the lattice sum is B3.16–B3.20's, gated there against published numbers; a gate here that
@@ -103,7 +104,7 @@ fn the_eight_point_mesh_is_not_the_zone_centre() {
         60,
     )
     .unwrap();
-    let mut eight = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let mut eight = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let whole = mesh_scf(&basis, &mut eight, &sites, mesh, side, split, 2, 60).unwrap();
     assert!(gamma.converged && whole.converged, "a loop stopped early");
@@ -138,7 +139,7 @@ fn the_converged_density_is_stationary_and_point_dependent() {
         charge: 2.0,
     }];
     let mesh = MonkhorstPack::new(2, side).unwrap();
-    let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 80).unwrap();
     assert!(
         scf.converged,
@@ -285,7 +286,7 @@ fn the_ceilings_are_refusals() {
     }
     let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
     let tall = [shell; MAX_FUNCTIONS / 2 + 1];
-    let mut eight = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let mut eight = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     match mesh_scf(&tall, &mut eight, &sites, mesh, side, split, 2, 10) {
         Err(EwaldError::Complex { shells }) => {
             assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)

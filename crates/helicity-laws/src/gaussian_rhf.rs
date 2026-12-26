@@ -58,7 +58,7 @@ use helicity_dmath::{fabs, fmax, sqrt};
 use crate::gaussian::{eri, kinetic, nuclear, overlap, Primitive};
 use crate::rhf::{
     fock, fock_unrestricted, orthonormaliser, pair_index, solve_generalised, total, Eri, Matrix,
-    MAX_FUNCTIONS, PAIRS,
+    MAX_FUNCTIONS,
 };
 
 /// Linear mixing of successive densities, used only until there is enough history to extrapolate. Stiff enough for
@@ -142,9 +142,14 @@ pub fn solve(
     reference(basis, nuclei, electrons, iterations).solution
 }
 
-pub(crate) struct Reference {
+pub struct Reference {
     pub solution: Solution,
     pub coefficients: Matrix,
+    /// Whether the walk that produced this reference held unequal spin counts (`walk_polarized`). The
+    /// closed-shell instruments refuse such a reference outright: the coefficients above are the alpha
+    /// columns only, and a singlet TDA that read them as a paired density would produce numbers about
+    /// nothing instead of stopping.
+    pub spin_polarized: bool,
     /// Boxed, never a stack local: at twenty-seven functions the packed tensor is 1.1 MB, and a caller
     /// three frames deep holding three of them would blow a test thread's stack. (See the contraction
     /// module's own history: the walk used to assemble whole integrals in nested frames and paid for it.)
@@ -244,7 +249,7 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
         }
     }
 
-    let mut tensor = Box::new([[0.0; PAIRS]; PAIRS]);
+    let mut tensor: Box<Eri> = crate::rhf::zeroed_box();
     for i in 0..n {
         for j in 0..=i {
             for k in 0..n {
@@ -436,32 +441,30 @@ pub(crate) fn roothaan_polarized(
         n
     );
 
-    // By reference: `Integrals` carries the packed ERI tensor and copying it would move a quarter
-    // megabyte per call.
-    let s = &integrals.s;
-    let t = &integrals.t;
-    let v = &integrals.v;
-    let h = &integrals.h;
-    let tensor: &Eri = &integrals.eri;
-    let nuclear_repulsion = integrals.nuclear;
-
-    let x = orthonormaliser(s, n);
     // The Hund counts are a property of the atom's shell structure, read once off the core Hamiltonian:
     // at a single centre the core Hamiltonian is exactly spherical, so its degenerate groups are the
     // shells themselves (1s, 2s, the 2p trio, …), which is what the Hund rule needs. Reading them off the
     // *self-consistent* Fock instead would be a trap: a spin density that has already broken the atom's
     // symmetry splits its own degenerate shell into singletons, the group pass then pairs those
     // singletons, and the walk holds a spin=0 solution that is stationary but not the Hund ground state
-    // (oxygen: 4α/4β at −73.7567 against the true 5α/3β at −73.8042 in STO-3G).
-    let (core_eps, _) = solve_generalised(h, &x, n);
+    // (oxygen: 4α/4β at −73.7567 against the true 5α/3β at −73.8042 in STO-3G). A *molecule* must not use
+    // this route at all — its core-Hamiltonian ordering is not its Aufbau ordering (O₂'s core guess puts
+    // σg(2p) above the πu pair, so a Hund pass over core groups pairs the wrong shell and misses the
+    // triplet's 9α/7β) — which is what [`roothaan_polarized_explicit`] is for: the caller states the
+    // multiplicities, from the molecule's spectroscopic term, and the walk holds them fixed.
+    let (core_eps, _) = solve_generalised(
+        &integrals.h,
+        &orthonormaliser(&integrals.s, integrals.n),
+        integrals.n,
+    );
     let (n_alpha, n_beta) = {
         let mut alphas = 0usize;
         let mut betas = 0usize;
         let mut remaining = electrons;
         let mut at = 0usize;
-        while at < n && remaining > 0 {
+        while at < integrals.n && remaining > 0 {
             let mut group = 1usize;
-            while at + group < n && core_eps[at + group] - core_eps[at] < 1e-8 {
+            while at + group < integrals.n && core_eps[at + group] - core_eps[at] < 1e-8 {
                 group += 1;
             }
             let e = if remaining < 2 * group {
@@ -477,12 +480,107 @@ pub(crate) fn roothaan_polarized(
         }
         (alphas, betas)
     };
+    let (reference, _, _) = walk_polarized(integrals, n_alpha, n_beta, iterations, None);
+    reference
+}
+
+/// The spin-polarized walk with **stated** multiplicities — the open-shell *molecule* entry ([`solve_atom`]
+/// [`crate::contraction::solve_atom`]'s atoms go through [`roothaan_polarized`]'s Hund counting instead).
+///
+/// The triplet ground term of O₂ wants 9α/7β and no reading of a molecular core Hamiltonian should be
+/// trusted to produce it (see [`roothaan_polarized`]'s comment); the spectroscopic term is the source of
+/// truth, the walk holds the counts fixed for every iteration, each spin fills its own ascending
+/// eigenvalues, and everything else — the Fock contract, the Pulay histories, the convergence pair, the
+/// energy and its decomposition — is the atom walk's.
+///
+/// # Panics
+///
+/// If `n` is zero or above [`MAX_FUNCTIONS`], if either count is zero... no — if the counts do not fit
+/// `n` functions or if `n_alpha + n_beta` is zero or exceeds twice the basis size.
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn roothaan_polarized_explicit(
+    integrals: &Integrals,
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+    seed: Option<&Matrix>,
+) -> Reference {
+    #[cfg(test)]
+    rebuild_trace::scf();
+    let n = integrals.n;
+    assert!((1..=MAX_FUNCTIONS).contains(&n), "basis size {}", n);
+    assert!(
+        n_alpha + n_beta <= 2 * n && n_alpha >= n_beta && n_beta >= 1,
+        "spin counts {}α/{}β in a basis of {}",
+        n_alpha,
+        n_beta,
+        n
+    );
+    let (reference, _, _) = walk_polarized(integrals, n_alpha, n_beta, iterations, seed);
+    reference
+}
+
+/// [`roothaan_polarized_explicit`] with the beta spin kept: the coefficients and orbital energies the
+/// unrestricted gradient's weighted matrix needs alongside alpha's. Same counts, same walk, same solution —
+/// the beta columns are simply not discarded.
+pub(crate) fn roothaan_polarized_explicit_with_beta(
+    integrals: &Integrals,
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+    seed: Option<&Matrix>,
+) -> (Reference, Matrix, [f64; MAX_FUNCTIONS]) {
+    walk_polarized(integrals, n_alpha, n_beta, iterations, seed)
+}
+
+/// The shared spin-polarized loop body: fixed per-spin counts, everything else the closed-shell walk's.
+#[allow(clippy::needless_range_loop)]
+fn walk_polarized(
+    integrals: &Integrals,
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+    seed: Option<&Matrix>,
+) -> (Reference, Matrix, [f64; MAX_FUNCTIONS]) {
+    let n = integrals.n;
+
+    // By reference: `Integrals` carries the packed ERI tensor and copying it would move a quarter
+    // megabyte per call.
+    let s = &integrals.s;
+    let t = &integrals.t;
+    let v = &integrals.v;
+    let h = &integrals.h;
+    let tensor: &Eri = &integrals.eri;
+    let nuclear_repulsion = integrals.nuclear;
+
+    let x = orthonormaliser(s, n);
     let mut density_alpha = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut density_beta = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    // The first guess is the core Hamiltonian for both spins: a zero density has a zero error vector,
-    // and Pulay's extrapolation cannot start from a direction that is identically nothing.
     let mut current_alpha = *h;
     let mut current_beta = *h;
+    // The starting densities, when a superposed-atomic seed is available: half the atomic density to each
+    // spin. The total is what the seed carries — the walk's own occupation projector fixes each spin's
+    // counts from the first orbital build — so the first Fock matrices are the seed density's, exactly the
+    // closed-shell walk's seeding. The molecule's core guess is worse than a bad start here: it mis-orders
+    // and miscounts (O₂'s σg(2p) lands above the πu pair), and a walk that starts from it enters a root
+    // 0.37 Ha above the triplet. Without a seed the first guess is the core Hamiltonian for both spins —
+    // the atom entries keep that: a spherical core's ordering is already the Hund fill.
+    if let Some(seed) = seed {
+        for p in 0..n {
+            for q in 0..n {
+                density_alpha[p][q] = 0.5 * seed[p][q];
+                density_beta[p][q] = 0.5 * seed[p][q];
+            }
+        }
+        let mut summed = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for p in 0..n {
+            for q in 0..n {
+                summed[p][q] = seed[p][q];
+            }
+        }
+        current_alpha = fock_unrestricted(tensor, h, &summed, &density_alpha, n);
+        current_beta = fock_unrestricted(tensor, h, &summed, &density_beta, n);
+    }
     const DEPTH: usize = DIIS_DEPTH;
     let mut focks_alpha: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
     let mut errors_alpha: [Matrix; DEPTH] = [[[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS]; DEPTH];
@@ -648,6 +746,10 @@ pub(crate) fn roothaan_polarized(
     }
 
     let (eigenvalues, coefficients) = solve_generalised(&final_alpha, &x, n);
+    // The beta spin's own final solve: the reference keeps alpha's columns (the closed-shell callers read
+    // one coefficient set), but the unrestricted gradient builds its weighted matrix from *both* spins'
+    // orbitals and orbital energies, so the beta pair travels beside the reference.
+    let (eigenvalues_beta, coefficients_beta) = solve_generalised(&final_beta, &x, n);
     let solution = Solution {
         energy,
         iterations: used,
@@ -661,14 +763,16 @@ pub(crate) fn roothaan_polarized(
         repulsion: 0.5 * (two - one),
         nuclear: nuclear_repulsion,
         eigenvalues,
-        occupied: electrons,
+        occupied: n_alpha + n_beta,
     };
-    Reference {
+    let reference = Reference {
         solution,
         coefficients,
+        spin_polarized: true,
         eri: integrals.eri.clone(),
         converged,
-    }
+    };
+    (reference, coefficients_beta, eigenvalues_beta)
 }
 
 /// The closed-shell Roothaan loop over already-assembled integrals.
@@ -852,6 +956,7 @@ pub(crate) fn roothaan(
     Reference {
         solution,
         coefficients,
+        spin_polarized: false,
         // The one place the tensor is copied out: the caller (MP2) needs it after the loop, and there is nowhere
         // else for it to live.
         eri: integrals.eri.clone(),
