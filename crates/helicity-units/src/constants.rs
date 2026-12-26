@@ -136,6 +136,39 @@ pub const MU_P: Measured = Measured::new(1.410_606_795_45e-26, 6.0e-36, "codata-
 pub const ATOMIC_MASS_UNIT: Measured =
     Measured::new(1.660_539_068_92e-27, 5.2e-37, "codata-2022", "2022");
 
+// -----------------------------------------------------------------------------------------------
+// Derived-exact and conventional constants. Derived-exact means the value follows from the seven
+// defining constants with no measurement left in it (the Stefan–Boltzmann constant since 2019);
+// conventional means a standards body assigned the number (the AU, standard gravity, the IAU nominal
+// solar values). Neither kind carries a sigma, and for opposite reasons: there is nothing to measure
+// in the first case, and nothing to re-measure in the second.
+// -----------------------------------------------------------------------------------------------
+
+/// Stefan–Boltzmann constant, W m⁻² K⁻⁴. Since the 2019 SI redefinition `k`, `h` and `c` are exact,
+/// so σ = 2π⁵k⁴/(15c²h³) is exact too: the stored digits are that expression rounded to f64, and the
+/// test below recomputes it rather than trusting them.
+pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419_184_43e-8;
+
+/// The astronomical unit, m. Exact by the IAU 2012 definition (Resolution B2): 149 597 870 700 m.
+pub const AU_M: f64 = 149_597_870_700.0;
+
+/// Standard gravity, m s⁻². A conventional value (3rd CGPM, 1901), not the gravity of any place:
+/// local `g` differs by latitude and altitude, which is a reading the atmosphere module computes.
+pub const STANDARD_GRAVITY: f64 = 9.806_65;
+
+/// IAU 2015 nominal solar luminosity, W (Resolution B3), recorded here once so that no module carries
+/// its own copy of the Sun. Nominal means defined by IAU convention, not measured by TIM.
+pub const L_SUN_NOMINAL_W: f64 = 3.828e26;
+
+/// IAU 2015 nominal solar effective temperature, K (Resolution B3).
+pub const T_EFF_SUN_NOMINAL_K: f64 = 5772.0;
+
+/// IAU 2015 nominal solar radius, m (Resolution B3).
+pub const R_SUN_NOMINAL_M: f64 = 6.957e8;
+
+/// Pressure of one standard atmosphere, Pa. Exact by definition since 1954 (101 325 Pa).
+pub const STANDARD_ATMOSPHERE_PA: f64 = 101_325.0;
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -164,6 +197,26 @@ mod tests {
         assert_eq!(ALPHA_INV.sigma(), 2.1e-8);
         // The 2022 value, not the 2018 one. This assertion exists because the difference is real.
         assert!(ALPHA_INV.value() > 137.035_999_1);
+    }
+
+    #[test]
+    fn stefan_boltzmann_is_derived_from_the_defining_constants() {
+        // σ = 2π⁵k⁴ / (15c²h³), every factor exact since 2019. Recomputing it here (integer powers
+        // by multiplication, so no host transcendental enters even the test) is what licenses the
+        // literal above: a typed-from-memory σ would pass a value comparison and fail this one.
+        let pi = core::f64::consts::PI;
+        let pi5 = pi * pi * pi * pi * pi;
+        let k4 = K_B * K_B * K_B * K_B;
+        let h3 = H * H * H;
+        let sigma = 2.0 * pi5 * k4 / (15.0 * C * C * h3);
+        let rel = (sigma - STEFAN_BOLTZMANN) / STEFAN_BOLTZMANN;
+        assert!(
+            rel > -1.0e-12 && rel < 1.0e-12,
+            "sigma recomputation {sigma} rel {rel}"
+        );
+        assert_eq!(AU_M.to_bits(), 149_597_870_700.0f64.to_bits());
+        assert_eq!(STANDARD_GRAVITY.to_bits(), 9.806_65f64.to_bits());
+        assert_eq!(STANDARD_ATMOSPHERE_PA.to_bits(), 101_325.0f64.to_bits());
     }
 
     #[test]
