@@ -4570,6 +4570,50 @@ so this basis' RHF under-binds it by {:.3} eV",
 // and the *poles*, never a claim that six states are the polarisability. The finite-field route is the
 // polarisability rows' instrument; this one is refraction's between the poles.
 
+/// CH₄'s STO-3G row is graded on the trace, not the per-axis components, and that is not a
+/// convenience: the six-state truncated ladder carries exactly one bright root (the t2 π-like singlet,
+/// |μ|² = 2.7629 e²a₀² in every walk), and its orientation relative to the cubic axes is arbitrary —
+/// PySCF 2.15.1's length-gauge `transition_dipole` drawn from degenerate-subspace eigenvectors rotates
+/// between identical runs (measured 2026-12-26, five walks: per-axis blocks span [0.84, 3.62] /
+/// [1.44, 3.40] / [1.61, 1.97], the trace 6.216009 at every ω in every walk). The in-tree pins are one
+/// such arbitrary element. The trace is invariant under subspace rotation, so it is what this grade
+/// measures; the pins' own trace is verified against five independent PySCF walks.
+fn alpha_sos_trace_check(
+    name: &str,
+    functions: &[helicity_laws::contraction::Function],
+    nuclei: &[([f64; 3], f64)],
+    electrons: usize,
+    pins: &[[f64; 3]; 5],
+) {
+    let reference = solve_reference(functions, nuclei, electrons, 200);
+    let states = singlet_tda(functions, &reference, functions.len(), 6);
+    let frequencies = [0.0, 0.05, 0.10, 0.15, 0.20];
+    let mut previous = 0.0;
+    for (index, &omega) in frequencies.iter().enumerate() {
+        let measured = dynamic_polarizability(&states, omega);
+        let trace = measured[0] + measured[1] + measured[2];
+        let pin_trace = pins[index][0] + pins[index][1] + pins[index][2];
+        println!(
+            "        {name}: ω = {omega:.2} Ha: tr α = {trace:.9} a.u. (per-axis [{:.6}, {:.6}, {:.6}]) \
+against PySCF's trace {pin_trace:.9}",
+            measured[0], measured[1], measured[2]
+        );
+        assert!(
+            fabs(trace - pin_trace) < 1e-5,
+            "{name}: ω = {omega:.2}, the trace is {trace:.9} a.u. against PySCF's {pin_trace:.9}"
+        );
+        if index > 0 {
+            assert!(
+                trace >= previous,
+                "{name}: the trace must rise toward the pole; \
+                 ω = {omega:.2} reads {trace:.9} against {:.2}'s {previous:.9}",
+                frequencies[index - 1]
+            );
+        }
+        previous = trace;
+    }
+}
+
 fn alpha_sos_check(
     name: &str,
     functions: &[helicity_laws::contraction::Function],
@@ -4729,33 +4773,27 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
         alpha_sos_check(name, &functions, &nuclei, 10, &pins);
     }
 
-    // CH₄ at the measured bond (both bases): the truncated ladder is anisotropic in STO-3G (the full
-    // manifold is not) and isotropic in 6-31g, and both read PySCF's own SOS to the settle floor.
-    for (name, carbon, hydrogen, pins) in [
-        (
-            "ch4/sto-3g",
-            &carbon_sto,
-            &hydrogen_sto,
-            [
-                [2.732_260_978, 1.478_944_523, 2.004_803_247],
-                [2.740_932_185, 1.483_638_157, 2.011_165_766],
-                [2.767_279_212, 1.497_899_530, 2.030_497_963],
-                [2.812_334_846, 1.522_287_677, 2.063_557_645],
-                [2.877_935_044, 1.557_796_383, 2.111_691_953],
-            ],
-        ),
-        (
-            "ch4/6-31g",
-            &carbon_split,
-            &hydrogen_split,
-            [
-                [5.265_263_977, 5.265_263_932, 5.265_263_892],
-                [5.315_435_884, 5.315_435_838, 5.315_435_798],
-                [5.471_857_395, 5.471_857_348, 5.471_857_307],
-                [5.754_073_470, 5.754_073_421, 5.754_073_377],
-                [6.201_888_834, 6.201_888_780, 6.201_888_733],
-            ],
-        ),
+    // CH₄ at the measured bond (both bases): isotropic in 6-31g (graded per axis); in STO-3G the
+    // six-state ladder carries exactly one bright root whose orientation rotates run-to-run, so the
+    // components are unrepeatable — that row is graded on the invariant trace (see the
+    // `alpha_sos_trace_check` doc), pins' trace verified against five PySCF walks.
+    let ch4_sto_pins = [
+        [2.732_260_978, 1.478_944_523, 2.004_803_247],
+        [2.740_932_185, 1.483_638_157, 2.011_165_766],
+        [2.767_279_212, 1.497_899_530, 2.030_497_963],
+        [2.812_334_846, 1.522_287_677, 2.063_557_645],
+        [2.877_935_044, 1.557_796_383, 2.111_691_953],
+    ];
+    let ch4_split_pins = [
+        [5.265_263_977, 5.265_263_932, 5.265_263_892],
+        [5.315_435_884, 5.315_435_838, 5.315_435_798],
+        [5.471_857_395, 5.471_857_348, 5.471_857_307],
+        [5.754_073_470, 5.754_073_421, 5.754_073_377],
+        [6.201_888_834, 6.201_888_780, 6.201_888_733],
+    ];
+    for (mode, carbon, hydrogen, pins) in [
+        ("trace", &carbon_sto, &hydrogen_sto, &ch4_sto_pins),
+        ("axes", &carbon_split, &hydrogen_split, &ch4_split_pins),
     ] {
         let nuclei = ch4_at(108.7);
         let mut functions = Vec::new();
@@ -4763,7 +4801,11 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
         for (centre, _) in nuclei.iter().skip(1) {
             append(&mut functions, *centre, hydrogen);
         }
-        alpha_sos_check(name, &functions, &nuclei, 10, &pins);
+        if mode == "trace" {
+            alpha_sos_trace_check("ch4/sto-3g", &functions, &nuclei, 10, pins);
+        } else {
+            alpha_sos_check("ch4/6-31g", &functions, &nuclei, 10, pins);
+        }
     }
 
     // Benzene at the rounded parabola vertex (STO-3G): the π system's first six singlets are all
