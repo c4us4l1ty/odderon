@@ -97,7 +97,7 @@ Available now in `helicity_astro::surface_env`, all range-declared with `None` r
 | --- | --- | --- |
 | Player gravity by place | `surface_gravity_ms2(lat_deg, height_m)` | Somigliana + free-air; 9.80665 is the 45° sea-level value, nowhere else exact. |
 | Boiling vs altitude | `boiling_point_k(pressure_pa)` | Integrated Clapeyron; ≲0.5 K vs steam tables in range. |
-| Humidity ceilings | `saturation_vapour_pressure_pa(t_k)` | Declared 80–120 °C only — room-temperature humidity needs an L(T) model; the refusal is the honesty. |
+| Humidity ceilings | `humidity_saturation_pressure_pa(t_k)`, `dew_point_k(t, rh)`, `relative_humidity(p, t)` | Magnus over water, −20…50 °C to ≲0.3% of steam tables; the Clapeyron reading covers 80–120 °C. Condensation/fog decisions read the dew point, not a guessed threshold. |
 | Ice under pressure | `ice_melting_k(p)` | Exact Clapeyron slope sign (colder under pressure). |
 | Sun direction/colour input | `sun_longitude_declination_deg(d)`, `gmst_deg(d)`, `sun_altitude_deg(lat, dec, H)` | Meeus low-precision (±0.01°); the authored palettes stay Hua's presentation layer. |
 | Clear-sky irradiance | `solar_irradiance_1au_w_m2()`, `air_mass(z)`, `rayleigh_optical_depth(λ)`, `clear_sky_direct_irradiance_w_m2(...)` | Aerosol optical depth is a named caller assumption, never silence. |
