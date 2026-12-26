@@ -44,8 +44,7 @@ pub fn surface_gravity_ms2(latitude_deg: f64, height_m: f64) -> Option<f64> {
     if !latitude_deg.is_finite()
         || !height_m.is_finite()
         || fabs(latitude_deg) > LATITUDE_MAX_DEG
-        || height_m < 0.0
-        || height_m > ALTITUDE_MAX_M
+        || !(0.0..=ALTITUDE_MAX_M).contains(&height_m)
     {
         return None;
     }
@@ -133,6 +132,55 @@ pub fn ice_melting_k(pressure_pa: f64) -> Option<f64> {
     Some(273.15 + slope * (pressure_pa - P_REF_PA))
 }
 
+/// Saturated vapour pressure of water at `temperature_k`, kelvin, from the Magnus formula over
+/// liquid water (Alduchov & Eskridge 1996 fit):
+/// `p_sat = 610.94 · exp(17.625·t / (243.04 + t))` Pa, `t` in °C.
+///
+/// This is the room-temperature humidity ceiling — the question the integrated-Clapeyron reading
+/// above refuses, because at 25 °C its constant latent heat is 18% wrong. The two readings are
+/// complementary declared ranges: Magnus −20 °C to +50 °C (253.15–323.15 K) to ≲0.5% against the
+/// steam tables; Clapeyron 80–120 °C. Neither pretends to the other's territory. Below 0 °C this
+/// is the supercooled-water branch (the frost-point branch over ice differs and is not claimed).
+pub fn humidity_saturation_pressure_pa(temperature_k: f64) -> Option<f64> {
+    if !temperature_k.is_finite() || !(253.15..=323.15).contains(&temperature_k) {
+        return None;
+    }
+    let t_c = temperature_k - 273.15;
+    Some(610.94 * exp(17.625 * t_c / (243.04 + t_c)))
+}
+
+/// Relative humidity at `temperature_k` for a given water-vapour partial pressure, Pa:
+/// `p_vapour / p_sat(T)`. Values above 1 are returned as-is: supersaturation is a physical
+/// reading (clean air does it briefly; cloud chambers do it on purpose), not an error to clamp.
+pub fn relative_humidity(vapour_pressure_pa: f64, temperature_k: f64) -> Option<f64> {
+    if !vapour_pressure_pa.is_finite() || vapour_pressure_pa < 0.0 {
+        return None;
+    }
+    Some(vapour_pressure_pa / humidity_saturation_pressure_pa(temperature_k)?)
+}
+
+/// Dew point, kelvin, for air at `temperature_k` and `relative_humidity` in (0, 1], by inverting
+/// the Magnus formula: with `α = ln(RH) + a·t/(b+t)`, `T_d = b·α/(a−α)` in °C.
+///
+/// Declared for the Magnus input range above. Very dry air returns a dew point below that range;
+/// the formula extrapolates there and the reading says so rather than refusing a computable
+/// number — but it is an extrapolation, and condensation/frost physics below −20 °C belongs to
+/// the ice branch this module does not claim.
+pub fn dew_point_k(temperature_k: f64, relative_humidity: f64) -> Option<f64> {
+    if !temperature_k.is_finite()
+        || !(253.15..=323.15).contains(&temperature_k)
+        || !relative_humidity.is_finite()
+        || relative_humidity <= 0.0
+        || relative_humidity > 1.0
+    {
+        return None;
+    }
+    let t_c = temperature_k - 273.15;
+    let alpha = ln(relative_humidity) + 17.625 * t_c / (243.04 + t_c);
+    let td_c = 243.04 * alpha / (17.625 - alpha);
+    Some(td_c + 273.15)
+}
+
 // -----------------------------------------------------------------------------------------------
 // The Sun as seen from a place: direction, air mass, and flux at the ground.
 // -----------------------------------------------------------------------------------------------
@@ -211,7 +259,7 @@ pub fn sun_altitude_deg(latitude_deg: f64, declination_deg: f64, hour_angle_deg:
 /// Declared for `z ≤ 90°`; above the horizon the formula still returns the conventional
 /// horizon air mass ≈ 38, which is the right refusal-adjacent behaviour for a display quantity.
 pub fn air_mass(zenith_deg: f64) -> Option<f64> {
-    if !zenith_deg.is_finite() || zenith_deg < 0.0 || zenith_deg > 90.0 {
+    if !zenith_deg.is_finite() || !(0.0..=90.0).contains(&zenith_deg) {
         return None;
     }
     let (sin_z, cos_z) = sin_cos(zenith_deg.to_radians());
@@ -331,6 +379,39 @@ mod tests {
     }
 
     const STANDARD_ATMOSPHERE_PA_FOR_TEST: f64 = 101_325.0;
+
+    #[test]
+    fn magnus_saturation_and_dew_point_match_the_tables() {
+        // Steam-table values; the Magnus fit tracks them to ≲0.3% in the declared range.
+        let p0 = humidity_saturation_pressure_pa(273.15).expect("0C");
+        assert!(near(p0, 611.2, 3.0), "p_sat(0C) = {p0}");
+        let p25 = humidity_saturation_pressure_pa(298.15).expect("25C");
+        assert!(near(p25, 3_169.9, 16.0), "p_sat(25C) = {p25}");
+        let p30 = humidity_saturation_pressure_pa(303.15).expect("30C");
+        assert!(near(p30, 4_246.5, 21.0), "p_sat(30C) = {p30}");
+        assert!(humidity_saturation_pressure_pa(350.0).is_none());
+        assert!(humidity_saturation_pressure_pa(240.0).is_none());
+        // Relative humidity of saturated air is 1 by construction; supersaturation reads >1.
+        assert!(near(
+            relative_humidity(p25, 298.15).expect("rh"),
+            1.0,
+            1e-12
+        ));
+        assert!(relative_humidity(p25 * 1.2, 298.15).expect("rh") > 1.0);
+        // Dew points against the standard psychrometric values.
+        let td = dew_point_k(298.15, 0.5).expect("dew 25/50");
+        assert!(near(td, 287.0, 0.4), "Tdew(25C,50%) = {td}"); // 13.9 °C
+        let td2 = dew_point_k(293.15, 0.65).expect("dew 20/65");
+        assert!(near(td2, 286.4, 0.4), "Tdew(20C,65%) = {td2}"); // 13.2 °C
+                                                                 // Saturated air: dew point is the temperature itself.
+        assert!(near(
+            dew_point_k(298.15, 1.0).expect("dew sat"),
+            298.15,
+            1e-9
+        ));
+        assert!(dew_point_k(298.15, 0.0).is_none());
+        assert!(dew_point_k(298.15, 1.5).is_none());
+    }
 
     #[test]
     fn ice_melts_colder_under_pressure() {
