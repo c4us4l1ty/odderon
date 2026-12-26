@@ -4757,11 +4757,11 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
             94.9628,
             111.5471,
             [
-                [5.429_617_537, 3.118_789_927, 0.369_771_044],
-                [5.472_125_407, 3.149_576_989, 0.377_519_844],
-                [5.603_838_486, 3.246_562_975, 0.402_845_541],
-                [5.838_433_559, 3.425_686_754, 0.453_556_493],
-                [6.203_004_035, 3.722_404_540, 0.550_589_412],
+                [5.429_617_494, 3.118_792_338, 0.369_771_044],
+                [5.472_125_364, 3.149_579_413, 0.377_519_844],
+                [5.603_838_445, 3.246_565_434, 0.402_845_541],
+                [5.838_433_522, 3.425_689_275, 0.453_556_493],
+                [6.203_004_005, 3.722_407_152, 0.550_589_412],
             ],
         ),
     ] {
@@ -4784,12 +4784,16 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
         [2.812_334_846, 1.522_287_677, 2.063_557_645],
         [2.877_935_044, 1.557_796_383, 2.111_691_953],
     ];
+    // These five rows were re-pinned 2026-12-26 against a *converged* TDA: the previous pins came from
+    // PySCF's default Davidson, which leaves the trio's dipoles a few 1e-6 short (f read 0.4652e-1 against
+    // the converged 0.4648532) — big enough to miss the 1e-5 gate on every ω row. With `conv_tol = 1e-12`
+    // the trio is rotation-covariant to 2e-9 and the pins match the tree to ~1e-9.
     let ch4_split_pins = [
-        [5.265_263_977, 5.265_263_932, 5.265_263_892],
-        [5.315_435_884, 5.315_435_838, 5.315_435_798],
-        [5.471_857_395, 5.471_857_348, 5.471_857_307],
-        [5.754_073_470, 5.754_073_421, 5.754_073_377],
-        [6.201_888_834, 6.201_888_780, 6.201_888_733],
+        [5.265_247_758, 5.265_247_679, 5.265_247_652],
+        [5.315_419_510, 5.315_419_430, 5.315_419_403],
+        [5.471_840_539, 5.471_840_457, 5.471_840_430],
+        [5.754_055_745, 5.754_055_658, 5.754_055_629],
+        [6.201_869_729, 6.201_869_636, 6.201_869_605],
     ];
     for (mode, carbon, hydrogen, pins) in [
         ("trace", &carbon_sto, &hydrogen_sto, &ch4_sto_pins),
@@ -4825,12 +4829,15 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
             },
         );
     }
+    // Re-pinned 2026-12-26 for the converged-TDA measurement (see the CH₄ rows above): the loose
+    // Davidson pins sat ~2e-5 above the tree on the in-plane pair and would have failed this gate the
+    // moment the CH₄ row passed. The in-plane pair is degenerate to 2e-9 under the tightened walk.
     let pins: [[f64; 3]; 5] = [
-        [24.986_111_898, 24.986_095_468, 0.0],
-        [25.399_249_519, 25.399_232_817, 0.0],
-        [26.724_914_046, 26.724_896_472, 0.0],
-        [29.271_166_948, 29.271_147_700, 0.0],
-        [33.776_511_963, 33.776_489_752, 0.0],
+        [24.986_089_953, 24.986_089_951, 0.0],
+        [25.399_227_211, 25.399_227_208, 0.0],
+        [26.724_890_574, 26.724_890_571, 0.0],
+        [29.271_141_240, 29.271_141_237, 0.0],
+        [33.776_482_297, 33.776_482_294, 0.0],
     ];
     alpha_sos_check("benzene/sto-3g", &functions, &nuclei, 42, &pins);
 }
@@ -4849,10 +4856,13 @@ fn response_the_dynamic_ladder_is_the_sum_over_states_and_pyscfs() {
 // mis-read — its reference carries the alpha columns only, so every "excitation" integral would read empty
 // columns and hand back numbers about nothing.
 //
-// All response pins sit at PySCF 2.15.1, conv_tol 1e-14, the same 2018-06-19 BSE files, geometries in
-// bohr (`unit='B'`), and the finite-field α at δ = 1e−3 a.u. with the perturbation added to the core
-// Hamiltonian as `+F·r` — the sign the α check validates (the response must be positive; the opposite sign
-// convention returns −α everywhere).
+// All response pins sit at PySCF 2.15.1, the TDA walks at conv_tol 1e-12 (the RHF at conv_tol 1e-14, the
+// same 2018-06-19 BSE files, geometries in bohr (`unit='B'`)), and the finite-field α at δ = 1e−3 a.u.
+// with the perturbation added to the core Hamiltonian as `+F·r` — the sign the α check validates (the
+// response must be positive; the opposite sign convention returns −α everywhere). The TDA tolerance is
+// load-bearing here: PySCF's default Davidson leaves the degenerate-trio dipoles a few 1e-6 short, which
+// read as a false 1.5e-5 disagreement of every CH₄/6-31g ω row — the tree (an exact diagonalisation) is
+// what those rows were supposed to measure.
 
 /// The hartree-to-wavenumber conversion from the constants: α²mₑc² is the hartree in joules, `hc` makes it
 /// per metre, and the last factor is the centimetre.
