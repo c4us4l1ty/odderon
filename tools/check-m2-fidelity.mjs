@@ -252,4 +252,4 @@ for (const error of result.errors) console.error(`FAIL  ${error}`);
 if (result.errors.length) process.exit(1);
 console.log("M2 fidelity matrix: structural, numerical and provenance rules valid");
 for (const [key, value] of Object.entries(result.coverage)) console.log(`  ${key}: ${value}`);
-console.log("  molecular half of WP4 only — not the M2 exit, and not the atomic fidelity matrix");
+console.log("  molecular half of WP4 — the molecule ledger of record (D17); atomic half: docs/M2-ATOMIC-FIDELITY-MATRIX.json");

@@ -340,6 +340,14 @@ jobs:
       - name: M2 fidelity matrix self-test
         if: always()
         run: node tools/check-m2-fidelity.mjs --selftest
+      # M2's atomic fidelity matrix: 118 elements x method bands, per-element residuals against the
+      # tracked references. The self-test proves the checker refuses tampered deltas and loosened bands.
+      - name: M2 atomic fidelity matrix
+        if: always()
+        run: node tools/check-atomic-fidelity.mjs
+      - name: M2 atomic fidelity matrix self-test
+        if: always()
+        run: node tools/check-atomic-fidelity.mjs --selftest
       - name: NIST ASD export auditor self-test
         if: always()
         run: node tools/audit-nist-asd-ionization.mjs --selftest

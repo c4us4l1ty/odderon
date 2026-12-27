@@ -735,3 +735,28 @@ Ho/Er tighten to +0.0874/+0.0928 eV (from +0.251/+0.261 eV under LSDA+Dirac), an
 the sole miss at +1.0160 eV. Against the @1e-6 LB94 probe sweep no IE moved by more than
 0.0344 eV (Ir77), so the threshold raise costs the promoted band nothing measurable. The
 Dirac/LSDA numbers above stand as the comparison record; the gate's method is now Dirac/LB94.
+
+**M2 exit met (2026-12-27).** The two fidelity ledgers M2-PLAN §4 requires are now both published
+and CI-checked. Molecular: `docs/M2-FIDELITY-MATRIX.json`, 30/30 rows pass — the molecule ledger of
+record per D17 (measured legs from open literature per D16; the tracked manifest's molecule section
+stays enumerated-empty by design, each row carrying a `reference_ledger` pointer: one fact, one
+ledger). Atomic: `docs/M2-ATOMIC-FIDELITY-MATRIX.json`, built by `tools/build-atomic-fidelity.mjs`
+from the promotion sweep logs (SHA-256 recorded in its provenance) and validated by
+`tools/check-atomic-fidelity.mjs` — per-element residuals for all 118 elements under production
+LB94 (108 graded: 86 within 1.0 eV, 48 within 0.30 eV, MAE 0.5979 eV, RMS 0.8756 eV, worst Md101
+at 2.5597 eV — the non-relativistic tail the Dirac band exists to repair), Z=55..118 under
+Dirac/LB94 (54 graded: 53 within 1.0 eV, 45 within 0.30 eV, MAE 0.1560 eV, RMS 0.2444 eV, worst
+Hs108 at 1.0160 eV), and the Dirac/LSDA comparison record beside them (MAE 0.2683 eV). Z=109–118
+stand computed-ungraded with the reason recorded: no measured neutral first ionisation energy
+exists for them anywhere, so there is nothing honest to grade against. Uncertainty-normalised
+residuals are published per row (null only at Rn86, whose source publishes no uncertainty); they
+run >>1 wherever the reference uncertainty is small, which is the correct statement that the
+residuals are method error. The typed-refusal inventory (unbound anion sentinels, bound-sentinel
+positive controls, unsupported charge/shell guards, non-converged rungs counted, never
+substituted) is recorded in the matrix and gated in the same tests.
+
+M2-PLAN §4 is therefore met and the plan's status flipped to complete; ROADMAP's M2 row records
+the same. The manifest stays `partial` — deliberately, and for the two reasons D17 scopes: the
+unmeasurable tail and the unassessed NIST licences. Hs108 remains the single tracked element
+outside 1.0 eV in both curves, inside the pre-registered bands; closing it is frontier work on
+the functional/relativity treatment, not an M2 exit term.

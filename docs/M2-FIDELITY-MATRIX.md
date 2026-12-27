@@ -6,7 +6,7 @@ ledger; where the two disagree, the tool is right and this page is wrong. The ma
 **molecular half of WP4** (`M2-PLAN.md` §4) of the acceptance: this tree against PySCF 2.15.1 on the
 same bases and geometries (the numerical claim, residue recomputed by the checker where the values
 are numeric) and against measurement where a source is transcribed in-tree — and it is explicit
-about what remains open (the molecular half reads 30 of 30 `pass`; the 118-element atomic exit is solver work, not data work — the tracked reference is the MIT mendeleev redistribution, see `docs/DECISIONS.md` D15; this is not the M2 exit).
+about what remains open (the molecular half reads 30 of 30 `pass`; with the atomic fidelity matrix published 2026-12-27 (`docs/M2-ATOMIC-FIDELITY-MATRIX.json`) the two ledgers together meet the M2-PLAN §4 exit; this file remains the molecule ledger of record (D17)).
 
 Conventions: measured values appear only where the tree's own comments record them with provenance
 (gate files, `tests/basis_offline.rs`); the atomic-leg tracked reference is the MIT mendeleev redistribution (D15);

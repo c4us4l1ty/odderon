@@ -1,8 +1,9 @@
 # M2 completion plan — the atom, the ladder, and the generated table
 
-**Status: in progress; this plan is not a completion claim.** M2 is complete only when the periodic-table and
-molecule gates below pass together. Passing a self-consistency test or reproducing a single molecule is not a
-substitute for either gate.
+**Status: complete (2026-12-27).** The §4 exit below is met — see the completion record at the end
+of *Current baseline*. Passing a self-consistency test or reproducing a single molecule was never a
+substitute for either gate, and still is not: the claim rests on the two fidelity ledgers and the
+typed refusals, all machine-checked.
 
 ## Required outcome
 
@@ -159,6 +160,18 @@ Preserving Z=86's unknown uncertainty applies to the local seam only: the tracke
 `uncertainty_status: "not_published"`. In parallel, continue the solver and molecule work; the molecule inventory
 (0/30 records in `docs/M2-REFERENCES.json`) is still open. Do not call the milestone complete while any source,
 solver, or molecular exit gate remains open.
+
+**Completion record (2026-12-27).** The §4 exit is met: ten of ten molecule rows pass all three
+instrument comparisons (`docs/M2-FIDELITY-MATRIX.json`, 30/30, CI-checked — the molecule ledger of
+record per D17, measured legs from open literature per D16); the 118-element fidelity matrix is
+published (`docs/M2-ATOMIC-FIDELITY-MATRIX.json`: production LB94 86/108 within 1.0 eV, MAE
+0.5979 eV; Dirac/LB94 53/54 within 1.0 eV, MAE 0.1560 eV; Z=109–118 computed-ungraded with reasons;
+CI-checked by `tools/check-atomic-fidelity.mjs`); and out-of-band requests refuse through the typed
+inventory recorded in that matrix. The manifest remains `partial` by design (D17): Z=109–118 have
+no measured neutral first ionisation energy anywhere, and the NIST source licences are unassessed —
+neither is an M2 exit term (§2 admits unsupported-with-a-reason). Hs108 (+1.0160 eV under
+Dirac/LB94) remains the one tracked element outside 1.0 eV, inside the pre-registered bands. The
+baseline narrative above is kept as written; this record supersedes its present-tense claims.
 
 **Molecular-leg progress (2026-12-24).** N₂, the first molecule on WP3's list, now carries same-basis
 external validation on both production bases: the STO-3G and 6-31G sound-region curves agree with PySCF
