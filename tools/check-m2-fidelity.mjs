@@ -217,7 +217,9 @@ function selftest() {
       "an unsupported row must carry its reason",
       (m) => {
         const out = structuredClone(m);
-        out.molecules.find((x) => x.id === "o2").optical_absorption.unsupported = "";
+        const cell = out.molecules.find((x) => x.id === "o2").optical_absorption;
+        cell.verdict = "unsupported";
+        cell.unsupported = "";
         return out;
       },
       true,
