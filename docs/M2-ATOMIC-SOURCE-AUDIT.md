@@ -386,6 +386,32 @@ solved "genuinely" at 74.95 eV — positive and untracked, so the artifact rule 
 no Rg ionisation energy near 75 eV is credible; recorded as a suspected artifact the rule cannot
 catch. Untracked Z = 109, 110, 113–118 solved to plausible values (5.7–10.2 eV).
 
+**Addendum (2026-12-26, later the same day): the basin-consistent pair.** The deciding defect above
+is fixed in `atom::ladder::ground_pair`: the cation is no longer solved cold. It is reached
+adiabatically from the converged neutral — the HOMO electron removed in fractional steps (¼,
+halving on failure), the HOMO channel re-read from the latest field each step, every step seeded
+from the last — then refined by band-inversion promotions only. Fallbacks, in order: a direct
+seeded solve removing the outermost shell's electron, the HOMO-channel direct solve, the cold
+search. Selection is by convergence, never by energy (a consistent endpoint can sit above a lower
+foreign-branch point). Probes that shaped it (Dirac, cold rungs unless noted): Yb's neutral holds
+4f at ε ≈ −0.10 Ha (shallow) while every cation start at the Madelung occupation lands deep
+(ε ≈ −0.85) — but the spectroscopic occupation 4f14 6s1 seeded from the neutral settles shallow and
+gives IE 6.5566 eV (Δ +0.30); Ho+'s cold search descends stepwise to a 4f13 5p5 core-hole point
+16.8 Ha below the sane cation (the −457 eV artifact's mechanism — neighbour-probe promotions out
+of 5p, which is why the pair refinement is screened-only); Dy removes 4f fractionally first, then
+6s once the relaxing field drops 4f below it. A damped-only seeded iteration was tried and
+abandoned (linear convergence cannot settle the stiff 4f-collapse mode inside the iteration cap;
+Anderson seeded solves settle where the occupation seed is right). Tm (69) and Lr (103) defeat
+every seeded start (residuals 0.09–0.73 at the cap) and keep the cold fallback. **Re-measured
+(same gate, this run): Curve B passes.** 45/49 genuine tracked within 1.0 eV (band ≥ 40), MAE
+0.3925 eV over genuine tracked (up from the artifact-flattered 0.3303 — Dy/Ho/Er now count as
+genuine misses at +1.17/−1.40/−2.60 eV), artifacts 2 (Tm +31.84, Lr +36.51; cap 6), unsolved 3
+(Pm/Sm/Eu neutrals, unchanged). Fixed outright: Ho (4.62 eV), Er (3.51), Yb (6.56, in band), W
+(8.04, in band), Cn (12.00, untracked). Curve A re-measured on the same pair path: P2 86/108, P3
+54/108, MAE 0.5825 eV (was 84/53/0.6688 — the pair helps LSDA too). Still suspected and still
+untracked: Rg at 74.95 eV, identical before and after — a stationary point neither start
+dislodges; recorded, not chased here.
+
 ### The first diatomic of the molecular set (WP3): N₂, captured, gated, and the two instruments it found
 
 M2's fifth molecule — the first the plan's fixed ten list reaches beyond water — entered the offline

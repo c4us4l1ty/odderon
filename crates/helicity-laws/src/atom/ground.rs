@@ -46,9 +46,7 @@ fn aufbau(electrons: f64) -> Result<Vec<Shell>, AtomError> {
         left -= take;
     }
     if left > 1e-9 {
-        return Err(AtomError::Unsupported(
-            "the Madelung sequence holds 118 electrons",
-        ));
+        return Err(AtomError::Unsupported("the Madelung sequence holds 118 electrons"));
     }
     Ok(shells)
 }
@@ -65,8 +63,8 @@ pub fn ground(
     grid: &Grid,
     start: Option<&Field>,
 ) -> Result<Solution, AtomError> {
-    let mut shells = aufbau(electrons)?;
-    let mut best = match kohn_sham::solve(z, &shells, method, grid, start) {
+    let shells = aufbau(electrons)?;
+    let best = match kohn_sham::solve(z, &shells, method, grid, start) {
         Ok(solution) => solution,
         Err(error) => {
             // Madelung fills 5f before 6d, and for the early actinides the field binds no such 5f:
@@ -82,14 +80,37 @@ pub fn ground(
             }
         }
     };
+    Ok(search_from(z, method, grid, shells, best, true))
+}
+
+/// The promotion search from an incumbent solution at `shells`: the rounds [`ground`] runs after its
+/// base solve, factored out so a caller that already holds a basin-consistent incumbent — the
+/// ionisation ladder's continuation cation ([`super::ladder::ground_pair`]) — can refine it without
+/// re-solving from the Madelung base. With `neighbours` the search keeps its second phase, probing
+/// moves between subshells adjacent in the Madelung sequence; without it, only band-inversion moves
+/// are tried. The ladder's cation takes the screened-only form on purpose: the neighbour phase's
+/// unconditional probes are what walked a mid-lanthanide cation into a core-hole stationary point
+/// (probed 2026-12-26: Ho+ 4f13 5p5, 16.8 hartree below the sane cation), and a continuation
+/// endpoint is already the configuration the field relaxation chose, so only an energy inversion
+/// argues it should move.
+pub fn search_from(
+    z: u32,
+    method: Method,
+    grid: &Grid,
+    shells: Vec<Shell>,
+    incumbent: Solution,
+    neighbours: bool,
+) -> Solution {
+    let mut shells = shells;
+    let mut best = incumbent;
     for _ in 0..ROUNDS {
-        let Some(promoted) = better_configuration(z, method, grid, &shells, &best) else {
+        let Some(promoted) = better_configuration(z, method, grid, &shells, &best, neighbours) else {
             break;
         };
         shells = promoted.0;
         best = promoted.1;
     }
-    Ok(best)
+    best
 }
 
 /// The Madelung filling with the outermost f shell's electrons moved into the next subshell, if the
@@ -104,9 +125,7 @@ fn demoted_outer_f(shells: &[Shell], error: &AtomError) -> Option<Vec<Shell>> {
     if last.n != n || last.l != 3 || last.electrons <= 0.0 {
         return None;
     }
-    let position = AUFBAU
-        .iter()
-        .position(|s| s.n as u32 == n && s.l as u32 == 3)?;
+    let position = AUFBAU.iter().position(|s| s.n as u32 == n && s.l as u32 == 3)?;
     let target = AUFBAU.get(position + 1)?;
     let room = target.capacity as f64
         - shells
@@ -139,6 +158,7 @@ fn better_configuration(
     grid: &Grid,
     shells: &[Shell],
     best: &Solution,
+    neighbours: bool,
 ) -> Option<(Vec<Shell>, Solution)> {
     let mut fills = [0.0f64; AUFBAU.len()];
     let mut channels = [(f64::NAN, f64::NAN); AUFBAU.len()];
@@ -232,8 +252,8 @@ fn better_configuration(
     // The refill check belongs at the head of the loop, not its tail: a screened list can be empty
     // (no band inversion anywhere — Fe+'s base is exactly this), and the `continue`s below would
     // skip a tail check on the last trial. Head-of-loop probing runs in all three cases.
-    while index < trials.len() || (!probed_neighbours && improved.is_none()) {
-        if index >= trials.len() && improved.is_none() && !probed_neighbours {
+    while index < trials.len() || (neighbours && !probed_neighbours && improved.is_none()) {
+        if neighbours && index >= trials.len() && improved.is_none() && !probed_neighbours {
             probed_neighbours = true;
             let mut neighbours: Vec<(f64, usize, usize, f64)> = Vec::new();
             for source in 0..AUFBAU.len() {
@@ -255,8 +275,7 @@ fn better_configuration(
                     if room < 1.0 {
                         continue;
                     }
-                    let inversion = leaving(source, channels[source])
-                        - entering(target, channels[target]);
+                    let inversion = leaving(source, channels[source]) - entering(target, channels[target]);
                     let rank = if inversion.is_nan() {
                         f64::NEG_INFINITY
                     } else {

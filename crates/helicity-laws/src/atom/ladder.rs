@@ -14,9 +14,11 @@
 //! solver is not yet a result.
 
 use super::grid::Grid;
-use super::ground::ground;
-use super::kohn_sham::{AtomError, Method, Solution};
+use super::ground::{ground, search_from};
+use super::kohn_sham::{self, AtomError, Method, Shell, Solution};
 use alloc::vec;
+use alloc::vec::Vec;
+use helicity_dmath::fmin;
 
 /// One non-neutral rung: the solved atom, or the typed reason there is no such atom.
 #[derive(Clone, Debug)]
@@ -46,16 +48,13 @@ pub struct Ladder {
 /// failure and comes back as [`AtomError`]. The anion is recorded either way: an unbound extra electron
 /// is [`Rung::Missing`] with [`AtomError::Unbound`], not an error and not a number.
 ///
-/// Known limitation, probed 2026-12-23 and documented rather than papered over: seeding the cation
-/// from the neutral's converged field does not keep the two rungs in one self-consistent 4f basin
-/// under RLDA — the f-element cations (Tb, Tm, Yb) walk out of the seeded basin to their own
-/// electron-count attractor, and for Tm under plain LSDA the seeded base configuration even loses
-/// its 4f before the occupation search can run. A cold cation is the behaviour the measured WP2
-/// bands were pre-registered against, so both rungs stay cold and the basin inconsistency between
-/// the f-element rungs is carried as a documented residual (see the audit doc).
+/// The cation comes from [`ground_pair`]: reached adiabatically from the neutral, in the neutral's
+/// self-consistent basin, rather than solved cold. (The cold pair it replaced could land the two
+/// rungs in different 4f branches — measured 2026-12-23, audit doc run 4 — and a cold occupation
+/// search could descend into a core-hole stationary point; both failure modes are recorded on
+/// [`ground_pair`].)
 pub fn ladder(z: u32, method: Method, grid: &Grid) -> Result<Ladder, AtomError> {
-    let neutral = ground(z, z as f64, method, grid, None)?;
-    let cation = ground(z, z as f64 - 1.0, method, grid, None)?;
+    let (neutral, cation) = ground_pair(z, method, grid)?;
     // The anion's potential tail is `z - (z + 1) + 1 = 0`, so the Thomas-Fermi start binds no outer
     // electron at all; the neutral's converged field does. Its exchange splitting does not transfer --
     // it encodes the neutral's open shells, and a closed-shell anion would start with one spin channel
@@ -76,8 +75,7 @@ pub fn ladder(z: u32, method: Method, grid: &Grid) -> Result<Ladder, AtomError> 
 
 /// The first ionisation energy of `z` without solving the anion rung: neutral and cation on `grid`.
 pub fn first_ionisation(z: u32, method: Method, grid: &Grid) -> Result<f64, AtomError> {
-    let neutral = ground(z, z as f64, method, grid, None)?;
-    let cation = ground(z, z as f64 - 1.0, method, grid, None)?;
+    let (neutral, cation) = ground_pair(z, method, grid)?;
     Ok(cation.energy - neutral.energy)
 }
 
@@ -94,5 +92,238 @@ impl Ladder {
             Rung::Solved(anion) => Ok(self.neutral.energy - anion.energy),
             Rung::Missing(error) => Err(*error),
         }
+    }
+}
+
+/// The neutral and its cation solved as one pair, in one self-consistent basin.
+///
+/// The cation is reached adiabatically from the neutral rather than solved cold. An f shell carries
+/// two self-consistent branches (probed 2026-12-26 under the Dirac functional: Yb's neutral holds
+/// 4f at −0.10 hartree in the shallow branch, its cation at −0.85 in the deep one), and two cold
+/// solves land wherever the Thomas–Fermi start drops them; across branches the difference is not an
+/// ionisation energy. A cold occupation search can do worse — probed 2026-12-26, Ho+'s search
+/// descended stepwise into a 4f13 5p5 core-hole stationary point 16.8 hartree below the sane
+/// cation, and the resulting "ionisation energy" was −451 eV. So: the neutral's HOMO electron is
+/// removed in fractional steps (a quarter at a time, halving the step whenever a step will not
+/// settle), the HOMO channel re-read from the latest field each step — Dy removes 4f first, then 6s
+/// once the relaxing field drops 4f below it — every step seeded from the last field. The endpoint
+/// is the basin-consistent cation: the ΔSCF state an ionisation energy names. Where the path will
+/// not settle, the fallbacks are a direct seeded solve removing the outermost shell's electron (the
+/// channel spectroscopy ionises; in a shallow-branch field the HOMO by band energy can be a 4f
+/// electron the branch itself raised — Yb's cation only settles from this start), then the
+/// HOMO-channel direct solve, then the cold search. The endpoint (or a fallback solve) is refined
+/// by band-inversion promotions only; see [`super::ground::search_from`].
+///
+/// Selection is by convergence, never by energy: a basin-consistent endpoint can sit above a lower
+/// foreign-branch stationary point, and rejecting it for the lower one is exactly the cross-branch
+/// difference this pair exists to avoid. Residual, carried openly: for Tm and Lr under the Dirac
+/// functional every seeded start misses convergence within the iteration cap (probed 2026-12-26),
+/// so those cations take the cold fallback and their ionisation energies remain Curve B basin
+/// artifacts (audit doc, tracked-reference run).
+pub fn ground_pair(z: u32, method: Method, grid: &Grid) -> Result<(Solution, Solution), AtomError> {
+    let neutral = ground(z, z as f64, method, grid, None)?;
+    let endpoint = continuation_cation(z, method, grid, &neutral)
+        .ok()
+        .or_else(|| direct_cation(z, method, grid, &neutral, outer_shell(&neutral)))
+        .or_else(|| direct_cation(z, method, grid, &neutral, homo_shell(&neutral)));
+    let cation = match endpoint {
+        Some(end) => refine_cation(z, method, grid, end),
+        None => ground(z, z as f64 - 1.0, method, grid, None)?,
+    };
+    Ok((neutral, cation))
+}
+
+/// Remove one HOMO electron from `neutral`'s occupation in fractional steps, re-reading the HOMO
+/// channel from the latest solution each step and halving the step whenever a step will not settle.
+fn continuation_cation(z: u32, method: Method, grid: &Grid, neutral: &Solution) -> Result<Solution, AtomError> {
+    let mut occ = shells_of(neutral);
+    let mut field = neutral.field.clone();
+    let mut sol = neutral.clone();
+    let mut remaining = 1.0;
+    let mut step = 0.25;
+    while remaining > 1e-12 {
+        let Some((hn, hl)) = homo_shell(&sol) else {
+            return Err(AtomError::NotConverged {
+                residual: f64::INFINITY,
+            });
+        };
+        let delta = fmin(step, remaining);
+        let trial = shifted(&occ, hn, hl, -delta);
+        match kohn_sham::solve(z, &trial, method, grid, Some(&field)) {
+            Ok(next) => {
+                occ = trial;
+                field = next.field.clone();
+                sol = next;
+                remaining -= delta;
+            }
+            Err(error) => {
+                step *= 0.5;
+                if step < 1.0 / 64.0 {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(sol)
+}
+
+/// The cation by one seeded solve with the electron taken from `channel` of the neutral's occupation.
+fn direct_cation(
+    z: u32,
+    method: Method,
+    grid: &Grid,
+    neutral: &Solution,
+    channel: Option<(u32, u32)>,
+) -> Option<Solution> {
+    let (hn, hl) = channel?;
+    let occ = shifted(&shells_of(neutral), hn, hl, -1.0);
+    kohn_sham::solve(z, &occ, method, grid, Some(&neutral.field)).ok()
+}
+
+/// A seeded endpoint made integer and refined by screened promotions (no neighbour probes).
+fn refine_cation(z: u32, method: Method, grid: &Grid, endpoint: Solution) -> Solution {
+    let occ = shells_of(&endpoint);
+    let snapped = snap(&occ, z - 1);
+    let incumbent = if snapped == occ {
+        endpoint
+    } else {
+        match kohn_sham::solve(z, &snapped, method, grid, Some(&endpoint.field)) {
+            Ok(sol) => sol,
+            Err(_) => return endpoint,
+        }
+    };
+    search_from(z, method, grid, shells_of(&incumbent), incumbent, false)
+}
+
+/// A solution's occupation as shells: spin channels merged, `(n, l)` sorted.
+fn shells_of(solution: &Solution) -> Vec<Shell> {
+    let mut shells: Vec<Shell> = Vec::new();
+    for level in &solution.levels {
+        match shells.iter_mut().find(|s| s.n == level.n && s.l == level.l) {
+            Some(shell) => shell.electrons += level.electrons,
+            None => shells.push(Shell {
+                n: level.n,
+                l: level.l,
+                electrons: level.electrons,
+            }),
+        }
+    }
+    shells.sort_by(|a, b| (a.n, a.l).cmp(&(b.n, b.l)));
+    shells
+}
+
+/// The least-bound occupied channel of a solution, by band energy.
+fn homo_shell(solution: &Solution) -> Option<(u32, u32)> {
+    solution
+        .levels
+        .iter()
+        .filter(|level| level.electrons > 1e-9)
+        .max_by(|a, b| a.energy.total_cmp(&b.energy))
+        .map(|level| (level.n, level.l))
+}
+
+/// The outermost occupied shell: highest `n`, then highest `l` — the spectroscopic removal channel.
+fn outer_shell(solution: &Solution) -> Option<(u32, u32)> {
+    shells_of(solution)
+        .iter()
+        .filter(|shell| shell.electrons > 1e-9)
+        .max_by(|a, b| (a.n, a.l).cmp(&(b.n, b.l)))
+        .map(|shell| (shell.n, shell.l))
+}
+
+/// `shells` with `delta` electrons added to one subshell (negative removes); emptied shells drop out.
+fn shifted(shells: &[Shell], hn: u32, hl: u32, delta: f64) -> Vec<Shell> {
+    let mut out: Vec<Shell> = shells.to_vec();
+    for shell in out.iter_mut() {
+        if shell.n == hn && shell.l == hl {
+            shell.electrons += delta;
+        }
+    }
+    out.retain(|shell| shell.electrons > 1e-9);
+    out
+}
+
+/// Integer occupations nearest `shells`, holding `total` electrons: floor each shell, then give the
+/// remaining electrons to the shells with the largest fractional parts.
+fn snap(shells: &[Shell], total: u32) -> Vec<Shell> {
+    let mut out: Vec<Shell> = shells
+        .iter()
+        .map(|shell| Shell {
+            n: shell.n,
+            l: shell.l,
+            electrons: (shell.electrons as u32) as f64,
+        })
+        .collect();
+    let placed: i64 = out.iter().map(|shell| shell.electrons as i64).sum();
+    let mut left = total as i64 - placed;
+    let mut order: Vec<(usize, f64)> = shells
+        .iter()
+        .enumerate()
+        .map(|(i, shell)| (i, shell.electrons - (shell.electrons as u32) as f64))
+        .collect();
+    order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (i, _) in order {
+        if left <= 0 {
+            break;
+        }
+        out[i].electrons += 1.0;
+        left -= 1;
+    }
+    out.retain(|shell| shell.electrons > 0.0);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::xc::Functional;
+    use alloc::vec;
+    use helicity_dmath::fabs;
+
+    fn lsda() -> Method {
+        Method {
+            functional: Functional::Lsda,
+            relativity: kohn_sham::Relativity::None,
+            spin_polarised: true,
+        }
+    }
+
+    #[test]
+    fn iron_pair_takes_the_4s_electron() {
+        // The adiabatic cation of iron is 3d6 4s1: the neutral's 4s electron removed, nothing
+        // promoted — the pair difference is the ionisation energy of one atom in one basin.
+        let grid = kohn_sham::mesh(26);
+        let (neutral, cation) = ground_pair(26, lsda(), &grid).expect("iron pair");
+        let occ = shells_of(&cation);
+        let has = |n: u32, l: u32, e: f64| occ.iter().any(|s| s.n == n && s.l == l && fabs(s.electrons - e) < 1e-9);
+        assert!(has(3, 2, 6.0), "3d6 retained: {occ:?}");
+        assert!(has(4, 0, 1.0), "one 4s electron left: {occ:?}");
+        let ie = (cation.energy - neutral.energy) * 27.211_386_245_988;
+        assert!(ie > 7.5 && ie < 8.5, "iron IE {ie} eV");
+    }
+
+    #[test]
+    fn snap_holds_the_electron_count() {
+        let shells = vec![
+            Shell {
+                n: 4,
+                l: 3,
+                electrons: 13.5,
+            },
+            Shell {
+                n: 6,
+                l: 0,
+                electrons: 1.5,
+            },
+            Shell {
+                n: 5,
+                l: 2,
+                electrons: 0.0,
+            },
+        ];
+        let snapped = snap(&shells, 15);
+        let total: f64 = snapped.iter().map(|s| s.electrons).sum();
+        assert_eq!(total, 15.0);
+        assert_eq!(snapped.len(), 2);
     }
 }

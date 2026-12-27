@@ -30,9 +30,8 @@
 //! ```
 
 use helicity_dmath::fmax;
-use helicity_laws::atom::ground::ground;
 use helicity_laws::atom::kohn_sham::{self, Method, Relativity, Solution};
-use helicity_laws::atom::ladder::{ladder, Rung};
+use helicity_laws::atom::ladder::{ground_pair, ladder, Rung};
 use helicity_laws::xc::Functional;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -275,12 +274,13 @@ fn mean_radius(grid: &helicity_laws::atom::grid::Grid, density: &[f64]) -> f64 {
     num / den
 }
 
-/// The first IE of `z` under `method`, both rungs from the occupation search, cold.
+/// The first IE of `z` under `method`, from the basin-consistent pair — the production ladder path
+/// ([`ground_pair`]): a cold neutral, then its cation reached adiabatically, so the difference is an
+/// ionisation energy within one self-consistent basin even where a cold cation lands in another
+/// (the Curve B f-element artifacts; see `atom/ladder.rs`).
 fn ionisation(z: u32, method: Method) -> Result<(f64, Solution), String> {
     let grid = kohn_sham::mesh(z);
-    let neutral = ground(z, z as f64, method, &grid, None).map_err(|e| format!("neutral {e:?}"))?;
-    let cation =
-        ground(z, z as f64 - 1.0, method, &grid, None).map_err(|e| format!("cation {e:?}"))?;
+    let (neutral, cation) = ground_pair(z, method, &grid).map_err(|e| format!("pair {e:?}"))?;
     Ok(((cation.energy - neutral.energy) * HARTREE_EV, neutral))
 }
 
@@ -483,11 +483,13 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
 /// toward measurement under Dirac); the pilot's numbers are recorded in the audit doc, and this band
 /// is not loosened after the fact.
 ///
-/// Solver honesty, carried over from the NIST harness's RLDA leg (audit doc, run 4): a handful of
-/// Dirac rungs do not converge (the f-element `NotConverged` class) and four f elements solve into
-/// mismatched 4f basins whose difference is not an ionisation energy. Those rows are printed as
-/// failures/garbage and counted against the band; at most six unsolved rungs are tolerated before
-/// the band itself is meaningless and the test fails on that count instead.
+/// Solver honesty, carried over from the NIST harness's RLDA leg (audit doc, run 4): three Dirac
+/// neutrals do not converge (Pm, Sm, Eu — the `NotConverged` class) and two cations (Tm, Lr) take
+/// the cold fallback because every basin-consistent seeded start misses convergence, leaving them
+/// as basin artifacts. Those rows are printed as failures/garbage and counted against the band; at
+/// most six unsolved rungs and six artifacts are tolerated before the band itself is meaningless
+/// and the test fails on those counts instead. Measured after the basin-consistent pair landed
+/// (2026-12-26): 45/49 genuine within 1.0 eV, MAE 0.3925 eV, artifacts Tm/Lr, unsolved Pm/Sm/Eu.
 #[test]
 #[ignore = "release sweep: 64 Dirac occupation searches; run with --ignored --nocapture"]
 fn the_dirac_band_repairs_the_heavy_tail() {
