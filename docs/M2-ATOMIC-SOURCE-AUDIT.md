@@ -639,3 +639,47 @@ SCF-acceleration workstream already recorded for Tm/Lr. The other Dirac hard gat
 `atom_reference` (RLDA leg against the dftatom pin, Z = 1…92) passes, and the library suite passes
 at 502 tests (the new regression included). Curve A is non-relativistic LB94 and does not traverse
 `second_variation`; it is untouched.
+
+### Ho/Er stalls pin-pointed to the Gram-Schmidt threshold; Curve B complete (2026-12-27)
+
+This supersedes the two stall narratives above: the Tm/Lr probe verdict ("genuine Anderson stalls
+remain; a real fix needs stiff-mode SCF acceleration") and the previous addendum's assignment of
+Ho/Er to that workstream. Both were defects in the polarised-Dirac assembly in `second_variation`,
+and both are fixed: the Ritz-state selection (previous addendum), and now the Gram-Schmidt
+inclusion threshold for the orthogonalised opposite-spin difference function.
+
+**Diagnosis.** Post-selection-fix Curve B left Ho (Z = 67, pair `NotConverged` at residual
+5.5e−4) and Er (Z = 68, 7.4e−5) unsolved. A continuation replica showed the failure is the
+*neutral cold solve* itself — the Madelung base 4f11 6s2 / 4f12 6s2 through `ground()` returns
+exactly those residuals; the cation path is never reached (the cold Ho cation solves in 15
+iterations; Dy, the 4f10 control, converges). Temporary trace instrumentation (reverted) showed
+the signature: residual ~1e−3 by iteration 10, energy stable to ~1e−5 Ha, then a limit cycle
+between 7e−5 and 2e−3 hartree through all 320 iterations (spikes to 8.6e−2), with the occupied
+4f pattern constant (same eleven states, homo level jittering at 1e−5) — not occupation flipping.
+Failure counters recorded zero orbital failures and zero salvage events: not radial-solver
+failures either. The cycle persists under plain damping at β = 0.35, 0.1 and 0.02 out to 2000
+iterations and under Anderson at MIX = 0.1: not a slow linear stiff mode, and not Anderson
+overshoot alone.
+
+Threshold experiments (temporary builds, trace panics) then isolated it in one variable. With
+the production inclusion rule `residual > 1e-9` Ho/Er stall; at 1e−8 and 1e−7 they still stall;
+always-include (threshold 0) stalls; **at 1e−6 both converge — Ho in 15 iterations, Er in 13**.
+The culprit zone is residuals in (1e−7, 1e−6]: at the converged fields Ho's 3s/3p/3d/4s/4p
+shells sit at 1.9e−7…5.6e−7 (Er similar), where the difference function is formed by amplifying
+the tiny up/down difference by 1/√residual ≳ 1000 and injects an ill-conditioned soft direction
+into the density response. Excluding the difference function when the spin pair differ by less
+than ~1e−3 in amplitude removes the cycle.
+
+**Fix.** Threshold 1e−9 → 1e−6 in `second_variation`, with the reasoning recorded at the site,
+and a regression test (`polarised_dirac_converges_at_holmium_and_erbium`). Measured cost of the
+exclusion: Dy total +2.5e−4 Ha against the 1e−9 value (−12160.474001 vs −12160.474247), Tm
++2.4e−5 Ha; no other Curve B ionisation energy moved by more than 0.005 eV.
+
+**Curve B rerun under the fix** (release sweep, 327.15 s): **53/54 genuine tracked within
+1.0 eV (band ≥ 40), MAE 0.2685 eV, unsolved rungs 0, basin artifacts 0.** The only genuine miss
+beyond 1.0 eV remains Hs108 (+1.1233 eV). Ho now reads IE 6.2727 eV (Δ +0.2512) and Er 6.3688 eV
+(Δ +0.2611) by the basin-consistent pair. Progression across the two assembly fixes: 45/49
+(Tm/Lr artifacts, Pm/Sm/Eu unsolved) → 51/52 (Ho/Er unsolved) → 53/54 clean. `atom_reference`
+passes unchanged and the library suite passes at 503 tests. There is no remaining stiff-mode
+stall in the Curve B band; the SCF-acceleration workstream recorded earlier is closed by
+removal of its cause, not by a new mixer.
