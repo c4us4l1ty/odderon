@@ -77,8 +77,8 @@ const BOUND_ANION_SENTINELS: [u32; 3] = [1, 9, 17];
 const UNBOUND_ANIONS: [u32; 8] = [2, 4, 10, 12, 18, 36, 54, 86];
 
 /// The production non-relativistic method: LSDA energies evaluated at the density the LB94
-/// −1/r-tailed potential settles (the bound anion sentinels are why; Curve B's Dirac column keeps
-/// plain LSDA energies — untouched by this change).
+/// −1/r-tailed potential settles (the bound anion sentinels are why). Curve B's Dirac column
+/// runs the same production functional under Dirac kinematics (promoted 2026-12-27, below).
 fn production() -> Method {
     Method {
         functional: Functional::Lb94,
@@ -89,7 +89,7 @@ fn production() -> Method {
 
 fn dirac() -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional: Functional::Lb94,
         relativity: Relativity::Dirac {
             light_speed: 137.035_989_5,
         },
@@ -508,6 +508,15 @@ fn the_production_curve_satisfies_the_preregistered_bands() {
 /// 53/54 genuine within 1.0 eV (the one miss is Hs, +1.12 eV), MAE 0.2685 eV, no unsolved
 /// rungs, no artifacts. The pre-fix baselines (45/49 with Tm/Lr artifacts, then 51/52 with
 /// Ho/Er unsolved) are recorded in the audit doc.
+///
+/// Promoted to the production functional (Dirac/LB94) 2026-12-27 — the band term is unchanged;
+/// the method follows the measured head-to-head in the audit addendum (LB94+Dirac MAE 0.1575 eV
+/// vs Dirac/LSDA 0.2692 eV on the 53 elements both then solved; Dy the one stall, since fixed
+/// by the Gram-Schmidt threshold raise to 1e-5, PR #409). Re-measured at promotion (release
+/// sweep of this gate binary, 311.60 s): 53/54 genuine within 1.0 eV (the one miss is again
+/// Hs, +1.0160 eV), MAE 0.1560 eV, no unsolved rungs, no artifacts; Dy solves at IE 6.0140 eV
+/// (Δ +0.0749 eV). Dirac/LSDA at the same threshold read MAE 0.2683 eV (53/54; max IE move
+/// from the threshold raise 0.0068 eV) — the comparison record stands in the audit doc.
 #[test]
 #[ignore = "release sweep: 64 Dirac occupation searches; run with --ignored --nocapture"]
 fn the_dirac_band_repairs_the_heavy_tail() {
