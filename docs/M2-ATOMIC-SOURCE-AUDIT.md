@@ -580,3 +580,62 @@ gate tolerates both artifacts (2 ≤ 6). A real fix needs stiff-mode SCF acceler
 workstream, recorded here rather than smuggled into a merge.
 
 Gold remains blocked on the missing relativistic periodic engine, unchanged.
+
+### Rg polarised-Dirac defect pin-pointed and fixed (2026-12-27)
+
+This supersedes the mechanism paragraph above ("the exact assembly term is unpinpointed… single-spinor
+occupation of the contracted 7p1/2 channel"). The 7p level was always sane; the seat is the Ritz-state
+selection in `second_variation` (`atom/kohn_sham.rs`), and it costs 6s and 6p, not 7p.
+
+**Mechanism, measured in the converged exotic field.** Per κ, the second-variation basis is the spin-up
+orbital plus the orthogonalised spin-down orbital — the normalised difference of the two. That difference
+function is a derivative-direction function: it carries admixtures of the neighbouring radial states of
+the same κ, so its Ritz value is a weighted average over those states (plus continuum), not the shell's
+eigenvalue. The m_j blocks kept the lowest one (stretched) or two Ritz values as the shell's states, on
+the assumption that the difference-function Ritz values sit above the physical ones. In the exotic
+5f13 6d9 7s2 7p1 field they do not:
+
+* 6s (κ = −1): difference-function diagonal Ritz **−6.756886 Ha** against the physical 6s first-function
+  value −5.125255 Ha (m_j block eigenvalues −6.772/−6.742 spurious, −5.142/−5.108 physical; keep-1
+  occupies the spurious). Overlaps of the difference function with the spin-up orbitals of the same κ:
+  5s coefficient −0.6516 (42.5% weight, E = −27.284), 7s −0.4608 (21.2%, E = −0.435), the remainder
+  continuum — a quotient of −6.76 Ha is exactly that mixture.
+* 6p (κ = 1): difference Ritz **−2.645814 Ha** against p3/2 −2.157693 (5p1/2 overlap weight 22.6%,
+  7p1/2 38.4%). The m = ±½ blocks keep-2, so the spurious −2.65 state (⟨r⟩ = 1.597 bohr in the converged
+  levels) displaces the true p3/2 (−2.15); the m = ±3/2 blocks exclude κ = 1 and stay sane.
+
+In the sane-B field the same difference functions sit at +1.154 Ha (6s) and +1.596 Ha (6p κ = 1) with no
+5s/5p admixture above the 0.01-coefficient reporting floor — the B(r) transition integral into the
+(n−1) state cancels there, which is why every sane solve was unaffected. The quotient is a property of
+the continuum difference function, not quadrature noise: re-assembly at h = 0.004 reproduces the residual
+(1.484e−7) and −6.756886 Ha to all printed digits. Occupying the spurious states deposits their densities
+and the iteration converges to a stationary point of the truncated scheme: exotic total −46326.108856 Ha,
+4.85 Ha below its unpolarised value — against a polarisation gain of 0.224 Ha once fixed.
+
+**Fix.** Per m_j block, select the physical count of Ritz states by first-basis weight (Σ c² over the
+first, spin-up-derived basis functions), energy breaking ties, instead of by lowest energy. In every
+block examined the separation is clean (physical w = 1.0000, difference-function states w = 0.0000), and
+the sane configurations are bitwise unchanged (saneA −46323.649890, saneB −46323.759757 Ha before and
+after). A regression test (`polarised_dirac_keeps_the_physical_6s_state_at_rg`, inline in
+`kohn_sham.rs`) asserts the exotic configuration sits above the sane one and its 6s levels above
+−5.5 Ha.
+
+**Rg after the fix.** The exotic configuration solves at −46321.480501 Ha, +2.279256 Ha above sane-B;
+the occupation search returns 5f14 6d9 7s2 at −46323.759757 Ha and `ground_pair` gives IE = 11.0264 eV
+(the artifact was 74.9486 eV).
+
+Curve B rerun under the fix (release sweep, 409.00 s against 1434.88 s before): **51/52 genuine
+tracked within 1.0 eV (band ≥ 40), MAE 0.2690 eV (was 0.3925), basin artifacts 0, unsolved 2** —
+Ho (Z = 67, pair `NotConverged` at residual 5.5e−4) and Er (Z = 68, residual 7.4e−5) — against
+45/49, artifacts Tm/Lr, unsolved Pm/Sm/Eu measured 2026-12-26. The selection defect was not Rg-only:
+Pm/Sm/Eu now converge genuine (deltas +0.140/+0.128/+0.153 eV), Tm and Lr are genuine (IE 6.4625
+and 5.1909 eV, deltas +0.278/+0.231; the spurious cation values were 38.0271 and 41.4653 eV), and the
+untracked tail Z = 109…118 is finite and plausible throughout (Mt 9.4021, Ds 10.1725, Rg 11.0264,
+Cn 12.0013, Nh 7.6507, Fl 8.9125, Mc 5.7081, Lv 6.8845, Ts 7.8626, Og 8.9929 eV). The only genuine
+tracked miss beyond 1.0 eV is Hs108 (+1.1233 eV). Ho/Er move the other way: their pre-fix pair values
+(4.6197 and 3.5113 eV) were spurious-contaminated — more than 1 eV from tracked in any case — and the
+honest post-fix behaviour is the stiff-mode `NotConverged` stall, which joins the separate
+SCF-acceleration workstream already recorded for Tm/Lr. The other Dirac hard gate is unchanged:
+`atom_reference` (RLDA leg against the dftatom pin, Z = 1…92) passes, and the library suite passes
+at 502 tests (the new regression included). Curve A is non-relativistic LB94 and does not traverse
+`second_variation`; it is untouched.

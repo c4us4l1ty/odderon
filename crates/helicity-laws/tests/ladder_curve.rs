@@ -498,13 +498,14 @@ fn the_production_curve_satisfies_the_preregistered_bands() {
 /// toward measurement under Dirac); the pilot's numbers are recorded in the audit doc, and this band
 /// is not loosened after the fact.
 ///
-/// Solver honesty, carried over from the NIST harness's RLDA leg (audit doc, run 4): three Dirac
-/// neutrals do not converge (Pm, Sm, Eu — the `NotConverged` class) and two cations (Tm, Lr) take
-/// the cold fallback because every basin-consistent seeded start misses convergence, leaving them
-/// as basin artifacts. Those rows are printed as failures/garbage and counted against the band; at
-/// most six unsolved rungs and six artifacts are tolerated before the band itself is meaningless
-/// and the test fails on those counts instead. Measured after the basin-consistent pair landed
+/// Solver honesty, carried over from the NIST harness's RLDA leg (audit doc, run 4): unsolved
+/// rungs and basin artifacts are printed and counted against the band, never excluded; at most
+/// six unsolved rungs and six artifacts are tolerated before the band itself is meaningless and
+/// the test fails on those counts instead. Measured after the basin-consistent pair landed
 /// (2026-12-26): 45/49 genuine within 1.0 eV, MAE 0.3925 eV, artifacts Tm/Lr, unsolved Pm/Sm/Eu.
+/// Re-measured after the polarised-Dirac selection fix (2026-12-27, audit addendum; the defect
+/// behind the Rg artifact also contaminated those rows): 51/52 genuine within 1.0 eV, MAE
+/// 0.2690 eV, no artifacts, unsolved Ho/Er (pair `NotConverged`, the stiff-mode class).
 #[test]
 #[ignore = "release sweep: 64 Dirac occupation searches; run with --ignored --nocapture"]
 fn the_dirac_band_repairs_the_heavy_tail() {

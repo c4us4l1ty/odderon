@@ -327,6 +327,9 @@ impl Problem<'_> {
         let n_points = self.grid.len();
         // Orthonormal radial pairs for each j: the orbitals of both spin potentials, the second one orthogonalised.
         let mut basis: Vec<Spinor> = Vec::new();
+        // Whether each basis function is its pair's first (the spin-up orbital itself) rather than
+        // the orthogonalised opposite-spin difference; the selection below reads it.
+        let mut first_basis: Vec<bool> = Vec::new();
         for kappa in [l, -l - 1] {
             if kappa == 0 {
                 continue;
@@ -374,11 +377,14 @@ impl Problem<'_> {
                         * norm1;
                     first.coupling = (h01 * norm0 - overlap * first.energy) * norm1;
                     basis.push(first);
+                    first_basis.push(true);
                     basis.push(second);
+                    first_basis.push(false);
                     continue;
                 }
             }
             basis.push(first);
+            first_basis.push(true);
         }
 
         // Diagonalise in each m_j block; the lowest one (stretched) or two states are the shell's.
@@ -423,7 +429,36 @@ impl Problem<'_> {
             let (values, vectors) = symmetric_eigen(&h);
             let physical = if magnitude == top { 1 } else { 2 };
             let keep = if physical < size { physical } else { size };
-            for (s, &energy) in values.iter().enumerate().take(keep) {
+            // The physical states are not reliably the lowest Ritz values. The orthogonalised
+            // opposite-spin function is the normalised difference of the two spin orbitals, a
+            // derivative-direction function carrying admixtures of the neighbouring radial states:
+            // its Ritz value can fall below the physical one (Rg 6s in the 5f13 6d9 7s2 7p1 field
+            // of 2026-12-27: second-function Ritz -6.76 hartree against the 6s -5.13, the difference
+            // function holding 42% 5s character), and occupying it displaces the true state. The
+            // shell's states are instead the Ritz states dominated by the first basis functions,
+            // one per j allowed in the block, so rank by that weight and let energy break ties.
+            let first_weight = |s: usize| -> f64 {
+                block
+                    .iter()
+                    .enumerate()
+                    .map(|(a, &i)| {
+                        if first_basis[i] {
+                            let c = vectors.get(a, s);
+                            c * c
+                        } else {
+                            0.0
+                        }
+                    })
+                    .sum()
+            };
+            let mut ranked: Vec<usize> = (0..size).collect();
+            ranked.sort_by(|&a, &b| {
+                first_weight(b)
+                    .total_cmp(&first_weight(a))
+                    .then_with(|| values[a].total_cmp(&values[b]))
+            });
+            for &s in ranked.iter().take(keep) {
+                let energy = values[s];
                 let combination = block
                     .iter()
                     .enumerate()
@@ -965,4 +1000,87 @@ pub fn solve(
         field = Field::from_flat(mixed, n);
     }
     Err(AtomError::NotConverged { residual })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The radon core plus the valence shells Rg's candidates differ by.
+    fn rg_shells(extra: &[(u32, u32, f64)]) -> Vec<Shell> {
+        let mut shells = Vec::new();
+        for &(n, l, electrons) in &[
+            (1, 0, 2.0),
+            (2, 0, 2.0),
+            (2, 1, 6.0),
+            (3, 0, 2.0),
+            (3, 1, 6.0),
+            (3, 2, 10.0),
+            (4, 0, 2.0),
+            (4, 1, 6.0),
+            (4, 2, 10.0),
+            (4, 3, 14.0),
+            (5, 0, 2.0),
+            (5, 1, 6.0),
+            (5, 2, 10.0),
+            (6, 0, 2.0),
+            (6, 1, 6.0),
+        ] {
+            shells.push(Shell { n, l, electrons });
+        }
+        for &(n, l, electrons) in extra {
+            shells.push(Shell { n, l, electrons });
+        }
+        shells
+    }
+
+    /// Regression, 2026-12-27: in the polarised-Dirac assembly the orthogonalised opposite-spin
+    /// function's Ritz value fell below the physical 6s eigenvalue in the 5f13 6d9 7s2 7p1 field
+    /// (-6.76 against -5.13 hartree), and occupying it put the exotic configuration 2.35 hartree
+    /// below the sane 5f14 6d9 7s2. The physical states are selected by first-basis dominance
+    /// instead (see `second_variation`); here the ordering and the 6s levels are the assertions.
+    #[test]
+    fn polarised_dirac_keeps_the_physical_6s_state_at_rg() {
+        let grid = mesh(111);
+        let method = Method {
+            functional: Functional::Lsda,
+            relativity: Relativity::Dirac {
+                light_speed: ALPHA_INV.value(),
+            },
+            spin_polarised: true,
+        };
+        let sane = solve(
+            111,
+            &rg_shells(&[(5, 3, 14.0), (6, 2, 9.0), (7, 0, 2.0)]),
+            method,
+            &grid,
+            None,
+        )
+        .unwrap();
+        let exotic = solve(
+            111,
+            &rg_shells(&[(5, 3, 13.0), (6, 2, 9.0), (7, 0, 2.0), (7, 1, 1.0)]),
+            method,
+            &grid,
+            None,
+        )
+        .unwrap();
+        assert!(
+            exotic.energy > sane.energy,
+            "exotic {} should sit above sane {}",
+            exotic.energy,
+            sane.energy
+        );
+        for level in exotic
+            .levels
+            .iter()
+            .filter(|level| level.n == 6 && level.l == 0)
+        {
+            assert!(
+                level.energy > -5.5,
+                "6s level {} is the spurious difference-function state",
+                level.energy
+            );
+        }
+    }
 }
