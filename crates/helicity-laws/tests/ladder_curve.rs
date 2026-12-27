@@ -503,9 +503,11 @@ fn the_production_curve_satisfies_the_preregistered_bands() {
 /// six unsolved rungs and six artifacts are tolerated before the band itself is meaningless and
 /// the test fails on those counts instead. Measured after the basin-consistent pair landed
 /// (2026-12-26): 45/49 genuine within 1.0 eV, MAE 0.3925 eV, artifacts Tm/Lr, unsolved Pm/Sm/Eu.
-/// Re-measured after the polarised-Dirac selection fix (2026-12-27, audit addendum; the defect
-/// behind the Rg artifact also contaminated those rows): 51/52 genuine within 1.0 eV, MAE
-/// 0.2690 eV, no artifacts, unsolved Ho/Er (pair `NotConverged`, the stiff-mode class).
+/// Re-measured after the two polarised-Dirac assembly fixes of 2026-12-27 (Ritz-state selection
+/// by first-basis weight; Gram-Schmidt difference-function threshold 1e-6 — audit addenda):
+/// 53/54 genuine within 1.0 eV (the one miss is Hs, +1.12 eV), MAE 0.2685 eV, no unsolved
+/// rungs, no artifacts. The pre-fix baselines (45/49 with Tm/Lr artifacts, then 51/52 with
+/// Ho/Er unsolved) are recorded in the audit doc.
 #[test]
 #[ignore = "release sweep: 64 Dirac occupation searches; run with --ignored --nocapture"]
 fn the_dirac_band_repairs_the_heavy_tail() {
