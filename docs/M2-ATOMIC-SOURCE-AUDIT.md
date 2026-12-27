@@ -222,8 +222,9 @@ without the capture) holds the EA sentinels to two things:
   on shallow anions is of exactly that scale; 1.5 eV admits the method class while still failing on
   sign errors and order-of-magnitude mistakes. It was written **before** any solver value existed —
   today the anion rung solves none of the three sentinels (probed: neutral-field, cation-field, and
-  Thomas-Fermi seeds all fail `Unbound` for H, F, Cl; the documented iteration limitation in
-  `atom::ladder` covers chlorine and selenium, and the same tail blindness explains the rest), so the
+  Thomas-Fermi seeds all fail `Unbound` for H, F, Cl; a fractional-charge Janak ramp later showed the
+  cause is the functionals' missing −1/r exchange tail — the anion HOMO crosses zero before the
+  extra electron completes — see the Curve A anion paragraph below), so the
   band is armed but not yet exercised. The moment the anion rung binds any of them, the comparison
   engages without another line being edited.
 - **Rights:** the capture is all-rights-reserved WebBook text; per-element values stay in the
@@ -285,6 +286,131 @@ to every recorded digit, which is also the transcription audit of the re-fetched
   1.573 hartree *below* its own neutral. The honest statement stands: for Z = 65, 68, 69, 70 the RLDA
   leg reports basin identities, not binding energies, until the f-element SCF grows a basin-consistent
   start.
+
+### Tracked-reference curve (WP2, 2026-12-26): the search fix, the bands re-measured in-tree
+
+The NIST-seam harness above grades the solver against a local-only export. On 2026-12-26 the same
+pre-registered bands were re-measured against the **tracked** reference (`docs/M2-REFERENCES.json`, the
+MIT mendeleev redistribution, D15) by a new ignored release-sweep gate,
+`crates/helicity-laws/tests/ladder_curve.rs` — so the WP2 curve is now gradeable anywhere the
+repository is, with no local seam. Two things changed since run 4, and both are recorded here rather
+than folded silently into the numbers.
+
+**The occupation search stopped trusting its own screen.** `ground.rs` chose promotion candidates by
+band-energy inversions in the converged field and stopped when none improved. Probed on iron: Fe⁺
+from its Madelung base (3d5 4s2 — 4s fills before 3d) shows *no* 4s→3d inversion, because ε(3d↓) read
+in the 3d5 field ignores the shell's relaxation once the electron moves; yet the self-consistent
+3d6 4s1 total sits 0.148 Ha lower. The search was reporting a screen's local minimum as the atom's.
+The fix is structural, not per-element: when the screened moves stop improving, the search probes
+one-electron moves between subshells within two places in the Madelung sequence and lets the
+self-consistent totals judge those too (strict descent either way; the phases differ only in which
+trials get bought). Measured effect on the probe set before the full run: Fe Δ +4.18 → +0.14 eV,
+Hs +7.62 → +0.29 eV, Am −3.27 → −1.68 eV. Gd and Cm did *not* move — explicit same-field totals show
+LSDA genuinely prefers 4f8 6s2 / 5f8 7s2 there (functional disagreement, the documented class), so
+those residuals are the functional's, now honestly found.
+
+**Curve A results (LSDA, non-relativistic, Z = 1..=118 vs the tracked table; bands unchanged):**
+
+| band | threshold | run 4 (NIST seam) | this run (tracked) |
+|---|---|---|---|
+| P1 finite & positive | 118/118 | 108/108 | **118/118** |
+| P2 within 1.0 eV | ≥ 75/108 | 79/108 | **84/108** |
+| P3 within 0.30 eV | ≥ 35/108 | 50/108 | **53/108** |
+| P4 mean abs delta | ≤ 1.00 eV | 0.9019 eV | **0.6688 eV** |
+
+All four bands held again, improved as the search fix predicts (values are the tracked mendeleev
+redistribution of the same evaluated facts, so the aggregates are comparable). Per-period RMS runs
+0.17–0.49 eV through period 6, 0.96 eV in period 7, 2.25 eV in period 8 — the non-relativistic
+deficit arriving on schedule, which is what curve B grades. Z = 109..=118 solve finite and positive
+but have no measured neutral IE anywhere (the documented source gap): they stay unsupported-by-
+measurement, solved-but-ungradeable.
+
+**Configurations against the tracked table.** The hard half is `check_ground`'s, ported: for every
+Z ≤ 92 the search's energy must sit at or below the tracked configuration solved in the same field
+(slack 1e-9·max(1,|E|)) — held for all 92. Exact configuration match holds everywhere outside the
+disagreement set, which grew by two entries this run: **Z = 43 (Tc) and Z = 75 (Re)**, where the
+improved search now finds LSDA's true minima (4d6 5s1 under 4d5 5s2 by 23 mHa; 5d6 6s1 under 5d5 6s2
+by 21 mHa, explicit same-field totals). The old search was stuck at the Madelung filling, which at
+these two elements happens to be the spectroscopic one — so they read as agreements for the wrong
+reason. For Z = 93..=118 the mismatches are report-only (the 92-element gate never covered them):
+93–101, 103–110 disagree, 102 agrees — the actinide/transactinide LSDA placement errors, recorded,
+not gated.
+
+**Lanthanide contraction, as a density moment.** ⟨r⟩ of the total density on the solver mesh shrinks
+monotonically-ish La→Lu (0.783 → 0.641 bohr, ~18%, with half-filled-shell bumps at Eu and Yb) while
+fourteen electrons locus into 4f: 4f does not shield the valence shell from +Z, computed, not
+tabulated. Hf continues to 0.627 — the textbook Hf > Lu step-back is a valence-extent statement, and
+on the total-density moment it does not appear; the gate asserts the contraction itself and prints
+the Hf value rather than asserting a moment that doesn't carry it.
+
+**Electron affinities: the bound sentinels are a solver limit, recorded.** Through the production
+`ladder()` rung, all eight unbound sentinels (He, Be, Ne, Mg, Ar, Kr, Xe, Rn) return the typed
+`Missing(Unbound)` — correct. The three *bound* sentinels (H +0.754, F +3.401, Cl +3.613 eV tracked)
+also return `Missing(Unbound)`. The mechanism was pinned down on 2026-12-26 by a fractional-charge
+(Janak) ramp on fluorine's 2p shell, seeded from the neutral's field: `eps_HOMO` climbs smoothly
+(−0.384 Ha at q = 5.0, −0.042 Ha at q = 5.75) and crosses zero at q ≈ 5.85 while the total energy is
+still decreasing (`dE/dq = eps_HOMO` by Janak's theorem), so the self-consistent LSDA anion has no
+bound HOMO eigenstate at q = 6 for the solver to represent. PBE fails identically; a 300-bohr box
+changes nothing; cold, neutral-seeded, and unpolarised starts all fail on the same shell. The defect
+is therefore the functional, not the iteration or the mesh: Slater/VWN (and PBE) exchange-correlation
+potentials decay exponentially, missing the exact −1/r exchange tail that keeps the anion's HOMO
+bound (the same asymptotic failure behind LDA's shallow neutral HOMOs: F's 2p sits at −0.38…−0.44 Ha
+against a 0.640 Ha ionisation energy). This supersedes the earlier "density-weighted residual in the
+outer region" attribution — seeding and continuation were red herrings, exhausted above. The gate
+asserts exactly this typed refusal for exactly {1, 9, 17} under a named constant
+(`FUNCTIONAL_LIMIT_ANIONS`), so when the functional gains the correct asymptotic tail (an LB94-class
+potential correction, or exact exchange) the gate fails loudly and the constant is retired. Until
+then the anion rung for bound atoms is **unsupported with a reason** — the WP2 exit language — and
+the sign of a borderline affinity from this solver is not a result.
+
+**Curve B (Dirac band, Z = 55..=118)** grades on its own pre-registered terms stated in the gate
+(≥40 of the 54 tracked values within 1.0 eV, unsolved rungs and basin artifacts counted as misses;
+the run-4 RLDA f-element basin failures at Z = 65, 68, 69, 70 are expected misses, not exclusions).
+**Results (sweep landed 2026-12-26, `tests/ladder_curve.rs`, Dirac/LSDA spin-polarised): the band
+term passes, the artifact sanity term fails by one.** Of the 54 tracked values in Z = 55..=118:
+43 sit within 1.0 eV of tracked (band ≥ 40 ✓), MAE over the 45 genuine tracked solves 0.3303 eV.
+The two genuine solves outside the band are near misses (Z = 66 Dy +1.0117 eV, Z = 108 Hs +1.1233
+eV — the latter matching the earlier Dirac probe's +1.12). Three rungs did not converge
+(Z = 61 Pm, 62 Sm, 63 Eu; neutral NotConverged, residuals 1.067/0.554/0.399 — identical to the
+pre-probe-fix run, so the neighbour-probe search change did not move them). Seven rungs returned
+basin artifacts — neutral/cation pairs in mismatched 4f basins, classified mechanically
+(non-positive IE, or |Δ| > 5 eV against tracked): Z = 67 Ho (−457.5 eV), 68 Er (+19.50), 69 Tm
+(+31.84), 70 Yb (−49.06), 74 W (−13.29), 103 Lr (+36.51), 112 Cn (−120.5, untracked). The gate's
+secondary bound (≤6 artifacts, set when the classification was introduced with only Z = 67 known)
+is exceeded by one, so the Curve B gate as written **fails on that term** while passing its primary
+band term (43 ≥ 40 with artifacts and unsolved counted as misses: 43/54). No goalpost is moved:
+the count stands at 7, the cap at 6, and the deciding defect is the known f-element
+basin-consistency problem (the ladder's cold rungs can settle in different 4f basins; see the RLDA
+rung note in `atom::ladder`). One further suspect escaped mechanical classification: Z = 111 Rg
+solved "genuinely" at 74.95 eV — positive and untracked, so the artifact rule cannot see it, but
+no Rg ionisation energy near 75 eV is credible; recorded as a suspected artifact the rule cannot
+catch. Untracked Z = 109, 110, 113–118 solved to plausible values (5.7–10.2 eV).
+
+**Addendum (2026-12-26, later the same day): the basin-consistent pair.** The deciding defect above
+is fixed in `atom::ladder::ground_pair`: the cation is no longer solved cold. It is reached
+adiabatically from the converged neutral — the HOMO electron removed in fractional steps (¼,
+halving on failure), the HOMO channel re-read from the latest field each step, every step seeded
+from the last — then refined by band-inversion promotions only. Fallbacks, in order: a direct
+seeded solve removing the outermost shell's electron, the HOMO-channel direct solve, the cold
+search. Selection is by convergence, never by energy (a consistent endpoint can sit above a lower
+foreign-branch point). Probes that shaped it (Dirac, cold rungs unless noted): Yb's neutral holds
+4f at ε ≈ −0.10 Ha (shallow) while every cation start at the Madelung occupation lands deep
+(ε ≈ −0.85) — but the spectroscopic occupation 4f14 6s1 seeded from the neutral settles shallow and
+gives IE 6.5566 eV (Δ +0.30); Ho+'s cold search descends stepwise to a 4f13 5p5 core-hole point
+16.8 Ha below the sane cation (the −457 eV artifact's mechanism — neighbour-probe promotions out
+of 5p, which is why the pair refinement is screened-only); Dy removes 4f fractionally first, then
+6s once the relaxing field drops 4f below it. A damped-only seeded iteration was tried and
+abandoned (linear convergence cannot settle the stiff 4f-collapse mode inside the iteration cap;
+Anderson seeded solves settle where the occupation seed is right). Tm (69) and Lr (103) defeat
+every seeded start (residuals 0.09–0.73 at the cap) and keep the cold fallback. **Re-measured
+(same gate, this run): Curve B passes.** 45/49 genuine tracked within 1.0 eV (band ≥ 40), MAE
+0.3925 eV over genuine tracked (up from the artifact-flattered 0.3303 — Dy/Ho/Er now count as
+genuine misses at +1.17/−1.40/−2.60 eV), artifacts 2 (Tm +31.84, Lr +36.51; cap 6), unsolved 3
+(Pm/Sm/Eu neutrals, unchanged). Fixed outright: Ho (4.62 eV), Er (3.51), Yb (6.56, in band), W
+(8.04, in band), Cn (12.00, untracked). Curve A re-measured on the same pair path: P2 86/108, P3
+54/108, MAE 0.5825 eV (was 84/53/0.6688 — the pair helps LSDA too). Still suspected and still
+untracked: Rg at 74.95 eV, identical before and after — a stationary point neither start
+dislodges; recorded, not chased here.
 
 ### The first diatomic of the molecular set (WP3): N₂, captured, gated, and the two instruments it found
 
@@ -363,3 +489,94 @@ Also recorded, because a diatomic is the smallest thing that can say it: the phy
 6-31G's (108.9) undershoots by 0.8%, and both bases' stretches (~2662–2670 cm⁻¹) sit ~13% above the
 measured 2358.6 cm⁻¹ — the correlation the methods do not carry, stated on the record and graded by
 nothing, exactly like the 7% dipole STO-3G misses on water.
+
+### The anion tail lands (2026-12-26): LB94 production potential, bound sentinels bind, Curve A re-measured
+
+`xc::Functional::Lb94` is in, and the production ladder method is now LB94: LSDA energies (Slater
+exchange, VWN5 correlation) evaluated at the density settled under the van Leeuwen–Baerends (1994)
+potential, Δv = −βρ^{1/3}x²/(1 + 3βx·asinh x) with β = 0.05, x = |∇ρ|/ρ^{4/3}, coded in the identical
+overflow-free form −βg/(3β·asinh x + 1/x), g = |∇ρ|/ρ. It is a new variant, not an edit to `Lsda`:
+`atom_reference.rs` pins pure LDA totals to dftatom at 1e-9 + 2e-10·|E| Ha, and the energy here must
+stay the LSDA one at the corrected density — the ΔSCF-consistent choice; LB94's own virial-relation
+energy is a different mixed definition no ladder can share. The correction is a model potential, not
+a functional derivative, so `uses_gradient()` stays false for it and no PBE-style divergence term is
+applied.
+
+Two probe findings shaped the shipped form. First, continuing Δv as −1/r where ρ underflows to zero
+put a −1/r spike at the nucleus for an empty spin channel and the H/He/Be/Mg neutrals would not
+converge (residuals 0.02–0.79); the guard is now "ρ ≤ 0 with ∇ρ = 0 carries no correction". Second,
+the per-spin-channel correction destabilised the exchange-splitting channel for open-s-shell cations
+(Be+/Mg+ stuck at residual 0.02–0.07 from every start, while the unpolarised solve of the same cation
+converged at once — the splitting channel isolated as the culprit). The shipped correction is
+therefore spin-independent, built from the total density and added to both channels: the exact tail
+is spin-independent (−1/r in each channel), so nothing physical is lost, and the splitting channel
+carries no correction feedback. (The spin-scaled (ρ/2) form reduces to the total-density form
+identically; PySCF 2.15.1's libxc has no LB94 to oracle against — the formula is pinned by
+`xc/tests.rs` unit tests of the −1/r limit instead.)
+
+The tail binds one ghost the physics alone does not refuse: over an asymptotically neutral atom the
+−1/r potential holds a mesh-scale state, and the occupation search settles Kr/Xe/Rn anions there
+(extra electron at ε ≈ −0.002…−0.005 Ha, totals 0.54–0.60 eV *above* the neutral — the seeded solve
+from the neutral field refuses the same state `Unbound`). `ladder()` therefore reports any anion
+solution not below its neutral as `Missing(Unbound{…})` at the ghost's shell: binding means below the
+neutral, and a negative affinity is not a result. The field binding the ghost is not a solver defect —
+on a finite mesh it is a true eigenstate of the tailed potential; only the total-energy test
+separates it from a bound anion, which is why the rule lives in the ladder, not the solver.
+
+Measured (production LB94, spin-polarised, per-element mesh): the three lost sentinels bind —
+H EA 0.8258 eV (Δ +0.0716 vs tracked 0.7542), F 3.9765 (+0.5753 vs 3.4012), Cl 3.8592 (+0.2464 vs
+3.6127) — and the previously-bound controls shift by +0.11…+0.48 eV (C/O/Si/S/Br/I all still bound,
+all slightly overbound: the familiar LB94 halogen tendency, F worst at +0.58 eV, carried openly). The
+eight unbound sentinels type `Missing(Unbound)` — He/Be/Ne/Mg/Ar from the solver, Kr/Xe/Rn via the
+below-neutral rule. `FUNCTIONAL_LIMIT_ANIONS` is retired: `BOUND_ANION_SENTINELS` now asserts the
+three bound within a 1.0 eV band, and the unbound assert tightened from `Missing(_)` to
+`Missing(Unbound{..})`.
+
+Curve A re-measured under the production LB94 method (release sweep, 263.21 s): **P1 118/118
+finite-positive; P2 86/108 within 1.0 eV (band ≥ 75 — identical count to LSDA post-pair); P3 48/108
+within 0.30 eV (≥ 35; LSDA was 54); P4 MAE 0.5979 eV (≤ 1.00; LSDA 0.5825)**. The tail correction
+costs ~nothing on ionisation energies. Configuration mismatches at Z ≤ 92 are exactly the documented
+24 (`LSDA_DISAGREES`, renamed `FUNCTIONAL_DISAGREES`): the LB94 potential flips no Z ≤ 92 minimum
+against LSDA's. Lanthanide contraction intact (⟨r⟩ La 0.769 → Lu 0.629 bohr).
+
+Promotion scope: LB94 is now the method in `ladder_curve` Curve A, `ionisation_ladder`,
+`nist_ie_comparison` (primary column asserted; the RLDA-reported column stays LSDA+Dirac),
+`nist_config_comparison`, and `nist_webbook_ea_comparison` (whose pre-registered 1.5 eV band the
+measured deltas sit far inside; the harness needs its local capture to exercise it). Staying LSDA by
+design: `atom_reference` (the dftatom pin of the LDA implementation itself), `atom_virial` (the
+virial identity of the LSDA energy — a model-potential energy carries no such invariant), and Curve B
+(the Dirac-LSDA column, passing as measured 2026-12-26; LB94+Dirac is unprobed and not chased).
+
+### CI gates repaired; Rg and Tm/Lr residuals diagnosed (2026-12-27)
+
+The three long-red CI jobs on this branch (red since 82cb9e2) are repaired and the full run is green:
+the row-count gate (docs quoted 198 kernel files against the scanned 199), rustfmt at the pinned
+width-100 (29 PR files cleared whole, formatting only), `atom_reference`'s disagreement set (Tc/Re
+joined `LSDA_DISAGREES`, 22 → 24 — the neighbour-probe minima, same-field totals above), two
+`periodic.rs` comment lines with literal backslash-n baked in at 307/397 columns (width gate), and
+`check-m2-fidelity`'s self-test (its unsupported-row case mutated the O2 cell, which passes now; it
+builds an unsupported cell synthetically). Each fix landed as its own commit.
+
+**Rg (Z=111), diagnosed.** The 74.9486 eV from the tracked-reference run is a polarised-Dirac artifact:
+the occupation search descends into 5f13 6d9 7s2 7p1, a stationary point 2.35 Ha *below* the sane
+5f14 6d9 7s2 (the unpolarised Dirac ordering is sane: exotic +2.46 Ha above). It is seed-independent
+(cross-seeded solves converge to the same two points), mesh-independent (identical totals at
+h = 0.008/0.004/0.002), density-normalised (∫ρ = 111.000000), and its splitting field is tiny
+(max |B| = 0.02 Ha) — so the radial startup, angular `spin_element` factors, Gram–Schmidt basis and
+eigen-sort (all verified by reading) are not the seat; the consistent mechanism is the single-spinor
+occupation of the contracted 7p1/2 channel against the unpolarised path's degeneracy-averaged
+deposition, driving core relaxation. The exact assembly term is unpinpointed; the fix belongs to a
+dedicated polarised-Dirac investigation, not a pre-merge change — Curve B passes through the same
+machinery (45/49 genuine) and Rg is untracked (Z > 108), so no gate moves either way. Recorded as a
+known defect at Z ≥ 111 in the 7p channel.
+
+**Tm/Lr, re-probed.** Two failure components, measured on the production continuation: Tm's first
+step reaches residual 3.8e-8 — below the 1e-7 tolerance — but the energy-stability clause
+(1e-12 relative) rejects the Anderson energy jitter; a residual-persistence acceptance fixes those
+steps. But later steps stall genuinely (residual 0.1–0.36; raising the iteration cap 320 → 1280
+crawls to remaining 0.125 and still fails), and Lr stalls at residual 1e-3–1e-4 under every variant.
+Both levers were reverted: they retune global acceptance without completing either endpoint, and the
+gate tolerates both artifacts (2 ≤ 6). A real fix needs stiff-mode SCF acceleration — a separate
+workstream, recorded here rather than smuggled into a merge.
+
+Gold remains blocked on the missing relativistic periodic engine, unchanged.

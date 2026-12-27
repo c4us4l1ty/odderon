@@ -299,3 +299,54 @@ fn a_wavevector_that_is_not_finite_is_refused() {
         );
     }
 }
+
+/// **The reciprocal grid is cubically symmetric.** The half-grid is enumerated shell by shell over cube faces,
+/// and the three `p` components' pair tensors in a cubic cell are one number apiece by cubic symmetry — a face
+/// counted twice or never enumerated breaks them apart. That is not hypothetical: the x faces were pushed
+/// twice and the y faces never, which left every `p` diagonal of diamond's Fock matrix wrong by tenths of a
+/// hartree (and the `s` blocks by their share) while every self-consistency gate stayed green, because a wrong
+/// grid is still a consistent one. This pins the symmetry the enumeration owes, on the assembly's own tensor.
+#[test]
+fn the_reciprocal_grid_is_cubically_symmetric() {
+    let side = 5.0;
+    let basis = [
+        Function::new(&[Primitive::s([0.0; 3], 3.0)], &[1.0]),
+        Function::new(&[Primitive::p([0.0; 3], 1.0, 0)], &[1.0]),
+        Function::new(&[Primitive::p([0.0; 3], 1.0, 1)], &[1.0]),
+        Function::new(&[Primitive::p([0.0; 3], 1.0, 2)], &[1.0]),
+    ];
+    let sites = [Site {
+        at: [0.0; 3],
+        charge: 6.0,
+    }];
+    let assembly =
+        LatticeAssembly::build(&basis, &sites, side, split(side, 0.9, 2.0)).expect("assembly");
+    let eri = &assembly.eri;
+    let tensor = |a: usize, b: usize, c: usize, d: usize| eri[pair_index(a, b)][pair_index(c, d)];
+    // (axis, axis | axis, axis) for the three p components: one number by cubic symmetry.
+    let reference = tensor(1, 1, 1, 1);
+    assert!(reference > 0.0, "the px self-tensor is {reference}");
+    for axis in [2usize, 3] {
+        let value = tensor(axis, axis, axis, axis);
+        assert!(
+            fabs(value - reference) < 1e-11 * fabs(reference),
+            "p axis {axis} self-tensor {value} against px {reference}"
+        );
+    }
+    // The mixed s-p pairs and the p-p cross pairs owe the same symmetry.
+    for (label, value) in [
+        ("sy|sy", tensor(0, 2, 0, 2)),
+        ("sz|sz", tensor(0, 3, 0, 3)),
+        ("py,pz", tensor(2, 3, 2, 3)),
+    ] {
+        let reference = if label == "py,pz" {
+            tensor(1, 2, 1, 2)
+        } else {
+            tensor(0, 1, 0, 1)
+        };
+        assert!(
+            fabs(value - reference) < 1e-11 * (fabs(reference) + 1e-30),
+            "{label} tensor {value} against its px counterpart {reference}"
+        );
+    }
+}

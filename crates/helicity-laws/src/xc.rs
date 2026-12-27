@@ -10,7 +10,7 @@
 //! Perdew–Burke–Ernzerhof GGA (*Phys. Rev. Lett.* 77, 3865, 1996).
 
 use core::ops::{Add, Div, Mul, Neg, Sub};
-use helicity_dmath::{atan, exp, ln, sqrt, PI};
+use helicity_dmath::{atan, exp, fabs, ln, sqrt, PI};
 
 /// Densities below this are treated as empty space.
 const DENSITY_FLOOR: f64 = 1e-14;
@@ -187,6 +187,14 @@ pub enum Functional {
     RelativisticLda,
     /// Perdew–Burke–Ernzerhof generalised-gradient approximation.
     Pbe,
+    /// [`Functional::Lsda`] energies with the van Leeuwen–Baerends (1994) gradient correction added
+    /// to the potential: the correction carries the −1/r asymptotic tail the LDA potential lacks, so
+    /// a bound anion's HOMO exists as an eigenstate (under [`Functional::Lsda`] it does not — on F,
+    /// the Janak ramp crosses ε_HOMO = 0 at q ≈ 5.85 while E(q) is still falling; audit doc). The
+    /// correction is a model potential, not the derivative of the energy it sits on: total energies
+    /// stay the LSDA ones evaluated at the corrected density, which is how LB94 is used in practice
+    /// (its virial-relation energy is a different mixed definition a ΔSCF ladder cannot share).
+    Lb94,
 }
 
 impl Functional {
@@ -223,14 +231,14 @@ pub fn energy<T: Real>(functional: Functional, exchange: f64, light_speed: f64, 
         return T::constant(0.0);
     }
     let x = match functional {
-        Functional::Lsda => slater(p.up) + slater(p.down),
+        Functional::Lsda | Functional::Lb94 => slater(p.up) + slater(p.down),
         Functional::RelativisticLda => {
             (slater(p.up) + slater(p.down)) * macdonald_vosko(total, light_speed)
         }
         Functional::Pbe => pbe_exchange(p.up, p.uu) + pbe_exchange(p.down, p.dd),
     };
     let c = match functional {
-        Functional::Lsda | Functional::RelativisticLda => vwn5(p.up, p.down),
+        Functional::Lsda | Functional::RelativisticLda | Functional::Lb94 => vwn5(p.up, p.down),
         Functional::Pbe => pbe_correlation(p),
     };
     x.scale(exchange) + c
@@ -256,6 +264,44 @@ pub fn potential(
         },
     );
     (e.v, e.d)
+}
+
+/// The van Leeuwen–Baerends (1994) gradient correction to the xc potential, from the total density:
+/// Δv = −β ρ^{1/3} x²/(1 + 3β x asinh x) with β = 0.05 and x = |∇ρ|/ρ^{4/3} (the spin-scaled form
+/// (ρ/2)^{1/3} with x → 2^{1/3}x reduces to this identically).
+///
+/// Evaluated in the algebraically identical, overflow-free form −βg/(3β asinh x + 1/x) with
+/// g = |∇ρ|/ρ (since ρ^{1/3}x = g): in the exponential tail g → 2κ and asinh x ~ 2κr/3, so
+/// Δv → −1/r — the tail LDA lacks. Where the density has underflowed to zero the correction is
+/// continued as −1/r itself when a gradient survives, and is zero when neither does (continuing
+/// −1/r into an empty region at the nucleus would be a spurious well); where the gradient vanishes
+/// it vanishes (the 1/x term dominates).
+///
+/// The correction is spin-independent — one Δv from the total density, added to both channels. The
+/// exact tail is spin-independent (−1/r in each channel), so nothing physical is lost; and a
+/// per-channel correction feeds back through the exchange splitting, which for an open s shell
+/// (Be+, Mg+: residual stuck at 0.02–0.07, probed 2026-12-26) the iteration cannot settle — the
+/// unpolarised solve of the same cation converges at once, which isolates the splitting channel.
+pub fn lb94_correction(rho: f64, grad: f64, r: f64) -> f64 {
+    const BETA: f64 = 0.05;
+    if rho <= 0.0 {
+        return if grad == 0.0 { 0.0 } else { -1.0 / r };
+    }
+    let g = fabs(grad) / rho;
+    if g == 0.0 {
+        return 0.0;
+    }
+    let x = g / rho.power(1.0 / 3.0);
+    -BETA * g / (3.0 * BETA * asinh(x) + 1.0 / x)
+}
+
+/// `asinh` for `x ≥ 0` (the only argument the correction ever sees), through `ln` and `sqrt`.
+fn asinh(x: f64) -> f64 {
+    if x > 1.0e150 {
+        ln(2.0 * x)
+    } else {
+        ln(x + sqrt(x * x + 1.0))
+    }
 }
 
 /// Spin-resolved Slater (uniform-gas) exchange of one channel: `−(3/4)(6/π)^⅓ ρ^{4/3}`.

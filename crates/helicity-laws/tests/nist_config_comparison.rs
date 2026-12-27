@@ -9,8 +9,8 @@
 //!   above the NIST configuration solved in the same field — the identical `1e-9 * max(1, |E|)` slack
 //!   `atom_reference::check_ground` uses, so no new tolerance is invented here;
 //! - **reported:** how often the search's minimum is exactly NIST's configuration, and which Z
-//!   disagree (the functional's known `LSDA_DISAGREES` set is the expectation for Z <= 92; Z = 93..108
-//!   are fresh ground).
+//!   disagree (the production functional's documented disagreement set — `FUNCTIONAL_DISAGREES` in
+//!   `ladder_curve.rs` — is the expectation for Z <= 92; Z = 93..108 are fresh ground).
 //!
 //! Per-element NIST shells never enter tracked files: run with `--nocapture` and keep the output in
 //! the ignored `data/nist-asd/` seam. Without the export the test skips cleanly.
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 fn open_method() -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional: Functional::Lb94,
         relativity: Relativity::None,
         spin_polarised: true,
     }
@@ -192,8 +192,9 @@ fn configuration(solution: &Solution) -> Vec<(u32, u32, f64)> {
 }
 
 /// The hard comparison: NIST's shells parse, count to Z, solve, and never sit above the search.
-/// Exact configuration agreement is measured and printed, not asserted — `LSDA_DISAGREES` already
-/// documents where the functional's minimum is not the spectroscopic configuration.
+/// Exact configuration agreement is measured and printed, not asserted — `FUNCTIONAL_DISAGREES`
+/// (ladder_curve.rs) already documents where the production functional's minimum is not the
+/// spectroscopic configuration.
 #[test]
 #[ignore = "needs the local NIST export; runs 216 solves in release"]
 fn the_search_never_sits_above_nists_ground_shells() {

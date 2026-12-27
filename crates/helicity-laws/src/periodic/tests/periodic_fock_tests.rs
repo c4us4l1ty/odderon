@@ -105,13 +105,13 @@ fn a_cell_is_alpha_free() {
 /// **The `G = 0` terms add up to the derived number.** Their sum is
 ///
 /// ```text
-/// −πQ²/(2Ωα²) + π tr[(DS)²]/(4Ωα²),      Q = N_e − Z,
+/// κ Z N_e − κZ²/2 − M tr[(DS)²]/4,      κ = π/(Ωα²),
 /// ```
 ///
-/// the first term the cell's charge and the second the exchange's, which telescopes with nothing. `Q` and the
-/// trace are both *measured* — `N_e` from the density against the home-cell overlap, `tr[(DS)²]` from the same two
-/// matrices — and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²` that B3.14 derived for one
-/// element. Nothing is fitted, and the `α`-freedom above is what makes the claim load-bearing.
+/// the attraction's term and the lattice's background at `κ`, and the exchange's Madelung term, which telescopes
+/// with nothing. `N_e` and the trace are both *measured* — from the density against the home-cell overlap — `Z` is
+/// the cell's charge, and `M` is [`madelung_const`] evaluated at the same split the assembly used. Nothing is
+/// fitted, and the `α`-freedom above is what makes the claim load-bearing.
 #[test]
 fn the_charge_term_is_the_derived_divergence() {
     let side = 8.0;
@@ -124,9 +124,10 @@ fn the_charge_term_is_the_derived_divergence() {
         // One shell, so `tr[(DS)²]` is `(D S)²` and needs no matrix product to see.
         let product = density[0][0] * fock.overlap[0][0];
         let idempotent = product * product;
-        let net = fock.electrons - 2.0;
         let kappa = PI / (volume * alpha * alpha);
-        let predicted = -0.5 * kappa * net * net + 0.25 * kappa * idempotent;
+        let predicted = kappa * 2.0 * fock.electrons
+            - 0.5 * kappa * 2.0 * 2.0
+            - 0.25 * madelung_const(side, split(side, alpha, 4.0)) * idempotent;
         assert!(
             fabs(fock.charge_term - predicted) < 1e-12,
             "at α = {} the charge term is {:+.15} against the derived {:+.15}",

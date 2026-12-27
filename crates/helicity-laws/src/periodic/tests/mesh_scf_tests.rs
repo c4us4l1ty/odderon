@@ -35,10 +35,11 @@ pub(super) fn pair() -> [Function; 2] {
     ]
 }
 
-/// **One mesh point is the zone-centre solve.** `order = 1` has a single point, every transfer is zero, and the
-/// mesh loop must land on the fixed point of `periodic_scf` — a different loop (DIIS, molecular mixing, a real
-/// eigensolver) on the same assembly. The energy is asserted non-vacuous first, and the band is printed either
-/// way.
+/// **One mesh point is the zone-centre solve.** `order = 1` has a single point at `Γ`, and the mesh loop
+/// delegates the fixed-occupation case to `periodic_scf` outright (its plain mixing is not contractive enough
+/// on every cell at `Γ`), so this asserts the delegation lands on the same fixed point with the density
+/// converted faithfully at the boundary. The energy is asserted non-vacuous first, and the band is printed
+/// either way.
 #[test]
 fn the_single_point_mesh_is_the_zero_wavevector_solve() {
     let side = 5.0;

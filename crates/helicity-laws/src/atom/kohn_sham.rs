@@ -632,6 +632,11 @@ fn potential(grid: &Grid, method: Method, density: &Density) -> (Field, f64) {
         energy[i] = e * area + 0.5 * hartree[i] * density.u[i];
         v_up[i] = d[0];
         v_down[i] = d[1];
+        if method.functional == Functional::Lb94 {
+            let correction = xc::lb94_correction(rho, d_rho, r);
+            v_up[i] += correction;
+            v_down[i] += correction;
+        }
         h_up[i] = (2.0 * d[2] * d_up + d[3] * d_down) * r * r;
         h_down[i] = (2.0 * d[4] * d_down + d[3] * d_up) * r * r;
     }

@@ -82,7 +82,7 @@ mod product;
 mod series;
 
 pub use boys::boys;
-pub use one_electron::{dipole, kinetic, overlap};
+pub use one_electron::{dipole, gradient_overlap, kinetic, overlap};
 pub use potential::{eri, nuclear, nuclear_centre_derivative};
 pub use product::hermite;
 

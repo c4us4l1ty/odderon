@@ -1362,6 +1362,63 @@ pub fn solve_molecule_spin_polarized(
     .solution
 }
 
+/// A spin-polarised reference with both spin channels kept: alpha in `reference` (its coefficients,
+/// orbital energies and packed AO tensor), beta alongside.
+///
+/// [`solve_molecule_spin_polarized`] returns only the energy, and [`Reference`] alone discards the beta
+/// columns — which is precisely why the closed-shell instruments refuse it. An open-shell response
+/// instrument needs both channels' orbitals and energies to build its singles space, so the walk's
+/// beta output is kept here rather than recomputed or, worse, approximated from alpha.
+pub struct PolarizedReference {
+    /// The alpha channel: solution (energy, alpha orbital energies), alpha coefficients, the packed
+    /// AO ERI tensor, `spin_polarized` set.
+    pub reference: Reference,
+    /// Beta orbital coefficients, columns in the same layout as the alpha matrix.
+    pub beta_coefficients: Matrix,
+    /// Beta orbital energies, ascending.
+    pub beta_eigenvalues: [f64; MAX_FUNCTIONS],
+    /// Held alpha electron count.
+    pub n_alpha: usize,
+    /// Held beta electron count.
+    pub n_beta: usize,
+}
+
+/// [`solve_molecule_spin_polarized`] with both spin channels retained — the reference an open-shell
+/// response instrument (triplet TDA) consumes.
+///
+/// # Panics
+///
+/// For the same reasons [`solve_molecule_spin_polarized`] does.
+pub fn solve_molecule_spin_polarized_full(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    n_alpha: usize,
+    n_beta: usize,
+    iterations: usize,
+) -> PolarizedReference {
+    assert!(
+        n_alpha >= n_beta && n_beta >= 1,
+        "counts {}α/{}β",
+        n_alpha,
+        n_beta
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    let (reference, beta_coefficients, beta_eigenvalues) = roothaan_polarized_explicit_with_beta(
+        &assemble(functions, nuclei),
+        n_alpha,
+        n_beta,
+        iterations,
+        seed.as_ref(),
+    );
+    PolarizedReference {
+        reference,
+        beta_coefficients,
+        beta_eigenvalues,
+        n_alpha,
+        n_beta,
+    }
+}
+
 /// The electric dipole moment of a molecule in a contracted basis, in units of `e·a₀`.
 ///
 /// One Roothaan loop, then `μ_k = −2 Σ_i^occ Σ_pq C_pi C_qi D_k[p][q] + Σ_A Z_A R_{A,k}`, where the density is

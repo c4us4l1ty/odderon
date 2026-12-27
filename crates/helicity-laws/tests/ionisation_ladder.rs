@@ -5,10 +5,11 @@ use helicity_laws::atom::kohn_sham::{self, AtomError, Method, Relativity};
 use helicity_laws::atom::ladder::{self, Rung};
 use helicity_laws::xc::Functional;
 
-/// The field the ladder runs on: LSDA with exchange splitting, the same one the occupation search uses.
+/// The field the ladder runs on: the production LB94 method (LSDA energies, −1/r-tailed potential),
+/// spin-polarised — the same one the occupation search uses.
 fn open_method() -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional: Functional::Lb94,
         relativity: Relativity::None,
         spin_polarised: true,
     }
@@ -37,13 +38,15 @@ fn the_subset_ionisation_energies_are_positive() {
 }
 
 /// Closed shells and alkaline-earth shells refuse an extra electron, bromine's anion binds, and every
-/// answer is typed. These are the signs spin-polarised LDA itself produces -- pyscf's independent LDA
-/// agrees on all four (He -3.2, Ne -6.3, Be -0.3, Br +2.5 eV) -- and for the noble gases and beryllium
-/// experiment agrees too. Borderline anions where the two implementations or the iteration disagree are
-/// deliberately not asserted; see the module note in `atom::ladder`.
+/// answer is typed — the production LB94 functional's signs, agreeing with experiment and with
+/// spin-polarised LDA (PySCF) on all four and binding the true bound sentinels besides (Curve A gate).
+/// Kr (36) is in the list for the ladder's below-the-neutral rule: the LB94 tail holds a mesh-scale
+/// ghost electron over the asymptotically neutral atom, at a total above the neutral (probed
+/// 2026-12-26), and the rung must still type it `Unbound`. Borderline affinities near zero are
+/// deliberately not asserted beyond these; see the module note in `atom::ladder`.
 #[test]
 fn the_anion_is_typed_rather_than_coerced() {
-    for z in [2u32, 4, 10] {
+    for z in [2u32, 4, 10, 36] {
         let element = rungs(z);
         match element.electron_affinity() {
             Err(AtomError::Unbound { .. }) => {}

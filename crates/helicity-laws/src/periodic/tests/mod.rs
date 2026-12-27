@@ -9,6 +9,7 @@ mod angular_attraction_tests;
 mod angular_eri_tests;
 mod angular_ewald_tests;
 mod bloch_eri_tests;
+mod dielectric_tests;
 mod eri_tests;
 mod ewald_eri_tests;
 mod ewald_tests;

@@ -163,21 +163,21 @@ failing build, not a stale document.
 The `commercial` column is the verdict a reader is actually looking for; `licence_id` and the notes are in
 `src/classes.json` beside it, where the checker can read them.
 
-The counts a document quotes about this table — `ROADMAP.md`'s "14 OPEN, 8 GATED, 4 present over 195 kernel
+The counts a document quotes about this table — `ROADMAP.md`'s "14 OPEN, 8 GATED, 5 present over 199 kernel
 files" — are checked by `tools/check-row-count.mjs`, which counts them from the list and the tree. Kernel files
 means `crates/*/src/**`: the count used to include integration tests, so adding one test file moved the number and
 forced an edit to two documents, which is a checker teaching people to touch prose that has nothing to do with the
 test. The scan still covers every file under `crates/`; only the pinned count is the kernel's. That is the
 battery-row gate applied to the licence gate, and it exists because the first time those numbers were checked
 by hand, two of the four were wrong: 3 GATED while the list held 7, and 118 kernel files while the tree held
-195.
+198.
 
 <!-- BEGIN GENERATED: classes -->
 
 | id | class | state | source | commercial |
 | --- | --- | --- | --- | --- |
 | `ame2020-masses` | GATED | absent | AMDC (Wang, Huang, Kondev, Audi, Naimi; Chin. Phys. C 45, 2021) / IAEA Nuclear Data Services mirror (amdc.in2p3.fr was unreachable); corroborated against the IMP-CAS Lanzhou mirror | needs-authorisation |
-| `atmosphere-1976` | OPEN | absent | US Government | yes |
+| `atmosphere-1976` | OPEN | present | US Government | yes |
 | `b23-standard-solar-model` | OPEN | present | Herrera & Serenelli (Zenodo 10.5281/zenodo.10822316 v1.2) / github.com/michelelucente/PEANUTS, Data/B23_SF3 | yes |
 | `body-constants` | OPEN | present | IAU Working Group on Cartographic Coordinates; JPL/EGM | yes |
 | `bse-basis-sets` | GATED | absent | MolSSI / Basis Set Exchange (Pritchard, Altarawy, Didier, Gibson, Windus) / Basis Set Exchange JSON API (basissetexchange.org) | needs-authorisation |

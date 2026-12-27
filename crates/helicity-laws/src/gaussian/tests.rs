@@ -269,6 +269,63 @@ fn the_kinetic_energy_has_its_closed_forms() {
     }
 }
 
+/// The gradient overlap against its own definition: `⟨a|∂x|b⟩ = −∂⟨a|b⟩/∂B_x` by translation, so a
+/// centred finite difference of [`overlap`] in `b`'s centre must reproduce it to the difference's own
+/// accuracy. Antisymmetry (`⟨a|∂x|b⟩ = −⟨b|∂x|a⟩`, integration by parts with vanishing boundary) is
+/// the second, independent route — a sign error in either term fails both.
+#[test]
+fn the_gradient_overlap_is_minus_the_centre_derivative_of_the_overlap() {
+    let cases = [
+        (
+            Primitive::s([0.0, 0.0, 0.0], 0.8),
+            Primitive::s([1.4, 0.3, -0.2], 0.75),
+        ),
+        (
+            Primitive::p([0.2, -0.1, 0.4], 1.3, 0),
+            Primitive::component([1.1, 0.5, 0.0], 0.6, 2, 3),
+        ),
+        (
+            Primitive::p([-0.4, 0.3, 0.9], 0.45, 2),
+            Primitive::s([0.7, -0.6, 0.1], 2.2),
+        ),
+    ];
+    let h = 1e-5;
+    for (a, b) in cases {
+        for axis in 0..3 {
+            let mut plus = b;
+            let mut minus = b;
+            match axis {
+                0 => {
+                    plus.centre[0] += h;
+                    minus.centre[0] -= h;
+                }
+                1 => {
+                    plus.centre[1] += h;
+                    minus.centre[1] -= h;
+                }
+                _ => {
+                    plus.centre[2] += h;
+                    minus.centre[2] -= h;
+                }
+            }
+            let finite_difference = (overlap(&a, &plus) - overlap(&a, &minus)) / (2.0 * h);
+            let direct = gradient_overlap(&a, &b, axis);
+            assert!(
+                fabs(direct + finite_difference) < 1e-8,
+                "axis {axis}: gradient {} vs minus the centre difference {}",
+                direct,
+                -finite_difference
+            );
+            assert!(
+                fabs(direct + gradient_overlap(&b, &a, axis)) < 1e-12,
+                "axis {axis}: antisymmetry broken: {} vs {}",
+                direct,
+                gradient_overlap(&b, &a, axis)
+            );
+        }
+    }
+}
+
 /// A `1s` sitting on its nucleus: `−Z ∫e^{−2αr²}/r = −Z N² π/α`, exact in closed form. The displaced case is
 /// checked against an `erf` series, which shares nothing with the continued fraction inside [`boys`].
 #[test]

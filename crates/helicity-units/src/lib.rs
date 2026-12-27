@@ -36,6 +36,10 @@ pub mod isotope;
 pub mod quantity;
 
 pub use constants::{Measured, ALPHA_INV, ATOMIC_MASS_UNIT, G, M_E};
+pub use constants::{
+    AU_M, L_SUN_NOMINAL_W, R_SUN_NOMINAL_M, STANDARD_ATMOSPHERE_PA, STANDARD_GRAVITY,
+    STEFAN_BOLTZMANN, T_EFF_SUN_NOMINAL_K,
+};
 pub use constants::{C, DELTA_NU_CS, ELEMENTARY_CHARGE, H, K_B, K_CD, N_A};
 pub use dataset::{Class, Dataset, Tier, CODATA_2022};
 pub use dim::Dim;
