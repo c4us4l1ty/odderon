@@ -4374,7 +4374,9 @@ fn bloch_eigen(
     overlap: &HomeCellMatrix,
     shells: usize,
 ) -> (Vec<f64>, Vec<Vec<(f64, f64)>>) {
-    // At the zone centre every sine vanishes: the problem is real, and the embedding is a needless detour\n    // whose doubled eigenvalues are also *true* degeneracies (a cubic triplet reads as six embedded\n    // levels), so the grouping below would collapse them. Solve the real problem directly there.
+    // At the zone centre every sine vanishes: the problem is real, and the embedding is a needless detour
+    // whose doubled eigenvalues are also *true* degeneracies (a cubic triplet reads as six embedded
+    // levels), so the grouping below would collapse them. Solve the real problem directly there.
     let mut imaginary = 0.0;
     for i in 0..shells {
         for j in 0..shells {
@@ -4530,7 +4532,10 @@ fn bloch_eigen(
             index += 1;
         }
     }
-    // A genuine degeneracy of the underlying Hermitian problem (a cubic triplet, say) stacks \n    // embedded eigenvalues at one energy beyond the doubling, and the grouping above collapses them\n    // into one level. The count is then short by construction, so it is a debug check, not a contract:\n    // consumers pair occupied against virtual by energy order, never by position against `n`.
+    // A genuine degeneracy of the underlying Hermitian problem (a cubic triplet, say) stacks
+    // embedded eigenvalues at one energy beyond the doubling, and the grouping above collapses them
+    // into one level. The count is then short by construction, so it is a debug check, not a contract:
+    // consumers pair occupied against virtual by energy order, never by position against `n`.
     debug_assert_eq!(
         energies.len(),
         n,
