@@ -126,3 +126,38 @@ fn nested_duals_give_second_derivatives() {
     assert!(fabs(y.d[0].v - 1.4 * e) < 1e-12);
     assert!(fabs(y.d[0].d[0] - (2.0 + 4.0 * 0.49) * e) < 1e-12);
 }
+
+#[test]
+fn lb94_correction_vanishes_without_gradient_or_density() {
+    // No gradient, no correction (the 1/x term dominates); an empty channel with no gradient either —
+    // continuing −1/r there would put a spurious well at the nucleus.
+    assert_eq!(lb94_correction(0.5, 0.0, 1.0), 0.0);
+    assert_eq!(lb94_correction(0.0, 0.0, 1.0), 0.0);
+}
+
+#[test]
+fn lb94_correction_continues_as_minus_inverse_r_when_density_underflows() {
+    assert_eq!(lb94_correction(0.0, 1e-300, 2.0), -0.5);
+    assert_eq!(lb94_correction(-1.0, 1e-300, 4.0), -0.25);
+}
+
+#[test]
+fn lb94_correction_is_attractive_at_valence_densities() {
+    let got = lb94_correction(0.01, -0.05, 3.0);
+    assert!(got < 0.0 && fabs(got) < 1.0, "valence correction {got}");
+}
+
+#[test]
+fn lb94_correction_recovers_the_minus_inverse_r_tail() {
+    // Exponential tail ρ ∝ e^{−2κr}: g = |∇ρ|/ρ = 2κ and x → ∞, so Δv → −1/r (the LB94 design
+    // point). At κ = 0.5, r = 400 the exact ratio Δv/(−1/r) = 1/(1 + 3 ln(4κ)/(2κr)) ≈ 0.995.
+    let kappa = 0.5;
+    let r = 400.0;
+    let rho = exp(-2.0 * kappa * r);
+    let got = lb94_correction(rho, -2.0 * kappa * rho, r);
+    let want = -1.0 / r;
+    assert!(
+        fabs(got - want) <= 0.01 * fabs(want),
+        "tail correction {got} vs -1/r {want}"
+    );
+}

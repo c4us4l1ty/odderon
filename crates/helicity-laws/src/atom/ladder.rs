@@ -5,13 +5,16 @@
 //! the interesting rung: when the field binds no such atom the rung carries the typed reason instead of a
 //! plausible finite number, which is the physically correct answer for a noble gas.
 //!
-//! Known limitation, recorded rather than hidden: the field iteration's residual is density-weighted, so
-//! it barely sees the outer region where a shallow extra electron lives, and for several anions whose
-//! binding is real (chlorine and selenium: spin-polarised LDA binds them by 2.7 and 1.2 eV in pyscf's
-//! aug-cc-pVTZ) it drives the outer potential past the point where the state exists and reports
-//! [`AtomError::Unbound`] for a solver failure. Noble gases, hydrogen, and the alkaline-earth anions are
-//! unbound in both implementations; Br is bound in both. The sign of a borderline affinity from this
-//! solver is not yet a result.
+//! The production functional's potential carries the van Leeuwen–Baerends −1/r tail
+//! (`xc::Functional::Lb94`), so the anion leg binds where reality binds: H⁻/F⁻/Cl⁻ solve (measured
+//! 2026-12-26 against the tracked affinities: Δ +0.07/+0.58/+0.25 eV), and the noble gases and
+//! alkaline earths refuse as [`AtomError::Unbound`]. One ghost remains possible in principle: the
+//! −1/r tail over an asymptotically neutral atom binds a mesh-scale state (Kr/Xe/Rn settle with the
+//! extra electron at ε ≈ −0.002…−0.005 Ha, total above the neutral), so [`ladder`] reports any anion
+//! solution not below its neutral as the typed refusal at that shell — binding means below the
+//! neutral. (Under pure LSDA this leg lost H⁻/F⁻/Cl⁻ outright — the missing tail, diagnosed by a
+//! fractional-charge ramp; see `xc::Functional::Lb94`.) Borderline affinities near zero remain
+//! solver-sensitive; the sign of a truly marginal case is not yet a result.
 
 use super::grid::Grid;
 use super::ground::{ground, search_from};
@@ -46,7 +49,9 @@ pub struct Ladder {
 ///
 /// The neutral and the cation are required — an element whose cation does not converge is a solver
 /// failure and comes back as [`AtomError`]. The anion is recorded either way: an unbound extra electron
-/// is [`Rung::Missing`] with [`AtomError::Unbound`], not an error and not a number.
+/// is [`Rung::Missing`] with [`AtomError::Unbound`], not an error and not a number. A solved anion that
+/// sits at or above its neutral's total is reported the same way: binding means below the neutral
+/// (a −1/r-tailed potential can hold a mesh-scale ghost electron there — see the module note).
 ///
 /// The cation comes from [`ground_pair`]: reached adiabatically from the neutral, in the neutral's
 /// self-consistent basin, rather than solved cold. (The cold pair it replaced could land the two
@@ -62,7 +67,24 @@ pub fn ladder(z: u32, method: Method, grid: &Grid) -> Result<Ladder, AtomError> 
     let mut start = neutral.field.clone();
     start.splitting = vec![0.0; grid.len()];
     let anion = match ground(z, z as f64 + 1.0, method, grid, Some(&start)) {
-        Ok(solution) => Rung::Solved(solution),
+        Ok(solution) if solution.energy < neutral.energy => Rung::Solved(solution),
+        Ok(solution) => {
+            // Solved, but not below the neutral — not a bound anion. A −1/r-tailed potential over an
+            // asymptotically neutral atom binds a mesh-scale ghost state (Kr/Xe/Rn under LB94 settle
+            // with the extra electron at ε ≈ −0.002…−0.005 Ha and the total ~0.5 eV above the
+            // neutral; probed 2026-12-26 — the seeded solve refuses it, the occupation search finds
+            // it). Binding means below the neutral, so the rung carries the typed refusal at the
+            // ghost shell instead of a negative affinity dressed as a number.
+            let homo = solution
+                .levels
+                .iter()
+                .filter(|level| level.electrons > 0.0)
+                .max_by(|a, b| a.energy.partial_cmp(&b.energy).unwrap_or(core::cmp::Ordering::Equal));
+            match homo {
+                Some(level) => Rung::Missing(AtomError::Unbound { n: level.n, l: level.l }),
+                None => Rung::Solved(solution),
+            }
+        }
         Err(error) => Rung::Missing(error),
     };
     Ok(Ladder {

@@ -6,7 +6,7 @@
 //! `docs/M2-ATOMIC-SOURCE-AUDIT.md`, asserted verbatim and never loosened to pass:
 //!
 //! * **P1** every computed first IE (Z = 1..=118) is finite and positive;
-//! * **P2** at least 75 of the 108 tracked values within 1.0 eV (LSDA, non-relativistic);
+//! * **P2** at least 75 of the 108 tracked values within 1.0 eV (production LB94, non-relativistic);
 //! * **P3** at least 35 within 0.30 eV;
 //! * **P4** mean absolute error at most 1.00 eV.
 //!
@@ -15,12 +15,12 @@
 //! direction errors of the non-relativistic curve are its measured motivation, probed 2026-12-26.
 //!
 //! Also graded here, from the same solves: the ground configurations against the tracked table
-//! (exact match outside the functional's documented disagreement set — the atom solver's own
-//! `LSDA_DISAGREES`, imported below with its citation), the lanthanide contraction as a density
-//! moment across La..Hf, and the eleven electron-affinity sentinels through the production
-//! `ladder()` rung — including the three bound anions (H, F, Cl) the present solver cannot yet hold,
-//! asserted as the typed `Missing(Unbound)` they currently return so that fixing the solver fails
-//! this gate loudly instead of silently changing the claim (see `FUNCTIONAL_LIMIT_ANIONS`).
+//! (exact match outside the functional's documented disagreement set, `FUNCTIONAL_DISAGREES`
+//! below), the lanthanide contraction as a density moment across La..Hf, and the eleven
+//! electron-affinity sentinels through the production `ladder()` rung: the eight unbound asserted
+//! `Missing(Unbound)`, the three bound (H, F, Cl) asserted solved within the 1.0 eV sentinel band
+//! of their tracked affinities (see `BOUND_ANION_SENTINELS` — the LB94 tail binds them; under pure
+//! LSDA the rung typed-refused all three and this gate asserted that instead).
 //!
 //! Runtime is minutes-to-tens-of-minutes in release (118 occupation searches per curve). Ignored by
 //! design, like the NIST harness: this is the deterministic release sweep, not a push gate.
@@ -44,37 +44,44 @@ const BAND_P2_WITHIN_1_EV: usize = 75;
 const BAND_P3_WITHIN_03_EV: usize = 35;
 const BAND_P4_MAE_EV: f64 = 1.00;
 
-/// Where LSDA's own minimum is not the spectroscopic configuration (the functional disagrees, not the
-/// search — see `atom_reference.rs`, where the original 22 are documented and cross-checked against
-/// PySCF). Z = 43 and 75 joined the set on 2026-12-26, when the neighbour-probe search (ground.rs)
-/// started finding LSDA's true minima at Tc and Re: explicit same-field totals put 4d6 5s1 below
-/// 4d5 5s2 by 23 mHa and 5d6 6s1 below 5d5 6s2 by 21 mHa — the functional's preference, measured, not
-/// the search missing. Membership is kept honest by the energy assert in the loop below: for every
-/// Z ≤ 92 the search's energy must sit at or below the tracked configuration solved in the same
-/// field, or the gate fails regardless of this list.
-const LSDA_DISAGREES: [u32; 24] = [
+/// Bound-anion sentinel band: |EA − tracked| ≤ this (the house P2 width; measured ≤ 0.58 eV, 2026-12-26).
+const BAND_EA_SENTINEL_EV: f64 = 1.0;
+
+/// Where the production functional's own minimum is not the spectroscopic configuration (the functional
+/// disagrees, not the search). Membership measured under LB94 by the release sweep of 2026-12-26 (the
+/// printed mismatch set) and kept honest by the energy assert in the loop below: for every Z ≤ 92 the
+/// search's energy must sit at or below the tracked configuration solved in the same field, or the gate
+/// fails regardless of this list. Predecessor under pure LSDA: the same 24, with Tc/Re joined on
+/// 2026-12-26 when the neighbour-probe search found LSDA's true minima there (4d6 5s1 below 4d5 5s2 by
+/// 23 mHa, 5d6 6s1 below 5d5 6s2 by 21 mHa — the functional's preference, measured); the LSDA set proper
+/// (22) is documented in `atom_reference.rs`.
+const FUNCTIONAL_DISAGREES: [u32; 24] = [
     22, 23, 27, 28, 40, 43, 45, 57, 58, 61, 62, 64, 69, 72, 73, 74, 75, 76, 77, 78, 89, 90, 91, 92,
 ];
 
-/// Bound electron-affinity sentinels the functional currently loses: H⁻, F⁻, Cl⁻ are bound in reality
-/// (tracked values +0.754, +3.401, +3.613 eV) but LSDA's exponentially decaying exchange-correlation
-/// potential leaves the anion with no bound HOMO eigenstate for the solver to represent. Probed
-/// 2026-12-26 by a fractional-charge (Janak) ramp on F 2p: `eps_HOMO` rises smoothly (−0.384 Ha at
-/// q=5.0, −0.042 at q=5.75) and crosses zero at q ≈ 5.85 while `E(q)` is still decreasing
-/// (`dE/dq = eps_HOMO`), so the self-consistent LSDA anion's extra electron is unbound as an
-/// eigenstate even though seeding, continuation, and ΔSCF-in-a-box all want it bound. PBE fails
-/// identically and a 300-bohr box changes nothing — the defect is the missing −1/r exchange tail,
-/// not the iteration, the seed, or the mesh. Until the functional gains the correct asymptotic tail
-/// (LB94-class correction or exact exchange), the gate asserts the typed refusal for exactly these
-/// three, so the fix — when it lands — breaks this test on purpose and retires this constant.
-const FUNCTIONAL_LIMIT_ANIONS: [u32; 3] = [1, 9, 17];
+/// Bound electron-affinity sentinels: H⁻, F⁻, Cl⁻ (tracked +0.754, +3.401, +3.613 eV). Under pure LSDA
+/// the anion leg lost all three — the exponentially decaying xc potential leaves the extra electron no
+/// bound HOMO eigenstate. Probed 2026-12-26 by a fractional-charge (Janak) ramp on F 2p: `eps_HOMO`
+/// rises smoothly (−0.384 Ha at q=5.0, −0.042 at q=5.75) and crosses zero at q ≈ 5.85 while `E(q)` is
+/// still decreasing (`dE/dq = eps_HOMO`), so the self-consistent LSDA anion's extra electron is unbound
+/// as an eigenstate even though seeding, continuation, and ΔSCF-in-a-box all want it bound; PBE fails
+/// identically and a 300-bohr box changes nothing — the defect was the missing −1/r exchange tail, not
+/// the iteration, the seed, or the mesh. The production functional's van Leeuwen–Baerends correction
+/// (`xc::lb94_correction`) restores the tail and all three now bind: measured 2026-12-26, Δ vs tracked
+/// +0.07 (H), +0.58 (F), +0.25 (Cl) eV, inside the 1.0 eV sentinel band asserted below. This constant
+/// retired its predecessor `FUNCTIONAL_LIMIT_ANIONS`, which asserted the typed refusal so the fix would
+/// break this gate loudly; it did.
+const BOUND_ANION_SENTINELS: [u32; 3] = [1, 9, 17];
 
 /// The unbound sentinels: no bound anion exists, and the rung must say so.
 const UNBOUND_ANIONS: [u32; 8] = [2, 4, 10, 12, 18, 36, 54, 86];
 
-fn lsda() -> Method {
+/// The production non-relativistic method: LSDA energies evaluated at the density the LB94
+/// −1/r-tailed potential settles (the bound anion sentinels are why; Curve B's Dirac column keeps
+/// plain LSDA energies — untouched by this change).
+fn production() -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional: Functional::Lb94,
         relativity: Relativity::None,
         spin_polarised: true,
     }
@@ -298,10 +305,11 @@ fn period(z: u32) -> u32 {
     }
 }
 
-/// Curve A: LSDA, non-relativistic, Z = 1..=118 against the tracked reference and configurations.
+/// Curve A: production LB94, non-relativistic, Z = 1..=118 against the tracked reference and
+/// configurations.
 #[test]
 #[ignore = "release sweep: 118 occupation searches; run with --ignored --nocapture"]
-fn the_lsda_curve_satisfies_the_preregistered_bands() {
+fn the_production_curve_satisfies_the_preregistered_bands() {
     let text = tracked_text();
     let reference = scan_values(
         &text,
@@ -316,7 +324,7 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
         "the tracked IE table must hold Z=1..=108"
     );
     // The EA scan holds only numeric values: the three bound sentinels (the eight unbound carry null).
-    for z in FUNCTIONAL_LIMIT_ANIONS {
+    for z in BOUND_ANION_SENTINELS {
         assert!(
             affinities.contains_key(&z),
             "bound sentinel Z={z} missing from the tracked EA table"
@@ -328,7 +336,7 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
         "the tracked configurations must hold 118"
     );
 
-    let method = lsda();
+    let method = production();
     let mut computed: BTreeMap<u32, f64> = BTreeMap::new();
     let mut radii: BTreeMap<u32, f64> = BTreeMap::new();
     let mut unexpected_config_mismatches: Vec<u32> = Vec::new();
@@ -337,7 +345,7 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
     for z in 1..=118u32 {
         let (ie_ev, neutral) = match ionisation(z, method) {
             Ok(pair) => pair,
-            Err(e) => panic!("Z={z}: the LSDA rung failed: {e}"),
+            Err(e) => panic!("Z={z}: the production rung failed: {e}"),
         };
         computed.insert(z, ie_ev);
         if (57..=72).contains(&z) {
@@ -370,7 +378,7 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
         }
         if !configurations_match(&solved, &tracked) {
             reported_config_mismatches.push(z);
-            if z <= 92 && !LSDA_DISAGREES.contains(&z) {
+            if z <= 92 && !FUNCTIONAL_DISAGREES.contains(&z) {
                 unexpected_config_mismatches.push(z);
             }
         }
@@ -458,22 +466,23 @@ fn the_lsda_curve_satisfies_the_preregistered_bands() {
         let grid = kohn_sham::mesh(z);
         let rung = ladder(z, method, &grid).expect("ladder rungs");
         assert!(
-            matches!(rung.anion, Rung::Missing(_)),
+            matches!(rung.anion, Rung::Missing(kohn_sham::AtomError::Unbound { .. })),
             "Z={z}: an unbound sentinel produced a bound anion (finite-basis ghost?)"
         );
     }
-    for z in FUNCTIONAL_LIMIT_ANIONS {
+    for z in BOUND_ANION_SENTINELS {
         let grid = kohn_sham::mesh(z);
         let rung = ladder(z, method, &grid).expect("ladder rungs");
         let tracked_ea = affinities[&z];
+        let ea_ev = rung
+            .electron_affinity()
+            .unwrap_or_else(|e| panic!("Z={z}: bound sentinel anion missing: {e:?}"))
+            * HARTREE_EV;
         assert!(
-            tracked_ea > 0.0,
-            "Z={z}: the tracked affinity {tracked_ea} eV is bound; the expectation stands"
+            ea_ev > 0.0 && (ea_ev - tracked_ea).abs() <= BAND_EA_SENTINEL_EV,
+            "Z={z}: EA {ea_ev:.4} eV vs tracked {tracked_ea:.4} eV breaches the {BAND_EA_SENTINEL_EV} eV sentinel band"
         );
-        assert!(
-            matches!(rung.anion, Rung::Missing(kohn_sham::AtomError::Unbound { .. })),
-            "Z={z}: the anion rung now binds (tracked EA {tracked_ea} eV) — retire FUNCTIONAL_LIMIT_ANIONS"
-        );
+        println!("Z={z:3} EA {ea_ev:8.4} eV  tracked {tracked_ea:8.4}  delta {:+.4}", ea_ev - tracked_ea);
     }
 }
 

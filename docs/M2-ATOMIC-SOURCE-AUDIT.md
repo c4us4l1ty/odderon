@@ -489,3 +489,60 @@ Also recorded, because a diatomic is the smallest thing that can say it: the phy
 6-31G's (108.9) undershoots by 0.8%, and both bases' stretches (~2662–2670 cm⁻¹) sit ~13% above the
 measured 2358.6 cm⁻¹ — the correlation the methods do not carry, stated on the record and graded by
 nothing, exactly like the 7% dipole STO-3G misses on water.
+
+### The anion tail lands (2026-12-26): LB94 production potential, bound sentinels bind, Curve A re-measured
+
+`xc::Functional::Lb94` is in, and the production ladder method is now LB94: LSDA energies (Slater
+exchange, VWN5 correlation) evaluated at the density settled under the van Leeuwen–Baerends (1994)
+potential, Δv = −βρ^{1/3}x²/(1 + 3βx·asinh x) with β = 0.05, x = |∇ρ|/ρ^{4/3}, coded in the identical
+overflow-free form −βg/(3β·asinh x + 1/x), g = |∇ρ|/ρ. It is a new variant, not an edit to `Lsda`:
+`atom_reference.rs` pins pure LDA totals to dftatom at 1e-9 + 2e-10·|E| Ha, and the energy here must
+stay the LSDA one at the corrected density — the ΔSCF-consistent choice; LB94's own virial-relation
+energy is a different mixed definition no ladder can share. The correction is a model potential, not
+a functional derivative, so `uses_gradient()` stays false for it and no PBE-style divergence term is
+applied.
+
+Two probe findings shaped the shipped form. First, continuing Δv as −1/r where ρ underflows to zero
+put a −1/r spike at the nucleus for an empty spin channel and the H/He/Be/Mg neutrals would not
+converge (residuals 0.02–0.79); the guard is now "ρ ≤ 0 with ∇ρ = 0 carries no correction". Second,
+the per-spin-channel correction destabilised the exchange-splitting channel for open-s-shell cations
+(Be+/Mg+ stuck at residual 0.02–0.07 from every start, while the unpolarised solve of the same cation
+converged at once — the splitting channel isolated as the culprit). The shipped correction is
+therefore spin-independent, built from the total density and added to both channels: the exact tail
+is spin-independent (−1/r in each channel), so nothing physical is lost, and the splitting channel
+carries no correction feedback. (The spin-scaled (ρ/2) form reduces to the total-density form
+identically; PySCF 2.15.1's libxc has no LB94 to oracle against — the formula is pinned by
+`xc/tests.rs` unit tests of the −1/r limit instead.)
+
+The tail binds one ghost the physics alone does not refuse: over an asymptotically neutral atom the
+−1/r potential holds a mesh-scale state, and the occupation search settles Kr/Xe/Rn anions there
+(extra electron at ε ≈ −0.002…−0.005 Ha, totals 0.54–0.60 eV *above* the neutral — the seeded solve
+from the neutral field refuses the same state `Unbound`). `ladder()` therefore reports any anion
+solution not below its neutral as `Missing(Unbound{…})` at the ghost's shell: binding means below the
+neutral, and a negative affinity is not a result. The field binding the ghost is not a solver defect —
+on a finite mesh it is a true eigenstate of the tailed potential; only the total-energy test
+separates it from a bound anion, which is why the rule lives in the ladder, not the solver.
+
+Measured (production LB94, spin-polarised, per-element mesh): the three lost sentinels bind —
+H EA 0.8258 eV (Δ +0.0716 vs tracked 0.7542), F 3.9765 (+0.5753 vs 3.4012), Cl 3.8592 (+0.2464 vs
+3.6127) — and the previously-bound controls shift by +0.11…+0.48 eV (C/O/Si/S/Br/I all still bound,
+all slightly overbound: the familiar LB94 halogen tendency, F worst at +0.58 eV, carried openly). The
+eight unbound sentinels type `Missing(Unbound)` — He/Be/Ne/Mg/Ar from the solver, Kr/Xe/Rn via the
+below-neutral rule. `FUNCTIONAL_LIMIT_ANIONS` is retired: `BOUND_ANION_SENTINELS` now asserts the
+three bound within a 1.0 eV band, and the unbound assert tightened from `Missing(_)` to
+`Missing(Unbound{..})`.
+
+Curve A re-measured under the production LB94 method (release sweep, 263.21 s): **P1 118/118
+finite-positive; P2 86/108 within 1.0 eV (band ≥ 75 — identical count to LSDA post-pair); P3 48/108
+within 0.30 eV (≥ 35; LSDA was 54); P4 MAE 0.5979 eV (≤ 1.00; LSDA 0.5825)**. The tail correction
+costs ~nothing on ionisation energies. Configuration mismatches at Z ≤ 92 are exactly the documented
+24 (`LSDA_DISAGREES`, renamed `FUNCTIONAL_DISAGREES`): the LB94 potential flips no Z ≤ 92 minimum
+against LSDA's. Lanthanide contraction intact (⟨r⟩ La 0.769 → Lu 0.629 bohr).
+
+Promotion scope: LB94 is now the method in `ladder_curve` Curve A, `ionisation_ladder`,
+`nist_ie_comparison` (primary column asserted; the RLDA-reported column stays LSDA+Dirac),
+`nist_config_comparison`, and `nist_webbook_ea_comparison` (whose pre-registered 1.5 eV band the
+measured deltas sit far inside; the harness needs its local capture to exercise it). Staying LSDA by
+design: `atom_reference` (the dftatom pin of the LDA implementation itself), `atom_virial` (the
+virial identity of the LSDA energy — a model-potential energy carries no such invariant), and Curve B
+(the Dirac-LSDA column, passing as measured 2026-12-26; LB94+Dirac is unprobed and not chased).

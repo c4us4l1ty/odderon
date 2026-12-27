@@ -24,9 +24,9 @@ const BAND_P2_WITHIN_1_EV: usize = 75;
 const BAND_P3_WITHIN_03_EV: usize = 35;
 const BAND_P4_MAE_EV: f64 = 1.00;
 
-fn method(re: Relativity) -> Method {
+fn method(re: Relativity, functional: Functional) -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional,
         relativity: re,
         spin_polarised: true,
     }
@@ -151,10 +151,11 @@ fn stats(deltas: &[(u32, f64)], solve_failures: usize) -> Stats {
 
 fn run_method(
     label: &str,
+    functional: Functional,
     re: Relativity,
     nist: &[(u32, String, f64)],
 ) -> (Stats, Vec<(u32, f64)>) {
-    let method = method(re);
+    let method = method(re, functional);
     let mut deltas = Vec::new();
     let mut nonfinite_or_nonpositive = 0usize;
     let mut solve_failures = 0usize;
@@ -200,7 +201,7 @@ fn report(label: &str, s: &Stats) {
     );
 }
 
-/// The pre-registered comparison: primary LSDA bands are asserted, RLDA is reported only.
+/// The pre-registered comparison: primary production (LB94) bands are asserted; RLDA reported only.
 #[test]
 #[ignore = "needs the local NIST export; runs 216 solves in release"]
 fn the_solved_ionisation_energies_track_the_nist_export() {
@@ -208,11 +209,12 @@ fn the_solved_ionisation_energies_track_the_nist_export() {
         return;
     };
 
-    let (lda, _) = run_method("LDA ", Relativity::None, &nist);
-    report("LDA ", &lda);
+    let (prod, _) = run_method("LB94", Functional::Lb94, Relativity::None, &nist);
+    report("LB94", &prod);
 
     let (rlda, _) = run_method(
         "RLDA",
+        Functional::Lsda,
         Relativity::Dirac {
             light_speed: 137.035_989_5,
         },
@@ -222,34 +224,34 @@ fn the_solved_ionisation_energies_track_the_nist_export() {
 
     // P1: every computed value finite and positive.
     assert_eq!(
-        lda.nonfinite_or_nonpositive, 0,
+        prod.nonfinite_or_nonpositive, 0,
         "P1 violated: {} computed IEs non-finite or non-positive",
-        lda.nonfinite_or_nonpositive
+        prod.nonfinite_or_nonpositive
     );
 
     // P2 / P3 / P4: the pre-registered accuracy bands.
     assert!(
-        lda.within_1ev >= BAND_P2_WITHIN_1_EV,
+        prod.within_1ev >= BAND_P2_WITHIN_1_EV,
         "P2 violated: only {} of 108 within 1.0 eV (band: >= {BAND_P2_WITHIN_1_EV})",
-        lda.within_1ev
+        prod.within_1ev
     );
     assert!(
-        lda.within_03ev >= BAND_P3_WITHIN_03_EV,
+        prod.within_03ev >= BAND_P3_WITHIN_03_EV,
         "P3 violated: only {} of 108 within 0.30 eV (band: >= {BAND_P3_WITHIN_03_EV})",
-        lda.within_03ev
+        prod.within_03ev
     );
     assert!(
-        lda.mae <= BAND_P4_MAE_EV,
+        prod.mae <= BAND_P4_MAE_EV,
         "P4 violated: MAE {:.4} eV (band: <= {BAND_P4_MAE_EV})",
-        lda.mae
+        prod.mae
     );
     println!(
         "pre-registered bands held: P1 ok, P2 {}/{} ok, P3 {}/{} ok, P4 {:.4}<= {} ok",
-        lda.within_1ev,
+        prod.within_1ev,
         BAND_P2_WITHIN_1_EV,
-        lda.within_03ev,
+        prod.within_03ev,
         BAND_P3_WITHIN_03_EV,
-        lda.mae,
+        prod.mae,
         BAND_P4_MAE_EV
     );
 }

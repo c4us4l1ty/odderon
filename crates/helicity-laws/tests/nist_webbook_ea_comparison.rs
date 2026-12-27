@@ -9,10 +9,10 @@
 //!
 //! The solver leg holds the eleven EA sentinels to their typed physics. The eight unbound sentinels
 //! must come back `Err(Unbound)` — the noble gases and alkaline earths bind no extra electron. The
-//! three bound sentinels are compared when the anion rung solves them: positive, and within the
-//! pre-registered 1.5 eV band of the selected determination. A bound sentinel reported `Unbound` is
-//! the documented anion-rung limitation (see `atom::ladder`'s module note and the audit doc), counted
-//! and printed, not a failure; any other error is.
+//! three bound sentinels are compared against the selected determination: positive, and within the
+//! pre-registered 1.5 eV band. The production LB94 functional binds all three (the tail LSDA lacks;
+//! see `atom::ladder`'s module note and the audit doc), so the band is exercised, not armed: a bound
+//! sentinel reported `Unbound` counts as a limitation (printed, not a failure); any other error fails.
 //!
 //! ```sh
 //! cargo test --release -p helicity-laws --test nist_webbook_ea_comparison -- --ignored --nocapture
@@ -119,7 +119,7 @@ fn selected<'a>(rows: &'a [Determination], element: &str) -> &'a Determination {
 
 fn method() -> Method {
     Method {
-        functional: Functional::Lsda,
+        functional: Functional::Lb94,
         relativity: Relativity::None,
         spin_polarised: true,
     }
@@ -283,7 +283,7 @@ delta = {delta:+.6} eV — inside the band",
                 limitations += 1;
                 println!(
                     "bound sentinel {element} (Z={z}): anion rung Unbound — \
-the documented limitation; band armed, not exercised"
+counted as a limitation; band not exercised"
                 );
             }
             other => panic!("{element}: the anion rung failed outside its typed states: {other:?}"),
