@@ -546,3 +546,37 @@ measured deltas sit far inside; the harness needs its local capture to exercise 
 design: `atom_reference` (the dftatom pin of the LDA implementation itself), `atom_virial` (the
 virial identity of the LSDA energy — a model-potential energy carries no such invariant), and Curve B
 (the Dirac-LSDA column, passing as measured 2026-12-26; LB94+Dirac is unprobed and not chased).
+
+### CI gates repaired; Rg and Tm/Lr residuals diagnosed (2026-12-27)
+
+The three long-red CI jobs on this branch (red since 82cb9e2) are repaired and the full run is green:
+the row-count gate (docs quoted 198 kernel files against the scanned 199), rustfmt at the pinned
+width-100 (29 PR files cleared whole, formatting only), `atom_reference`'s disagreement set (Tc/Re
+joined `LSDA_DISAGREES`, 22 → 24 — the neighbour-probe minima, same-field totals above), two
+`periodic.rs` comment lines with literal backslash-n baked in at 307/397 columns (width gate), and
+`check-m2-fidelity`'s self-test (its unsupported-row case mutated the O2 cell, which passes now; it
+builds an unsupported cell synthetically). Each fix landed as its own commit.
+
+**Rg (Z=111), diagnosed.** The 74.9486 eV from the tracked-reference run is a polarised-Dirac artifact:
+the occupation search descends into 5f13 6d9 7s2 7p1, a stationary point 2.35 Ha *below* the sane
+5f14 6d9 7s2 (the unpolarised Dirac ordering is sane: exotic +2.46 Ha above). It is seed-independent
+(cross-seeded solves converge to the same two points), mesh-independent (identical totals at
+h = 0.008/0.004/0.002), density-normalised (∫ρ = 111.000000), and its splitting field is tiny
+(max |B| = 0.02 Ha) — so the radial startup, angular `spin_element` factors, Gram–Schmidt basis and
+eigen-sort (all verified by reading) are not the seat; the consistent mechanism is the single-spinor
+occupation of the contracted 7p1/2 channel against the unpolarised path's degeneracy-averaged
+deposition, driving core relaxation. The exact assembly term is unpinpointed; the fix belongs to a
+dedicated polarised-Dirac investigation, not a pre-merge change — Curve B passes through the same
+machinery (45/49 genuine) and Rg is untracked (Z > 108), so no gate moves either way. Recorded as a
+known defect at Z ≥ 111 in the 7p channel.
+
+**Tm/Lr, re-probed.** Two failure components, measured on the production continuation: Tm's first
+step reaches residual 3.8e-8 — below the 1e-7 tolerance — but the energy-stability clause
+(1e-12 relative) rejects the Anderson energy jitter; a residual-persistence acceptance fixes those
+steps. But later steps stall genuinely (residual 0.1–0.36; raising the iteration cap 320 → 1280
+crawls to remaining 0.125 and still fails), and Lr stalls at residual 1e-3–1e-4 under every variant.
+Both levers were reverted: they retune global acceptance without completing either endpoint, and the
+gate tolerates both artifacts (2 ≤ 6). A real fix needs stiff-mode SCF acceleration — a separate
+workstream, recorded here rather than smuggled into a merge.
+
+Gold remains blocked on the missing relativistic periodic engine, unchanged.
