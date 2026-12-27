@@ -582,6 +582,34 @@ singlet ladder reproduces these wavelengths — it does not, and each row's note
 measurement the mean-field excitation sits. Not the M2 exit: instrument gaps (triplet TDA; CH₄ singlet
 ladder) and the WP1/WP2 solver packages remain.
 
+### D17 — The molecule reference ledger is the fidelity matrix; the manifest molecule section stays enumerated-empty by design (2026-12-27)
+
+**What was blocked.** Package 0 registered the molecule measured-leg sources as the two NIST seams
+(`nist-cccbdb-molecules`, `nist-webbook-molecular-spectra`) before any molecule data existed. The
+measured values actually transcribed (D16 and the gate files) cite 27 distinct primary compilations
+and papers — ATcT 1.122, Shimanouchi (1972), Huber & Herzberg (1979), Coxon & Hajigeorgiou (2014),
+journal evaluations — because those are the best available numbers, and none of them is a NIST
+redistribution this tree may copy (D15/D16 regime). Populating `M2-REFERENCES.json` molecule records
+under the NIST source ids would misattribute every row; registering 27 sources there would duplicate,
+at lower fidelity, what `docs/M2-FIDELITY-MATRIX.json` already records with per-row citations and
+CI-recomputed residues.
+
+**Decision.** One fact, one ledger: `docs/M2-FIDELITY-MATRIX.json` is the molecule reference ledger
+of record (measured leg, PySCF leg, tolerances, provenance per row; enforced by
+`tools/check-m2-fidelity.mjs`). The manifest keeps the fixed ten-molecule enumeration with empty
+`records`, each row now carrying a `reference_ledger` pointer, so neither file claims the other's
+territory and the manifest's `partial` status stays exactly scoped: Z=109–118 have no measured
+neutral first ionisation energy anywhere, and the NIST source licences remain `not_assessed`. The
+manifest checker is unchanged in logic (empty molecule records were always valid-partial); its
+header now states this design instead of implying an unfilled queue. M2 completion (M2-PLAN §4)
+rests on the two fidelity ledgers together — molecular: this matrix, 30/30; atomic:
+`docs/M2-ATOMIC-FIDELITY-MATRIX.json`, published the same day — plus the typed refusals both gates
+exercise.
+
+**What this is not.** Not a waiver of molecule provenance: every measured value keeps its citation
+in the matrix row that gates it. Not a manifest `complete` claim: the checker still refuses one, on
+the 118-record clause that no data acquisition can satisfy.
+
 ---
 
 ## 3. Contradictions left open on purpose

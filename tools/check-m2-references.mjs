@@ -6,8 +6,11 @@
  * Since 2026-12-22 the atomic leg is populated from the MIT-licensed mendeleev-data redistribution
  * (Z=1..108 first-IE, the 11 EA sentinels, 118 ground configurations) after the rights seam blocked the
  * all-rights-reserved NIST export from tracked files; Z=109..118 have no measured neutral first
- * ionisation energy anywhere and stay absent. The molecule half is still empty (0/30), so the manifest
- * claims `partial`, and this checker refuses a `complete` claim until the molecule requirements and a
+ * ionisation energy anywhere and stay absent. The molecule half of this manifest is enumerated-empty
+ * by design (DECISIONS D17): the molecule reference ledger of record is the fidelity matrix, whose
+ * measured values cite 27 primary compilations and papers, not the two NIST seams package 0 guessed.
+ * The manifest therefore claims `partial` for the unmeasurable atomic tail and the unassessed
+ * licences, and this checker refuses a `complete` claim until the molecule requirements and a
  * predeclared tolerance block are present. It does not fetch data or certify a source.
  *
  * Usage: node tools/check-m2-references.mjs [--selftest]
