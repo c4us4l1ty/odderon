@@ -713,3 +713,25 @@ this pass. Curve B as shipped remains Dirac/LSDA (its pre-registered definition,
 untouched); promoting the band to Dirac/LB94 is measured-ready pending the Dy convergence fix,
 and would read 52/54 within 1.0 eV counting Dy as a miss — comfortably inside the ≥40 band term
 either way.
+
+**Dy diagnosed and fixed; Curve B promoted to Dirac/LB94 (2026-12-27).** The Dy stall traced to
+the Gram–Schmidt inclusion threshold, by per-shell-κ residual instrumentation over the four Dy
+legs (LB94/LSDA × neutral/cation, cold): under LB94+Dirac the neutral 4p κ=−2 residual pins at
+~1e-6 (median 1.01e-6, max 1.81e-6) and crosses a 1e-6 threshold 23 times in 320 iterations —
+the difference function flips in and out of the basis and the SCF cycles at 7.5e-4 Ha for the
+full cap; the 4d pair (residuals 4e-6..1e-5) stalls the LSDA cold cation by constant inclusion
+(the leg `ground_pair` continuation exists to avoid, but the same mechanism). Raising the
+threshold to 1e-5 (PR #409) fixes both (25 and 13 iterations, regression-tested) and sits in
+the measured gap below the physical spin splittings (5s/5p/4f/6s at residuals ≥1.5e-4). The
+shipped Dirac/LSDA gate revalidates at the new threshold unchanged in substance: 53/54 within
+1.0 eV, MAE 0.2683 eV, zero unsolved rungs and artifacts, max per-element IE move 0.0068 eV
+(Dy −0.0003 eV), Curve A identical.
+
+Curve B therefore now runs the production functional under Dirac kinematics (`dirac()` in
+`tests/ladder_curve.rs`; band terms untouched, ≥40/54). Re-measured at promotion (release sweep
+of the gate binary, 311.60 s): **53/54 genuine within 1.0 eV, MAE 0.1560 eV, no unsolved rungs,
+no basin artifacts**; Dy solves (IE 6.0140 eV, Δ +0.0749 eV — LSDA+Dirac read +0.2346 eV),
+Ho/Er tighten to +0.0874/+0.0928 eV (from +0.251/+0.261 eV under LSDA+Dirac), and Hs108 remains
+the sole miss at +1.0160 eV. Against the @1e-6 LB94 probe sweep no IE moved by more than
+0.0344 eV (Ir77), so the threshold raise costs the promoted band nothing measurable. The
+Dirac/LSDA numbers above stand as the comparison record; the gate's method is now Dirac/LB94.

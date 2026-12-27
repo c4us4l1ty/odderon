@@ -150,8 +150,8 @@ impl Ladder {
 /// hartree residual for the full iteration cap, traced to the polarised-Dirac assembly — the
 /// Ritz-state selection (now by first-basis weight) and the Gram-Schmidt inclusion threshold for
 /// the opposite-spin difference function (now 1e-5; see `second_variation`). Under those fixes
-/// every Dirac rung in the Curve B band settles by this path (audit addenda, 2026-12-27: 53/54
-/// genuine within 1.0 eV, no unsolved rungs, no artifacts).
+/// every Dirac rung in the Curve B band settles by this path (audit addenda, 2026-12-27: under
+/// Dirac/LB94, 53/54 genuine within 1.0 eV, MAE 0.1560 eV, no unsolved rungs, no artifacts).
 pub fn ground_pair(z: u32, method: Method, grid: &Grid) -> Result<(Solution, Solution), AtomError> {
     let neutral = ground(z, z as f64, method, grid, None)?;
     let endpoint = continuation_cation(z, method, grid, &neutral)
