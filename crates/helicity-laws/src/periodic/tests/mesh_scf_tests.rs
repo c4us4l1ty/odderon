@@ -43,17 +43,18 @@ pub(super) fn pair() -> [Function; 2] {
 #[test]
 fn the_single_point_mesh_is_the_zero_wavevector_solve() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let (basis, sites) = cell();
     let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
-    let mesh = MonkhorstPack::new(1, side).unwrap();
-    let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 60).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
+    let scf = mesh_scf(&basis, &mut density, &sites, mesh, &lattice, split, 2, 60).unwrap();
     assert!(
         scf.converged,
         "the mesh loop used {} passes and stopped",
         scf.iterations
     );
-    let reference = periodic_scf(&basis, &sites, side, split, 2, 60).unwrap();
+    let reference = periodic_scf(&basis, &sites, &lattice, split, 2, 60).unwrap();
     assert!(
         reference.converged,
         "the zone-centre loop used {} iterations and stopped",
@@ -91,6 +92,7 @@ fn the_single_point_mesh_is_the_zero_wavevector_solve() {
 #[test]
 fn the_eight_point_mesh_is_not_the_zone_centre() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let (basis, sites) = cell();
     let mut one = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
@@ -98,16 +100,16 @@ fn the_eight_point_mesh_is_not_the_zone_centre() {
         &basis,
         &mut one,
         &sites,
-        MonkhorstPack::new(1, side).unwrap(),
-        side,
+        MonkhorstPack::new(1, &lattice).unwrap(),
+        &lattice,
         split,
         2,
         60,
     )
     .unwrap();
     let mut eight = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
-    let mesh = MonkhorstPack::new(2, side).unwrap();
-    let whole = mesh_scf(&basis, &mut eight, &sites, mesh, side, split, 2, 60).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let whole = mesh_scf(&basis, &mut eight, &sites, mesh, &lattice, split, 2, 60).unwrap();
     assert!(gamma.converged && whole.converged, "a loop stopped early");
     let gap = fabs(whole.energy - gamma.energy);
     assert!(
@@ -133,21 +135,22 @@ fn the_eight_point_mesh_is_not_the_zone_centre() {
 #[test]
 fn the_converged_density_is_stationary_and_point_dependent() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = pair();
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
     }];
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
-    let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 80).unwrap();
+    let scf = mesh_scf(&basis, &mut density, &sites, mesh, &lattice, split, 2, 80).unwrap();
     assert!(
         scf.converged,
         "the loop used {} passes and stopped",
         scf.iterations
     );
-    let reported = mesh_report(&basis, &density, &sites, mesh, side, split).unwrap();
+    let reported = mesh_report(&basis, &density, &sites, mesh, &lattice, split).unwrap();
     let residue = fabs(reported.stationarity - scf.stationarity);
     assert!(
         residue < 1e-15,
@@ -201,6 +204,7 @@ fn the_converged_density_is_stationary_and_point_dependent() {
 #[test]
 fn two_sites_occupy_two_levels() {
     let side = 6.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = [
         Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
@@ -216,9 +220,9 @@ fn two_sites_occupy_two_levels() {
             charge: 2.0,
         },
     ];
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
-    let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 4, 80).unwrap();
+    let scf = mesh_scf(&basis, &mut density, &sites, mesh, &lattice, split, 4, 80).unwrap();
     assert!(
         scf.converged,
         "the loop used {} passes and stopped",
@@ -235,7 +239,7 @@ fn two_sites_occupy_two_levels() {
         "the returned density is {:.3e} from stationary",
         scf.stationarity
     );
-    let (_, home_overlap, _) = home_one_electron(&basis, &sites, side, split);
+    let (_, home_overlap, _) = home_one_electron(&basis, &sites, &lattice, split);
     let overlap = real_to_complex(&home_overlap, 2);
     let mut idempotency = 0.0;
     for d in 0..mesh.points() {
@@ -260,11 +264,12 @@ fn two_sites_occupy_two_levels() {
 #[test]
 fn the_ceilings_are_refusals() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let (basis, sites) = cell();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let mut one = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
-    match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 3, 10) {
+    match mesh_scf(&basis, &mut one, &sites, mesh, &lattice, split, 3, 10) {
         Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 3),
         other => panic!("three electrons should be refused, got {other:?}"),
     }
@@ -272,11 +277,11 @@ fn the_ceilings_are_refusals() {
         Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]),
         Function::new(&[Primitive::s([0.0; 3], 1.7)], &[1.0]),
     ];
-    match mesh_scf(&wide, &mut one, &sites, mesh, side, split, 6, 10) {
+    match mesh_scf(&wide, &mut one, &sites, mesh, &lattice, split, 6, 10) {
         Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 6),
         other => panic!("three orbitals in two shells should be refused: {other:?}"),
     }
-    match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 2, 10) {
+    match mesh_scf(&basis, &mut one, &sites, mesh, &lattice, split, 2, 10) {
         Err(EwaldError::Mesh {
             points, density, ..
         }) => {
@@ -288,7 +293,7 @@ fn the_ceilings_are_refusals() {
     let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
     let tall = [shell; MAX_FUNCTIONS / 2 + 1];
     let mut eight = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
-    match mesh_scf(&tall, &mut eight, &sites, mesh, side, split, 2, 10) {
+    match mesh_scf(&tall, &mut eight, &sites, mesh, &lattice, split, 2, 10) {
         Err(EwaldError::Complex { shells }) => {
             assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
         }

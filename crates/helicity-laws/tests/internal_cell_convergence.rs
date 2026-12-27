@@ -2,7 +2,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells;
-use helicity_laws::periodic::Split;
+use helicity_laws::periodic::{Lattice, Split};
 
 fn total(offsets: i32, order: usize) -> f64 {
     let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
@@ -21,7 +21,7 @@ fn total(offsets: i32, order: usize) -> f64 {
         &b,
         &c,
         &d,
-        4.0,
+        &Lattice::cubic(4.0),
         split,
         offsets,
         [0.3, 0.0, 0.0],
@@ -46,12 +46,17 @@ fn order_four_internal_cell_increment_is_small_by_offset_two() {
     let increment1 = fabs(t1 - t0) / denominator;
     let increment2 = fabs(t2 - t1) / denominator;
     let ratio = increment2 / increment1;
+    // Bracketed on the converged value, not the order-4 one: orders 12, 24 and 48 agree on a correction of
+    // 1.974254e-2, and order 4 sits 4e-4 relative above it at 1.975020e-2. The bracket this replaced
+    // (2.0e-2 to 2.1e-2) was pinned under the single-piece screened quadrature, whose order-4 error on the
+    // far internal images shifted the apparent correction by more than the bracket's width — it measured
+    // that error, not the offset convergence this test is about.
     assert!(
-        correction1 > 2.0e-2 && correction1 < 2.1e-2,
+        correction1 > 1.97e-2 && correction1 < 1.98e-2,
         "order 4 offset-1 correction is {correction1:.12e}"
     );
     assert!(
-        correction2 > 2.0e-2 && correction2 < 2.1e-2,
+        correction2 > 1.97e-2 && correction2 < 1.98e-2,
         "order 4 offset-2 correction is {correction2:.12e}"
     );
     assert!(

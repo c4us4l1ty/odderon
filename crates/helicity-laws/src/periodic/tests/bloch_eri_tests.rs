@@ -19,12 +19,13 @@ fn quadruple() -> [Primitive; 4] {
 #[test]
 fn the_zero_wavevector_is_the_old_integral() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let [a, b, c, d] = quadruple();
     for alpha in [1.0, 1.4, 2.2] {
         let split = split(side, alpha, 4.0);
-        let gated = ewald_eri(&a, &b, &c, &d, side, split).expect("a positive side and split");
-        let at =
-            ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3]).expect("a positive side and split");
+        let gated = ewald_eri(&a, &b, &c, &d, &lattice, split).expect("a positive side and split");
+        let at = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [0.0; 3])
+            .expect("a positive side and split");
         for (general, old, label) in [
             (at.real.0, gated.real, "real"),
             (at.reciprocal.0, gated.reciprocal, "reciprocal"),
@@ -56,13 +57,14 @@ fn the_zero_wavevector_is_the_old_integral() {
 #[test]
 fn time_reversal_conjugates_the_integral() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let [a, b, c, d] = quadruple();
     for k in [[0.3, 0.2, 0.1], [1.1, -0.4, 0.7], [0.0, 0.9, 0.0]] {
-        let forward = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+        let forward = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k)
             .expect("a positive side and split")
             .total();
-        let backward = ewald_eri_at(&a, &b, &c, &d, side, split, [-k[0], -k[1], -k[2]])
+        let backward = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [-k[0], -k[1], -k[2]])
             .expect("a positive side and split")
             .total();
         let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
@@ -84,13 +86,14 @@ fn time_reversal_conjugates_the_integral() {
 #[test]
 fn a_reciprocal_lattice_vector_changes_nothing() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let [a, b, c, d] = quadruple();
-    let origin = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+    let origin = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [0.0; 3])
         .expect("a positive side and split")
         .total();
     for k in [[2.0 * PI / side, 0.0, 0.0], [0.0, 0.0, -2.0 * PI / side]] {
-        let shifted = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+        let shifted = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k)
             .expect("a positive side and split")
             .total();
         let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
@@ -116,14 +119,15 @@ fn a_reciprocal_lattice_vector_changes_nothing() {
 #[test]
 fn a_reciprocal_lattice_vector_changes_nothing_at_any_index() {
     let side = 3.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 5.0);
     let [a, b, c, d] = quadruple();
-    let origin = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3])
+    let origin = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [0.0; 3])
         .expect("a positive side and split")
         .total();
     for n in [1.0, 2.0, 3.0, 5.0, 7.0] {
         let k = [n * (2.0 * PI / side), 0.0, 0.0];
-        let shifted = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+        let shifted = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k)
             .expect("a positive side and split")
             .total();
         let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
@@ -142,20 +146,21 @@ fn a_reciprocal_lattice_vector_changes_nothing_at_any_index() {
 #[test]
 fn an_order_the_rule_cannot_build_is_refused() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let [a, b, c, d] = quadruple();
     let good = split(side, 1.4, 4.0);
     for order in [0usize, MAX_QUADRATURE + 1] {
         let broken = Split { order, ..good };
         assert!(
             matches!(
-                ewald_eri_at(&a, &b, &c, &d, side, broken, [0.0; 3]).err(),
+                ewald_eri_at(&a, &b, &c, &d, &lattice, broken, [0.0; 3]).err(),
                 Some(EwaldError::Order { .. })
             ),
             "order {order} was not refused"
         );
     }
     assert!(
-        ewald_eri_at(&a, &b, &c, &d, side, good, [0.0; 3]).is_ok(),
+        ewald_eri_at(&a, &b, &c, &d, &lattice, good, [0.0; 3]).is_ok(),
         "a good split was refused"
     );
 }
@@ -166,6 +171,7 @@ fn an_order_the_rule_cannot_build_is_refused() {
 #[test]
 fn a_primitive_the_tables_cannot_hold_is_refused() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let good = Primitive::s([0.0; 3], 1.0);
     let zero_exponent = Primitive::s([0.0; 3], 0.0);
@@ -179,7 +185,7 @@ fn a_primitive_the_tables_cannot_hold_is_refused() {
     for broken in [zero_exponent, out_of_table] {
         assert!(
             matches!(
-                ewald_eri_at(&good, &good, &broken, &good, side, split, [0.0; 3]).err(),
+                ewald_eri_at(&good, &good, &broken, &good, &lattice, split, [0.0; 3]).err(),
                 Some(EwaldError::Primitive { .. })
             ),
             "a primitive with α = {} and powers {:?} was not refused",
@@ -195,12 +201,13 @@ fn a_primitive_the_tables_cannot_hold_is_refused() {
 #[test]
 fn the_integral_is_alpha_free_at_nonzero_k() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let [a, b, c, d] = quadruple();
     let k = [0.3, 0.2, 0.1];
     let mut lowest = f64::INFINITY;
     let mut highest = f64::NEG_INFINITY;
     for alpha in [1.0, 2.0] {
-        let total = ewald_eri_at(&a, &b, &c, &d, side, split(side, alpha, 4.0), k)
+        let total = ewald_eri_at(&a, &b, &c, &d, &lattice, split(side, alpha, 4.0), k)
             .expect("a positive side and split")
             .total();
         let magnitude = sqrt(total.0 * total.0 + total.1 * total.1);
@@ -224,16 +231,17 @@ fn the_integral_is_alpha_free_at_nonzero_k() {
 #[test]
 fn the_background_belongs_to_the_point_where_g_vanishes() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let [a, b, c, d] = quadruple();
-    let centre = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3]);
+    let centre = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [0.0; 3]);
     let centre = centre.expect("a positive side and split");
     assert!(
         fabs(centre.background) > 1e-6,
         "the background at the zone centre is {:.3e}, too small to gate",
         centre.background
     );
-    let alias = ewald_eri_at(&a, &b, &c, &d, side, split, [2.0 * PI / side, 0.0, 0.0]);
+    let alias = ewald_eri_at(&a, &b, &c, &d, &lattice, split, [2.0 * PI / side, 0.0, 0.0]);
     let alias = alias.expect("a positive side and split");
     assert!(
         fabs(alias.background - centre.background) <= 1e-15 * fabs(centre.background),
@@ -242,7 +250,7 @@ fn the_background_belongs_to_the_point_where_g_vanishes() {
         centre.background
     );
     for k in [[0.3, 0.2, 0.1], [1e-6, 0.0, 0.0]] {
-        let off = ewald_eri_at(&a, &b, &c, &d, side, split, k);
+        let off = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k);
         let off = off.expect("a positive side and split");
         assert_eq!(
             off.background, 0.0,
@@ -259,13 +267,14 @@ fn the_background_belongs_to_the_point_where_g_vanishes() {
 #[test]
 fn the_two_pairs_and_the_wavevector_transpose() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let [a, b, c, d] = quadruple();
     let k = [0.4, -0.2, 0.3];
-    let forward = ewald_eri_at(&a, &b, &c, &d, side, split, k)
+    let forward = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k)
         .expect("a positive side and split")
         .total();
-    let swapped = ewald_eri_at(&c, &d, &a, &b, side, split, [-k[0], -k[1], -k[2]])
+    let swapped = ewald_eri_at(&c, &d, &a, &b, &lattice, split, [-k[0], -k[1], -k[2]])
         .expect("a positive side and split")
         .total();
     let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
@@ -288,10 +297,11 @@ fn the_two_pairs_and_the_wavevector_transpose() {
 #[test]
 fn a_wavevector_that_is_not_finite_is_refused() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = split(side, 1.4, 4.0);
     let [a, b, c, d] = quadruple();
     for k in [[f64::NAN, 0.0, 0.0], [0.0, f64::INFINITY, 0.0]] {
-        let error = ewald_eri_at(&a, &b, &c, &d, side, split, k);
+        let error = ewald_eri_at(&a, &b, &c, &d, &lattice, split, k);
         assert!(
             matches!(error, Err(EwaldError::Wavevector { .. })),
             "a wavevector of {:?} was accepted",
@@ -309,6 +319,7 @@ fn a_wavevector_that_is_not_finite_is_refused() {
 #[test]
 fn the_reciprocal_grid_is_cubically_symmetric() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let basis = [
         Function::new(&[Primitive::s([0.0; 3], 3.0)], &[1.0]),
         Function::new(&[Primitive::p([0.0; 3], 1.0, 0)], &[1.0]),
@@ -320,7 +331,7 @@ fn the_reciprocal_grid_is_cubically_symmetric() {
         charge: 6.0,
     }];
     let assembly =
-        LatticeAssembly::build(&basis, &sites, side, split(side, 0.9, 2.0)).expect("assembly");
+        LatticeAssembly::build(&basis, &sites, &lattice, split(side, 0.9, 2.0)).expect("assembly");
     let eri = &assembly.eri;
     let tensor = |a: usize, b: usize, c: usize, d: usize| eri[pair_index(a, b)][pair_index(c, d)];
     // (axis, axis | axis, axis) for the three p components: one number by cubic symmetry.

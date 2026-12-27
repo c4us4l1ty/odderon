@@ -18,9 +18,9 @@ fn the_lattice_overlap_is_the_product_rule_summed() {
         let a = shell([0.0, 0.0, 0.0], alpha);
         let b = shell([0.0, 0.0, 0.0], alpha);
         let images = 6;
-        let got = lattice_overlap(&a, &b, 1.0, images);
+        let got = lattice_overlap(&a, &b, &Lattice::cubic(1.0), images);
         let mu = alpha / 2.0;
-        let want = gaussian_lattice_direct(mu, [0.0, 0.0, 0.0], 1.0, images);
+        let want = gaussian_lattice_direct(mu, [0.0, 0.0, 0.0], &Lattice::cubic(1.0), images);
         assert!(
             fabs(got - want) < 1e-13 * want,
             "alpha {}: {:.16} against {:.16}, residue {:.2e}",
@@ -42,7 +42,7 @@ fn the_lattice_kinetic_is_the_same_sum_differentiated() {
         let a = shell([0.0, 0.0, 0.0], alpha);
         let b = shell([0.0, 0.0, 0.0], alpha);
         let images = 6;
-        let got = lattice_kinetic(&a, &b, 1.0, images);
+        let got = lattice_kinetic(&a, &b, &Lattice::cubic(1.0), images);
         let mu = alpha / 2.0;
         let mut want = 0.0;
         for nx in -images..=images {
@@ -77,11 +77,11 @@ fn the_lattice_kinetic_is_the_same_sum_differentiated() {
 fn the_tails_are_gaussian() {
     let a = shell([0.0, 0.0, 0.0], 8.0);
     let b = shell([0.0, 0.0, 0.0], 8.0);
-    let mut previous = lattice_overlap(&a, &b, 1.0, 1);
-    let mut previous_increment = lattice_overlap(&a, &b, 1.0, 1);
+    let mut previous = lattice_overlap(&a, &b, &Lattice::cubic(1.0), 1);
+    let mut previous_increment = lattice_overlap(&a, &b, &Lattice::cubic(1.0), 1);
     let mut last = 0.0;
     for images in 2..=4 {
-        let current = lattice_overlap(&a, &b, 1.0, images);
+        let current = lattice_overlap(&a, &b, &Lattice::cubic(1.0), images);
         last = fabs(current - previous);
         if images > 2 {
             // The increment from the previous shell, against the one before it: a ratio well below one is the
@@ -109,15 +109,20 @@ fn the_tails_are_gaussian() {
 #[test]
 fn the_matrices_are_translation_invariant() {
     let side = 1.0;
+    let lattice = Lattice::cubic(side);
     let sites = rock_salt();
     let a = shell([0.0, 0.0, 0.0], 0.9);
     let b = shell([0.0, 0.0, 0.0], 0.9);
     let shift = shell([side, 0.0, 0.0], 0.9);
     let images = 6;
-    let overlap_gap =
-        fabs(lattice_overlap(&a, &b, side, images) - lattice_overlap(&shift, &shift, side, images));
-    let kinetic_gap =
-        fabs(lattice_kinetic(&a, &b, side, images) - lattice_kinetic(&shift, &shift, side, images));
+    let overlap_gap = fabs(
+        lattice_overlap(&a, &b, &lattice, images)
+            - lattice_overlap(&shift, &shift, &lattice, images),
+    );
+    let kinetic_gap = fabs(
+        lattice_kinetic(&a, &b, &lattice, images)
+            - lattice_kinetic(&shift, &shift, &lattice, images),
+    );
     assert!(overlap_gap < 1e-13, "overlap moved by {:.3e}", overlap_gap);
     assert!(kinetic_gap < 1e-13, "kinetic moved by {:.3e}", kinetic_gap);
     // The potential is the odd one out, and the reason is the next test rather than a tolerance here.
@@ -140,8 +145,8 @@ fn the_point_charge_limit_reaches_the_madelung_value() {
     let sites = rock_salt();
     let tight = shell([0.0, 0.0, 0.0], 60.0);
     let own_ion = 2.0 * sqrt(2.0 * 60.0 / PI);
-    let six = own_ion + lattice_potential(&tight, &tight, &sites, 1.0, 6);
-    let ten = own_ion + lattice_potential(&tight, &tight, &sites, 1.0, 10);
+    let six = own_ion + lattice_potential(&tight, &tight, &sites, &Lattice::cubic(1.0), 6);
+    let ten = own_ion + lattice_potential(&tight, &tight, &sites, &Lattice::cubic(1.0), 10);
     let wanted = 1.747_564_594_633 / 0.5;
     assert!(
         fabs(six - wanted) < 1e-5 && fabs(ten - wanted) < 1e-6,
@@ -160,6 +165,6 @@ fn the_point_charge_limit_reaches_the_madelung_value() {
     // The absolutely convergent sum, for contrast: at μ = 30 the six-image overlap is 1 + 6e^{−30} =
     // 1.000 000 000 000 56, so every digit past the twelfth is a genuine tail and nothing else. The same cutoff
     // that leaves a potential element 2.8e−6 from its limit has this one closed.
-    let overlap = lattice_overlap(&tight, &tight, 1.0, 6);
+    let overlap = lattice_overlap(&tight, &tight, &Lattice::cubic(1.0), 6);
     assert!(fabs(overlap - 1.0) < 1e-12, "overlap {:.17}", overlap);
 }

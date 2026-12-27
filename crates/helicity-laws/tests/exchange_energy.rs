@@ -21,7 +21,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::exact_exchange_split;
-use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
+use helicity_laws::periodic::{HomeCellMatrix, Lattice, MonkhorstPack, Split};
 use helicity_laws::rhf::MAX_FUNCTIONS;
 
 const CAPACITY: usize = MAX_FUNCTIONS;
@@ -61,7 +61,7 @@ fn split() -> Split {
 fn exchange_energy(offsets_a: i32, offsets_d: i32) -> f64 {
     let basis = basis();
     let density = density();
-    let mesh = MonkhorstPack::new(2, SIDE).expect("a mesh");
+    let mesh = MonkhorstPack::new(2, &Lattice::cubic(SIDE)).expect("a mesh");
     let mut total = 0.0;
     for (point, matrix) in density.iter().enumerate() {
         let parted = exact_exchange_split(
@@ -69,7 +69,7 @@ fn exchange_energy(offsets_a: i32, offsets_d: i32) -> f64 {
             &density,
             mesh,
             point,
-            SIDE,
+            &Lattice::cubic(SIDE),
             split(),
             offsets_a,
             offsets_d,

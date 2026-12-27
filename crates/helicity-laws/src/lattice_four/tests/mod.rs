@@ -18,6 +18,7 @@ fn two_primitive_shell(centre: [f64; 3]) -> Function {
 #[test]
 fn the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let split = split_of(1.0, 1, 8);
     let a = two_primitive_shell([0.0, 0.0, 0.0]);
     let b = two_primitive_shell([1.1, 0.0, 0.0]);
@@ -29,7 +30,7 @@ fn the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets() {
         &b,
         &c,
         &d,
-        side,
+        &lattice,
         split,
         0,
         [0.9, 0.2, -0.6],
@@ -37,8 +38,8 @@ fn the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets() {
         total,
     )
     .expect("the wrapper at zero offsets");
-    let home =
-        home_cell_pair_kernel(&a, &b, &c, &d, side, split, total).expect("the home-cell kernel");
+    let home = home_cell_pair_kernel(&a, &b, &c, &d, &lattice, split, total)
+        .expect("the home-cell kernel");
     assert!(
         fabs(home.real.0) + fabs(home.reciprocal.0) > 1e-6,
         "the object is {:.3e}, too small for `==` to mean anything",
@@ -78,6 +79,7 @@ fn the_shell_wrapper_is_the_home_cell_kernel_at_zero_offsets() {
 #[test]
 fn the_exchange_term_is_the_home_cell_term_at_gamma() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let split = split_of(1.0, 1, 8);
     let a = two_primitive_shell([0.0, 0.0, 0.0]);
     let b = two_primitive_shell([1.1, 0.0, 0.0]);
@@ -85,12 +87,12 @@ fn the_exchange_term_is_the_home_cell_term_at_gamma() {
     let d = two_primitive_shell([0.5, 0.5, 0.5]);
     let rho = (0.7, -0.35);
     let zero = [0.0; 3];
-    let summed =
-        exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, true).expect("the pair sum");
-    let differenced = exchange_term(&a, &b, &c, &d, rho, side, split, 0, zero, zero, false)
+    let summed = exchange_term(&a, &b, &c, &d, rho, &lattice, split, 0, zero, zero, true)
+        .expect("the pair sum");
+    let differenced = exchange_term(&a, &b, &c, &d, rho, &lattice, split, 0, zero, zero, false)
         .expect("the difference");
     // The home-cell loop's own term, from the kernel it contracts.
-    let home = home_cell_pair_kernel(&a, &b, &c, &d, side, split, zero).expect("the kernel");
+    let home = home_cell_pair_kernel(&a, &b, &c, &d, &lattice, split, zero).expect("the kernel");
     let whole = (
         home.real.0 + home.reciprocal.0 + home.background,
         home.real.1 + home.reciprocal.1,
@@ -137,6 +139,7 @@ fn the_exchange_term_is_the_home_cell_term_at_gamma() {
 #[test]
 fn the_two_conventions_differ_away_from_gamma() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let split = split_of(1.0, 1, 8);
     // One primitive per shell: the offset shell is 729 integrals per primitive combination, and the contraction
     // is what the gates above covered.
@@ -154,7 +157,7 @@ fn the_two_conventions_differ_away_from_gamma() {
         &c,
         &d,
         rho,
-        side,
+        &lattice,
         split,
         0,
         source,
@@ -168,7 +171,7 @@ fn the_two_conventions_differ_away_from_gamma() {
         &c,
         &d,
         rho,
-        side,
+        &lattice,
         split,
         0,
         source,
@@ -192,7 +195,7 @@ fn the_two_conventions_differ_away_from_gamma() {
         &c,
         &d,
         rho,
-        side,
+        &lattice,
         split,
         1,
         source,
@@ -233,6 +236,7 @@ fn the_two_conventions_differ_away_from_gamma() {
 #[test]
 fn the_internal_offsets_move_the_shell_object() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let split = split_of(1.0, 1, 8);
     let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, 0.8)], &[1.0]);
     let a = shell([0.0, 0.0, 0.0]);
@@ -248,7 +252,7 @@ fn the_internal_offsets_move_the_shell_object() {
         &b,
         &c,
         &d,
-        side,
+        &lattice,
         split,
         0,
         [-wave, 0.0, 0.0],
@@ -261,7 +265,7 @@ fn the_internal_offsets_move_the_shell_object() {
         &b,
         &c,
         &d,
-        side,
+        &lattice,
         split,
         1,
         [-wave, 0.0, 0.0],
@@ -320,6 +324,7 @@ fn dense() -> [Primitive; 4] {
 #[test]
 fn the_home_cell_limit_is_the_bloch_integral() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let [mu, nu, lambda, sigma] = dense();
     let beta = 1.2;
     let images = 2;
@@ -330,10 +335,10 @@ fn the_home_cell_limit_is_the_bloch_integral() {
         ([0.2, 0.1, 0.0], [0.0, 0.4, 0.5], [1.1, -0.4, 0.7]),
     ] {
         let four = lattice_four_real(
-            &mu, &nu, &lambda, &sigma, side, beta, images, 0, order, k2, k4, total,
+            &mu, &nu, &lambda, &sigma, &lattice, beta, images, 0, order, k2, k4, total,
         );
         let split = split_of(beta, images, order);
-        let bloch = ewald_eri_at(&mu, &nu, &lambda, &sigma, side, split, total)
+        let bloch = ewald_eri_at(&mu, &nu, &lambda, &sigma, &lattice, split, total)
             .expect("a positive side and split")
             .real
             .0;
@@ -351,6 +356,7 @@ fn the_home_cell_limit_is_the_bloch_integral() {
 #[test]
 fn the_absolute_and_relative_cell_sums_agree() {
     let side = 3.0;
+    let lattice = Lattice::cubic(side);
     let [mu, nu, lambda, sigma] = plain();
     let beta = 1.1;
     let images = 1;
@@ -362,7 +368,7 @@ fn the_absolute_and_relative_cell_sums_agree() {
     let k3 = [total[0] - k4[0], total[1] - k4[1], total[2] - k4[2]];
 
     let relative = lattice_four_real(
-        &mu, &nu, &lambda, &sigma, side, beta, images, offsets, order, k2, k4, total,
+        &mu, &nu, &lambda, &sigma, &lattice, beta, images, offsets, order, k2, k4, total,
     );
 
     let mut absolute = 0.0;
@@ -376,9 +382,9 @@ fn the_absolute_and_relative_cell_sums_agree() {
                                 for dy in -offsets..=offsets {
                                     for dz in -offsets..=offsets {
                                         let c = [bx + dx, by + dy, bz + dz];
-                                        let first = translated(&nu, [ax, ay, az], side);
-                                        let second = translated(&lambda, [bx, by, bz], side);
-                                        let third = translated(&sigma, c, side);
+                                        let first = translated(&nu, [ax, ay, az], &lattice);
+                                        let second = translated(&lambda, [bx, by, bz], &lattice);
+                                        let third = translated(&sigma, c, &lattice);
                                         let value =
                                             screened_eri(&mu, &first, &second, &third, beta, order);
                                         let phase = side
@@ -413,6 +419,7 @@ fn the_absolute_and_relative_cell_sums_agree() {
 #[test]
 fn each_wavevector_is_periodic() {
     let side = 3.5;
+    let lattice = Lattice::cubic(side);
     let [mu, nu, lambda, sigma] = plain();
     let beta = 1.0;
     let images = 1;
@@ -423,7 +430,7 @@ fn each_wavevector_is_periodic() {
     let total = [0.2, -0.3, 0.6];
     let g = 2.0 * helicity_dmath::PI / side;
     let base = lattice_four_real(
-        &mu, &nu, &lambda, &sigma, side, beta, images, offsets, order, k2, k4, total,
+        &mu, &nu, &lambda, &sigma, &lattice, beta, images, offsets, order, k2, k4, total,
     );
     for (label, moved) in [
         (
@@ -433,7 +440,7 @@ fn each_wavevector_is_periodic() {
                 &nu,
                 &lambda,
                 &sigma,
-                side,
+                &lattice,
                 beta,
                 images,
                 offsets,
@@ -450,7 +457,7 @@ fn each_wavevector_is_periodic() {
                 &nu,
                 &lambda,
                 &sigma,
-                side,
+                &lattice,
                 beta,
                 images,
                 offsets,
@@ -467,7 +474,7 @@ fn each_wavevector_is_periodic() {
                 &nu,
                 &lambda,
                 &sigma,
-                side,
+                &lattice,
                 beta,
                 images,
                 offsets,
@@ -491,6 +498,7 @@ fn each_wavevector_is_periodic() {
 #[test]
 fn the_offsets_off_are_the_bloch_integral() {
     let side = 3.0;
+    let lattice = Lattice::cubic(side);
     let [mu, nu, lambda, sigma] = plain();
     let split = Split {
         alpha: 1.2,
@@ -502,9 +510,9 @@ fn the_offsets_off_are_the_bloch_integral() {
         ([0.7, -0.2, 0.4], [0.15, 0.9, -0.3], [0.3, 0.2, 0.1]),
         ([0.0; 3], [0.0; 3], [0.0; 3]),
     ] {
-        let four = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 0, k2, k4, total)
+        let four = lattice_four(&mu, &nu, &lambda, &sigma, &lattice, split, 0, k2, k4, total)
             .expect("a positive side and split");
-        let one = ewald_eri_at(&mu, &nu, &lambda, &sigma, side, split, total)
+        let one = ewald_eri_at(&mu, &nu, &lambda, &sigma, &lattice, split, total)
             .expect("a positive side and split");
         assert!(
             four.real == one.real,
@@ -536,6 +544,7 @@ fn the_offsets_off_are_the_bloch_integral() {
 #[test]
 fn the_real_half_is_the_independent_cell_sum() {
     let side = 3.0;
+    let lattice = Lattice::cubic(side);
     let [mu, nu, lambda, sigma] = plain();
     let split = Split {
         alpha: 1.1,
@@ -548,7 +557,7 @@ fn the_real_half_is_the_independent_cell_sum() {
     let total = [0.2, 0.6, -0.3];
     for offsets in [0, 1] {
         let four = lattice_four(
-            &mu, &nu, &lambda, &sigma, side, split, offsets, k2, k4, total,
+            &mu, &nu, &lambda, &sigma, &lattice, split, offsets, k2, k4, total,
         );
         let composed = four.expect("a positive side and split").real.0;
         let cells = lattice_four_real(
@@ -556,7 +565,7 @@ fn the_real_half_is_the_independent_cell_sum() {
             &nu,
             &lambda,
             &sigma,
-            side,
+            &lattice,
             split.alpha,
             split.images,
             offsets,
@@ -582,6 +591,7 @@ fn the_real_half_is_the_independent_cell_sum() {
 #[test]
 fn the_object_is_alpha_free_at_two_wavevectors() {
     let side = 1.0;
+    let lattice = Lattice::cubic(side);
     let mu = Primitive::s([0.0; 3], 20.0);
     let nu = Primitive::s([0.0; 3], 20.0);
     let lambda = Primitive::s([0.2, 0.0, 0.0], 20.0);
@@ -605,9 +615,10 @@ fn the_object_is_alpha_free_at_two_wavevectors() {
             order: 20,
         },
     ] {
-        let total_value = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
-            .expect("a positive side and split")
-            .total();
+        let total_value =
+            lattice_four(&mu, &nu, &lambda, &sigma, &lattice, split, 1, k2, k4, total)
+                .expect("a positive side and split")
+                .total();
         let magnitude = sqrt(total_value.0 * total_value.0 + total_value.1 * total_value.1);
         if magnitude < lowest {
             lowest = magnitude;
@@ -629,6 +640,7 @@ fn the_object_is_alpha_free_at_two_wavevectors() {
 #[test]
 fn the_full_object_moves_with_the_internal_offsets() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let mu = Primitive::s([0.0; 3], 0.25);
     let nu = Primitive::s([0.0; 3], 0.25);
     let lambda = Primitive::s([0.3, 0.0, 0.0], 0.25);
@@ -642,10 +654,10 @@ fn the_full_object_moves_with_the_internal_offsets() {
     let k2 = [0.4, 0.3, 0.2];
     let k4 = [-0.2, 0.5, 0.1];
     let total = [0.2, 0.8, -0.3];
-    let home = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 0, k2, k4, total)
+    let home = lattice_four(&mu, &nu, &lambda, &sigma, &lattice, split, 0, k2, k4, total)
         .expect("a positive side and split")
         .total();
-    let exact = lattice_four(&mu, &nu, &lambda, &sigma, side, split, 1, k2, k4, total)
+    let exact = lattice_four(&mu, &nu, &lambda, &sigma, &lattice, split, 1, k2, k4, total)
         .expect("a positive side and split")
         .total();
     let moved = fabs(exact.0 - home.0) + fabs(exact.1 - home.1);
@@ -667,6 +679,7 @@ fn the_full_object_moves_with_the_internal_offsets() {
 #[test]
 fn the_internal_offsets_are_what_the_home_cell_model_drops() {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let mu = Primitive::s([0.0; 3], 0.25);
     let nu = Primitive::s([0.0; 3], 0.25);
     let lambda = Primitive::s([0.3, 0.0, 0.0], 0.25);
@@ -678,10 +691,10 @@ fn the_internal_offsets_are_what_the_home_cell_model_drops() {
     let k4 = [-0.2, 0.5, 0.1];
     let total = [0.2, 0.8, -0.3];
     let home = lattice_four_real(
-        &mu, &nu, &lambda, &sigma, side, beta, images, 0, order, k2, k4, total,
+        &mu, &nu, &lambda, &sigma, &lattice, beta, images, 0, order, k2, k4, total,
     );
     let exact = lattice_four_real(
-        &mu, &nu, &lambda, &sigma, side, beta, images, 1, order, k2, k4, total,
+        &mu, &nu, &lambda, &sigma, &lattice, beta, images, 1, order, k2, k4, total,
     );
     assert!(
         fabs(exact - home) > 1e-8,
@@ -696,6 +709,7 @@ fn the_internal_offsets_are_what_the_home_cell_model_drops() {
 /// reciprocal sum (long-ranged, controlled by the primitive's Fourier weight at `|G + K|`).
 fn correction_halves(exponent: f64) -> (f64, f64) {
     let side = 2.5;
+    let lattice = Lattice::cubic(side);
     let split = split_of(1.0, 1, 8);
     let shell = |centre: [f64; 3]| Function::new(&[Primitive::s(centre, exponent)], &[1.0]);
     let a = shell([0.0, 0.0, 0.0]);
@@ -708,7 +722,7 @@ fn correction_halves(exponent: f64) -> (f64, f64) {
             &b,
             &c,
             &d,
-            side,
+            &lattice,
             split,
             offsets,
             [0.3, 0.0, 0.0],
@@ -794,7 +808,7 @@ fn truncation(exponent: f64, side: f64, beta: f64) -> (f64, f64) {
             &b,
             &c,
             &d,
-            side,
+            &Lattice::cubic(side),
             split,
             offsets,
             [0.3, 0.0, 0.0],
@@ -950,7 +964,7 @@ fn convention_and_cells(side: f64) -> (f64, f64, f64) {
             &c,
             &d,
             (0.7, -0.35),
-            side,
+            &Lattice::cubic(side),
             split,
             offsets,
             [0.3, 0.0, 0.0],
@@ -1039,7 +1053,7 @@ fn zone_boundary_truncation(exponent: f64, side: f64) -> (f64, f64) {
             &b,
             &c,
             &d,
-            side,
+            &Lattice::cubic(side),
             split,
             offsets,
             [half, 0.0, 0.0],
@@ -1157,7 +1171,7 @@ fn shell_truncation(angular: u8, component: usize, side: f64) -> f64 {
             &b,
             &c,
             &d,
-            side,
+            &Lattice::cubic(side),
             split,
             offsets,
             [0.3, 0.0, 0.0],
@@ -1215,17 +1229,33 @@ fn the_assembly_reduces_to_the_home_cell_at_gamma() {
     let (basis, _) = one_term_assembly();
     let mut single: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
     single[0][0] = (1.0, 0.3);
-    let mesh = MonkhorstPack::new(1, 2.5).expect("a mesh");
-    let home = crate::periodic::home_cell_exchange(&basis, &[single], mesh, 0, 2.5, split)
-        .expect("the home cell");
+    let mesh = MonkhorstPack::new(1, &Lattice::cubic(2.5)).expect("a mesh");
+    let home = crate::periodic::home_cell_exchange(
+        &basis,
+        &[single],
+        mesh,
+        0,
+        &Lattice::cubic(2.5),
+        split,
+    )
+    .expect("the home cell");
     assert!(
         fabs(home.regular[0][0].0) > 1e-6,
         "the home-cell element is {:.3e}, too small to anchor against",
         fabs(home.regular[0][0].0)
     );
     for pair_sum in [true, false] {
-        let exact = exact_exchange(&basis, &[single], mesh, 0, 2.5, split, 0, pair_sum)
-            .expect("the exact term");
+        let exact = exact_exchange(
+            &basis,
+            &[single],
+            mesh,
+            0,
+            &Lattice::cubic(2.5),
+            split,
+            0,
+            pair_sum,
+        )
+        .expect("the exact term");
         assert!(
             exact.regular[0][0] == home.regular[0][0]
                 && exact.background[0][0] == home.background[0][0],
@@ -1250,11 +1280,29 @@ fn the_assembly_cells_move_a_few_per_cent_and_then_nothing() {
     let split = split_of(1.0, 1, 8);
     let (basis, density) = one_term_assembly();
     let relative = |side: f64, pair_sum: bool| {
-        let mesh = MonkhorstPack::new(2, side).expect("a mesh");
-        let home = exact_exchange(&basis, &density, mesh, 0, side, split, 0, pair_sum)
-            .expect("the home term");
-        let exact = exact_exchange(&basis, &density, mesh, 0, side, split, 1, pair_sum)
-            .expect("the exact term");
+        let mesh = MonkhorstPack::new(2, &Lattice::cubic(side)).expect("a mesh");
+        let home = exact_exchange(
+            &basis,
+            &density,
+            mesh,
+            0,
+            &Lattice::cubic(side),
+            split,
+            0,
+            pair_sum,
+        )
+        .expect("the home term");
+        let exact = exact_exchange(
+            &basis,
+            &density,
+            mesh,
+            0,
+            &Lattice::cubic(side),
+            split,
+            1,
+            pair_sum,
+        )
+        .expect("the exact term");
         (
             home.regular[0][0].0,
             fabs(exact.regular[0][0].0 - home.regular[0][0].0) / fabs(home.regular[0][0].0),
@@ -1290,7 +1338,7 @@ fn one_sum(side: f64, offsets_a: i32, offsets_d: i32) -> f64 {
         &b,
         &c,
         &d,
-        side,
+        &Lattice::cubic(side),
         split,
         offsets_a,
         offsets_d,
@@ -1353,9 +1401,17 @@ fn the_separate_bounds_reduce_to_the_joint_one() {
 fn split_assembly(offsets_a: i32, offsets_d: i32, pair_sum: bool) -> f64 {
     let split = split_of(1.0, 1, 8);
     let (basis, density) = one_term_assembly();
-    let mesh = MonkhorstPack::new(2, 2.5).expect("a mesh");
+    let mesh = MonkhorstPack::new(2, &Lattice::cubic(2.5)).expect("a mesh");
     let each = exact_exchange_split(
-        &basis, &density, mesh, 0, 2.5, split, offsets_a, offsets_d, pair_sum,
+        &basis,
+        &density,
+        mesh,
+        0,
+        &Lattice::cubic(2.5),
+        split,
+        offsets_a,
+        offsets_d,
+        pair_sum,
     )
     .expect("the assembly");
     each.regular[0][0].0

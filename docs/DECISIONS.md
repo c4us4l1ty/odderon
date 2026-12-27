@@ -610,6 +610,50 @@ exercise.
 in the matrix row that gates it. Not a manifest `complete` claim: the checker still refuses one, on
 the 118-record clause that no data acquisition can satisfy.
 
+
+---
+
+### D18 — The lattice is a row set, not a side; the screened quadrature and the core's symmetry are fixed where the general cell exposed them (2026-12-26)
+
+**What was blocked.** Every periodic sum read a bare `side`: cubic cells only, per-axis `2πm/side`
+reciprocals, a `side³` volume. M3's gold system needs a primitive fcc cell, and generalising the cell
+exposed two latent defects the cubic-only engine had been carrying. The three screened kernels integrated
+an integrand peaked at `t ≈ 0` over the whole `[0, α]` with one Gauss–Legendre piece, returning noise
+that grows with separation (6.3e-4 absolute at β = 50, order 12, where the true value is ~1e-16) — the
+cubic cells' image separations had been too small to show it, and a primitive cell's far images were not.
+And `home_one_electron`'s two directed evaluations could centre their attraction image cubes a cell
+apart when a pair centre falls exactly on a cell face — equal-exponent `s`/`p` pairs on dyadic sites
+(STO-3G carbon's 2sp shell shares exponents between `s` and `p`), where `cell_of`'s floor is decided by
+the last rounding bit, independently at the two ends of a matrix element. The Γ core came back asymmetric
+at 1.5e-5 (on elements whose true value is ~4e-5), and the diamond SCF then ran forever stationary in
+energy and idempotency with its stationarity residual pinned at 1.425e-5: no symmetric density built from
+an asymmetric core can satisfy `F P S = S P F`, so no mixing or extrapolation could settle it.
+
+**Decision.** `Lattice { rows, recip, inv, volume }` replaces `side` throughout `periodic.rs` and
+`lattice_four.rs`; `Lattice::cubic` is one constructor among many and `Lattice::new` refuses non-finite
+and non-positive-determinant row sets. The screened kernels (`screened_pair_ruled`,
+`screened_eri_s_ruled`, `screened_eri_general_ruled`) integrate in geometric pieces from the peak outward
+— first width `2/β` (resp. `2/√square`), doubling per piece — reaching ≤5e-13 against an order-48
+reference at large separation. `cell_of` snaps fractional coordinates within 1e-12 of an integer before
+flooring, making the cube choice translation-covariant at cell faces; and `home_one_electron` evaluates
+each unordered pair once and fills both triangles from the one value, so core and overlap symmetry are
+properties of the assignment, not of two truncations agreeing. Gates in `lattice_general_tests`: the
+degenerate-cell refusals, fcc fractional/reciprocal algebra, the off-cubic theta identity, Madelung
+primitive-vs-conventional, SCF translation invariance, and the face-symmetry regression.
+
+**Consequences.** The diamond Γ SCF converges: E = −299.316161311618 Ha/cell, residue 1.65e-3 Ha/atom
+against PySCF inside the gate's 5e-3 bracket. The M2-era −299.315457869242 was the fixed point of the
+underresolved operator; after the refactor changed the arithmetic it was not even that, and the asymmetric
+core pinned the iteration there. Two pins that measured the old errors were re-pinned on converged values:
+`internal_cell_convergence` (true correction 1.974254e-2 at orders ≥12; order 4 reads 1.975020e-2) and
+`screen_tests::the_screened_kernel_converges`, which previously asserted the old inaccuracy ("order is
+doing work") and now asserts that the pieces resolve.
+
+**What this is not.** Not the Au basis/ECP capacity rung (shell and function caps unchanged) and not
+metallic k-space SCF. A Γ-only SCF energy is not invariant under cell choice — the conventional Γ folds
+primitive Γ and X together — so no primitive-vs-conventional energy agreement is claimed or gated;
+translation invariance on one cell is the invariant that is gated.
+
 ---
 
 ## 3. Contradictions left open on purpose

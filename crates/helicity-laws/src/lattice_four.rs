@@ -36,11 +36,11 @@
 //! # The object collapses onto B3.20, and that is the whole of it
 //!
 //! The interaction sum over `b` at fixed internal offsets is *exactly* [`crate::periodic::ewald_eri_at`]'s object:
-//! `Σ_b e^{iK·b}(μ₀ν_a|λ_bσ_{b+d})` is `ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)`, whose second pair is
+//! `Σ_b e^{iK·b}(μ₀ν_a|λ_bσ_{b+d})` is `ewald_eri_at(μ, ν_a, λ, σ_d, lattice, split, K)`, whose second pair is
 //! translated by `b` and which already carries its own Ewald split. So
 //!
 //! ```text
-//! (μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)
+//! (μk₁νk₂|λk₃σk₄) = Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, lattice, split, K)
 //! ```
 //!
 //! and the exact four-index integral needs **no new Ewald arithmetic at all** — only the phase-weighted double sum over
@@ -74,7 +74,7 @@ use crate::contraction::Function;
 use crate::gaussian::Primitive;
 use crate::periodic::{
     ewald_eri_at, screened_eri, translated, EwaldError, HomeCellInteraction, HomeCellMatrix,
-    MonkhorstPack, Split,
+    Lattice, MonkhorstPack, Split,
 };
 use crate::rhf::MAX_FUNCTIONS;
 
@@ -87,30 +87,30 @@ fn internal(
     lambda: &Primitive,
     sigma: &Primitive,
     b: [i32; 3],
-    side: f64,
+    lattice: &Lattice,
     beta: f64,
     offsets: i32,
     order: usize,
     k2: [f64; 3],
     k4: [f64; 3],
 ) -> (f64, f64) {
-    let second = translated(lambda, b, side);
+    let second = translated(lambda, b, lattice);
     let mut real = 0.0;
     let mut imaginary = 0.0;
     for ax in -offsets..=offsets {
         for ay in -offsets..=offsets {
             for az in -offsets..=offsets {
-                let first = translated(nu, [ax, ay, az], side);
+                let first = translated(nu, [ax, ay, az], lattice);
                 for dx in -offsets..=offsets {
                     for dy in -offsets..=offsets {
                         for dz in -offsets..=offsets {
-                            let third = translated(sigma, [b[0] + dx, b[1] + dy, b[2] + dz], side);
+                            let third =
+                                translated(sigma, [b[0] + dx, b[1] + dy, b[2] + dz], lattice);
                             let value = screened_eri(mu, &first, &second, &third, beta, order);
-                            let phase = side
-                                * (-(ax as f64 * k2[0] + ay as f64 * k2[1] + az as f64 * k2[2])
-                                    + dx as f64 * k4[0]
-                                    + dy as f64 * k4[1]
-                                    + dz as f64 * k4[2]);
+                            let ta = lattice.translation([ax, ay, az]);
+                            let td = lattice.translation([dx, dy, dz]);
+                            let phase = -(ta[0] * k2[0] + ta[1] * k2[1] + ta[2] * k2[2])
+                                + (td[0] * k4[0] + td[1] * k4[1] + td[2] * k4[2]);
                             real += value * cos(phase);
                             imaginary += value * sin(phase);
                         }
@@ -138,7 +138,7 @@ pub fn lattice_four_real(
     nu: &Primitive,
     lambda: &Primitive,
     sigma: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     beta: f64,
     images: i32,
     offsets: i32,
@@ -151,15 +151,15 @@ pub fn lattice_four_real(
     for bx in -images..=images {
         for by in -images..=images {
             for bz in -images..=images {
-                let outside =
-                    side * (bx as f64 * total[0] + by as f64 * total[1] + bz as f64 * total[2]);
+                let tb = lattice.translation([bx, by, bz]);
+                let outside = tb[0] * total[0] + tb[1] * total[1] + tb[2] * total[2];
                 let (real, imaginary) = internal(
                     mu,
                     nu,
                     lambda,
                     sigma,
                     [bx, by, bz],
-                    side,
+                    lattice,
                     beta,
                     offsets,
                     order,
@@ -215,7 +215,7 @@ pub fn lattice_four_shells(
     nu: &Function,
     lambda: &Function,
     sigma: &Function,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets: i32,
     k2: [f64; 3],
@@ -223,7 +223,7 @@ pub fn lattice_four_shells(
     total: [f64; 3],
 ) -> Result<FourCentre, EwaldError> {
     lattice_four_shells_split(
-        mu, nu, lambda, sigma, side, split, offsets, offsets, k2, k4, total,
+        mu, nu, lambda, sigma, lattice, split, offsets, offsets, k2, k4, total,
     )
 }
 
@@ -231,13 +231,13 @@ pub fn lattice_four_shells(
 /// [`lattice_four_shells`]'s loop. The reason it exists is the cost: `offsets_a` alone is `(2n+1)³` integrals per
 /// interaction cell, so the convergence of one internal sum is a measurement a test can pay for, and this is the entry
 /// point that lets it.
-#[allow(clippy::too_many_arguments)] // four shells, side, split, two bounds and three wavevectors
+#[allow(clippy::too_many_arguments)] // four shells, lattice, split, two bounds and three wavevectors
 pub fn lattice_four_shells_split(
     mu: &Function,
     nu: &Function,
     lambda: &Function,
     sigma: &Function,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets_a: i32,
     offsets_d: i32,
@@ -259,7 +259,7 @@ pub fn lattice_four_shells_split(
                         nu.primitive(j),
                         lambda.primitive(k),
                         sigma.primitive(l),
-                        side,
+                        lattice,
                         split,
                         offsets_a,
                         offsets_d,
@@ -310,7 +310,7 @@ pub fn exchange_term(
     lambda: &Function,
     sigma: &Function,
     density: (f64, f64),
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets: i32,
     source: [f64; 3],
@@ -331,7 +331,7 @@ pub fn exchange_term(
         ]
     };
     let value = lattice_four_shells(
-        mu, nu, lambda, sigma, side, split, offsets, source, source, total,
+        mu, nu, lambda, sigma, lattice, split, offsets, source, source, total,
     )?;
     let whole = (
         value.real.0 + value.reciprocal.0 + value.background.0,
@@ -349,7 +349,7 @@ fn times(left: (f64, f64), right: (f64, f64)) -> (f64, f64) {
     )
 }
 
-/// `Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, side, split, K)` — **the exact four-index lattice
+/// `Σ_a Σ_d e^{−ik₂·a + ik₄·d} · ewald_eri_at(μ, ν_a, λ, σ_d, lattice, split, K)` — **the exact four-index lattice
 /// integral at two independent wavevectors.**
 ///
 /// `offsets` bounds the two internal sums, which are the whole of the difference from the home-cell model: at
@@ -379,7 +379,7 @@ pub fn exact_exchange(
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets: i32,
     pair_sum: bool,
@@ -389,7 +389,7 @@ pub fn exact_exchange(
         density,
         mesh,
         destination,
-        side,
+        lattice,
         split,
         offsets,
         offsets,
@@ -402,13 +402,13 @@ pub fn exact_exchange(
 /// so a cell-converged assembly is reachable here for seconds: `offsets = (2, 0)` and `(0, 2)` bound `5³ = 125` cells
 /// each where `(2, 2)` bounds `5⁶ = 15 625`. The brackets §B3.39 reported were measured at one shell;
 /// this is the entry point that says what they become with a shell of each sum in.
-#[allow(clippy::too_many_arguments)] // basis, density, mesh, point, side, split, two bounds, convention
+#[allow(clippy::too_many_arguments)] // basis, density, mesh, point, lattice, split, two bounds, convention
 pub fn exact_exchange_split(
     basis: &[Function],
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets_a: i32,
     offsets_d: i32,
@@ -460,7 +460,7 @@ pub fn exact_exchange_split(
                             [here[0] - there[0], here[1] - there[1], here[2] - there[2]]
                         };
                         let value = lattice_four_shells_split(
-                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, offsets_a,
+                            &basis[i], &basis[l], &basis[j], &basis[s], lattice, split, offsets_a,
                             offsets_d, there, there, total,
                         )?;
                         let term = times(
@@ -493,7 +493,7 @@ pub fn lattice_four(
     nu: &Primitive,
     lambda: &Primitive,
     sigma: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets: i32,
     k2: [f64; 3],
@@ -501,7 +501,7 @@ pub fn lattice_four(
     total: [f64; 3],
 ) -> Result<FourCentre, EwaldError> {
     lattice_four_split(
-        mu, nu, lambda, sigma, side, split, offsets, offsets, k2, k4, total,
+        mu, nu, lambda, sigma, lattice, split, offsets, offsets, k2, k4, total,
     )
 }
 
@@ -516,7 +516,7 @@ pub fn lattice_four_split(
     nu: &Primitive,
     lambda: &Primitive,
     sigma: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     offsets_a: i32,
     offsets_d: i32,
@@ -532,19 +532,18 @@ pub fn lattice_four_split(
     for ax in -offsets_a..=offsets_a {
         for ay in -offsets_a..=offsets_a {
             for az in -offsets_a..=offsets_a {
-                let first = translated(nu, [ax, ay, az], side);
+                let first = translated(nu, [ax, ay, az], lattice);
                 for dx in -offsets_d..=offsets_d {
                     for dy in -offsets_d..=offsets_d {
                         for dz in -offsets_d..=offsets_d {
-                            let second = translated(sigma, [dx, dy, dz], side);
-                            let phase = side
-                                * (-(ax as f64 * k2[0] + ay as f64 * k2[1] + az as f64 * k2[2])
-                                    + dx as f64 * k4[0]
-                                    + dy as f64 * k4[1]
-                                    + dz as f64 * k4[2]);
+                            let second = translated(sigma, [dx, dy, dz], lattice);
+                            let ta = lattice.translation([ax, ay, az]);
+                            let td = lattice.translation([dx, dy, dz]);
+                            let phase = -(ta[0] * k2[0] + ta[1] * k2[1] + ta[2] * k2[2])
+                                + (td[0] * k4[0] + td[1] * k4[1] + td[2] * k4[2]);
                             let turn = (cos(phase), sin(phase));
                             let value =
-                                ewald_eri_at(mu, &first, lambda, &second, side, split, total)?;
+                                ewald_eri_at(mu, &first, lambda, &second, lattice, split, total)?;
                             let real = times(value.real, turn);
                             let reciprocal = times(value.reciprocal, turn);
                             let background = times((value.background, 0.0), turn);

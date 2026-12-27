@@ -50,9 +50,9 @@ fn the_pieces_are_the_gated_sums_without_their_g0_term() {
     let sites = rock_salt();
     let split = split(2.0, 1.2, 1.0);
     for (centre, gamma) in [([0.05, 0.1, -0.2], 2.0), ([0.4, -0.3, 0.2], 0.7)] {
-        let gated =
-            ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
-        let piece = s_attraction_piece(centre, gamma, &sites, 2.0, split);
+        let gated = ewald_pair_potential(centre, gamma, &sites, &Lattice::cubic(2.0), split)
+            .expect("a neutral lattice");
+        let piece = s_attraction_piece(centre, gamma, &sites, &Lattice::cubic(2.0), split);
         assert!(
             fabs(piece - gated) < 1e-15 * fabs(gated),
             "the attraction is {:+.15} against the gated sum's {:+.15}",
@@ -60,10 +60,16 @@ fn the_pieces_are_the_gated_sums_without_their_g0_term() {
             gated
         );
     }
-    let gated = ewald(&sites, 2.0, split.alpha, split.images, split.harmonics)
-        .expect("a neutral lattice")
-        .total;
-    let piece = nuclear_piece(&sites, 2.0, split);
+    let gated = ewald(
+        &sites,
+        &Lattice::cubic(2.0),
+        split.alpha,
+        split.images,
+        split.harmonics,
+    )
+    .expect("a neutral lattice")
+    .total;
+    let piece = nuclear_piece(&sites, &Lattice::cubic(2.0), split);
     assert!(
         fabs(piece - gated) < 1e-15 * fabs(gated),
         "the lattice energy is {:+.15} against the gated sum's {:+.15}",
@@ -78,13 +84,14 @@ fn the_pieces_are_the_gated_sums_without_their_g0_term() {
 #[test]
 fn a_cell_is_alpha_free() {
     let side = 8.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium();
     for amount in [2.0, 1.4] {
         let density = occupation(amount);
         let mut lowest = f64::INFINITY;
         let mut highest = f64::NEG_INFINITY;
         for alpha in [1.0, 1.4, 2.0, 2.6] {
-            let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
+            let fock = periodic_fock(&basis, &density, &sites, &lattice, split(side, alpha, 4.0))
                 .expect("a positive side and split");
             if fock.total < lowest {
                 lowest = fock.total;
@@ -115,11 +122,12 @@ fn a_cell_is_alpha_free() {
 #[test]
 fn the_charge_term_is_the_derived_divergence() {
     let side = 8.0;
+    let lattice = Lattice::cubic(side);
     let volume = side * side * side;
     let (basis, sites) = helium();
     let density = occupation(1.4);
     for alpha in [1.0, 2.0] {
-        let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
+        let fock = periodic_fock(&basis, &density, &sites, &lattice, split(side, alpha, 4.0))
             .expect("a positive side and split");
         // One shell, so `tr[(DS)²]` is `(D S)²` and needs no matrix product to see.
         let product = density[0][0] * fock.overlap[0][0];
@@ -127,7 +135,7 @@ fn the_charge_term_is_the_derived_divergence() {
         let kappa = PI / (volume * alpha * alpha);
         let predicted = kappa * 2.0 * fock.electrons
             - 0.5 * kappa * 2.0 * 2.0
-            - 0.25 * madelung_const(side, split(side, alpha, 4.0)) * idempotent;
+            - 0.25 * madelung_const(&Lattice::cubic(side), split(side, alpha, 4.0)) * idempotent;
         assert!(
             fabs(fock.charge_term - predicted) < 1e-12,
             "at α = {} the charge term is {:+.15} against the derived {:+.15}",
@@ -172,8 +180,10 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
 
     // The kinetic sum *does* reach its molecular value: the residue is the attraction's, and only the
     // attraction's, so the statement below is about one piece and not about the total.
-    let kinetic_residue =
-        fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
+    let kinetic_residue = fabs(
+        lattice_kinetic(&basis[0], &basis[0], &Lattice::cubic(8.0), 2)
+            - kinetic(primitive, primitive),
+    );
     assert!(
         kinetic_residue < 1e-9,
         "the kinetic sum is {:.3e} from its molecular value",
@@ -184,8 +194,8 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     for (index, images) in [2, 6, 16].iter().enumerate() {
         let mut thick = split(8.0, 1.4, 4.0);
         thick.images = *images;
-        let fock =
-            periodic_fock(&basis, &density, &sites, 8.0, thick).expect("a positive side and split");
+        let fock = periodic_fock(&basis, &density, &sites, &Lattice::cubic(8.0), thick)
+            .expect("a positive side and split");
         assert!(
             fabs(fock.electrons - 2.0) < 1e-12,
             "the cell holds {:.15} electrons against two protons",
@@ -217,6 +227,7 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
 #[test]
 fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let basis = [
         Function::new(&[Primitive::s([0.0; 3], 1.3)], &[1.0]),
         Function::new(&[Primitive::s([0.0, 0.0, 1.1], 0.9)], &[1.0]),
@@ -239,8 +250,8 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
         density[i][j] = value;
         density[j][i] = value;
     }
-    let fock =
-        periodic_fock(&basis, &density, &sites, side, split).expect("a positive side and split");
+    let fock = periodic_fock(&basis, &density, &sites, &lattice, split)
+        .expect("a positive side and split");
     assert!(
         fabs(fock.matrix[0][1] - fock.matrix[1][0]) < 1e-12 * fabs(fock.matrix[0][0]),
         "F_01 = {:+.15} against F_10 = {:+.15}",
@@ -249,9 +260,9 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     );
     // Three distinct shells, so that every index exchange below is a different integral.
     let (a, b, c) = (&basis[0], &basis[1], &basis[2]);
-    let reference = lattice_eri(a, b, c, a, side, split);
-    let pair_swap = lattice_eri(c, a, a, b, side, split);
-    let within = lattice_eri(b, a, c, a, side, split);
+    let reference = lattice_eri(a, b, c, a, &lattice, split);
+    let pair_swap = lattice_eri(c, a, a, b, &lattice, split);
+    let within = lattice_eri(b, a, c, a, &lattice, split);
     for (value, label) in [
         (pair_swap, "the pairs exchanged"),
         (within, "the first pair reversed"),
@@ -266,7 +277,7 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     }
     // The one permutation that is not a symmetry, and the one `K_μν = Σ D_λσ (μλ|νσ)` is built on. It does not
     // have to be *large* for this geometry, only different: a symmetry would make it bit-identical.
-    let middle = lattice_eri(a, c, b, a, side, split);
+    let middle = lattice_eri(a, c, b, a, &lattice, split);
     assert!(
         middle != reference,
         "exchanging the middle two indices left the integral alone, and K is that exchange"
@@ -282,7 +293,13 @@ fn a_basis_too_large_is_refused() {
         at: [0.0; 3],
         charge: 2.0,
     }];
-    let error = periodic_fock(&basis, &occupation(2.0), &sites, 4.0, split(4.0, 1.0, 2.0));
+    let error = periodic_fock(
+        &basis,
+        &occupation(2.0),
+        &sites,
+        &Lattice::cubic(4.0),
+        split(4.0, 1.0, 2.0),
+    );
     match error {
         Ok(_) => panic!("a basis past the fixed matrices should be refused"),
         Err(EwaldError::Basis { shells }) => assert_eq!(shells, MAX_FUNCTIONS + 1),

@@ -47,7 +47,7 @@ use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::Licenced;
 use helicity_laws::optics::{cie_srgb, index_from_eps, reflectance};
 use helicity_laws::periodic::{
-    bands_at_points, dielectric_e2, kk_eps1, periodic_scf, MonkhorstPack, Site, Split,
+    bands_at_points, dielectric_e2, kk_eps1, periodic_scf, Lattice, MonkhorstPack, Site, Split,
 };
 use std::vec::Vec;
 
@@ -111,6 +111,7 @@ fn diamond_is_the_white_gate() {
     // Diamond's conventional cubic cell at the room-temperature lattice constant, 356.7 pm:
     // the fcc positions and those shifted by (¼,¼,¼), in fractional coordinates.
     let side = 356.7 / PM_PER_BOHR;
+    let lattice = Lattice::cubic(side);
     let frac: [[f64; 3]; 8] = [
         [0.0, 0.0, 0.0],
         [0.0, 0.5, 0.5],
@@ -156,7 +157,7 @@ fn diamond_is_the_white_gate() {
     };
 
     // Eight carbons, forty-eight electrons, twenty-four occupied bands.
-    let scf = periodic_scf(&basis, &sites, side, split, 48, 200).expect("diamond SCF");
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 48, 200).expect("diamond SCF");
     println!(
         "diamond conventional cell: E = {:.12} Ha, converged = {}",
         scf.energy, scf.converged
@@ -178,9 +179,9 @@ fn diamond_is_the_white_gate() {
     );
 
     // Bands at Γ (v1 sampling; see the header).
-    let mesh = MonkhorstPack::new(1, side).expect("mesh order");
-    let points =
-        bands_at_points(&basis, &sites, &scf.density, mesh, side, split, 2).expect("band points");
+    let mesh = MonkhorstPack::new(1, &lattice).expect("mesh order");
+    let points = bands_at_points(&basis, &sites, &scf.density, mesh, &lattice, split, 2)
+        .expect("band points");
     let occupied = 24;
     let mut vbm = f64::NEG_INFINITY;
     let mut cbm = f64::INFINITY;

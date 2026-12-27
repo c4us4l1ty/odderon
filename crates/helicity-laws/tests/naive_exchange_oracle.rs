@@ -19,7 +19,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
-use helicity_laws::periodic::{ewald_eri_at, Split};
+use helicity_laws::periodic::{ewald_eri_at, Lattice, Split};
 
 const CENTRES: [[f64; 3]; 4] = [
     [0.0, 0.0, 0.0],
@@ -87,9 +87,16 @@ fn naive(side: f64, offsets: (i32, i32), order: usize) -> f64 {
                                     + dy as f64 * K4[1]
                                     + dz as f64 * K4[2]);
                             let turn = (phase.cos(), phase.sin());
-                            let value =
-                                ewald_eri_at(a, &first, c, &second, side, split(order), TOTAL)
-                                    .expect("the cell's integral");
+                            let value = ewald_eri_at(
+                                a,
+                                &first,
+                                c,
+                                &second,
+                                &Lattice::cubic(side),
+                                split(order),
+                                TOTAL,
+                            )
+                            .expect("the cell's integral");
                             let spin = rotate(value.real, turn);
                             let back = rotate((value.background, 0.0), turn);
                             let other = rotate(value.reciprocal, turn);
@@ -112,7 +119,7 @@ fn fused(side: f64, offsets: (i32, i32), order: usize) -> f64 {
         &shells[1],
         &shells[2],
         &shells[3],
-        side,
+        &Lattice::cubic(side),
         split(order),
         offsets.0,
         offsets.1,

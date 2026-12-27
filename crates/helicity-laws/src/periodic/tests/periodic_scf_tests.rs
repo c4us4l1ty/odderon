@@ -19,9 +19,15 @@ fn helium(second: f64) -> ([Function; 2], [Site; 1]) {
 
 /// The cell's energy at an arbitrary density — the same assembly the loop calls, not a second implementation.
 fn energy_at(basis: &[Function], sites: &[Site], side: f64, density: &Matrix) -> f64 {
-    periodic_fock(basis, density, sites, side, split(side, 1.4, 4.0))
-        .expect("a positive side and split")
-        .total
+    periodic_fock(
+        basis,
+        density,
+        sites,
+        &Lattice::cubic(side),
+        split(side, 1.4, 4.0),
+    )
+    .expect("a positive side and split")
+    .total
 }
 
 /// **The loop lands on a fixed point, and the fixed point is what it reports.** Convergence inside
@@ -30,8 +36,9 @@ fn energy_at(basis: &[Function], sites: &[Site], side: f64, density: &Matrix) ->
 #[test]
 fn the_loop_reaches_a_stationary_point() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium(0.8);
-    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
+    let scf = periodic_scf(&basis, &sites, &lattice, split(side, 1.4, 4.0), 2, 60)
         .expect("a positive side and split");
     assert!(
         scf.converged,
@@ -55,9 +62,15 @@ fn the_loop_reaches_a_stationary_point() {
     );
     assert_eq!(scf.occupied, 1);
     // The energy is the assembly's at the density that came out, not a number the loop carried along.
-    let recomputed = periodic_fock(&basis, &scf.density, &sites, side, split(side, 1.4, 4.0))
-        .expect("a positive side and split")
-        .total;
+    let recomputed = periodic_fock(
+        &basis,
+        &scf.density,
+        &sites,
+        &lattice,
+        split(side, 1.4, 4.0),
+    )
+    .expect("a positive side and split")
+    .total;
     assert!(
         fabs(recomputed - scf.energy) < 1e-12,
         "the loop reported {:.15} and the assembly gives {:.15}",
@@ -72,6 +85,7 @@ fn the_loop_reaches_a_stationary_point() {
 #[test]
 fn the_answer_does_not_depend_on_the_guess() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium(0.8);
     let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut scaled = zero;
@@ -84,8 +98,16 @@ fn the_answer_does_not_depend_on_the_guess() {
     lopsided[1][0] = 0.4;
     let mut energies = [0.0f64; 3];
     for (index, guess) in [zero, scaled, lopsided].iter().enumerate() {
-        let scf = periodic_scf_from(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60, guess)
-            .expect("a positive side and split");
+        let scf = periodic_scf_from(
+            &basis,
+            &sites,
+            &lattice,
+            split(side, 1.4, 4.0),
+            2,
+            60,
+            guess,
+        )
+        .expect("a positive side and split");
         assert!(scf.converged, "guess {} did not converge", index);
         energies[index] = scf.energy;
     }
@@ -108,8 +130,9 @@ fn the_answer_does_not_depend_on_the_guess() {
 #[test]
 fn the_energy_is_stationary_in_the_density() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium(0.8);
-    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
+    let scf = periodic_scf(&basis, &sites, &lattice, split(side, 1.4, 4.0), 2, 60)
         .expect("a positive side and split");
     // `D(t) = 2 c cᵀ` with `c = (c₁ + t c₂)/√(1 + t²)`: a rotation in the `S` metric, so `cᵀ S c = 1` and
     // `tr[D S] = 2` for every `t`. Written without a trigonometric function because this crate is `no_std` and
@@ -149,11 +172,12 @@ fn the_energy_is_stationary_in_the_density() {
 #[test]
 fn the_converged_energy_is_alpha_free() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium(0.8);
     let mut lowest = f64::INFINITY;
     let mut highest = f64::NEG_INFINITY;
     for alpha in [1.0, 2.2] {
-        let scf = periodic_scf(&basis, &sites, side, split(side, alpha, 4.0), 2, 60)
+        let scf = periodic_scf(&basis, &sites, &lattice, split(side, alpha, 4.0), 2, 60)
             .expect("a positive side and split");
         assert!(scf.converged, "α = {} did not converge", alpha);
         if scf.energy < lowest {
@@ -176,12 +200,13 @@ fn the_converged_energy_is_alpha_free() {
 #[test]
 fn more_functions_lower_the_energy() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
     }];
     let one = [Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0])];
-    let single = periodic_scf(&one, &sites, side, split(side, 1.4, 4.0), 2, 60)
+    let single = periodic_scf(&one, &sites, &lattice, split(side, 1.4, 4.0), 2, 60)
         .expect("a positive side and split");
     // The second basis contains the first, which is what makes the comparison a statement about the variational
     // principle rather than about two unrelated exponents.
@@ -189,7 +214,7 @@ fn more_functions_lower_the_energy() {
         Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
         Function::new(&[Primitive::s([0.0; 3], 0.7)], &[1.0]),
     ];
-    let doubled = periodic_scf(&pair, &sites, side, split(side, 1.4, 4.0), 2, 60)
+    let doubled = periodic_scf(&pair, &sites, &lattice, split(side, 1.4, 4.0), 2, 60)
         .expect("a positive side and split");
     assert!(
         doubled.energy < single.energy - 1e-6,
@@ -204,10 +229,11 @@ fn more_functions_lower_the_energy() {
 #[test]
 fn an_impossible_occupation_is_refused() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let (basis, sites) = helium(0.8);
     let split = split(side, 1.4, 4.0);
     for electrons in [1, 5] {
-        match periodic_scf(&basis, &sites, side, split, electrons, 20) {
+        match periodic_scf(&basis, &sites, &lattice, split, electrons, 20) {
             Err(EwaldError::Occupation { electrons: asked }) => assert_eq!(asked, electrons),
             Err(other) => panic!("{} electrons were refused as {:?}", electrons, other),
             Ok(_) => panic!("{} electrons in two functions were accepted", electrons),

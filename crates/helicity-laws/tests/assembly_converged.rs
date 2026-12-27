@@ -2,7 +2,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
-use helicity_laws::periodic::{HomeCellMatrix, MonkhorstPack, Split};
+use helicity_laws::periodic::{HomeCellMatrix, Lattice, MonkhorstPack, Split};
 use helicity_laws::rhf::MAX_FUNCTIONS;
 use std::io::Write;
 
@@ -17,7 +17,7 @@ fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, g
         harmonics: 1,
         order: 8,
     };
-    let mesh = MonkhorstPack::new(if gamma { 1 } else { 2 }, side).expect("mesh");
+    let mesh = MonkhorstPack::new(if gamma { 1 } else { 2 }, &Lattice::cubic(side)).expect("mesh");
     let destination = mesh.point(0).expect("destination").0;
     let source_index = if gamma { 0 } else { 1 };
     let source = mesh.point(source_index).expect("source").0;
@@ -40,8 +40,17 @@ fn assembly_element(side: f64, offsets_a: i32, offsets_d: i32, pair_sum: bool, g
         matrix
     };
     let value = lattice_four_shells_split(
-        &basis[0], &basis[0], &basis[0], &basis[0], side, split, offsets_a, offsets_d, source,
-        source, total,
+        &basis[0],
+        &basis[0],
+        &basis[0],
+        &basis[0],
+        &Lattice::cubic(side),
+        split,
+        offsets_a,
+        offsets_d,
+        source,
+        source,
+        total,
     )
     .expect("split four-centre lattice sum");
     let product = (

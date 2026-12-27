@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 #[test]
 fn mesh_weights_and_inversion() {
     for order in 1..=4 {
-        let mesh = MonkhorstPack::new(order, 6.0).unwrap();
+        let mesh = MonkhorstPack::new(order, &Lattice::cubic(6.0)).unwrap();
         let mut sum = 0.0;
         for i in 0..mesh.points() {
             let (k, weight) = mesh.point(i).unwrap();
@@ -27,6 +27,7 @@ fn mesh_weights_and_inversion() {
 #[test]
 fn mesh_background_support_has_one_source_per_destination() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.8,
         images: 2,
@@ -35,17 +36,17 @@ fn mesh_background_support_has_one_source_per_destination() {
     };
     let primitive = Primitive::s([0.0; 3], 1.0);
     let s = Function::new(&[primitive], &[1.0]);
-    let gamma = home_cell_pair_kernel(&s, &s, &s, &s, side, split, [0.0; 3])
+    let gamma = home_cell_pair_kernel(&s, &s, &s, &s, &lattice, split, [0.0; 3])
         .unwrap()
         .background;
     assert!(fabs(gamma) > 1e-3, "Γ background {gamma:.3e}");
     for order in 1..=4 {
-        let mesh = MonkhorstPack::new(order, side).unwrap();
+        let mesh = MonkhorstPack::new(order, &lattice).unwrap();
         let mut background = 0.0;
         for source in 0..mesh.points() {
             let (_, w) = mesh.point(source).unwrap();
             let transfer = mesh.transfer(0, source).unwrap();
-            let value = home_cell_pair_kernel(&s, &s, &s, &s, side, split, transfer).unwrap();
+            let value = home_cell_pair_kernel(&s, &s, &s, &s, &lattice, split, transfer).unwrap();
             background += w * value.background;
         }
         let residue = fabs(background * mesh.points() as f64 - gamma);
@@ -88,6 +89,7 @@ fn pair_density() -> HomeCellMatrix {
 #[test]
 fn the_one_point_mesh_is_the_k_zero_assembly() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 2,
@@ -96,8 +98,8 @@ fn the_one_point_mesh_is_the_k_zero_assembly() {
     };
     let basis = pair_basis();
     let points = [pair_density()];
-    let mesh = MonkhorstPack::new(1, side).unwrap();
-    let got = home_cell_interaction(&basis, &points, mesh, 0, side, split).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
+    let got = home_cell_interaction(&basis, &points, mesh, 0, &lattice, split).unwrap();
     let mut want = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..2 {
         for j in 0..2 {
@@ -105,9 +107,9 @@ fn the_one_point_mesh_is_the_k_zero_assembly() {
             for l in 0..2 {
                 for s in 0..2 {
                     let direct =
-                        lattice_eri(&basis[i], &basis[j], &basis[l], &basis[s], side, split);
+                        lattice_eri(&basis[i], &basis[j], &basis[l], &basis[s], &lattice, split);
                     let exchange =
-                        lattice_eri(&basis[i], &basis[l], &basis[j], &basis[s], side, split);
+                        lattice_eri(&basis[i], &basis[l], &basis[j], &basis[s], &lattice, split);
                     whole.0 += points[0][l][s].0 * (direct - 0.5 * exchange);
                     whole.1 += points[0][l][s].1 * (direct - 0.5 * exchange);
                 }
@@ -147,6 +149,7 @@ fn the_one_point_mesh_is_the_k_zero_assembly() {
 #[test]
 fn the_direct_term_does_not_know_the_destination() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 2,
@@ -154,7 +157,7 @@ fn the_direct_term_does_not_know_the_destination() {
         order: QUADRATURE_ORDER,
     };
     let basis = pair_basis();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     // One density per mesh point, and a different one at each: with the *same* density at every point the
     // exchange is destination-independent too, because the set of transfers `destination − q` is the same set
     // for every destination and the sum over a constant density cannot tell them apart. The gate is about the
@@ -168,7 +171,7 @@ fn the_direct_term_does_not_know_the_destination() {
             }
         }
     }
-    let direct = home_cell_direct(&basis, &points, mesh, side, split).unwrap();
+    let direct = home_cell_direct(&basis, &points, mesh, &lattice, split).unwrap();
     assert!(
         fabs(direct.regular[0][0].0) > 1e-3,
         "the direct matrix is {:.3e}, too small to measure against",
@@ -178,7 +181,8 @@ fn the_direct_term_does_not_know_the_destination() {
     let mut magnitude = 0.0;
     let mut spread = 0.0;
     for destination in 0..mesh.points() {
-        let exchange = home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();
+        let exchange =
+            home_cell_exchange(&basis, &points, mesh, destination, &lattice, split).unwrap();
         for i in 0..2 {
             for j in 0..2 {
                 let here = exchange.regular[i][j];
@@ -246,6 +250,7 @@ fn real_density() -> HomeCellMatrix {
 #[test]
 fn the_home_cell_matrix_is_hermitian() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 1,
@@ -253,10 +258,10 @@ fn the_home_cell_matrix_is_hermitian() {
         order: 8,
     };
     let basis = pair_basis();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
 
     let complex_points = [hermitian_density(); 8];
-    let direct = home_cell_direct(&basis, &complex_points, mesh, side, split).unwrap();
+    let direct = home_cell_direct(&basis, &complex_points, mesh, &lattice, split).unwrap();
     let mut direct_worst = 0.0;
     for i in 0..2 {
         for j in 0..2 {
@@ -289,7 +294,7 @@ fn the_home_cell_matrix_is_hermitian() {
     let mut exchange_worst = 0.0;
     for destination in 0..mesh.points() {
         let exchange =
-            home_cell_exchange(&basis, &real_points, mesh, destination, side, split).unwrap();
+            home_cell_exchange(&basis, &real_points, mesh, destination, &lattice, split).unwrap();
         for i in 0..2 {
             for j in 0..2 {
                 let imaginary = fabs(exchange.regular[i][j].1);
@@ -335,6 +340,7 @@ fn the_home_cell_matrix_is_hermitian() {
 #[test]
 fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 1,
@@ -342,17 +348,17 @@ fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
         order: 8,
     };
     let basis = pair_basis();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let destination = 0;
     let source = 1;
     // Heap again: eight matrices do not belong on a two-MiB test-thread stack.
     let mut points = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     let rho = (0.6, -0.25);
     points[source][1][0] = rho;
-    let got = home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();
+    let got = home_cell_exchange(&basis, &points, mesh, destination, &lattice, split).unwrap();
     let transfer = mesh.transfer(destination, source).unwrap();
     let kernel = home_cell_pair_kernel(
-        &basis[0], &basis[1], &basis[0], &basis[0], side, split, transfer,
+        &basis[0], &basis[1], &basis[0], &basis[0], &lattice, split, transfer,
     )
     .unwrap();
     let value = (
@@ -430,6 +436,7 @@ fn turned(points: &[HomeCellMatrix], mesh: MonkhorstPack) -> Vec<HomeCellMatrix>
 #[test]
 fn the_transfer_convention_is_a_gauge_choice() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 1,
@@ -437,15 +444,15 @@ fn the_transfer_convention_is_a_gauge_choice() {
         order: 8,
     };
     let basis = pair_basis();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let destination = 1;
 
     // Heap again, for the same reason: eight matrices are half a megabyte.
     let symmetric = vec![real_density(); 8];
     let mirrored = turned(&symmetric, mesh);
-    let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, side, split)
+    let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, &lattice, split)
         .expect("the straight sum");
-    let through = home_cell_exchange(&basis, &mirrored, mesh, destination, side, split)
+    let through = home_cell_exchange(&basis, &mirrored, mesh, destination, &lattice, split)
         .expect("the mirrored sum");
     let mut size = 0.0;
     let mut blind = 0.0;
@@ -484,9 +491,9 @@ fn the_transfer_convention_is_a_gauge_choice() {
         }
     }
     let mirror = turned(&twisted, mesh);
-    let straight = home_cell_exchange(&basis, &twisted, mesh, destination, side, split)
+    let straight = home_cell_exchange(&basis, &twisted, mesh, destination, &lattice, split)
         .expect("the straight sum");
-    let through = home_cell_exchange(&basis, &mirror, mesh, destination, side, split)
+    let through = home_cell_exchange(&basis, &mirror, mesh, destination, &lattice, split)
         .expect("the mirrored sum");
     let mut apart = 0.0;
     for i in 0..2 {
@@ -511,6 +518,7 @@ fn the_transfer_convention_is_a_gauge_choice() {
 #[test]
 fn a_mesh_the_density_does_not_match_is_refused() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = Split {
         alpha: 0.9,
         images: 1,
@@ -519,10 +527,10 @@ fn a_mesh_the_density_does_not_match_is_refused() {
     };
     let basis = pair_basis();
     let short = [pair_density()];
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     assert!(
         matches!(
-            home_cell_direct(&basis, &short, mesh, side, split),
+            home_cell_direct(&basis, &short, mesh, &lattice, split),
             Err(EwaldError::Mesh { .. })
         ),
         "a density of the wrong length was accepted"
@@ -530,14 +538,14 @@ fn a_mesh_the_density_does_not_match_is_refused() {
     let full = [pair_density(); 8];
     assert!(
         matches!(
-            home_cell_exchange(&basis, &full, mesh, mesh.points(), side, split),
+            home_cell_exchange(&basis, &full, mesh, mesh.points(), &lattice, split),
             Err(EwaldError::Mesh { .. })
         ),
         "a destination outside the mesh was accepted"
     );
     assert!(
         matches!(
-            home_cell_direct(&basis, &full, mesh, side * 1.001, split),
+            home_cell_direct(&basis, &full, mesh, &Lattice::cubic(side * 1.001), split),
             Err(EwaldError::Mesh { .. })
         ),
         "a side that disagrees with the mesh's scale was accepted"

@@ -31,10 +31,11 @@ fn fresh() -> [[[(f64, f64); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1] {
 #[test]
 fn a_width_that_matters_fills_more_than_one_level() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = pair();
     let sites = sites();
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     // The fixed occupation runs first. Every claim in this gate is a comparison against it, so a reference that
     // did not settle would make the comparison meaningless -- and it is the cheap half of the pair, so running it
     // first costs nothing.
@@ -44,7 +45,7 @@ fn a_width_that_matters_fills_more_than_one_level() {
         &mut closed_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         80,
@@ -56,8 +57,18 @@ fn a_width_that_matters_fills_more_than_one_level() {
         closed.iterations
     );
     let mut density = fresh();
-    let scf =
-        mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
+    let scf = mesh_scf_smeared(
+        &basis,
+        &mut density,
+        &sites,
+        mesh,
+        &lattice,
+        split,
+        2,
+        200,
+        2.0,
+    )
+    .unwrap();
     // The count and the finiteness are checked before convergence, so that a failure says which of the three
     // broke rather than only that the loop stopped.
     assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
@@ -107,17 +118,18 @@ fn a_width_that_matters_fills_more_than_one_level() {
 #[test]
 fn a_width_below_the_gap_returns_the_closed_shell() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = pair();
     let sites = sites();
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     let mut closed_density = fresh();
     let closed = mesh_scf(
         &basis,
         &mut closed_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         80,
@@ -134,7 +146,7 @@ fn a_width_below_the_gap_returns_the_closed_shell() {
         &mut density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         200,
@@ -182,10 +194,11 @@ fn a_width_below_the_gap_returns_the_closed_shell() {
 #[test]
 fn a_width_that_is_not_a_width_is_refused() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = pair();
     let sites = sites();
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     for width in [0.0f64, -0.1, f64::INFINITY] {
         let mut density = fresh();
         match mesh_scf_smeared(
@@ -193,7 +206,7 @@ fn a_width_that_is_not_a_width_is_refused() {
             &mut density,
             &sites,
             mesh,
-            side,
+            &lattice,
             split,
             2,
             10,
@@ -227,17 +240,18 @@ fn a_width_that_is_not_a_width_is_refused() {
 #[test]
 fn the_entropy_is_the_slope_of_the_free_energy() {
     let side = 5.0;
+    let lattice = Lattice::cubic(side);
     let split = cheap();
     let basis = pair();
     let sites = sites();
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     let mut closed_density = fresh();
     let closed = mesh_scf(
         &basis,
         &mut closed_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         80,
@@ -265,7 +279,7 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
         &mut narrow_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         200,
@@ -278,7 +292,7 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
         &mut middle_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         200,
@@ -291,7 +305,7 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
         &mut wide_density,
         &sites,
         mesh,
-        side,
+        &lattice,
         split,
         2,
         200,
