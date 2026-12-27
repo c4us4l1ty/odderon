@@ -35,7 +35,12 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > Hs108 the sole >1 eV miss): the Dy (Z = 66) convergence blocker that delayed it was the
 > Gram–Schmidt inclusion threshold, raised 1e-6 → 1e-5 with the old Dirac/LSDA gate revalidated
 > (max IE move 0.0068 eV) before promotion — see the 2026-12-27 addenda in
-> `M2-ATOMIC-SOURCE-AUDIT.md`.
+> `M2-ATOMIC-SOURCE-AUDIT.md`. M2 itself completed the same day: the 118-element atomic fidelity
+> matrix is published and CI-checked (`M2-ATOMIC-FIDELITY-MATRIX.json`), the molecule reference
+> ledger is reconciled to the fidelity matrix by decision D17 (the manifest molecule section stays
+> enumerated-empty by design; its `partial` status now scopes exactly the unmeasurable Z=109–118
+> tail and the unassessed NIST licences), and the exit is recorded in `M2-PLAN.md` and the audit
+> addendum of 2026-12-27.
 
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
