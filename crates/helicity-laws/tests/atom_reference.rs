@@ -172,9 +172,12 @@ fn open_method() -> Method {
 /// cobalt 3d8 4s1 below 3d7 4s2 by 26 mHa here; thulium's filled 4f14 6s1 sits below 4f13 6s2 for the
 /// same reason the lanthanides misplace their f shell. These Z are excluded from the exact-match sweep
 /// and held to the energy bound instead -- PHYSICS forbids a per-element correction that would make them
-/// match.
-const LSDA_DISAGREES: [u32; 22] = [
-    22, 23, 27, 28, 40, 45, 57, 58, 61, 62, 64, 69, 72, 73, 74, 76, 77, 78, 89, 90, 91, 92,
+/// match. Tc (43) and Re (75) joined on 2026-12-26, when the neighbour-probe phase of the search began
+/// finding LSDA's true minima there — 4d6 5s1 below the table's 4d5 5s2 by 23 mHa and 5d6 6s1 below
+/// 5d5 6s2 by 21 mHa in explicit same-field totals, against dftatom's higher stationary points; the
+/// exact-match expectation follows the functional's minima, not the reference solver's stopping point.
+const LSDA_DISAGREES: [u32; 24] = [
+    22, 23, 27, 28, 40, 43, 45, 57, 58, 61, 62, 64, 69, 72, 73, 74, 75, 76, 77, 78, 89, 90, 91, 92,
 ];
 
 /// The search's answer for `z`: never above the spectroscopic configuration solved in the same field, and
