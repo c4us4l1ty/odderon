@@ -138,7 +138,8 @@ fn the_split_does_not_matter() {
                 harmonics: 8,
                 order: QUADRATURE_ORDER,
             };
-            values[slot] = ewald_pair_potential([0.0; 3], gamma, &sites, 1.0, split).expect("a neutral cell");
+            values[slot] =
+                ewald_pair_potential([0.0; 3], gamma, &sites, 1.0, split).expect("a neutral cell");
         }
         let mut low = values[0];
         let mut high = values[0];

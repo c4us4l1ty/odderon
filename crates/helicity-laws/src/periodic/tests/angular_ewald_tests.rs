@@ -36,13 +36,22 @@ fn split(alpha: f64, images: i32, harmonics: i32) -> Split {
 fn row(offset: [f64; 3], first: Component, fourth: Component) -> [Primitive; 4] {
     let build = |index: usize, component: Component| {
         let (centre, alpha) = GEOMETRY[index];
-        let moved = [centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2]];
+        let moved = [
+            centre[0] + offset[0],
+            centre[1] + offset[1],
+            centre[2] + offset[2],
+        ];
         match component {
             None => Primitive::s(moved, alpha),
             Some((angular, which)) => Primitive::component(moved, alpha, angular, which),
         }
     };
-    [build(0, first), build(1, None), build(2, None), build(3, fourth)]
+    [
+        build(0, first),
+        build(1, None),
+        build(2, None),
+        build(3, fourth),
+    ]
 }
 
 /// The same row with one centre moved along one axis: what the derivative routes differentiate.
@@ -71,7 +80,13 @@ fn the_per_axis_transform_is_a_quadrature() {
     let gamma = alpha_a + alpha_b;
     let merged = (alpha_a * centre_a[0] + alpha_b * centre_b[0]) / gamma;
     let mut coefficients = [0.0; MAX_MOMENT + 1];
-    let count = pair_monomials(1, 1, merged - centre_a[0], merged - centre_b[0], &mut coefficients);
+    let count = pair_monomials(
+        1,
+        1,
+        merged - centre_a[0],
+        merged - centre_b[0],
+        &mut coefficients,
+    );
     let order = 240;
     let mut nodes = [0.0; MAX_QUADRATURE];
     let mut weights = [0.0; MAX_QUADRATURE];
@@ -113,8 +128,17 @@ fn the_per_axis_transform_is_a_quadrature() {
 fn a_p_is_the_derivative_of_an_s_in_the_cell() {
     let split = split(1.0, 3, 5);
     let step = 1e-5;
-    for (which, axis) in [(0usize, 0usize), (0, 1), (0, 2), (1, 0), (2, 2), (3, 0), (3, 2)] {
-        let coarse = (evaluate(&displaced(which, axis, step), split) - evaluate(&displaced(which, axis, -step), split))
+    for (which, axis) in [
+        (0usize, 0usize),
+        (0, 1),
+        (0, 2),
+        (1, 0),
+        (2, 2),
+        (3, 0),
+        (3, 2),
+    ] {
+        let coarse = (evaluate(&displaced(which, axis, step), split)
+            - evaluate(&displaced(which, axis, -step), split))
             / (2.0 * step);
         let fine = (evaluate(&displaced(which, axis, 0.5 * step), split)
             - evaluate(&displaced(which, axis, -0.5 * step), split))

@@ -3,8 +3,18 @@ use super::*;
 /// Rock salt: the conventional cubic cell holds four formula units, the charges alternate on the simple cubic
 /// sublattice, and the nearest-neighbour distance is half the side.
 pub(super) fn rock_salt() -> [Site; 8] {
-    let cations = [[0.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5]];
-    let anions = [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0], [0.0, 0.0, 0.5], [0.5, 0.5, 0.5]];
+    let cations = [
+        [0.0, 0.0, 0.0],
+        [0.5, 0.5, 0.0],
+        [0.5, 0.0, 0.5],
+        [0.0, 0.5, 0.5],
+    ];
+    let anions = [
+        [0.5, 0.0, 0.0],
+        [0.0, 0.5, 0.0],
+        [0.0, 0.0, 0.5],
+        [0.5, 0.5, 0.5],
+    ];
     [
         Site {
             at: cations[0],
@@ -57,7 +67,12 @@ fn caesium_chloride() -> [Site; 2] {
 
 /// Zincblende: two interpenetrating fcc lattices, four formula units, nearest neighbour `√3/4` of the side.
 fn zincblende() -> [Site; 8] {
-    let zinc = [[0.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5]];
+    let zinc = [
+        [0.0, 0.0, 0.0],
+        [0.5, 0.5, 0.0],
+        [0.5, 0.0, 0.5],
+        [0.0, 0.5, 0.5],
+    ];
     let sulphur = [
         [0.25, 0.25, 0.25],
         [0.75, 0.75, 0.25],
@@ -122,7 +137,14 @@ fn the_madelung_constants_come_out_of_the_lattice_sum() {
     // zincblende 5.34e−8 against references quoted to eight digits, hence 1e−7. Those two are gates on the
     // prefactor, not on the last digits: the values they compute are 1.762 674 773 076 and 1.638 055 053 388.
     let cases = [
-        ("rock salt", &rock_salt()[..], 4.0, 0.5, 1.747_564_594_633, 1e-12),
+        (
+            "rock salt",
+            &rock_salt()[..],
+            4.0,
+            0.5,
+            1.747_564_594_633,
+            1e-12,
+        ),
         (
             "caesium chloride",
             &caesium_chloride()[..],
@@ -232,7 +254,13 @@ fn a_charged_cell_is_refused() {
     assert_eq!(ewald(&[], 1.0, 7.0, 3, 10).err(), Some(EwaldError::Empty));
     assert_eq!(
         ewald(&rock_salt(), -1.0, 7.0, 3, 10).err(),
-        Some(EwaldError::Split { side: -1.0, alpha: 7.0 })
+        Some(EwaldError::Split {
+            side: -1.0,
+            alpha: 7.0
+        })
     );
-    assert_eq!(ewald(&rock_salt(), 1.0, 7.0, 0, 10).err(), Some(EwaldError::NoImages));
+    assert_eq!(
+        ewald(&rock_salt(), 1.0, 7.0, 0, 10).err(),
+        Some(EwaldError::NoImages)
+    );
 }

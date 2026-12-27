@@ -466,7 +466,10 @@ fn the_production_curve_satisfies_the_preregistered_bands() {
         let grid = kohn_sham::mesh(z);
         let rung = ladder(z, method, &grid).expect("ladder rungs");
         assert!(
-            matches!(rung.anion, Rung::Missing(kohn_sham::AtomError::Unbound { .. })),
+            matches!(
+                rung.anion,
+                Rung::Missing(kohn_sham::AtomError::Unbound { .. })
+            ),
             "Z={z}: an unbound sentinel produced a bound anion (finite-basis ghost?)"
         );
     }
@@ -482,7 +485,10 @@ fn the_production_curve_satisfies_the_preregistered_bands() {
             ea_ev > 0.0 && (ea_ev - tracked_ea).abs() <= BAND_EA_SENTINEL_EV,
             "Z={z}: EA {ea_ev:.4} eV vs tracked {tracked_ea:.4} eV breaches the {BAND_EA_SENTINEL_EV} eV sentinel band"
         );
-        println!("Z={z:3} EA {ea_ev:8.4} eV  tracked {tracked_ea:8.4}  delta {:+.4}", ea_ev - tracked_ea);
+        println!(
+            "Z={z:3} EA {ea_ev:8.4} eV  tracked {tracked_ea:8.4}  delta {:+.4}",
+            ea_ev - tracked_ea
+        );
     }
 }
 

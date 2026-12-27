@@ -106,7 +106,11 @@ fn thermal_exchange_closes_the_ledger() {
     // The open book is exactly fuel-in minus radiation-out: no unnamed leakage.
     let expected_open = fuel_in - radiated_out;
     let open_err = (ledger.open() - expected_open).abs();
-    assert!(open_err <= expected_open.abs() * 1e-9 + 1e-9, "open={} expected={expected_open}", ledger.open());
+    assert!(
+        open_err <= expected_open.abs() * 1e-9 + 1e-9,
+        "open={} expected={expected_open}",
+        ledger.open()
+    );
     // The second law was booked, and it produced entropy.
     assert!(ledger.entropy() > 0.0);
     // The books refuse what they must: an undeclared book, an unnamed cause.

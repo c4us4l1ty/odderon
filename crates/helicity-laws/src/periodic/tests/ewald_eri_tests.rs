@@ -41,8 +41,12 @@ fn fourier_limit(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive, sid
         let right = c.centre[axis] - d.centre[axis];
         separation_cd += right * right;
     }
-    let charge_ab = a.norm() * b.norm() * exp(-a.alpha * b.alpha / gamma * separation_ab) * pow_of(PI / gamma, 1.5);
-    let charge_cd = c.norm() * d.norm() * exp(-c.alpha * d.alpha / rho * separation_cd) * pow_of(PI / rho, 1.5);
+    let charge_ab = a.norm()
+        * b.norm()
+        * exp(-a.alpha * b.alpha / gamma * separation_ab)
+        * pow_of(PI / gamma, 1.5);
+    let charge_cd =
+        c.norm() * d.norm() * exp(-c.alpha * d.alpha / rho * separation_cd) * pow_of(PI / rho, 1.5);
     let mut sum = 0.0;
     for mx in -12..=12 {
         for my in -12..=12 {
@@ -195,7 +199,8 @@ fn the_lattice_sum_agrees_with_the_point_charge_route() {
             .total();
         four_centre += site.charge * piece;
     }
-    let point_charge = -ewald_pair_potential(centre, 3000.0, &sites, side, split).expect("neutral rock salt");
+    let point_charge =
+        -ewald_pair_potential(centre, 3000.0, &sites, side, split).expect("neutral rock salt");
     assert!(
         fabs(four_centre - point_charge) < 1e-13,
         "the four-centre route gives {:.15} and the point-charge route {:.15}",
@@ -222,12 +227,18 @@ fn a_broken_split_is_refused() {
     };
     assert_eq!(
         ewald_eri(&a, &b, &c, &d, 0.0, good).err(),
-        Some(EwaldError::Split { side: 0.0, alpha: 1.6 })
+        Some(EwaldError::Split {
+            side: 0.0,
+            alpha: 1.6
+        })
     );
     let no_alpha = Split { alpha: 0.0, ..good };
     assert_eq!(
         ewald_eri(&a, &b, &c, &d, 3.0, no_alpha).err(),
-        Some(EwaldError::Split { side: 3.0, alpha: 0.0 })
+        Some(EwaldError::Split {
+            side: 3.0,
+            alpha: 0.0
+        })
     );
     let no_images = Split { images: 0, ..good };
     assert_eq!(

@@ -22,13 +22,28 @@ fn derived(side: f64, alpha: f64) -> Split {
 }
 
 /// One rung of a ladder: the converged solve for a cell, a side and a mesh order.
-pub(super) fn rung(basis: &[Function], sites: &[Site], side: f64, order: usize, split: Split) -> MeshScf {
+pub(super) fn rung(
+    basis: &[Function],
+    sites: &[Site],
+    side: f64,
+    order: usize,
+    split: Split,
+) -> MeshScf {
     let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
     let points = mesh.points();
     // Heap, not ~4.5 MB of fixed array on a two-MiB test-thread stack.
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
-    mesh_scf(basis, &mut density[..points], sites, mesh, side, split, 2, 40)
-        .expect("a positive side, a split with images, and a closed shell")
+    mesh_scf(
+        basis,
+        &mut density[..points],
+        sites,
+        mesh,
+        side,
+        split,
+        2,
+        40,
+    )
+    .expect("a positive side, a split with images, and a closed shell")
 }
 
 /// **The mesh is the larger error — which is the opposite of what this rung predicted.** Two ladders on one cell:
@@ -131,7 +146,9 @@ fn the_converged_energy_does_not_depend_on_the_split() {
     let (basis, sites) = cell();
     let first = derived(side, 1.0);
     let second = derived(side, 0.8);
-    let differed = first.images != second.images || first.harmonics != second.harmonics || first.order != second.order;
+    let differed = first.images != second.images
+        || first.harmonics != second.harmonics
+        || first.order != second.order;
     assert!(
         differed,
         "the two splits are the same rule at the same alpha: nothing is being compared"

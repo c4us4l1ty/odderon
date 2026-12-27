@@ -46,7 +46,9 @@ fn aufbau(electrons: f64) -> Result<Vec<Shell>, AtomError> {
         left -= take;
     }
     if left > 1e-9 {
-        return Err(AtomError::Unsupported("the Madelung sequence holds 118 electrons"));
+        return Err(AtomError::Unsupported(
+            "the Madelung sequence holds 118 electrons",
+        ));
     }
     Ok(shells)
 }
@@ -104,7 +106,8 @@ pub fn search_from(
     let mut shells = shells;
     let mut best = incumbent;
     for _ in 0..ROUNDS {
-        let Some(promoted) = better_configuration(z, method, grid, &shells, &best, neighbours) else {
+        let Some(promoted) = better_configuration(z, method, grid, &shells, &best, neighbours)
+        else {
             break;
         };
         shells = promoted.0;
@@ -125,7 +128,9 @@ fn demoted_outer_f(shells: &[Shell], error: &AtomError) -> Option<Vec<Shell>> {
     if last.n != n || last.l != 3 || last.electrons <= 0.0 {
         return None;
     }
-    let position = AUFBAU.iter().position(|s| s.n as u32 == n && s.l as u32 == 3)?;
+    let position = AUFBAU
+        .iter()
+        .position(|s| s.n as u32 == n && s.l as u32 == 3)?;
     let target = AUFBAU.get(position + 1)?;
     let room = target.capacity as f64
         - shells
@@ -275,7 +280,8 @@ fn better_configuration(
                     if room < 1.0 {
                         continue;
                     }
-                    let inversion = leaving(source, channels[source]) - entering(target, channels[target]);
+                    let inversion =
+                        leaving(source, channels[source]) - entering(target, channels[target]);
                     let rank = if inversion.is_nan() {
                         f64::NEG_INFINITY
                     } else {

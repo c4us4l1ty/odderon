@@ -312,7 +312,9 @@ fn the_gradient_overlap_is_minus_the_centre_derivative_of_the_overlap() {
             let direct = gradient_overlap(&a, &b, axis);
             assert!(
                 fabs(direct + finite_difference) < 1e-8,
-                "axis {axis}: gradient {} vs minus the centre difference {}", direct, -finite_difference
+                "axis {axis}: gradient {} vs minus the centre difference {}",
+                direct,
+                -finite_difference
             );
             assert!(
                 fabs(direct + gradient_overlap(&b, &a, axis)) < 1e-12,

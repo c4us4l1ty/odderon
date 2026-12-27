@@ -23,7 +23,8 @@ fn the_zero_wavevector_is_the_old_integral() {
     for alpha in [1.0, 1.4, 2.2] {
         let split = split(side, alpha, 4.0);
         let gated = ewald_eri(&a, &b, &c, &d, side, split).expect("a positive side and split");
-        let at = ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3]).expect("a positive side and split");
+        let at =
+            ewald_eri_at(&a, &b, &c, &d, side, split, [0.0; 3]).expect("a positive side and split");
         for (general, old, label) in [
             (at.real.0, gated.real, "real"),
             (at.reciprocal.0, gated.reciprocal, "reciprocal"),
@@ -66,7 +67,8 @@ fn time_reversal_conjugates_the_integral() {
             .total();
         let scale = fabs(forward.0) + fabs(forward.1) + 1.0;
         assert!(
-            fabs(forward.0 - backward.0) <= 1e-13 * scale && fabs(forward.1 + backward.1) <= 1e-13 * scale,
+            fabs(forward.0 - backward.0) <= 1e-13 * scale
+                && fabs(forward.1 + backward.1) <= 1e-13 * scale,
             "I(k) = {:+.15}{:+.15}i against conj I(−k) = {:+.15}{:+.15}i",
             forward.0,
             forward.1,
@@ -93,7 +95,8 @@ fn a_reciprocal_lattice_vector_changes_nothing() {
             .total();
         let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
         assert!(
-            fabs(shifted.0 - origin.0) <= 1e-11 * scale && fabs(shifted.1 - origin.1) <= 1e-11 * scale,
+            fabs(shifted.0 - origin.0) <= 1e-11 * scale
+                && fabs(shifted.1 - origin.1) <= 1e-11 * scale,
             "the integral moved by {:+.3e}{:+.3e}i across a reciprocal lattice vector",
             shifted.0 - origin.0,
             shifted.1 - origin.1
@@ -125,7 +128,8 @@ fn a_reciprocal_lattice_vector_changes_nothing_at_any_index() {
             .total();
         let scale = fabs(origin.0) + fabs(origin.1) + 1.0;
         assert!(
-            fabs(shifted.0 - origin.0) <= 1e-10 * scale && fabs(shifted.1 - origin.1) <= 1e-10 * scale,
+            fabs(shifted.0 - origin.0) <= 1e-10 * scale
+                && fabs(shifted.1 - origin.1) <= 1e-10 * scale,
             "at n = {n} the integral moved by {:+.3e}{:+.3e}i across a reciprocal lattice vector",
             shifted.0 - origin.0,
             shifted.1 - origin.1
@@ -315,7 +319,8 @@ fn the_reciprocal_grid_is_cubically_symmetric() {
         at: [0.0; 3],
         charge: 6.0,
     }];
-    let assembly = LatticeAssembly::build(&basis, &sites, side, split(side, 0.9, 2.0)).expect("assembly");
+    let assembly =
+        LatticeAssembly::build(&basis, &sites, side, split(side, 0.9, 2.0)).expect("assembly");
     let eri = &assembly.eri;
     let tensor = |a: usize, b: usize, c: usize, d: usize| eri[pair_index(a, b)][pair_index(c, d)];
     // (axis, axis | axis, axis) for the three p components: one number by cubic symmetry.

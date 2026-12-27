@@ -50,7 +50,8 @@ fn the_pieces_are_the_gated_sums_without_their_g0_term() {
     let sites = rock_salt();
     let split = split(2.0, 1.2, 1.0);
     for (centre, gamma) in [([0.05, 0.1, -0.2], 2.0), ([0.4, -0.3, 0.2], 0.7)] {
-        let gated = ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
+        let gated =
+            ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
         let piece = s_attraction_piece(centre, gamma, &sites, 2.0, split);
         assert!(
             fabs(piece - gated) < 1e-15 * fabs(gated),
@@ -118,8 +119,8 @@ fn the_charge_term_is_the_derived_divergence() {
     let (basis, sites) = helium();
     let density = occupation(1.4);
     for alpha in [1.0, 2.0] {
-        let fock =
-            periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0)).expect("a positive side and split");
+        let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
+            .expect("a positive side and split");
         // One shell, so `tr[(DS)²]` is `(D S)²` and needs no matrix product to see.
         let product = density[0][0] * fock.overlap[0][0];
         let idempotent = product * product;
@@ -159,7 +160,8 @@ fn the_charge_term_is_the_derived_divergence() {
 fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     let shell = Function::new(&[Primitive::s([0.0; 3], 2.0)], &[1.0]);
     let primitive = shell.primitive(0);
-    let molecular = 2.0 * (kinetic(primitive, primitive) + nuclear(primitive, primitive, 2.0, [0.0; 3]))
+    let molecular = 2.0
+        * (kinetic(primitive, primitive) + nuclear(primitive, primitive, 2.0, [0.0; 3]))
         + eri(primitive, primitive, primitive, primitive);
     let basis = [shell];
     let sites = [Site {
@@ -170,7 +172,8 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
 
     // The kinetic sum *does* reach its molecular value: the residue is the attraction's, and only the
     // attraction's, so the statement below is about one piece and not about the total.
-    let kinetic_residue = fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
+    let kinetic_residue =
+        fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
     assert!(
         kinetic_residue < 1e-9,
         "the kinetic sum is {:.3e} from its molecular value",
@@ -181,7 +184,8 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     for (index, images) in [2, 6, 16].iter().enumerate() {
         let mut thick = split(8.0, 1.4, 4.0);
         thick.images = *images;
-        let fock = periodic_fock(&basis, &density, &sites, 8.0, thick).expect("a positive side and split");
+        let fock =
+            periodic_fock(&basis, &density, &sites, 8.0, thick).expect("a positive side and split");
         assert!(
             fabs(fock.electrons - 2.0) < 1e-12,
             "the cell holds {:.15} electrons against two protons",
@@ -235,7 +239,8 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
         density[i][j] = value;
         density[j][i] = value;
     }
-    let fock = periodic_fock(&basis, &density, &sites, side, split).expect("a positive side and split");
+    let fock =
+        periodic_fock(&basis, &density, &sites, side, split).expect("a positive side and split");
     assert!(
         fabs(fock.matrix[0][1] - fock.matrix[1][0]) < 1e-12 * fabs(fock.matrix[0][0]),
         "F_01 = {:+.15} against F_10 = {:+.15}",
@@ -247,7 +252,10 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     let reference = lattice_eri(a, b, c, a, side, split);
     let pair_swap = lattice_eri(c, a, a, b, side, split);
     let within = lattice_eri(b, a, c, a, side, split);
-    for (value, label) in [(pair_swap, "the pairs exchanged"), (within, "the first pair reversed")] {
+    for (value, label) in [
+        (pair_swap, "the pairs exchanged"),
+        (within, "the first pair reversed"),
+    ] {
         assert!(
             fabs(value - reference) < 1e-12 * fabs(reference),
             "(ab|ca) is {:+.15} with {} against {:+.15}",

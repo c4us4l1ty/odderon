@@ -28,7 +28,10 @@ mod smearing_tests;
 
 /// Helium in a box: one `s` shell, so the cell is the smallest that has a charge and an energy at all.
 fn cell() -> ([Function; 1], [Site; 1]) {
-    ([Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])], sites())
+    (
+        [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
+        sites(),
+    )
 }
 
 /// The nucleus of [`cell`], for the rungs that bring their own basis.

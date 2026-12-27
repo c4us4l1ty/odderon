@@ -93,10 +93,24 @@ pub fn gradient_overlap(a: &Primitive, b: &Primitive, axis: usize) -> f64 {
     let mut e = [0.0; MAX_T + 1];
     let mut term = 0.0;
     if lb >= 1 {
-        hermite(la, lb - 1, p[axis] - a.centre[axis], p[axis] - b.centre[axis], gamma, &mut e);
+        hermite(
+            la,
+            lb - 1,
+            p[axis] - a.centre[axis],
+            p[axis] - b.centre[axis],
+            gamma,
+            &mut e,
+        );
         term += lb as f64 * e[0];
     }
-    hermite(la, lb + 1, p[axis] - a.centre[axis], p[axis] - b.centre[axis], gamma, &mut e);
+    hermite(
+        la,
+        lb + 1,
+        p[axis] - a.centre[axis],
+        p[axis] - b.centre[axis],
+        gamma,
+        &mut e,
+    );
     term -= 2.0 * b.alpha * e[0];
     for other in 0..3 {
         if other == axis {

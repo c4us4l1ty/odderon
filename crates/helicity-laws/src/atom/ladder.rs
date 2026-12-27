@@ -79,9 +79,16 @@ pub fn ladder(z: u32, method: Method, grid: &Grid) -> Result<Ladder, AtomError> 
                 .levels
                 .iter()
                 .filter(|level| level.electrons > 0.0)
-                .max_by(|a, b| a.energy.partial_cmp(&b.energy).unwrap_or(core::cmp::Ordering::Equal));
+                .max_by(|a, b| {
+                    a.energy
+                        .partial_cmp(&b.energy)
+                        .unwrap_or(core::cmp::Ordering::Equal)
+                });
             match homo {
-                Some(level) => Rung::Missing(AtomError::Unbound { n: level.n, l: level.l }),
+                Some(level) => Rung::Missing(AtomError::Unbound {
+                    n: level.n,
+                    l: level.l,
+                }),
                 None => Rung::Solved(solution),
             }
         }
@@ -157,7 +164,12 @@ pub fn ground_pair(z: u32, method: Method, grid: &Grid) -> Result<(Solution, Sol
 
 /// Remove one HOMO electron from `neutral`'s occupation in fractional steps, re-reading the HOMO
 /// channel from the latest solution each step and halving the step whenever a step will not settle.
-fn continuation_cation(z: u32, method: Method, grid: &Grid, neutral: &Solution) -> Result<Solution, AtomError> {
+fn continuation_cation(
+    z: u32,
+    method: Method,
+    grid: &Grid,
+    neutral: &Solution,
+) -> Result<Solution, AtomError> {
     let mut occ = shells_of(neutral);
     let mut field = neutral.field.clone();
     let mut sol = neutral.clone();
@@ -317,7 +329,10 @@ mod tests {
         let grid = kohn_sham::mesh(26);
         let (neutral, cation) = ground_pair(26, lsda(), &grid).expect("iron pair");
         let occ = shells_of(&cation);
-        let has = |n: u32, l: u32, e: f64| occ.iter().any(|s| s.n == n && s.l == l && fabs(s.electrons - e) < 1e-9);
+        let has = |n: u32, l: u32, e: f64| {
+            occ.iter()
+                .any(|s| s.n == n && s.l == l && fabs(s.electrons - e) < 1e-9)
+        };
         assert!(has(3, 2, 6.0), "3d6 retained: {occ:?}");
         assert!(has(4, 0, 1.0), "one 4s electron left: {occ:?}");
         let ie = (cation.energy - neutral.energy) * 27.211_386_245_988;

@@ -97,7 +97,11 @@ fn the_tails_are_gaussian() {
         previous_increment = last;
         previous = current;
     }
-    assert!(last < 1e-26, "the four-image sum is still moving: {:.3e}", last);
+    assert!(
+        last < 1e-26,
+        "the four-image sum is still moving: {:.3e}",
+        last
+    );
 }
 
 /// **A whole cell of shift changes nothing**, for all three lattice sums at once — provided the images reach. This
@@ -110,8 +114,10 @@ fn the_matrices_are_translation_invariant() {
     let b = shell([0.0, 0.0, 0.0], 0.9);
     let shift = shell([side, 0.0, 0.0], 0.9);
     let images = 6;
-    let overlap_gap = fabs(lattice_overlap(&a, &b, side, images) - lattice_overlap(&shift, &shift, side, images));
-    let kinetic_gap = fabs(lattice_kinetic(&a, &b, side, images) - lattice_kinetic(&shift, &shift, side, images));
+    let overlap_gap =
+        fabs(lattice_overlap(&a, &b, side, images) - lattice_overlap(&shift, &shift, side, images));
+    let kinetic_gap =
+        fabs(lattice_kinetic(&a, &b, side, images) - lattice_kinetic(&shift, &shift, side, images));
     assert!(overlap_gap < 1e-13, "overlap moved by {:.3e}", overlap_gap);
     assert!(kinetic_gap < 1e-13, "kinetic moved by {:.3e}", kinetic_gap);
     // The potential is the odd one out, and the reason is the next test rather than a tolerance here.

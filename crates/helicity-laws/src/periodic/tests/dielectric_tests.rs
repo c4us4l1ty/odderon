@@ -64,7 +64,11 @@ fn the_gamma_point_is_the_real_solve() {
     let mesh = MonkhorstPack::new(1, side).unwrap();
     let points = bands_at_points(&basis, &sites, &scf.density, mesh, side, split, 1).unwrap();
     assert_eq!(points.len(), 1);
-    assert_eq!(points[0].energies.len(), 2, "the doubling must be collapsed");
+    assert_eq!(
+        points[0].energies.len(),
+        2,
+        "the doubling must be collapsed"
+    );
     for level in 0..2 {
         let residue = fabs(points[0].energies[level] - expected[level]);
         assert!(
@@ -127,7 +131,10 @@ fn band_points_are_s_orthonormal_with_hermitian_momenta() {
                 }
             }
         }
-        assert!(point.energies[0] <= point.energies[1], "band energies must ascend");
+        assert!(
+            point.energies[0] <= point.energies[1],
+            "band energies must ascend"
+        );
     }
 }
 
@@ -163,11 +170,15 @@ fn eps2_is_a_nonnegative_spectrum_under_the_sum_rule() {
     // ∫ωε₂dω by trapezoid against (π/2)·(4πN_e/V), N_e = 2 for the toy cell.
     let mut integral = 0.0;
     for i in 1..omegas.len() {
-        integral += 0.5 * (omegas[i] - omegas[i - 1]) * (omegas[i] * eps2[i] + omegas[i - 1] * eps2[i - 1]);
+        integral +=
+            0.5 * (omegas[i] - omegas[i - 1]) * (omegas[i] * eps2[i] + omegas[i - 1] * eps2[i - 1]);
     }
     let omega_p2 = 4.0 * PI * 2.0 / (side * side * side);
     let bound = 0.5 * PI * omega_p2;
-    assert!(integral > 0.0, "an empty spectrum: the transitions vanished");
+    assert!(
+        integral > 0.0,
+        "an empty spectrum: the transitions vanished"
+    );
     assert!(
         integral <= bound * 1.0001,
         "f-sum violated: ∫ωε₂ = {integral} over the bound {bound}"

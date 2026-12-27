@@ -42,10 +42,20 @@ fn a_whole_cell_of_shift_changes_nothing() {
     let shifted = [r[0] + 1.0, r[1], r[2]];
     let a = gaussian_lattice_reciprocal(1.0, r, 1.0, 6);
     let b = gaussian_lattice_reciprocal(1.0, shifted, 1.0, 6);
-    assert!(fabs(a - b) < 1e-14 * a, "reciprocal shift: {:.16} vs {:.16}", a, b);
+    assert!(
+        fabs(a - b) < 1e-14 * a,
+        "reciprocal shift: {:.16} vs {:.16}",
+        a,
+        b
+    );
     let c = gaussian_lattice_direct(1.0, r, 1.0, 8);
     let d = gaussian_lattice_direct(1.0, shifted, 1.0, 8);
-    assert!(fabs(c - d) < 1e-12 * c, "direct shift: {:.16} vs {:.16}", c, d);
+    assert!(
+        fabs(c - d) < 1e-12 * c,
+        "direct shift: {:.16} vs {:.16}",
+        c,
+        d
+    );
     // The truncation is real and shows up where it should: a two-image sum of this α is not yet periodic.
     let e = gaussian_lattice_direct(1.0, r, 1.0, 2);
     let f = gaussian_lattice_direct(1.0, shifted, 1.0, 2);
