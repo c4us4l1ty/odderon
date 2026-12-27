@@ -13,6 +13,28 @@ two disagree, BUILD-PLAN §4b wins.**
 > and data categories were always about. Opened after D12 (`LAWS.md`), because the question it answers is
 the one D12 was opened by: *is this game completable at all, and what does complete mean?*
 
+> **Note, 2026-12-27, after M2/M3:** §1 is dated again (its renderer and gate rows were already
+> superseded by the 2026-12-13 note above), and §2B's physics claims are superseded in part. The
+> kernel is now seven crates and 103,559 lines of Rust by `wc`, with 1,508 `#[test]` sites by
+> grep; the library suite passes 503 tests (5 ignored) in release, and the 2026-12-27 CI run
+> passes 13 checks. The atomic substrate §2B priced at zero now exists and is gated:
+> self-consistent Kohn–Sham atoms (Schrödinger and Dirac, spin-polarised) reproduce the dftatom
+> pin for Z = 1…92 (`atom_reference`); the ionisation curves pass their pre-registered bands
+> (production Curve A: 118/118 finite-positive, 86/108 within 1.0 eV, MAE 0.5979 eV; Dirac
+> Curve B: 53/54 genuine within 1.0 eV, MAE 0.2685 eV, no unsolved rungs); the molecular
+> fidelity matrix passes 30/30 rows; and the periodic engine passes its diamond dielectric
+> gate (E = −299.315457869242 Ha/cell) — all recorded in `M2-ATOMIC-SOURCE-AUDIT.md` and
+> `M3-OPTICAL-AUDIT.md`. What has *not* moved: LAW-3 equilibrium chemistry and LAW-4 materials
+> are still zero as game systems (no `thermo-cea` data class has been acquired, and no
+> Gibbs/combustion network exists), §2A's data-class census and §4's game order of operations
+> stand unchanged, and no bridge from the atomic kernel into playable chemistry has been built.
+> The D12 refusal of quantum chemistry as a gameplay system is untouched; the M2 engine is
+> kernel substrate, not a game-chemistry claim. One measured candidate upgrade is recorded but
+> not yet promoted: running the Dirac band under the production LB94 potential (Dirac/LB94)
+> nearly halves its MAE (0.1575 eV against 0.2692 eV on the 53 tracked elements both solve) and
+> wins 44 of those 53 head-to-head, at the cost of Dy (Z = 66) not converging — see the
+> 2026-12-27 LB94+Dirac addendum in `M2-ATOMIC-SOURCE-AUDIT.md`.
+
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
 (§6).

@@ -683,3 +683,33 @@ beyond 1.0 eV remains Hs108 (+1.1233 eV). Ho now reads IE 6.2727 eV (Δ +0.2512)
 passes unchanged and the library suite passes at 503 tests. There is no remaining stiff-mode
 stall in the Curve B band; the SCF-acceleration workstream recorded earlier is closed by
 removal of its cause, not by a new mixer.
+
+**LB94+Dirac measured against the Dirac band (2026-12-27).** The production functional's potential
+was run through the Dirac band machinery unchanged (release sweep, 399.41 s): `Functional::Lb94`
+with Dirac kinematics, spin-polarised, `ground_pair` — i.e. the identical energy definition to
+production Curve A (LSDA energy at the density the LB94-corrected potential settles), differing
+from Curve B only in the potential. Results over Z = 55..=118: 63 of 64 rungs solve; the
+exception is Dy (Z = 66), whose `ground_pair` returns `NotConverged` at residual 7.5e-4 Ha under
+LB94+Dirac though it converges under LSDA+Dirac (IE 6.1739 eV, Δ +0.2348 eV) — the one regression,
+recorded below. Of the 53 tracked solves, 52 sit within 1.0 eV, MAE 0.1575 eV, median |Δ|
+0.0935 eV, 44 within 0.30 eV; the sole |Δ| > 1 eV miss is again Hs108 (+1.02 eV, against
++1.12 eV under LSDA+Dirac).
+
+Head-to-head on the 53 tracked elements both methods solve, LB94+Dirac is closer on 44,
+LSDA+Dirac on 9. The LSDA+Dirac errors in this band are systematically positive (48/53, mean
++0.242 eV, median +0.222 eV — the valence electron overbound); the van Leeuwen–Baerends tail
+correction removes most of that bias (LB94+Dirac: mean +0.089 eV, median +0.065 eV, 40/53
+positive) without introducing a compensating underbinding: the worst per-element regression is
+Np93 (−0.396 eV against −0.228 eV, a 0.17 eV error increase), while Lu71 (+0.333 → +0.097 eV),
+No102 (+0.372 → +0.174 eV), Fr87 (+0.230 → +0.017 eV) and Cs55 (+0.217 → +0.017 eV) all improve
+by 0.2 eV or more. On accuracy the Dirac band should therefore run the production functional,
+exactly as Curve A already does non-relativistically.
+
+The blocker to promotion is Dy. Its stall under LB94+Dirac sits at the same ~1e-3 residual
+plateau as the Ho/Er stalls the Gram–Schmidt threshold fix closed, and the working hypothesis is
+the same mechanism with the potential shifted: the LB94 correction moves a 4f opposite-spin
+difference function's Gram–Schmidt residual across the 1e-6 inclusion boundary. Not diagnosed in
+this pass. Curve B as shipped remains Dirac/LSDA (its pre-registered definition, bands
+untouched); promoting the band to Dirac/LB94 is measured-ready pending the Dy convergence fix,
+and would read 52/54 within 1.0 eV counting Dy as a miss — comfortably inside the ≥40 band term
+either way.
