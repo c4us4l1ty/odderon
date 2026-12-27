@@ -366,7 +366,17 @@ impl Problem<'_> {
                 let (s11, h11) = matrix(1, 1);
                 let overlap = s01 * norm0;
                 let residual = s11 - overlap * overlap;
-                if residual > 1e-9 {
+                // Include the orthogonalised difference function only when the two spin orbitals
+                // differ enough for it to be numerically meaningful. At residuals of order 1e-7
+                // the 1/sqrt(residual) amplification of their tiny difference injects an
+                // ill-conditioned soft direction into the density response, and the SCF cycles at
+                // a ~1e-4 hartree residual instead of converging: Ho and Er stall there for the
+                // full iteration cap under every mixer tried (plain damping at any step to 2000
+                // iterations included), while excluding residuals <= 1e-6 converges in 13-15
+                // iterations. The excluded shells (3s-4p at those fields, residuals 2e-8 to
+                // 1e-6) lose a difference-function component of amplitude at most 1e-3, a measured
+                // energy cost of 2.5e-4 hartree or less (Dy; Tm 2.4e-5).
+                if residual > 1e-6 {
                     let norm1 = 1.0 / sqrt(residual);
                     let mut second = raw[1].clone();
                     second.add(-overlap, &first);
@@ -1080,6 +1090,57 @@ mod tests {
                 level.energy > -5.5,
                 "6s level {} is the spurious difference-function state",
                 level.energy
+            );
+        }
+    }
+
+    /// Regression, 2026-12-27: the Ho and Er neutrals cycle at a ~1e-4 hartree residual for the
+    /// full iteration cap when the near-degenerate difference functions are included (see the
+    /// Gram-Schmidt threshold in `second_variation`); excluded at residuals <= 1e-6 they
+    /// converge in 13-15 iterations.
+    #[test]
+    fn polarised_dirac_converges_at_holmium_and_erbium() {
+        let method = Method {
+            functional: Functional::Lsda,
+            relativity: Relativity::Dirac {
+                light_speed: ALPHA_INV.value(),
+            },
+            spin_polarised: true,
+        };
+        for (z, f_electrons) in [(67, 11.0), (68, 12.0)] {
+            let grid = mesh(z);
+            let mut shells = Vec::new();
+            for &(n, l, electrons) in &[
+                (1, 0, 2.0),
+                (2, 0, 2.0),
+                (2, 1, 6.0),
+                (3, 0, 2.0),
+                (3, 1, 6.0),
+                (3, 2, 10.0),
+                (4, 0, 2.0),
+                (4, 1, 6.0),
+                (4, 2, 10.0),
+                (5, 0, 2.0),
+                (5, 1, 6.0),
+            ] {
+                shells.push(Shell { n, l, electrons });
+            }
+            shells.push(Shell {
+                n: 4,
+                l: 3,
+                electrons: f_electrons,
+            });
+            shells.push(Shell {
+                n: 6,
+                l: 0,
+                electrons: 2.0,
+            });
+            let solution = solve(z, &shells, method, &grid, None)
+                .unwrap_or_else(|e| panic!("Z={z} neutral should converge: {e:?}"));
+            assert!(
+                solution.iterations < 100,
+                "Z={z} converged only after {} iterations",
+                solution.iterations
             );
         }
     }

@@ -145,10 +145,13 @@ impl Ladder {
 ///
 /// Selection is by convergence, never by energy: a basin-consistent endpoint can sit above a lower
 /// foreign-branch stationary point, and rejecting it for the lower one is exactly the cross-branch
-/// difference this pair exists to avoid. Residual, carried openly: for Tm and Lr under the Dirac
-/// functional every seeded start misses convergence within the iteration cap (probed 2026-12-26),
-/// so those cations take the cold fallback and their ionisation energies remain Curve B basin
-/// artifacts (audit doc, tracked-reference run).
+/// difference this pair exists to avoid. Convergence under the Dirac functional was the residual
+/// defect here (probed 2026-12-26): the Tm/Lr cations and the Ho/Er neutrals cycled at a ~1e-4
+/// hartree residual for the full iteration cap, traced to the polarised-Dirac assembly — the
+/// Ritz-state selection (now by first-basis weight) and the Gram-Schmidt inclusion threshold for
+/// the opposite-spin difference function (now 1e-6; see `second_variation`). Under those fixes
+/// every Dirac rung in the Curve B band settles by this path (audit addenda, 2026-12-27: 53/54
+/// genuine within 1.0 eV, no unsolved rungs, no artifacts).
 pub fn ground_pair(z: u32, method: Method, grid: &Grid) -> Result<(Solution, Solution), AtomError> {
     let neutral = ground(z, z as f64, method, grid, None)?;
     let endpoint = continuation_cation(z, method, grid, &neutral)
