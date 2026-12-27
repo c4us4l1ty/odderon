@@ -376,7 +376,16 @@ impl Problem<'_> {
                 // iterations. The excluded shells (3s-4p at those fields, residuals 2e-8 to
                 // 1e-6) lose a difference-function component of amplitude at most 1e-3, a measured
                 // energy cost of 2.5e-4 hartree or less (Dy; Tm 2.4e-5).
-                if residual > 1e-6 {
+                //
+                // The threshold stands at 1e-5, not 1e-6 (2026-12-27, Dy under LB94+Dirac): the
+                // 4p kappa=-2 residual pins at ~1e-6 there and crosses a 1e-6 threshold 23 times
+                // in 320 iterations, flipping a difference function in and out of the basis until
+                // the SCF cycles at 7.5e-4 hartree for the full cap; the 4d pair at 4e-6..1e-5
+                // stalls the LSDA cold cation by constant inclusion. At 1e-5 both converge (25
+                // and 13 iterations) and the LSDA neutral Dy energy moves by only +7.7e-5
+                // hartree. Physical spin splittings (5s, 5p, 4f, 6s) sit at residuals >= 1.5e-4,
+                // so 1e-5 excludes only the near-degenerate cluster.
+                if residual > 1e-5 {
                     let norm1 = 1.0 / sqrt(residual);
                     let mut second = raw[1].clone();
                     second.add(-overlap, &first);
@@ -1096,8 +1105,8 @@ mod tests {
 
     /// Regression, 2026-12-27: the Ho and Er neutrals cycle at a ~1e-4 hartree residual for the
     /// full iteration cap when the near-degenerate difference functions are included (see the
-    /// Gram-Schmidt threshold in `second_variation`); excluded at residuals <= 1e-6 they
-    /// converge in 13-15 iterations.
+    /// Gram-Schmidt threshold in `second_variation`); excluded at residuals <= 1e-6 (the
+    /// threshold was later raised to 1e-5 for Dy, below) they converge in 13-15 iterations.
     #[test]
     fn polarised_dirac_converges_at_holmium_and_erbium() {
         let method = Method {
@@ -1140,6 +1149,62 @@ mod tests {
             assert!(
                 solution.iterations < 100,
                 "Z={z} converged only after {} iterations",
+                solution.iterations
+            );
+        }
+    }
+
+    /// Regression, 2026-12-27: Dy stalls for the full iteration cap in two polarised-Dirac
+    /// solves whose near-degenerate residuals straddle the old 1e-6 inclusion threshold: the
+    /// LB94 neutral (4p kappa=-2 pins at ~1e-6 and flips the basis 23 times in 320 iterations)
+    /// and the LSDA cold cation at its aufbau 4f9 6s2 base. At the raised 1e-5 threshold both
+    /// converge in tens of iterations (see the Gram-Schmidt threshold in `second_variation`).
+    #[test]
+    fn polarised_dirac_converges_at_dysprosium() {
+        let cases = [
+            (Functional::Lb94, 10.0, 2.0, "LB94 neutral"),
+            (Functional::Lsda, 9.0, 2.0, "LSDA cold cation (aufbau base)"),
+        ];
+        for (functional, f_electrons, s_electrons, label) in cases {
+            let method = Method {
+                functional,
+                relativity: Relativity::Dirac {
+                    light_speed: ALPHA_INV.value(),
+                },
+                spin_polarised: true,
+            };
+            let grid = mesh(66);
+            let mut shells = Vec::new();
+            for &(n, l, electrons) in &[
+                (1, 0, 2.0),
+                (2, 0, 2.0),
+                (2, 1, 6.0),
+                (3, 0, 2.0),
+                (3, 1, 6.0),
+                (3, 2, 10.0),
+                (4, 0, 2.0),
+                (4, 1, 6.0),
+                (4, 2, 10.0),
+                (5, 0, 2.0),
+                (5, 1, 6.0),
+            ] {
+                shells.push(Shell { n, l, electrons });
+            }
+            shells.push(Shell {
+                n: 4,
+                l: 3,
+                electrons: f_electrons,
+            });
+            shells.push(Shell {
+                n: 6,
+                l: 0,
+                electrons: s_electrons,
+            });
+            let solution = solve(66, &shells, method, &grid, None)
+                .unwrap_or_else(|e| panic!("Dy {label} should converge: {e:?}"));
+            assert!(
+                solution.iterations < 100,
+                "Dy {label} converged only after {} iterations",
                 solution.iterations
             );
         }
