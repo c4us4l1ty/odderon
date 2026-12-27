@@ -35,10 +35,11 @@ pub(super) fn pair() -> [Function; 2] {
     ]
 }
 
-/// **One mesh point is the zone-centre solve.** `order = 1` has a single point, every transfer is zero, and the
-/// mesh loop must land on the fixed point of `periodic_scf` — a different loop (DIIS, molecular mixing, a real
-/// eigensolver) on the same assembly. The energy is asserted non-vacuous first, and the band is printed either
-/// way.
+/// **One mesh point is the zone-centre solve.** `order = 1` has a single point at `Γ`, and the mesh loop
+/// delegates the fixed-occupation case to `periodic_scf` outright (its plain mixing is not contractive enough
+/// on every cell at `Γ`), so this asserts the delegation lands on the same fixed point with the density
+/// converted faithfully at the boundary. The energy is asserted non-vacuous first, and the band is printed
+/// either way.
 #[test]
 fn the_single_point_mesh_is_the_zero_wavevector_solve() {
     let side = 5.0;
@@ -141,11 +142,7 @@ fn the_converged_density_is_stationary_and_point_dependent() {
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 2, 80).unwrap();
-    assert!(
-        scf.converged,
-        "the loop used {} passes and stopped",
-        scf.iterations
-    );
+    assert!(scf.converged, "the loop used {} passes and stopped", scf.iterations);
     let reported = mesh_report(&basis, &density, &sites, mesh, side, split).unwrap();
     let residue = fabs(reported.stationarity - scf.stationarity);
     assert!(
@@ -175,8 +172,8 @@ fn the_converged_density_is_stationary_and_point_dependent() {
     for q in 1..mesh.points() {
         for i in 0..2 {
             for j in 0..2 {
-                let size = fabs(density[q][i][j].0 - density[0][i][j].0)
-                    + fabs(density[q][i][j].1 - density[0][i][j].1);
+                let size =
+                    fabs(density[q][i][j].0 - density[0][i][j].0) + fabs(density[q][i][j].1 - density[0][i][j].1);
                 if size > spread {
                     spread = size;
                 }
@@ -218,11 +215,7 @@ fn two_sites_occupy_two_levels() {
     let mesh = MonkhorstPack::new(1, side).unwrap();
     let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
     let scf = mesh_scf(&basis, &mut density, &sites, mesh, side, split, 4, 80).unwrap();
-    assert!(
-        scf.converged,
-        "the loop used {} passes and stopped",
-        scf.iterations
-    );
+    assert!(scf.converged, "the loop used {} passes and stopped", scf.iterations);
     assert_eq!(scf.occupied, 2);
     assert!(
         fabs(scf.electrons - 4.0) < 1e-10,
@@ -276,9 +269,7 @@ fn the_ceilings_are_refusals() {
         other => panic!("three orbitals in two shells should be refused: {other:?}"),
     }
     match mesh_scf(&basis, &mut one, &sites, mesh, side, split, 2, 10) {
-        Err(EwaldError::Mesh {
-            points, density, ..
-        }) => {
+        Err(EwaldError::Mesh { points, density, .. }) => {
             assert_eq!(points, 8);
             assert_eq!(density, 1);
         }

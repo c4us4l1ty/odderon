@@ -38,9 +38,11 @@ runs, one of them on SwiftShader, timings meaningless there.
 
 ### A. The universe itself is empty — *zero celestial bodies, zero stars, zero planets, no ephemeris*
 
-- `CLASSES.md`: **18 of 22 classes are `absent`** (`thermo-cea`, `atmosphere-1976`, both GATED Gaia/
-  Hipparcos sets, `DE440`, small bodies, exoplanets, 2MASS, Pan-STARRS, Tycho-2-mirror, planetary
-  surfaces). Two `present`: body-constants (4 bodies, provenance-bearing), thermal-network (no data).
+- `CLASSES.md`: **17 of 22 classes are `absent`** (`thermo-cea`, both GATED Gaia/Hipparcos sets,
+  `DE440`, small bodies, exoplanets, 2MASS, Pan-STARRS, Tycho-2-mirror, planetary surfaces).
+  Five `present`: body-constants (4 bodies, provenance-bearing), thermal-network (no data),
+  atmosphere-1976 (the standard atmosphere model; record corrected 2026-12-26 — the code had
+  landed without the state being flipped), and the two B23/dftatom fixture records.
 - No `data/` directory. The binary ships zero star fields. `SCALE.md` §3's runtime HTTP-range tile
   pipeline is **spec, not code**; `helicity-preprocess` does not exist.
 - `Survey` seam exists; **no backend**. The sky the player looks at cannot be rendered as catalog

@@ -38,24 +38,9 @@ const ROWS: [Row; 11] = [
     ("p_x / s", Some((1, 0)), None, 0.086_185_905_224_733),
     ("d_xy / s", Some((2, 3)), None, 0.050_665_417_225_531),
     ("s / p_z", None, Some((1, 2)), -0.050_900_280_119_611),
-    (
-        "p_x / p_y",
-        Some((1, 0)),
-        Some((1, 1)),
-        0.079_683_978_398_198,
-    ),
-    (
-        "d_xx / p_z",
-        Some((2, 0)),
-        Some((1, 2)),
-        -0.039_611_036_209_419,
-    ),
-    (
-        "d_xy / d_xx",
-        Some((2, 3)),
-        Some((2, 0)),
-        0.062_966_162_640_819,
-    ),
+    ("p_x / p_y", Some((1, 0)), Some((1, 1)), 0.079_683_978_398_198),
+    ("d_xx / p_z", Some((2, 0)), Some((1, 2)), -0.039_611_036_209_419),
+    ("d_xy / d_xx", Some((2, 3)), Some((2, 0)), 0.062_966_162_640_819),
     ("d_xx / s", Some((2, 0)), None, 0.094_706_452_251_712),
     ("s / d_xx", None, Some((2, 0)), 0.165_153_843_190_722),
     ("d_yy / s", Some((2, 1)), None, 0.083_251_749_717_654),
@@ -86,14 +71,7 @@ fn the_components_are_what_their_names_say() {
     assert_eq!(powers(1, 0), [1, 0, 0]);
     assert_eq!(powers(1, 1), [0, 1, 0]);
     assert_eq!(powers(1, 2), [0, 0, 1]);
-    let expected = [
-        [2, 0, 0],
-        [0, 2, 0],
-        [0, 0, 2],
-        [1, 1, 0],
-        [1, 0, 1],
-        [0, 1, 1],
-    ];
+    let expected = [[2, 0, 0], [0, 2, 0], [0, 0, 2], [1, 1, 0], [1, 0, 1], [0, 1, 1]];
     for (which, want) in expected.iter().enumerate() {
         assert_eq!(powers(2, which), *want, "d component {}", which);
     }
@@ -109,11 +87,7 @@ fn the_pair_moment_is_two_quadratures() {
     let mut weights = [0.0; MAX_QUADRATURE];
     gauss_legendre(order, &mut nodes, &mut weights);
     let mut worst = 0.0f64;
-    for (gamma, rho, c, delta) in [
-        (1.1, 1.3, 0.37, 0.42),
-        (2.0, 0.7, 1.9, -0.8),
-        (0.6, 2.4, 0.05, 1.1),
-    ] {
+    for (gamma, rho, c, delta) in [(1.1, 1.3, 0.37, 0.42), (2.0, 0.7, 1.9, -0.8), (0.6, 2.4, 0.05, 1.1)] {
         let mut table = [[0.0; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1];
         let (det, form) = pair_moment_table(2, 2, gamma, rho, c, &mut table);
         for t in 0..=2 {
@@ -385,11 +359,7 @@ fn translating_every_centre_changes_nothing() {
     let shift = [0.37, -0.21, 0.14];
     let move_centre = |index: usize, component: Component| {
         let (centre, alpha) = GEOMETRY[index];
-        let shifted = [
-            centre[0] + shift[0],
-            centre[1] + shift[1],
-            centre[2] + shift[2],
-        ];
+        let shifted = [centre[0] + shift[0], centre[1] + shift[1], centre[2] + shift[2]];
         match component {
             None => Primitive::s(shifted, alpha),
             Some((angular, which)) => Primitive::component(shifted, alpha, angular, which),

@@ -50,8 +50,7 @@ fn the_pieces_are_the_gated_sums_without_their_g0_term() {
     let sites = rock_salt();
     let split = split(2.0, 1.2, 1.0);
     for (centre, gamma) in [([0.05, 0.1, -0.2], 2.0), ([0.4, -0.3, 0.2], 0.7)] {
-        let gated =
-            ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
+        let gated = ewald_pair_potential(centre, gamma, &sites, 2.0, split).expect("a neutral lattice");
         let piece = s_attraction_piece(centre, gamma, &sites, 2.0, split);
         assert!(
             fabs(piece - gated) < 1e-15 * fabs(gated),
@@ -105,13 +104,13 @@ fn a_cell_is_alpha_free() {
 /// **The `G = 0` terms add up to the derived number.** Their sum is
 ///
 /// ```text
-/// −πQ²/(2Ωα²) + π tr[(DS)²]/(4Ωα²),      Q = N_e − Z,
+/// κ Z N_e − κZ²/2 − M tr[(DS)²]/4,      κ = π/(Ωα²),
 /// ```
 ///
-/// the first term the cell's charge and the second the exchange's, which telescopes with nothing. `Q` and the
-/// trace are both *measured* — `N_e` from the density against the home-cell overlap, `tr[(DS)²]` from the same two
-/// matrices — and the coefficient is the `G → 0` limit of `(e^{−G²/4α²} − 1)/G²` that B3.14 derived for one
-/// element. Nothing is fitted, and the `α`-freedom above is what makes the claim load-bearing.
+/// the attraction's term and the lattice's background at `κ`, and the exchange's Madelung term, which telescopes
+/// with nothing. `N_e` and the trace are both *measured* — from the density against the home-cell overlap — `Z` is
+/// the cell's charge, and `M` is [`madelung_const`] evaluated at the same split the assembly used. Nothing is
+/// fitted, and the `α`-freedom above is what makes the claim load-bearing.
 #[test]
 fn the_charge_term_is_the_derived_divergence() {
     let side = 8.0;
@@ -119,14 +118,15 @@ fn the_charge_term_is_the_derived_divergence() {
     let (basis, sites) = helium();
     let density = occupation(1.4);
     for alpha in [1.0, 2.0] {
-        let fock = periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0))
-            .expect("a positive side and split");
+        let fock =
+            periodic_fock(&basis, &density, &sites, side, split(side, alpha, 4.0)).expect("a positive side and split");
         // One shell, so `tr[(DS)²]` is `(D S)²` and needs no matrix product to see.
         let product = density[0][0] * fock.overlap[0][0];
         let idempotent = product * product;
-        let net = fock.electrons - 2.0;
         let kappa = PI / (volume * alpha * alpha);
-        let predicted = -0.5 * kappa * net * net + 0.25 * kappa * idempotent;
+        let predicted = kappa * 2.0 * fock.electrons
+            - 0.5 * kappa * 2.0 * 2.0
+            - 0.25 * madelung_const(side, split(side, alpha, 4.0)) * idempotent;
         assert!(
             fabs(fock.charge_term - predicted) < 1e-12,
             "at α = {} the charge term is {:+.15} against the derived {:+.15}",
@@ -159,8 +159,7 @@ fn the_charge_term_is_the_derived_divergence() {
 fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     let shell = Function::new(&[Primitive::s([0.0; 3], 2.0)], &[1.0]);
     let primitive = shell.primitive(0);
-    let molecular = 2.0
-        * (kinetic(primitive, primitive) + nuclear(primitive, primitive, 2.0, [0.0; 3]))
+    let molecular = 2.0 * (kinetic(primitive, primitive) + nuclear(primitive, primitive, 2.0, [0.0; 3]))
         + eri(primitive, primitive, primitive, primitive);
     let basis = [shell];
     let sites = [Site {
@@ -171,8 +170,7 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
 
     // The kinetic sum *does* reach its molecular value: the residue is the attraction's, and only the
     // attraction's, so the statement below is about one piece and not about the total.
-    let kinetic_residue =
-        fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
+    let kinetic_residue = fabs(lattice_kinetic(&basis[0], &basis[0], 8.0, 2) - kinetic(primitive, primitive));
     assert!(
         kinetic_residue < 1e-9,
         "the kinetic sum is {:.3e} from its molecular value",
@@ -183,8 +181,7 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     for (index, images) in [2, 6, 16].iter().enumerate() {
         let mut thick = split(8.0, 1.4, 4.0);
         thick.images = *images;
-        let fock =
-            periodic_fock(&basis, &density, &sites, 8.0, thick).expect("a positive side and split");
+        let fock = periodic_fock(&basis, &density, &sites, 8.0, thick).expect("a positive side and split");
         assert!(
             fabs(fock.electrons - 2.0) < 1e-12,
             "the cell holds {:.15} electrons against two protons",
@@ -238,8 +235,7 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
         density[i][j] = value;
         density[j][i] = value;
     }
-    let fock =
-        periodic_fock(&basis, &density, &sites, side, split).expect("a positive side and split");
+    let fock = periodic_fock(&basis, &density, &sites, side, split).expect("a positive side and split");
     assert!(
         fabs(fock.matrix[0][1] - fock.matrix[1][0]) < 1e-12 * fabs(fock.matrix[0][0]),
         "F_01 = {:+.15} against F_10 = {:+.15}",
@@ -251,10 +247,7 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     let reference = lattice_eri(a, b, c, a, side, split);
     let pair_swap = lattice_eri(c, a, a, b, side, split);
     let within = lattice_eri(b, a, c, a, side, split);
-    for (value, label) in [
-        (pair_swap, "the pairs exchanged"),
-        (within, "the first pair reversed"),
-    ] {
+    for (value, label) in [(pair_swap, "the pairs exchanged"), (within, "the first pair reversed")] {
         assert!(
             fabs(value - reference) < 1e-12 * fabs(reference),
             "(ab|ca) is {:+.15} with {} against {:+.15}",

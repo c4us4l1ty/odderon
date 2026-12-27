@@ -79,6 +79,15 @@ mod hash;
 /// The bounded 1976 standard atmosphere, with thermodynamic state and density from geopotential layers.
 pub mod atmosphere;
 
+/// Earth's surface environment: latitude/altitude gravity, the Clapeyron phase lines, and the
+/// Sun's apparent direction and irradiance for a place and a date.
+///
+/// Low-precision on purpose, and honest about it: every reading names its model and its error scale,
+/// and the formulas are the closed forms (Somigliana, Buys–Ballot, Kasten–Young, Cooper's
+/// declination) whose accuracy is known rather than hoped. Outside the declared ranges these return
+/// `None`.
+pub mod surface_env;
+
 /// Aerodynamic force laws with an explicit inertial/body-fixed velocity boundary.
 pub mod aerodynamics;
 

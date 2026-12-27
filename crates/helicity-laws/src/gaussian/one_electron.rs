@@ -78,6 +78,43 @@ pub fn kinetic(a: &Primitive, b: &Primitive) -> f64 {
     a.norm() * b.norm() * k * pow(PI / gamma, 1.5) * total
 }
 
+/// `⟨a|∂x|b⟩` along one axis: the gradient overlap, `∂/∂x` acting on the **right** primitive.
+///
+/// `∂_x (x−B_x)^j e^{−β(x−B_x)²} = [j (x−B_x)^{j−1} − 2β (x−B_x)^{j+1}] e^{−β(x−B_x)²}` turns the
+/// differentiated axis into two overlap-like terms and leaves the other two axes as plain overlaps —
+/// the same reduction [`kinetic`] uses, with one derivative instead of two. It is the momentum
+/// operator's raw material (`⟨a|p̂|b⟩ = −i⟨a|∇|b⟩`) and, by translation, minus the centre derivative
+/// of the overlap: `⟨a|∂x|b⟩ = −∂⟨a|b⟩/∂B_x`, which is how the tests check it.
+#[allow(clippy::needless_range_loop)] // the index is the Cartesian axis
+pub fn gradient_overlap(a: &Primitive, b: &Primitive, axis: usize) -> f64 {
+    let (p, gamma, k) = product(a, b);
+    let la = a.powers()[axis];
+    let lb = b.powers()[axis];
+    let mut e = [0.0; MAX_T + 1];
+    let mut term = 0.0;
+    if lb >= 1 {
+        hermite(la, lb - 1, p[axis] - a.centre[axis], p[axis] - b.centre[axis], gamma, &mut e);
+        term += lb as f64 * e[0];
+    }
+    hermite(la, lb + 1, p[axis] - a.centre[axis], p[axis] - b.centre[axis], gamma, &mut e);
+    term -= 2.0 * b.alpha * e[0];
+    for other in 0..3 {
+        if other == axis {
+            continue;
+        }
+        hermite(
+            a.powers()[other],
+            b.powers()[other],
+            p[other] - a.centre[other],
+            p[other] - b.centre[other],
+            gamma,
+            &mut e,
+        );
+        term *= e[0];
+    }
+    a.norm() * b.norm() * k * pow(PI / gamma, 1.5) * term
+}
+
 /// `⟨a|r|b⟩`, the dipole integral: the three components of the first moment of the `ab` density.
 ///
 /// It needs no new machinery, because multiplying by a coordinate is a *shift* of one exponent:

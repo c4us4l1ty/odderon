@@ -39,25 +39,14 @@ fn a_width_that_matters_fills_more_than_one_level() {
     // did not settle would make the comparison meaningless -- and it is the cheap half of the pair, so running it
     // first costs nothing.
     let mut closed_density = fresh();
-    let closed = mesh_scf(
-        &basis,
-        &mut closed_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        80,
-    )
-    .unwrap();
+    let closed = mesh_scf(&basis, &mut closed_density, &sites, mesh, side, split, 2, 80).unwrap();
     assert!(
         closed.converged,
         "the fixed-occupation loop used {} passes on this cell and stopped",
         closed.iterations
     );
     let mut density = fresh();
-    let scf =
-        mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
+    let scf = mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
     // The count and the finiteness are checked before convergence, so that a failure says which of the three
     // broke rather than only that the loop stopped.
     assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
@@ -112,46 +101,21 @@ fn a_width_below_the_gap_returns_the_closed_shell() {
     let sites = sites();
     let mesh = MonkhorstPack::new(1, side).unwrap();
     let mut closed_density = fresh();
-    let closed = mesh_scf(
-        &basis,
-        &mut closed_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        80,
-    )
-    .unwrap();
+    let closed = mesh_scf(&basis, &mut closed_density, &sites, mesh, side, split, 2, 80).unwrap();
     assert!(
         closed.converged,
         "the fixed-occupation loop used {} passes at a width of zero and stopped",
         closed.iterations
     );
     let mut density = fresh();
-    let scf = mesh_scf_smeared(
-        &basis,
-        &mut density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        200,
-        1e-6,
-    )
-    .unwrap();
+    let scf = mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 200, 1e-6).unwrap();
     assert!(scf.energy.is_finite(), "the energy is {}", scf.energy);
     assert!(
         fabs(scf.electrons - 2.0) < 1e-6,
         "the density holds {:.15} electrons at a width of 1e-6",
         scf.electrons
     );
-    assert!(
-        scf.converged,
-        "the loop used {} passes and stopped",
-        scf.iterations
-    );
+    assert!(scf.converged, "the loop used {} passes and stopped", scf.iterations);
     assert!(
         scf.fractional < 1e-9,
         "the occupations are {:.3e} from a closed shell at a width of 1e-6",
@@ -188,22 +152,9 @@ fn a_width_that_is_not_a_width_is_refused() {
     let mesh = MonkhorstPack::new(1, side).unwrap();
     for width in [0.0f64, -0.1, f64::INFINITY] {
         let mut density = fresh();
-        match mesh_scf_smeared(
-            &basis,
-            &mut density,
-            &sites,
-            mesh,
-            side,
-            split,
-            2,
-            10,
-            width,
-        ) {
+        match mesh_scf_smeared(&basis, &mut density, &sites, mesh, side, split, 2, 10, width) {
             Err(EwaldError::Width { width: refused }) => {
-                assert!(
-                    refused == width,
-                    "the refusal reports {refused} for a width of {width}"
-                );
+                assert!(refused == width, "the refusal reports {refused} for a width of {width}");
             }
             other => panic!("a width of {width} should be refused: {other:?}"),
         }
@@ -232,17 +183,7 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
     let sites = sites();
     let mesh = MonkhorstPack::new(1, side).unwrap();
     let mut closed_density = fresh();
-    let closed = mesh_scf(
-        &basis,
-        &mut closed_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        80,
-    )
-    .unwrap();
+    let closed = mesh_scf(&basis, &mut closed_density, &sites, mesh, side, split, 2, 80).unwrap();
     assert!(
         closed.converged,
         "the fixed-occupation loop used {} passes and stopped",
@@ -260,44 +201,11 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
         closed.energy
     );
     let mut narrow_density = fresh();
-    let narrow = mesh_scf_smeared(
-        &basis,
-        &mut narrow_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        200,
-        1.9,
-    )
-    .unwrap();
+    let narrow = mesh_scf_smeared(&basis, &mut narrow_density, &sites, mesh, side, split, 2, 200, 1.9).unwrap();
     let mut middle_density = fresh();
-    let middle = mesh_scf_smeared(
-        &basis,
-        &mut middle_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        200,
-        2.0,
-    )
-    .unwrap();
+    let middle = mesh_scf_smeared(&basis, &mut middle_density, &sites, mesh, side, split, 2, 200, 2.0).unwrap();
     let mut wide_density = fresh();
-    let wide = mesh_scf_smeared(
-        &basis,
-        &mut wide_density,
-        &sites,
-        mesh,
-        side,
-        split,
-        2,
-        200,
-        2.1,
-    )
-    .unwrap();
+    let wide = mesh_scf_smeared(&basis, &mut wide_density, &sites, mesh, side, split, 2, 200, 2.1).unwrap();
     assert!(
         narrow.converged && middle.converged && wide.converged,
         "the three widths used {} {} {} passes and stopped",

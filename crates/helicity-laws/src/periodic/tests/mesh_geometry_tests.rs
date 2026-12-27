@@ -49,10 +49,7 @@ fn mesh_background_support_has_one_source_per_destination() {
             background += w * value.background;
         }
         let residue = fabs(background * mesh.points() as f64 - gamma);
-        assert!(
-            residue < 1e-14,
-            "weighted background scaling residue {residue:.3e}"
-        );
+        assert!(residue < 1e-14, "weighted background scaling residue {residue:.3e}");
     }
 }
 
@@ -104,10 +101,8 @@ fn the_one_point_mesh_is_the_k_zero_assembly() {
             let mut whole = (0.0, 0.0);
             for l in 0..2 {
                 for s in 0..2 {
-                    let direct =
-                        lattice_eri(&basis[i], &basis[j], &basis[l], &basis[s], side, split);
-                    let exchange =
-                        lattice_eri(&basis[i], &basis[l], &basis[j], &basis[s], side, split);
+                    let direct = lattice_eri(&basis[i], &basis[j], &basis[l], &basis[s], side, split);
+                    let exchange = lattice_eri(&basis[i], &basis[l], &basis[j], &basis[s], side, split);
                     whole.0 += points[0][l][s].0 * (direct - 0.5 * exchange);
                     whole.1 += points[0][l][s].1 * (direct - 0.5 * exchange);
                 }
@@ -128,8 +123,7 @@ fn the_one_point_mesh_is_the_k_zero_assembly() {
             );
             let scale = fabs(want[i][j].0) + fabs(want[i][j].1) + 1.0;
             assert!(
-                fabs(mine.0 - want[i][j].0) <= 1e-12 * scale
-                    && fabs(mine.1 - want[i][j].1) <= 1e-12 * scale,
+                fabs(mine.0 - want[i][j].0) <= 1e-12 * scale && fabs(mine.1 - want[i][j].1) <= 1e-12 * scale,
                 "at ({i}, {j}) the mesh gives {:+.15}{:+.15}i against the assembly {:+.15}{:+.15}i",
                 mine.0,
                 mine.1,
@@ -288,8 +282,7 @@ fn the_home_cell_matrix_is_hermitian() {
     let mut biggest_imaginary = 0.0;
     let mut exchange_worst = 0.0;
     for destination in 0..mesh.points() {
-        let exchange =
-            home_cell_exchange(&basis, &real_points, mesh, destination, side, split).unwrap();
+        let exchange = home_cell_exchange(&basis, &real_points, mesh, destination, side, split).unwrap();
         for i in 0..2 {
             for j in 0..2 {
                 let imaginary = fabs(exchange.regular[i][j].1);
@@ -351,14 +344,8 @@ fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
     points[source][1][0] = rho;
     let got = home_cell_exchange(&basis, &points, mesh, destination, side, split).unwrap();
     let transfer = mesh.transfer(destination, source).unwrap();
-    let kernel = home_cell_pair_kernel(
-        &basis[0], &basis[1], &basis[0], &basis[0], side, split, transfer,
-    )
-    .unwrap();
-    let value = (
-        kernel.real.0 + kernel.reciprocal.0,
-        kernel.real.1 + kernel.reciprocal.1,
-    );
+    let kernel = home_cell_pair_kernel(&basis[0], &basis[1], &basis[0], &basis[0], side, split, transfer).unwrap();
+    let value = (kernel.real.0 + kernel.reciprocal.0, kernel.real.1 + kernel.reciprocal.1);
     let term = complex_product(rho, value);
     let want = (-0.5 * term.0, -0.5 * term.1);
     let scale = 1.0 + fabs(want.0) + fabs(want.1);
@@ -380,10 +367,7 @@ fn the_exchange_is_the_kernel_at_the_transfer_to_its_source() {
     );
     // The background piece is contracted without the conjugation the regular half is given, so it is compared
     // separately: it is the term a sign error in `G = 0` bookkeeping would move and leave the regular half alone.
-    let want_background = (
-        -0.5 * rho.0 * kernel.background,
-        -0.5 * rho.1 * kernel.background,
-    );
+    let want_background = (-0.5 * rho.0 * kernel.background, -0.5 * rho.1 * kernel.background);
     let here = got.background[0][0];
     assert!(
         fabs(here.0 - want_background.0) + fabs(here.1 - want_background.1) <= 1e-12 * scale,
@@ -443,10 +427,8 @@ fn the_transfer_convention_is_a_gauge_choice() {
     // Heap again, for the same reason: eight matrices are half a megabyte.
     let symmetric = vec![real_density(); 8];
     let mirrored = turned(&symmetric, mesh);
-    let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, side, split)
-        .expect("the straight sum");
-    let through = home_cell_exchange(&basis, &mirrored, mesh, destination, side, split)
-        .expect("the mirrored sum");
+    let straight = home_cell_exchange(&basis, &symmetric, mesh, destination, side, split).expect("the straight sum");
+    let through = home_cell_exchange(&basis, &mirrored, mesh, destination, side, split).expect("the mirrored sum");
     let mut size = 0.0;
     let mut blind = 0.0;
     for i in 0..2 {
@@ -484,10 +466,8 @@ fn the_transfer_convention_is_a_gauge_choice() {
         }
     }
     let mirror = turned(&twisted, mesh);
-    let straight = home_cell_exchange(&basis, &twisted, mesh, destination, side, split)
-        .expect("the straight sum");
-    let through = home_cell_exchange(&basis, &mirror, mesh, destination, side, split)
-        .expect("the mirrored sum");
+    let straight = home_cell_exchange(&basis, &twisted, mesh, destination, side, split).expect("the straight sum");
+    let through = home_cell_exchange(&basis, &mirror, mesh, destination, side, split).expect("the mirrored sum");
     let mut apart = 0.0;
     for i in 0..2 {
         for j in 0..2 {

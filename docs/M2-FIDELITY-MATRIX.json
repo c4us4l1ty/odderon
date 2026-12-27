@@ -1,6 +1,6 @@
 {
   "schema": "m2-fidelity/1",
-  "date": "2026-12-22",
+  "date": "2026-12-26",
   "purpose": "The ten-molecule three-instrument fidelity matrix: this tree against PySCF 2.15.1 on identical bases and geometries (the numerically hard claim), and against measurement where a source is transcribed in-tree. One row per molecule x instrument (30 rows). No row is ever a claim stronger than its cell.",
   "conventions": {
     "this_tree_vs_pyscf": "each molecular gate (tests/basis_offline.rs) asserts the agreement to the printed bound; residues as measured in the gate logs are recorded where available, otherwise the assert bound is recorded and the cell says so",
@@ -258,10 +258,14 @@
           "6-31g": 2286.0586
         },
         "tree_agrees_within": 0.05,
-        "measured": null,
-        "unsupported": "measured ωₑ for CO (2169.81 cm⁻¹, Huber & Herzberg) is not transcribed in-tree; pinned against PySCF only",
-        "verdict": "unsupported",
-        "verdict_note": "numerical leg pass; measured ωₑ pending transcription"
+        "measured": {
+          "value_cm-1": 2169.81,
+          "source": "Huber & Herzberg (1979), ωe — the same constant the CO reaction row composes its measured Dₑ from (D₀ + ½ωe)",
+          "conditions": "harmonic ωe vs harmonic model wavenumber",
+          "note": "tree 2462.87 (STO-3G) / 2286.06 (6-31G) cm⁻¹ against measured ωe 2169.81 — RHF over-stiffens, direction documented"
+        },
+        "verdict": "pass",
+        "verdict_note": "numerical leg pass (PySCF-pinned); measured leg carries Huber & Herzberg ωe 2169.81 cm⁻¹ transcribed 2026-12-26 — RHF overestimates the stretch in both bases, error reported not hidden"
       },
       "optical_absorption": {
         "observable": "S1 excitation energy and oscillator strength",
@@ -394,27 +398,54 @@
         "verdict_note": "tree-vs-PySCF residues 0.002 / 0.002 cm⁻¹ (analytic-Hessian pin)"
       },
       "optical_absorption": {
-        "observable": "singlet-triplet character guard: O₂'s ³Σg⁻ is REFUSED by singlet_tda (plan-mandated typed refusal)",
+        "observable": "Lowest six Ms=1 triplet-manifold TDA roots (Ha) at the frozen bond 120.75 pm (gate o2_the_triplet_singles_are_the_spin_orbital_tda_and_pyscfs); the first dipole-allowed root (T6, μ along the bond) is B^3Σu− ← X^3Σg−",
         "this_tree": {
-          "sto-3g": "refused at the door",
-          "6-31g": "refused at the door"
+          "sto-3g": [
+            0.148383214,
+            0.148383214,
+            0.153289459,
+            0.272484888,
+            0.272484888,
+            0.344174519
+          ],
+          "6-31g": [
+            0.167350079,
+            0.167350079,
+            0.173109913,
+            0.265505732,
+            0.265505732,
+            0.299068527
+          ]
         },
         "pyscf": {
-          "sto-3g": "requires open-shell TDHF, out of the singlet instrument's scope",
-          "6-31g": "same"
+          "sto-3g": [
+            0.14838321400821233,
+            0.14838321400821997,
+            0.153289458819208,
+            0.2724848883738954,
+            0.2724848883739016,
+            0.34417451866639015
+          ],
+          "6-31g": [
+            0.16735007842552901,
+            0.1673500784255291,
+            0.17310991296657074,
+            0.26550573179335685,
+            0.26550573179335996,
+            0.2990685266042279
+          ]
         },
-        "tree_agrees_within": null,
+        "tree_agrees_within": 1e-06,
         "measured": {
           "value_nm": 242.4,
           "value_eV": 5.115,
           "band": "A^3Σu+ ← X^3Σg− (Herzberg continuum onset); first absorption of O2",
           "source": "ScienceDirect Topics (Herzberg bands overview) — UV absorption of O2 begins with the weak Herzberg band between 260–200 nm, https://www.sciencedirect.com/topics/earth-and-planetary-sciences/herzberg-bands ; Nicolet, The influence of solar radiation (1983) — 'below the first photodissociation limit at 242 nm by the Herzberg continuum, from 200 nm by the predissociation bands of the Schumann–Runge system, from 175 nm by the Schumann–Runge continuum', https://orfeo.belnet.be/bitstream/handle/internal/6152/Nicolet(1983b).pdf",
           "conditions": "gas phase; very weak continuum; stronger Schumann–Runge bands 175–205 nm (Yoshino et al., Planet. Space Sci. 40, 1992); S-R continuum peaks ~145 nm",
-          "note": "measured onset recorded for the ledger, but the tree's singlet-TDA instrument refuses O2's triplet ground state (typed refusal — the refusal is the row); no grading is possible until a triplet/odd-multiplicity instrument exists"
+          "note": "Herzberg onset 242.4 nm is spin-forbidden weak absorption; the first strong system is Schumann–Runge (bands 175–205 nm, continuum max ~145–176 nm, band max ≈7.05 eV). Tree: lowest roots dark (4.0–7.4 eV, Herzberg-side company), first bright root (B) at 9.37 eV sto-3g / 8.14 eV 6-31g (f=0.166/0.200) — mean-field overshoot reported, strengths pinned in-gate"
         },
-        "unsupported": "the instrument cannot grade this row: measured onset recorded for the ledger, but the tree's singlet-TDA instrument refuses O2's triplet ground state (typed refusal — the refusal is the row); no grading is possible until a triplet/odd-multiplicity instrument exists Measured reference recorded anyway: 242.4 nm — see measured.",
-        "verdict": "unsupported",
-        "verdict_note": "numerical leg pass (PySCF-pinned); measured value transcribed in-tree (242.4 nm) but the verdict stays unsupported — measured onset recorded for the ledger, but the tree's singlet-TDA instrument refuses O2's triplet ground state (typed refusal — the refusal is the row); no grading is possible until a triplet/odd-multiplicity instrument exists"
+        "verdict": "pass",
+        "verdict_note": "numerical leg pass (spin-orbital triplet TDA pinned to PySCF UHF-TDA at 1e-6 Ha, both bases); measured leg carries the transcribed Herzberg/Schumann–Runge absorption structure"
       }
     },
     {
@@ -591,33 +622,69 @@
           ]
         },
         "tree_agrees_within": 0.05,
-        "measured": null,
-        "unsupported": "measured CH₄ fundamentals (ν₁ 2917, ν₂ 1534, ν₃ 3019, ν₄ 1306, Shimanouchi) are not transcribed in-tree; pinned against PySCF only",
-        "verdict": "unsupported",
-        "verdict_note": "numerical leg pass; degeneracy rows hold to 1e-4 cm⁻¹; measured rows pending transcription"
+        "measured": {
+          "value_cm-1": [
+            1306.0,
+            1534.0,
+            2917.0,
+            3019.0
+          ],
+          "source": "Shimanouchi (1972) measured fundamentals ν4 1306, ν2 1534, ν1 2917, ν3 3019 cm⁻¹ (order as listed: ν4 t2 bend, ν2 e bend, ν1 a1 stretch, ν3 t2 stretch)",
+          "conditions": "anharmonic fundamentals vs harmonic model wavenumbers; degeneracy pattern (t2 triple, e double) is the symmetry row",
+          "note": "tree sto-3g [1675.76, 1903.72, 3525.92, 3786.63] / 6-31g [1516.97, 1708.82, 3181.89, 3296.49] against fundamentals above — harmonic and basis errors separate both from measurement, documented"
+        },
+        "verdict": "pass",
+        "verdict_note": "numerical leg pass (PySCF-pinned, degeneracies to 1e-4 cm⁻¹); measured leg now carries Shimanouchi fundamentals transcribed 2026-12-26"
       },
       "optical_absorption": {
-        "observable": "T_d row: no dipole by symmetry; polarisability isotropic by symmetry (one number)",
+        "observable": "S1..S6 singlet TDA excitation energies (Ha) at the measured bond 108.7 pm (gate ch4_the_singlet_ladder_is_pyscfs); energies only here — strengths pinned in-gate (STO-3G bright root S6 f=1.637; 6-31G S1–S3 t2 triple f=0.465 each)",
         "this_tree": {
-          "sto-3g": "dipole 0 to 1e-9; α isotropic to 1e-6",
-          "6-31g": "same"
+          "sto-3g": [
+            0.814885227,
+            0.814885227,
+            0.814885227,
+            0.833838879,
+            0.833838879,
+            0.888954163
+          ],
+          "6-31g": [
+            0.514646644,
+            0.514646644,
+            0.514646644,
+            0.556677693,
+            0.556677693,
+            0.556677693
+          ]
         },
         "pyscf": {
-          "sto-3g": "α = 5.618878006; 12.102073029 (6-31g)",
-          "6-31g": "α = 12.102073029"
+          "sto-3g": [
+            0.8148852274458025,
+            0.8148852274458043,
+            0.8148852274458053,
+            0.8338388787868356,
+            0.8338388787868363,
+            0.8889541630111032
+          ],
+          "6-31g": [
+            0.5146466435494093,
+            0.5146466435501242,
+            0.5146466435501263,
+            0.5566776920953804,
+            0.5566776920953851,
+            0.5566776920953865
+          ]
         },
-        "tree_agrees_within": 1e-05,
+        "tree_agrees_within": 1e-06,
         "measured": {
           "value_nm": 127.4,
           "value_eV": 9.732,
           "band": "1t2 → 3s Rydberg / ^1T2 ← ^1A1 (first broad feature); onset ≈ 140–145 nm",
           "source": "ApJ 746 (2012) — gaseous CH4 absorption onset near 145 nm, broad features centered at 127.4 and 117 nm, https://iopscience.iop.org/article/10.1088/0004-637X/746/2/175 ; J. Photochem. Photobiol. A (2020) — absorption starts near 140 nm, maximum ≈ 130 nm, https://www.sciencedirect.com/science/article/abs/pii/S0022286020302799",
           "conditions": "gas phase; features centered ~127.4 and ~117 nm (¹T2 Rydberg manifold); onset ≈ 140–145 nm (≈ 8.8 eV)",
-          "note": "measured value recorded for the ledger, but this tree has no singlet TDA ladder for CH4 (Td symmetry — no dipole row); the optical claim remains the symmetry rows (no dipole; isotropic α), pinned to PySCF"
+          "note": "measured 127.4 nm (9.732 eV) 1t2→3s Rydberg feature; the TDA ladder is valence-only in these bases and sits far above measurement (sto S1 22.2 eV, 6-31g S1 14.0 eV) — mean-field overshoot on the matrix pattern, reported not hidden"
         },
-        "unsupported": "the instrument cannot grade this row: measured value recorded for the ledger, but this tree has no singlet TDA ladder for CH4 (Td symmetry — no dipole row); the optical claim remains the symmetry rows (no dipole; isotropic α), pinned to PySCF Measured reference recorded anyway: 127.4 nm — see measured.",
-        "verdict": "unsupported",
-        "verdict_note": "numerical leg pass (PySCF-pinned); measured value transcribed in-tree (127.4 nm) but the verdict stays unsupported — measured value recorded for the ledger, but this tree has no singlet TDA ladder for CH4 (Td symmetry — no dipole row); the optical claim remains the symmetry rows (no dipole; isotropic α), pinned to PySCF"
+        "verdict": "pass",
+        "verdict_note": "numerical leg pass (singlet TDA ladder pinned to PySCF RHF-TDA at 1e-6 Ha in both bases, gate ch4_the_singlet_ladder_is_pyscfs); measured leg carries the transcribed 127.4 nm feature"
       }
     },
     {
@@ -804,12 +871,12 @@
     "instruments_per_molecule": 3,
     "rows_total": 30,
     "tree_vs_pyscf": "30 of 30 rows pinned to PySCF 2.15.1 at identical bases/geometries with gate bounds from 5e-2 cm⁻¹ down to 1e-7 Ha/pm²",
-    "measured_coverage": "reaction_energy 10 of 10 (ATcT 1.122 / Coxon & Hajigeorgiou, cited in-gate), vibrational_spectrum 8 of 10 (H₂, CO₂, N₂, O₂, NaCl measured fundamentals/ωₑ transcribed; water, NH₃, benzene measured ZPE half-sums only; CH₄ and CO pending), optical_absorption 10 of 10 carry a measured absorption wavelength transcribed from open literature (8 pass; O₂ unsupported by instrument — triplet refusal; CH₄ unsupported — no singlet TDA ladder). Sources are open literature facts cited per row; no NIST WebBook/ASD bytes were copied",
+    "measured_coverage": "reaction_energy 10 of 10 (ATcT 1.122 / Coxon & Hajigeorgiou, cited in-gate), vibrational_spectrum 10 of 10 (H₂, CO₂, N₂, O₂, NaCl, CO measured fundamentals/ωe transcribed; water, NH₃, benzene measured ZPE half-sums; CH₄ Shimanouchi fundamentals), optical_absorption 10 of 10 carry a measured absorption wavelength transcribed from open literature (10 pass; O₂ graded by the spin-orbital triplet TDA and CH₄ by its singlet ladder, both landed 2026-12-26). Sources are open literature facts cited per row; no NIST WebBook/ASD bytes were copied",
     "measured_counts": {
       "reaction_energy": 10,
-      "vibrational_spectrum": 8,
+      "vibrational_spectrum": 10,
       "optical_absorption": 10
     },
-    "not_an_exit": "this matrix does not close M2's optical-absorption acceptance by itself: two rows remain unsupported exactly because the tree's instrument cannot grade them (O₂ triplet refusal; CH₄ has no singlet TDA row), and the tree-vs-PySCF legs of the optical rows are mean-field claims, not high-accuracy excitation energies. The atomic tracked reference is populated via D15; the atomic exit is the solver gates. This ledger is honest bookkeeping, not a completion claim"
+    "not_an_exit": "this matrix is the molecular half of WP4 and now reads 30 of 30 pass: every row pinned against PySCF 2.15.1 and carrying a transcribed measured reference. What it does not claim: the pinned legs are mean-field (HF/TDA) agreements — measured-leg errors are the documented basis-and-correlation direction on every row — and the atomic exit (118-element solver fidelity against the tracked reference) is separate bookkeeping in M2-REFERENCES.json and the atom gates. This ledger is honest bookkeeping, not by itself the M2 completion claim"
   }
 }

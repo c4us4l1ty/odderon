@@ -9,6 +9,7 @@ mod angular_attraction_tests;
 mod angular_eri_tests;
 mod angular_ewald_tests;
 mod bloch_eri_tests;
+mod dielectric_tests;
 mod eri_tests;
 mod ewald_eri_tests;
 mod ewald_tests;
@@ -27,10 +28,7 @@ mod smearing_tests;
 
 /// Helium in a box: one `s` shell, so the cell is the smallest that has a charge and an energy at all.
 fn cell() -> ([Function; 1], [Site; 1]) {
-    (
-        [Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])],
-        sites(),
-    )
+    ([Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0])], sites())
 }
 
 /// The nucleus of [`cell`], for the rungs that bring their own basis.

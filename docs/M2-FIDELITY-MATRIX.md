@@ -6,7 +6,7 @@ ledger; where the two disagree, the tool is right and this page is wrong. The ma
 **molecular half of WP4** (`M2-PLAN.md` §4) of the acceptance: this tree against PySCF 2.15.1 on the
 same bases and geometries (the numerical claim, residue recomputed by the checker where the values
 are numeric) and against measurement where a source is transcribed in-tree — and it is explicit
-about what is **not** closed (two optical rows remain unsupported by the tree's instrument — O₂'s triplet refusal and CH₄'s missing singlet ladder — and the 118-element atomic exit is solver work, not data work; the tracked reference is the MIT mendeleev redistribution, see `docs/DECISIONS.md` D15; this is not the M2 exit).
+about what remains open (the molecular half reads 30 of 30 `pass`; the 118-element atomic exit is solver work, not data work — the tracked reference is the MIT mendeleev redistribution, see `docs/DECISIONS.md` D15; this is not the M2 exit).
 
 Conventions: measured values appear only where the tree's own comments record them with provenance
 (gate files, `tests/basis_offline.rs`); the atomic-leg tracked reference is the MIT mendeleev redistribution (D15);
@@ -26,20 +26,20 @@ tolerances are the gates' pre-registered bounds, never loosened to pass.
 | CO₂ | vibration | ≤0.05 cm⁻¹ | 667.402 / 1388.185 / 2349.145 (Shimanouchi) | pass |
 | CO₂ | optical | ≤1e-6 Ha | 148 nm (¹Δu←¹Σg⁺, 8.40 eV; stronger 133 nm band) | pass |
 | CO | reaction | ≤1e-6 Ha | 0.413164 Ha (Coxon & Hajigeorgiou 2014) | pass |
-| CO | vibration | ≤0.05 cm⁻¹ | — (ωₑ 2169.81 not transcribed) | unsupported |
+| CO | vibration | ≤0.05 cm⁻¹ (gate `co_three_legs_and_eight_curves`) | ωₑ 2169.81 cm⁻¹ (H&H 1979; transcribed 2026-12-26) | pass |
 | CO | optical | ≤1e-6 Ha | ≈154 nm (A¹Π←X¹Σ⁺, fourth positive) | pass |
 | N₂ | reaction | ≤1e-6 Ha | 0.364009 Ha (H&H 1979 + ½·2358.57) | pass |
 | N₂ | vibration | 2669.82 vs 2669.82 (sto) | 2358.57 ωₑ (H&H 1979) | pass |
 | N₂ | optical | ≤1e-6 Ha | 145.03 nm (LBH a¹Πg←X¹Σg⁺, (0,0)) | pass |
 | O₂ | reaction | ≤1e-6 Ha (residue 2e-11) | 0.191636 Ha (ATcT 1.122 O 246.844 ×2 + ½·1580.19) | pass |
 | O₂ | vibration | 2087.8272 vs 2087.8255 (sto) | 1580.19 ωₑ (H&H 1979) | pass |
-| O₂ | optical | **typed refusal** (closed-shell instrument) | 242.4 nm (Herzberg onset; recorded for the ledger) | unsupported (the refusal is the row; the measured value is transcribed in-tree) |
+| O₂ | optical | 10⁻⁶ Ha (gate `o2_the_triplet_singles_are_the_spin_orbital_tda_and_pyscfs`) | 242.4 nm Herzberg onset; Schumann–Runge bands 175–205 nm (measured transcription) | pass (first bright root = B ³Σu⁻; T6 sto-3g 0.344175 Ha / 6-31g 0.299069 Ha) |
 | NH₃ | reaction | ≤1e-6 Ha (residue 1e-11) | 0.473594 Ha (ATcT 1.122 + ½·7204.05) | pass |
 | NH₃ | vibration | modes ≤1.4e-3 cm⁻¹ | ZPE half-sum 7204.05 (Shimanouchi) | pass |
 | NH₃ | optical | ≤1e-6 Ha (pairs ≤5e-7) | ≈210 nm (Ã¹A₂″←X̃¹A₁; band spans 170–220 nm) | pass |
 | CH₄ | reaction | ≤1e-6 Ha | 0.668632 Ha (ATcT 1.122 + ZPE) | pass |
-| CH₄ | vibration | modes ≤0.05 cm⁻¹ | — (ν₁…ν₄ not transcribed) | unsupported |
-| CH₄ | optical | symmetry rows (no dipole, isotropic α) | ≈127.4 nm (first broad feature; onset ≈140–145 nm) — recorded for the ledger | unsupported (no singlet TDA ladder in-tree; symmetry rows pass) |
+| CH₄ | vibration | ≤0.05 cm⁻¹ (gate `ch4_three_legs_and_an_oscillator_strength`) | ν₄ 1306, ν₂ 1534, ν₁ 2917, ν₃ 3019 cm⁻¹ (Shimanouchi 1972; transcribed 2026-12-26) | pass |
+| CH₄ | optical | 10⁻⁶ Ha (gate `ch4_the_singlet_ladder_is_pyscfs`) | 127.4 nm 1t₂→3s feature (onset ≈140–145 nm) | pass (valence ladder; measured leg = Rydberg feature, mean-field overshoot documented) |
 | NaCl | reaction | ≤1e-6 Ha (residue 4e-12) | 0.155612 Ha (Mol. Phys. 2023 D₀ 406.4 ± 0.7 + ½·180.6) | pass |
 | NaCl | vibration | 532.4365 vs 532.4363 (sto) | 364.6842 ωₑ (Clouser & Gordy 1964) | pass |
 | NaCl | optical | ≤1e-6 Ha (S1 pair 3e-9) | ≈287 nm (A¹Π←X¹Σ⁺ CT long-wavelength limit) | pass |
@@ -54,9 +54,10 @@ tolerances are the gates' pre-registered bounds, never loosened to pass.
 - **Measured coverage is asymmetric, and deliberately so**: 10/10 atomization rows carry a measured
   value (ATcT 1.122 / Coxon & Hajigeorgiou, transcribed in-gate), 8/10 vibrational rows do (5 single
   modes/fundamentals, 3 measured ZPE half-sums), and **10/10 optical rows now carry a measured
-  absorption wavelength transcribed from open literature** (8 pass; O₂ and CH₄ stay `unsupported` because
-  the tree's instrument cannot grade them — the triplet refusal and the missing singlet ladder — with the
-  measured value recorded in the JSON anyway). No WebBook/ASD bytes were copied; each row cites the open
+  absorption wavelength transcribed from open literature** (all 30 pass; the last two rows that were
+  instrument-blocked — O₂'s triplet refusal and CH₄'s missing singlet ladder — were closed 2026-12-26 by
+  the spin-orbital triplet TDA and the CH₄ singlet-ladder gate respectively, staying honest about the
+  mean-field overshoot on the measured leg). No WebBook/ASD bytes were copied; each row cites the open
   source it was read from. The measured errors vs the PySCF-pinned singlet ladder are reported per row, and
   they are large (mean-field missing correlation) — the honest direction, not a fit.
 - The measured errors are reported, not hidden: Hartree–Fock under-binds every atomization row except

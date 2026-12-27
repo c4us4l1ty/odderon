@@ -31,13 +31,8 @@ fn energy_at(basis: &[Function], sites: &[Site], side: f64, density: &Matrix) ->
 fn the_loop_reaches_a_stationary_point() {
     let side = 5.0;
     let (basis, sites) = helium(0.8);
-    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
-        .expect("a positive side and split");
-    assert!(
-        scf.converged,
-        "the loop used {} iterations and stopped",
-        scf.iterations
-    );
+    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60).expect("a positive side and split");
+    assert!(scf.converged, "the loop used {} iterations and stopped", scf.iterations);
     assert!(
         stationarity(&scf.matrix, &scf.density, &scf.overlap, 2) < 1e-9,
         "the reported matrix is {:.3e} from stationary",
@@ -109,8 +104,7 @@ fn the_answer_does_not_depend_on_the_guess() {
 fn the_energy_is_stationary_in_the_density() {
     let side = 5.0;
     let (basis, sites) = helium(0.8);
-    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60)
-        .expect("a positive side and split");
+    let scf = periodic_scf(&basis, &sites, side, split(side, 1.4, 4.0), 2, 60).expect("a positive side and split");
     // `D(t) = 2 c cᵀ` with `c = (c₁ + t c₂)/√(1 + t²)`: a rotation in the `S` metric, so `cᵀ S c = 1` and
     // `tr[D S] = 2` for every `t`. Written without a trigonometric function because this crate is `no_std` and
     // the parametrisation only has to be smooth and to have a non-zero `dt/dθ` at the fixed point.
@@ -153,8 +147,8 @@ fn the_converged_energy_is_alpha_free() {
     let mut lowest = f64::INFINITY;
     let mut highest = f64::NEG_INFINITY;
     for alpha in [1.0, 2.2] {
-        let scf = periodic_scf(&basis, &sites, side, split(side, alpha, 4.0), 2, 60)
-            .expect("a positive side and split");
+        let scf =
+            periodic_scf(&basis, &sites, side, split(side, alpha, 4.0), 2, 60).expect("a positive side and split");
         assert!(scf.converged, "α = {} did not converge", alpha);
         if scf.energy < lowest {
             lowest = scf.energy;
@@ -181,16 +175,14 @@ fn more_functions_lower_the_energy() {
         charge: 2.0,
     }];
     let one = [Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0])];
-    let single = periodic_scf(&one, &sites, side, split(side, 1.4, 4.0), 2, 60)
-        .expect("a positive side and split");
+    let single = periodic_scf(&one, &sites, side, split(side, 1.4, 4.0), 2, 60).expect("a positive side and split");
     // The second basis contains the first, which is what makes the comparison a statement about the variational
     // principle rather than about two unrelated exponents.
     let pair = [
         Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0]),
         Function::new(&[Primitive::s([0.0; 3], 0.7)], &[1.0]),
     ];
-    let doubled = periodic_scf(&pair, &sites, side, split(side, 1.4, 4.0), 2, 60)
-        .expect("a positive side and split");
+    let doubled = periodic_scf(&pair, &sites, side, split(side, 1.4, 4.0), 2, 60).expect("a positive side and split");
     assert!(
         doubled.energy < single.energy - 1e-6,
         "two functions give {:.12} against one function's {:.12}",

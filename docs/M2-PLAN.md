@@ -342,3 +342,32 @@ Remaining on this leg: the 118-element atomic exits (reference manifest populate
 atomic exit is the solver gates, not rights), the optical acceptance's instrument side (a triplet instrument
 for O₂, a singlet TDA ladder for CH₄ — the measured wavelengths are now in the ledger), and the atomic
 WP1/WP2 packages (d/f multiplets, the Z-curve). The ten-molecule list is fully engaged.
+
+**Molecular instruments complete, atomic curve graded, 2026-12-26.** Three dated facts, each with its
+gate. (1) *The fidelity matrix's last four rows closed*: the spin-orbital triplet TDA
+(`tda::triplet_tda` on the polarized walk's retained β channel) grades O₂'s optical row — its bright
+root is the B ³Σu⁻ system, μ along the bond, pinned to PySCF's UHF-TDA at 1e-6 Ha in both bases — and
+`ch4_the_singlet_ladder_is_pyscfs` grades CH₄'s; CO's ωₑ (Huber & Herzberg 2169.81 cm⁻¹) and CH₄'s four
+fundamentals (Shimanouchi) were transcribed as measured references. `docs/M2-FIDELITY-MATRIX` now reads
+**30/30 pass, 0 unsupported**. (2) *The occupation search stopped trusting its band-energy screen*:
+Fe⁺'s base showed no 4s→3d inversion in the converged field yet the promoted total sat 0.148 Ha lower
+(relaxation the screen cannot see); `ground.rs` now probes neighbouring-subshell moves at screen-local
+minima and lets totals judge. Fe Δ +4.18 → +0.14 eV, Hs +7.62 → +0.29 eV. (3) *The WP2 curve is graded
+in-tree*: `tests/ladder_curve.rs` (ignored release sweep) runs all 118 elements against the tracked
+manifest under the pre-registered bands — P1 118/118 finite-positive, P2 84/108 within 1.0 eV, P3
+53/108 within 0.30 eV, P4 MAE 0.6688 eV — plus tracked-configuration energy bounds (Z ≤ 92), the
+lanthanide contraction as a density moment (⟨r⟩ La 0.783 → Lu 0.641 bohr), and the EA sentinels: the
+eight unbound return typed `Missing` (correct); the three bound (H, F, Cl) return it too — a named
+functional limit (`FUNCTIONAL_LIMIT_ANIONS`, probed 2026-12-26: a fractional-charge Janak ramp
+shows the anion HOMO crossing zero at q ≈ 5.85 for F while E(q) still falls — the missing −1/r
+exchange tail, not an iteration or seed issue; PBE fails identically), asserted as
+unsupported-with-reason until the functional gains the correct asymptotic tail. Tc (43) and Re (75) joined the documented LSDA-disagreement set on explicit same-field
+totals. Details and curve-B (Dirac band) terms: `docs/M2-ATOMIC-SOURCE-AUDIT.md`, tracked-reference
+subsection. Curve B (Dirac band, Z = 55..=118) landed 2026-12-26: **43/54 tracked values within
+1.0 eV (band ≥ 40) ✓, MAE 0.3303 eV over genuine solves** — but 7 basin artifacts exceed the
+gate's ≤6 sanity bound by one, so the gate as written fails that secondary term (primary term
+passes; the count and the cap both stand in the audit). Three rungs (61–63) remain unsolved.
+Remaining for the atomic exit: the f-element basin-consistent start (run-4 RLDA failures;
+now also the Curve B artifact term), and the anion functional-asymptotics fix (LB94-class −1/r
+tail; the Janak-ramp diagnosis above replaces the earlier solver-iteration framing); Z = 109–118
+have no measured neutral IE anywhere and stay solved-but-ungradeable.

@@ -72,30 +72,9 @@ fn the_expansion_of_a_pair_is_the_pair() {
 #[test]
 fn the_moment_of_an_s_pair_is_the_pairs_screen() {
     let sets = [
-        (
-            1.0,
-            [0.0, 0.0, 0.0],
-            1.0,
-            [0.30, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            0.9,
-        ),
-        (
-            3.0,
-            [0.0, 0.0, 0.0],
-            0.5,
-            [0.30, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            12.0,
-        ),
-        (
-            1.4,
-            [0.1, 0.2, 0.3],
-            0.7,
-            [0.9, 0.1, -0.2],
-            [0.4, 0.0, 0.1],
-            2.2,
-        ),
+        (1.0, [0.0, 0.0, 0.0], 1.0, [0.30, 0.0, 0.0], [0.0, 0.0, 0.0], 0.9),
+        (3.0, [0.0, 0.0, 0.0], 0.5, [0.30, 0.0, 0.0], [0.0, 0.0, 0.0], 12.0),
+        (1.4, [0.1, 0.2, 0.3], 0.7, [0.9, 0.1, -0.2], [0.4, 0.0, 0.1], 2.2),
     ];
     let mut worst = 0.0f64;
     for (aa, ca, ab, cb, cc, alpha) in sets {
@@ -114,19 +93,14 @@ fn the_moment_of_an_s_pair_is_the_pairs_screen() {
         } else {
             (1.0 - erfc(sqrt(gamma) * beta)) / beta
         };
-        let expected =
-            pow_of(PI / gamma, 1.5) * (whole - screened_pair(alpha, gamma, beta, QUADRATURE_ORDER));
+        let expected = pow_of(PI / gamma, 1.5) * (whole - screened_pair(alpha, gamma, beta, QUADRATURE_ORDER));
         let moment = screened_moment(&a, &b, cc, alpha, QUADRATURE_ORDER);
         let residue = fabs(moment - expected) / fabs(expected);
         if residue > worst {
             worst = residue;
         }
     }
-    assert!(
-        worst < 1e-13,
-        "the s case of the moment is off by {:.3e}",
-        worst
-    );
+    assert!(worst < 1e-13, "the s case of the moment is off by {:.3e}", worst);
 }
 
 /// **A `p` or a `d` pair against a quadrature that shares no arithmetic with this one.** Three-dimensional
@@ -234,11 +208,7 @@ fn the_moment_vanishes_with_the_screen() {
     );
     // And it is the screen that is small, not the pair: the same moment at α = 1 is of order 1e−1.
     let one = screened_moment(&a, &b, c, 1.0, QUADRATURE_ORDER);
-    assert!(
-        fabs(one) > 1e-2,
-        "α = 1 gave {:.3e}, so the limit is empty",
-        one
-    );
+    assert!(fabs(one) > 1e-2, "α = 1 gave {:.3e}, so the limit is empty", one);
 }
 
 /// **A shift of the cell moves nothing.** `A`, `B` and `C` all translated by the same vector leave the integral
@@ -248,30 +218,9 @@ fn the_moment_vanishes_with_the_screen() {
 fn a_shift_of_the_cell_moves_nothing() {
     let shift = [0.37, -0.22, 0.61];
     let cases = [
-        (
-            [0.0, 0.0, 0.0],
-            [1, 0, 0],
-            1.0,
-            [0.30, 0.0, 0.0],
-            [1, 0, 0],
-            0.9,
-        ),
-        (
-            [0.1, 0.2, 0.0],
-            [0, 0, 1],
-            7.0,
-            [0.55, 0.0, 0.3],
-            [1, 0, 1],
-            1.1,
-        ),
-        (
-            [0.0, 0.0, 0.0],
-            [1, 1, 0],
-            1.2,
-            [0.40, 0.10, 0.0],
-            [0, 1, 2],
-            1.3,
-        ),
+        ([0.0, 0.0, 0.0], [1, 0, 0], 1.0, [0.30, 0.0, 0.0], [1, 0, 0], 0.9),
+        ([0.1, 0.2, 0.0], [0, 0, 1], 7.0, [0.55, 0.0, 0.3], [1, 0, 1], 1.1),
+        ([0.0, 0.0, 0.0], [1, 1, 0], 1.2, [0.40, 0.10, 0.0], [0, 1, 2], 1.3),
     ];
     let mut worst = 0.0f64;
     for (ca, pa, aa, cb, pb, alpha) in cases {
@@ -308,22 +257,8 @@ fn a_shift_of_the_cell_moves_nothing() {
 fn the_screened_attraction_is_the_nuclear_one_plus_the_moment() {
     let charge = 1.0;
     let sets = [
-        (
-            1.0,
-            [0.0, 0.0, 0.0],
-            1.2,
-            [0.30, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            0.9,
-        ),
-        (
-            3.0,
-            [0.0, 0.0, 0.0],
-            0.5,
-            [0.30, 0.0, 0.0],
-            [0.4, 0.0, 0.2],
-            2.2,
-        ),
+        (1.0, [0.0, 0.0, 0.0], 1.2, [0.30, 0.0, 0.0], [0.0, 0.0, 0.0], 0.9),
+        (3.0, [0.0, 0.0, 0.0], 0.5, [0.30, 0.0, 0.0], [0.4, 0.0, 0.2], 2.2),
     ];
     let mut worst = 0.0f64;
     for (aa, ca, ab, cb, cc, alpha) in sets {

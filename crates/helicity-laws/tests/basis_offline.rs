@@ -60,12 +60,12 @@ use helicity_laws::basis::{basis, read, Basis, BasisSource};
 use helicity_laws::contraction::{
     curvature, curvature_cartesian, dipole, dipole_in_field, gradient, gradient_polarized,
     minimise, minimise_by_gradient, modes, placement, scan, solve, solve_atom, solve_in_field,
-    solve_molecule_spin_polarized, solve_molecule_spin_polarized_reference, solve_reference,
-    Function,
+    solve_molecule_spin_polarized, solve_molecule_spin_polarized_full,
+    solve_molecule_spin_polarized_reference, solve_reference, Function,
 };
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::nuclear::{admits, BuildProfile, Licenced};
-use helicity_laws::tda::{dynamic_polarizability, singlet_tda};
+use helicity_laws::tda::{dynamic_polarizability, singlet_tda, triplet_tda};
 use helicity_units::constants::{ALPHA_INV, ATOMIC_MASS_UNIT, C, ELEMENTARY_CHARGE, H, H_BAR, M_E};
 use helicity_units::isotope::{C12, CL35, H1, H2, N14, NA23, O16, O18};
 
@@ -6088,4 +6088,253 @@ fn o2s_triplet_reference_is_refused_by_the_singlet_instrument() {
     append(&mut functions, nuclei[1].0, &oxygen);
     let reference = solve_molecule_spin_polarized_reference(&functions, &nuclei, 9, 7, 200);
     singlet_tda(&functions, &reference, functions.len(), 1);
+}
+
+/// CH₄'s singlet ladder, the optical row the fidelity matrix left unsupported for want of it: the same
+/// closed-shell instrument as every other molecule's row, run at the measured bond. The pins are PySCF
+/// 2.15.1's RHF-TDA at conv_tol 1e-12, same files, same geometry (108.7 pm, ideal tetrahedron). The
+/// ladder's shape is Td's: a triply degenerate t₂ first, then the e pair, then the a₁ — in STO-3G the
+/// t₂→a₁ promotion is dipole-dark (the minimal virtual manifold has no Rydberg-like a₁ to reach), and
+/// the bright state is S6; in 6-31G the split valence gives the promotion its strength and S1–S3 carry
+/// it. Both statements are the basis's, not the instrument's, and the pins say which is which.
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn ch4_the_singlet_ladder_is_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_c_text = load("sto-3g-c.json");
+    let sto_h_text = load("sto-3g.json");
+    let split_c_text = load("6-31g-c.json");
+    let split_h_text = load("6-31g.json");
+
+    // (name, carbon file, hydrogen file, PySCF energies, PySCF strengths)
+    type RefRow<'a> = (&'a str, &'a str, &'a str, [f64; 6], [f64; 6]);
+    let rows: [RefRow; 2] = [
+        (
+            "sto-3g",
+            &sto_c_text,
+            &sto_h_text,
+            [
+                0.814_885_227_445_802_5,
+                0.814_885_227_445_804_3,
+                0.814_885_227_445_805_3,
+                0.833_838_878_786_835_6,
+                0.833_838_878_786_836_3,
+                0.888_954_163_011_103_2,
+            ],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 1.637_378_556_231_003],
+        ),
+        (
+            "6-31g",
+            &split_c_text,
+            &split_h_text,
+            [
+                0.514_646_643_549_409_3,
+                0.514_646_643_550_124_2,
+                0.514_646_643_550_126_3,
+                0.556_677_692_095_380_4,
+                0.556_677_692_095_385_1,
+                0.556_677_692_095_386_5,
+            ],
+            [
+                0.464_854_649_229_291_87,
+                0.464_854_635_040_432_56,
+                0.464_854_635_040_348,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        ),
+    ];
+
+    for (name, carbon_text, hydrogen_text, energies, strengths) in rows {
+        let carbon_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: carbon_text,
+        };
+        let hydrogen_source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text: hydrogen_text,
+        };
+        let carbon = read(&carbon_source, 6).expect("carbon").basis;
+        let hydrogen = read(&hydrogen_source, 1).expect("hydrogen").basis;
+        let nuclei = ch4_at(108.7);
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &carbon);
+        for (centre, _) in nuclei.iter().skip(1) {
+            append(&mut functions, *centre, &hydrogen);
+        }
+        let reference = solve_reference(&functions, &nuclei, 10, 200);
+        let states = singlet_tda(&functions, &reference, functions.len(), 6);
+        assert_eq!(states.len(), 6, "{name}: the ladder came back short");
+        for (slot, state) in states.iter().enumerate() {
+            println!(
+                "        ch4 {name}: S{} = {:.9} Ha (f = {:.9}) against PySCF's {:.9} (f = {:.9})",
+                slot + 1,
+                state.energy,
+                state.oscillator_strength,
+                energies[slot],
+                strengths[slot]
+            );
+            assert!(
+                fabs(state.energy - energies[slot]) < 1e-6,
+                "{name} S{}: {} against PySCF's {}",
+                slot + 1,
+                state.energy,
+                energies[slot]
+            );
+            if strengths[slot] > 0.01 {
+                assert!(
+                    fabs(state.oscillator_strength - strengths[slot]) < 1e-4,
+                    "{name} S{}: f {} against PySCF's {}",
+                    slot + 1,
+                    state.oscillator_strength,
+                    strengths[slot]
+                );
+            } else {
+                assert!(
+                    state.oscillator_strength.abs() < 1e-8,
+                    "{name} S{}: a symmetry-dark root carries f {}",
+                    slot + 1,
+                    state.oscillator_strength
+                );
+            }
+        }
+        // Td's degeneracy rows, asserted as degeneracies (the t₂ triple and the e pair), not as pins.
+        assert!(
+            fabs(states[2].energy - states[0].energy) < 1e-7,
+            "{name}: the t2 triple splits by {}",
+            states[2].energy - states[0].energy
+        );
+        assert!(
+            fabs(states[4].energy - states[3].energy) < 1e-7,
+            "{name}: the e pair splits by {}",
+            states[4].energy - states[3].energy
+        );
+    }
+}
+
+/// O₂'s optical row, the instrument the fidelity matrix could not grade: the spin-orbital triplet TDA
+/// (`tda::triplet_tda`) on the polarized walk's reference. The pins are PySCF 2.15.1's UHF-TDA at
+/// conv_tol 1e-12, same files, same frozen bond (120.75 pm). The lowest five roots are dipole-dark in
+/// both bases (g→g and Δ symmetry — the Herzberg-side company); the sixth is the bright one and it is
+/// the B ³Σu⁻ ← X ³Σg⁻ system: μ along the bond axis alone, as a Σ–Σ parallel transition requires.
+/// Against measurement both bases overshoot the Schumann–Runge band maximum (~7.05 eV) by 1–2 eV —
+/// mean-field TDA's documented direction on every optical row of the matrix, reported not hidden.
+#[test]
+#[ignore = "needs the real BSE files; set HELICITY_BASIS_DIR and pass --ignored"]
+fn o2_the_triplet_singles_are_the_spin_orbital_tda_and_pyscfs() {
+    let dir = std::env::var("HELICITY_BASIS_DIR").expect("HELICITY_BASIS_DIR is not set");
+    let load = |name: &str| {
+        let path = format!("{dir}/{name}");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let sto_text = load("sto-3g.json");
+    let split_text = load("6-31g.json");
+
+    // (name, file, walk energy pin, PySCF roots, bright root's f)
+    let rows: [(&str, &str, f64, [f64; 6], f64); 2] = [
+        (
+            "sto-3g",
+            &sto_text,
+            -147.633_946_785_490,
+            [
+                0.148_383_214_008_212_33,
+                0.148_383_214_008_219_97,
+                0.153_289_458_819_208,
+                0.272_484_888_373_895_4,
+                0.272_484_888_373_901_6,
+                0.344_174_518_666_390_15,
+            ],
+            0.165_793_545_542_612_55,
+        ),
+        (
+            "6-31g",
+            &split_text,
+            -149.545_574_533_395,
+            [
+                0.167_350_078_425_529_01,
+                0.167_350_078_425_529_1,
+                0.173_109_912_966_570_74,
+                0.265_505_731_793_356_85,
+                0.265_505_731_793_359_96,
+                0.299_068_526_604_227_9,
+            ],
+            0.200_171_379_030_065_88,
+        ),
+    ];
+
+    for (name, text, energy_pin, energies, bright_f) in rows {
+        let source = Files {
+            dataset: "bse-offline-gate",
+            revision: "2018-06-19",
+            text,
+        };
+        let oxygen = read(&source, 8).expect("oxygen").basis;
+        let r = 120.75 / PM_PER_BOHR;
+        let nuclei = [([0.0, 0.0, -r / 2.0], 8.0), ([0.0, 0.0, r / 2.0], 8.0)];
+        let mut functions = Vec::new();
+        append(&mut functions, nuclei[0].0, &oxygen);
+        append(&mut functions, nuclei[1].0, &oxygen);
+        let polarized = solve_molecule_spin_polarized_full(&functions, &nuclei, 9, 7, 200);
+        assert!(
+            fabs(polarized.reference.solution.energy - energy_pin) < 1e-6,
+            "{name}: the full walk's energy {} against the energy-only walk's {}",
+            polarized.reference.solution.energy,
+            energy_pin
+        );
+        let states = triplet_tda(&functions, &polarized, functions.len(), 6);
+        assert_eq!(
+            states.len(),
+            6,
+            "{name}: the triplet ladder came back short"
+        );
+        for (slot, state) in states.iter().enumerate() {
+            println!(
+                "        o2 {name}: T{} = {:.9} Ha (f = {:.9}) against PySCF's {:.9}",
+                slot + 1,
+                state.energy,
+                state.oscillator_strength,
+                energies[slot]
+            );
+            assert!(
+                fabs(state.energy - energies[slot]) < 1e-6,
+                "{name} T{}: {} against PySCF's {}",
+                slot + 1,
+                state.energy,
+                energies[slot]
+            );
+            if slot < 5 {
+                assert!(
+                    state.oscillator_strength.abs() < 1e-8,
+                    "{name} T{}: a dark root carries f {}",
+                    slot + 1,
+                    state.oscillator_strength
+                );
+            }
+        }
+        // The bright root is B ³Σu⁻: parallel transition, strength on the axis alone.
+        let bright = states[5];
+        assert!(
+            fabs(bright.oscillator_strength - bright_f) < 1e-4,
+            "{name}: bright f {} against PySCF's {}",
+            bright.oscillator_strength,
+            bright_f
+        );
+        assert!(
+            fabs(bright.dipole[0]) < 1e-6 && fabs(bright.dipole[1]) < 1e-6,
+            "{name}: B's dipole {} must lie on the bond axis",
+            bright.dipole[2]
+        );
+        assert!(
+            fabs(bright.dipole[2]) > 0.7,
+            "{name}: B's axial dipole {} is unexpectedly small",
+            bright.dipole[2]
+        );
+    }
 }

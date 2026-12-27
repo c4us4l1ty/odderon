@@ -21,10 +21,7 @@ fn s_attraction_preserves_the_old_arithmetic() {
         let delta = a.centre[i] - b.centre[i];
         sum + delta * delta
     });
-    let charge = a.norm()
-        * b.norm()
-        * exp(-a.alpha * b.alpha / gamma * separation)
-        * pow_of(PI / gamma, 1.5);
+    let charge = a.norm() * b.norm() * exp(-a.alpha * b.alpha / gamma * separation) * pow_of(PI / gamma, 1.5);
     for alpha in [0.7, 1.0, 1.3] {
         let cut = split(SIDE, alpha, gamma);
         let old = charge * s_attraction_piece(centre, gamma, &SITE, SIDE, cut);
@@ -69,10 +66,7 @@ fn angular_attraction_matches_the_s_centre_derivative() {
     let exact = attraction_piece(&a, &p, &SITE, SIDE, cut);
     assert_eq!(overlap(&a, &p), 0.0);
     assert!(fabs(exact) > 0.1);
-    assert!(
-        fabs(exact - quotient) < 1e-7,
-        "{exact:.12} vs {quotient:.12}"
-    );
+    assert!(fabs(exact - quotient) < 1e-7, "{exact:.12} vs {quotient:.12}");
     assert!(fabs(exact - attraction_piece(&p, &a, &SITE, SIDE, cut)) < 1e-12);
 }
 
@@ -97,13 +91,10 @@ fn angular_fock_is_split_independent() {
         let kappa = PI / (SIDE * SIDE * SIDE * alpha * alpha);
         energies[i] = f.total;
         bare[i] = attraction_piece(&p, &p, &SITE, SIDE, cut);
-        corrected_d[i] =
-            attraction_piece(&s, &d, &SITE, SIDE, cut) + kappa * SITE[0].charge * overlap(&s, &d);
+        corrected_d[i] = attraction_piece(&s, &d, &SITE, SIDE, cut) + kappa * SITE[0].charge * overlap(&s, &d);
     }
     let span = |values: [f64; 3]| {
-        values
-            .into_iter()
-            .fold(f64::NEG_INFINITY, helicity_dmath::fmax)
+        values.into_iter().fold(f64::NEG_INFINITY, helicity_dmath::fmax)
             - values.into_iter().fold(f64::INFINITY, helicity_dmath::fmin)
     };
     assert!(
@@ -113,13 +104,9 @@ fn angular_fock_is_split_independent() {
     );
     assert!(span(corrected_d) < 1e-9, "s-d attraction: {corrected_d:?}");
     let [lo, _, hi] = alphas;
-    let predicted = PI * SITE[0].charge * overlap(&p, &p) / (SIDE * SIDE * SIDE)
-        * (1.0 / (lo * lo) - 1.0 / (hi * hi));
+    let predicted = PI * SITE[0].charge * overlap(&p, &p) / (SIDE * SIDE * SIDE) * (1.0 / (lo * lo) - 1.0 / (hi * hi));
     assert!(predicted > 0.1);
-    assert!(
-        fabs(span(bare) - predicted) < 1e-9,
-        "uncorrected p-p: {bare:?}"
-    );
+    assert!(fabs(span(bare) - predicted) < 1e-9, "uncorrected p-p: {bare:?}");
 }
 
 #[test]
@@ -140,12 +127,7 @@ fn sp_scf_is_stationary_and_lowers_the_energy() {
         large.stationarity
     );
     assert!(stationarity(&large.matrix, &large.density, &large.overlap, 2) < 1e-9);
-    assert!(
-        large.energy < small.energy,
-        "{} vs {}",
-        large.energy,
-        small.energy
-    );
+    assert!(large.energy < small.energy, "{} vs {}", large.energy, small.energy);
 }
 
 #[test]
@@ -166,13 +148,7 @@ fn angular_assembly_preserves_input_refusals() {
         Err(EwaldError::Split { .. })
     ));
     assert!(matches!(
-        periodic_fock(
-            &basis[..1],
-            &density,
-            &SITE,
-            SIDE,
-            Split { images: 0, ..cut }
-        ),
+        periodic_fock(&basis[..1], &density, &SITE, SIDE, Split { images: 0, ..cut }),
         Err(EwaldError::NoImages)
     ));
     assert!(matches!(

@@ -130,8 +130,7 @@ fn time_reversal_pairs_the_bands() {
     let forward = [0.29, 0.13, 0.0];
     let backward = [-0.29, -0.13, 0.0];
     let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, forward).unwrap();
-    let (re_back, im_back) =
-        fock_at_transfer(&basis, &density, &one, side, split, backward).unwrap();
+    let (re_back, im_back) = fock_at_transfer(&basis, &density, &one, side, split, backward).unwrap();
     let (here, _) = complex_eigen(&re, &im, &x, 2);
     let (there, _) = complex_eigen(&re_back, &im_back, &x, 2);
     let mut worst = 0.0;
@@ -160,16 +159,7 @@ fn the_embedding_doubles_every_level() {
     let mesh = MonkhorstPack::new(2, side).unwrap();
     let points = mesh.points();
     let mut values = [[0.0; MAX_FUNCTIONS]; 8];
-    let bands = mesh_bands(
-        &basis,
-        &sites,
-        &density,
-        mesh,
-        side,
-        split,
-        &mut values[..points],
-    )
-    .unwrap();
+    let bands = mesh_bands(&basis, &sites, &density, mesh, side, split, &mut values[..points]).unwrap();
     // Level 0 and level 2 are two *different* levels: the doubling is only visible if the pair's neighbours are
     // further away than the pair's own gap.
     let spread = fabs(values[0][2] - values[0][0]);

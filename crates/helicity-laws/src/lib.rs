@@ -72,6 +72,7 @@ pub mod mp2;
 pub mod neutrino;
 pub mod nuclear;
 pub mod opacity;
+pub mod optics;
 pub mod periodic;
 pub mod planck;
 pub mod recombination;
@@ -85,6 +86,12 @@ pub mod stellar;
 pub mod structure;
 pub mod surface;
 pub mod tda;
+/// [`thermo`]: phase change by the enthalpy method (latent heat at fixed temperature) and
+/// finite heat sources that run out — the conserving replacement for threshold-flip phase
+/// change and forced-temperature flames. [`combustion`]: Gibbs equilibrium over the seven
+/// burning species and adiabatic flame temperatures from tabulated formation enthalpies.
+pub mod combustion;
+pub mod thermo;
 pub mod two_slit;
 pub mod xc;
 

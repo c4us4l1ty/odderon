@@ -11,13 +11,12 @@
 //! against an independent program's own CIS at the same geometry and basis, never against this tree.
 //!
 //! What this is *not*: a correlation method (the excited state reads the ground-state orbitals and stops),
-//! a triplets route (the pinning comparator requests singlets; an open-shell reference has no spin-adapted
-//! answer here and is refused — a typed refusal, which is the plan's required behaviour for an unvalidated
-//! band, not a gap), or a response propagator (the full RPA couples the de-excitation block; TDA drops it,
+//! an open-shell route ([`triplet_tda`] is that instrument — spin-orbital, unadapted; a spin-polarised
+//! reference is refused here rather than mis-read, which is the plan's required behaviour for an
+//! unvalidated band), or a response propagator (the full RPA couples the de-excitation block; TDA drops it,
 //! which costs accuracy and buys a Hermitian problem the diagonaliser can be trusted with). Every gate
 //! that pins this module says so in its row.
-use crate::contraction::moment_matrix;
-use crate::contraction::Function;
+use crate::contraction::{moment_matrix, Function, PolarizedReference};
 use crate::gaussian_rhf::Reference;
 use crate::rhf::{pair_index, MAX_FUNCTIONS};
 use alloc::vec;
@@ -285,6 +284,268 @@ pub fn singlet_tda(
     excitations
 }
 
+/// The Tamm–Dancoff spectrum of a spin-polarised reference, in the spin-orbital singles space: every
+/// `α→α` and `β→β` promotion of the unrestricted walk, diagonalised together.
+///
+/// [`singlet_tda`] is spin-adapted to a closed shell; an open-shell reference has no such adaptation, and
+/// the honest space is the determinants themselves. The matrix elements are the spin-orbital ones,
+/// written here in chemists' spatial integrals `(pq|rs)` with per-spin molecular orbitals:
+///
+/// `A_{iσaσ, jτbτ} = δστδijδab (εaσ − εiσ) + (iσ aσ | jτ bτ) − δστ (iσ jσ | aσ bσ)`
+///
+/// — the orbital gap, the Coulomb coupling between the two promotions (present across spins), and the
+/// exchange subtraction within a spin. Both spin blocks are needed: a β promotion couples to an α one
+/// through the Coulomb term alone, and dropping it (or the exchange) is a different, wrong matrix that
+/// happens to share the diagonal. That this is the comparator's matrix is not asserted from the algebra
+/// above but pinned: the O₂ gate's eigenvalues agree with PySCF's UHF-TDA to its solver tolerance in both
+/// production bases, which is what licenses the index order.
+///
+/// Spin honesty, stated once: the space conserves Ms, so for a triplet ground term (nα − nβ = 2, O₂'s
+/// ³Σg⁻) every state in it has Ms = 1 and S ≥ 1 — the triplet manifold and its spin-contaminated company,
+/// unseparated. The dipole-allowed member (for O₂, the B ³Σu⁻ system: one bright root, μ along the axis,
+/// `f` two orders above its dark neighbours) is identified by its oscillator strength, not by a label the
+/// untadapted space cannot honestly print. Null modes — promotions between the degenerate open-shell
+/// partners that merely relabel determinants at zero energy cost — sit at the bottom of the spectrum with
+/// `f ≈ 0` and are dropped (`E < 1e-3` Ha and `f < 1e-6`); a genuine low excitation has neither property.
+///
+/// The basis is capped at forty functions: three `n⁴` spin-pair tensors plus the Jacobi diagonalisation
+/// are heap, and past forty they are someone else's problem first.
+///
+/// # Panics
+///
+/// If the basis is over the cap, a spin channel has no occupied or no virtual orbital, or the singles
+/// space exceeds two thousand determinants.
+pub fn triplet_tda(
+    functions: &[Function],
+    polarized: &PolarizedReference,
+    basis_size: usize,
+    nstates: usize,
+) -> Vec<Excitation> {
+    let n = basis_size;
+    assert!(
+        (1..=40).contains(&n),
+        "triplet TDA basis cap: {n} functions"
+    );
+    assert_eq!(
+        functions.len(),
+        n,
+        "the functions and the reference disagree"
+    );
+    let (na, nb) = (polarized.n_alpha, polarized.n_beta);
+    assert!(
+        na >= 1 && nb >= 1,
+        "both spin channels need an electron to excite"
+    );
+    assert!(na < n && nb < n, "each spin channel needs a virtual");
+    let reference = &polarized.reference;
+    let ca = &reference.coefficients;
+    let cb = &polarized.beta_coefficients;
+    let eps = |spin: usize, mo: usize| -> f64 {
+        if spin == 0 {
+            reference.solution.eigenvalues[mo]
+        } else {
+            polarized.beta_eigenvalues[mo]
+        }
+    };
+
+    // The packed AO tensor, expanded once into a flat n⁴ box (heap: at the cap this is 20 MB).
+    let eri = &reference.eri;
+    let mut flat = vec![0.0; n * n * n * n];
+    for mu in 0..n {
+        for nu in 0..n {
+            let p = pair_index(mu, nu);
+            for lambda in 0..n {
+                for sigma in 0..n {
+                    flat[((mu * n + nu) * n + lambda) * n + sigma] =
+                        eri[p][pair_index(lambda, sigma)];
+                }
+            }
+        }
+    }
+    // One spin-pair MO tensor: four successive contractions of the AO box, slot order (p q | r s).
+    let transform4 = |c1: &crate::rhf::Matrix,
+                      c2: &crate::rhf::Matrix,
+                      c3: &crate::rhf::Matrix,
+                      c4: &crate::rhf::Matrix|
+     -> Vec<f64> {
+        let mut t = flat.clone();
+        // Slot 1: (μ ν λ σ) → (p ν λ σ).
+        let mut out = vec![0.0; n * n * n * n];
+        for p in 0..n {
+            for nu in 0..n {
+                for lambda in 0..n {
+                    for sigma in 0..n {
+                        let mut acc = 0.0;
+                        for mu in 0..n {
+                            acc += c1[mu][p] * t[((mu * n + nu) * n + lambda) * n + sigma];
+                        }
+                        out[((p * n + nu) * n + lambda) * n + sigma] = acc;
+                    }
+                }
+            }
+        }
+        t = out;
+        // Slot 2: (p ν λ σ) → (p q λ σ).
+        out = vec![0.0; n * n * n * n];
+        for p in 0..n {
+            for q in 0..n {
+                for lambda in 0..n {
+                    for sigma in 0..n {
+                        let mut acc = 0.0;
+                        for nu in 0..n {
+                            acc += c2[nu][q] * t[((p * n + nu) * n + lambda) * n + sigma];
+                        }
+                        out[((p * n + q) * n + lambda) * n + sigma] = acc;
+                    }
+                }
+            }
+        }
+        t = out;
+        // Slot 3: (p q λ σ) → (p q r σ).
+        out = vec![0.0; n * n * n * n];
+        for p in 0..n {
+            for q in 0..n {
+                for r in 0..n {
+                    for sigma in 0..n {
+                        let mut acc = 0.0;
+                        for lambda in 0..n {
+                            acc += c3[lambda][r] * t[((p * n + q) * n + lambda) * n + sigma];
+                        }
+                        out[((p * n + q) * n + r) * n + sigma] = acc;
+                    }
+                }
+            }
+        }
+        t = out;
+        // Slot 4: (p q r σ) → (p q r s). ERI symmetry makes this the same pass again.
+        out = vec![0.0; n * n * n * n];
+        for p in 0..n {
+            for q in 0..n {
+                for r in 0..n {
+                    for s in 0..n {
+                        let mut acc = 0.0;
+                        for sigma in 0..n {
+                            acc += c4[sigma][s] * t[((p * n + q) * n + r) * n + sigma];
+                        }
+                        out[((p * n + q) * n + r) * n + s] = acc;
+                    }
+                }
+            }
+        }
+        out
+    };
+    let taa = transform4(ca, ca, ca, ca);
+    let tab = transform4(ca, ca, cb, cb);
+    let tbb = transform4(cb, cb, cb, cb);
+    drop(flat);
+    let at = |tensor: &[f64], p: usize, q: usize, r: usize, s: usize| -> f64 {
+        tensor[((p * n + q) * n + r) * n + s]
+    };
+    // Coulomb (iσ aσ | jτ bτ); the β–α block by pair swap from α–β.
+    let coulomb = |spin_i: usize, spin_j: usize, i: usize, a: usize, j: usize, b: usize| -> f64 {
+        match (spin_i, spin_j) {
+            (0, 0) => at(&taa, i, a, j, b),
+            (0, 1) => at(&tab, i, a, j, b),
+            (1, 1) => at(&tbb, i, a, j, b),
+            _ => at(&tab, j, b, i, a),
+        }
+    };
+    // Exchange (iσ jσ | aσ bσ), same spin only.
+    let exchange = |spin: usize, i: usize, j: usize, a: usize, b: usize| -> f64 {
+        if spin == 0 {
+            at(&taa, i, j, a, b)
+        } else {
+            at(&tbb, i, j, a, b)
+        }
+    };
+
+    // The singles list: (spin, occupied index, virtual index), absolute MO numbering.
+    let mut singles_list: Vec<(usize, usize, usize)> = Vec::new();
+    for i in 0..na {
+        for a in na..n {
+            singles_list.push((0, i, a));
+        }
+    }
+    for i in 0..nb {
+        for a in nb..n {
+            singles_list.push((1, i, a));
+        }
+    }
+    let m = singles_list.len();
+    assert!(m <= 2048, "singles space {m} over the Jacobi budget");
+
+    let mut matrix = vec![0.0; m * m];
+    for (x, &(sx, i, a)) in singles_list.iter().enumerate() {
+        for (y, &(sy, j, b)) in singles_list.iter().enumerate() {
+            let mut value = coulomb(sx, sy, i, a, j, b);
+            if sx == sy {
+                value -= exchange(sx, i, j, a, b);
+                if i == j && a == b {
+                    value += eps(sx, a) - eps(sx, i);
+                }
+            }
+            matrix[x * m + y] = value;
+        }
+    }
+    // The analytic matrix is symmetric; the accumulated sums are not bit-for-bit. Average the
+    // disagreement away rather than letting Jacobi diagonalise one triangle's rounding.
+    for x in 0..m {
+        for y in (x + 1)..m {
+            let mean = 0.5 * (matrix[x * m + y] + matrix[y * m + x]);
+            matrix[x * m + y] = mean;
+            matrix[y * m + x] = mean;
+        }
+    }
+    let (eigenvalues, columns) = diagonalise(&mut matrix, m);
+
+    // Transition dipoles per spin channel (no √2: these are determinant promotions, unadapted).
+    let mut mo_dipoles: Vec<Vec<f64>> = Vec::with_capacity(3);
+    for axis in 0..3 {
+        let d = moment_matrix(functions, axis);
+        let mut block = vec![0.0; m];
+        for (x, &(spin, i, a)) in singles_list.iter().enumerate() {
+            let c = if spin == 0 { ca } else { cb };
+            let mut acc = 0.0;
+            for mu in 0..n {
+                for nu in 0..n {
+                    acc += c[mu][i] * c[nu][a] * d[mu][nu];
+                }
+            }
+            block[x] = acc;
+        }
+        mo_dipoles.push(block);
+    }
+
+    let mut excitations = Vec::with_capacity(nstates);
+    for state in 0..m {
+        if excitations.len() >= nstates {
+            break;
+        }
+        let energy = eigenvalues[state];
+        let mut dipole = [0.0; 3];
+        for axis in 0..3 {
+            let mut acc = 0.0;
+            for x in 0..m {
+                acc += columns[x * m + state] * mo_dipoles[axis][x];
+            }
+            dipole[axis] = acc;
+        }
+        let strength = dipole[0] * dipole[0] + dipole[1] * dipole[1] + dipole[2] * dipole[2];
+        let oscillator_strength = 2.0 / 3.0 * energy * strength;
+        // Null modes of the open-shell singles space: zero-cost determinant relabellings with
+        // no dipole. A real low excitation is neither at zero energy nor dark.
+        if energy < 1e-3 && fabs(oscillator_strength) < 1e-6 {
+            continue;
+        }
+        excitations.push(Excitation {
+            energy,
+            dipole,
+            oscillator_strength,
+        });
+    }
+    excitations
+}
+
 /// The diagonal frequency-dependent polarisability from a TDA singlet ladder:
 /// `α_aa(ω) = Σₙ 2 Ωₙ |μ_aa(n)|² / (Ωₙ² − ω²)` — the sum over the states this module just printed,
 /// continued in the photon frequency. It is the exact response *inside* the TDA single-excitation space at
@@ -312,7 +573,7 @@ pub fn dynamic_polarizability(states: &[Excitation], omega: f64) -> [f64; 3] {
 /// Cyclic Jacobi over a dynamic square, `a` row-major and destroyed, eigenvectors returned as columns.
 /// The fixed-size [`jacobi`](crate::rhf::jacobi) is the same algorithm at `MAX_FUNCTIONS`; the singles
 /// space outgrows that square, so this one exists. Ascending eigenvalues, columns carried with them.
-fn diagonalise(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn diagonalise(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
     let mut vectors = vec![0.0; n * n];
     for (index, slot) in vectors.iter_mut().enumerate() {
         *slot = if index % (n + 1) == 0 { 1.0 } else { 0.0 };

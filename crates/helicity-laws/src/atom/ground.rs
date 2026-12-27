@@ -9,6 +9,14 @@
 //!
 //! The search runs spin-polarised: the pairing penalty that keeps manganese at 3d5 4s2 rather than 3d6 4s1
 //! exists only in the exchange splitting, and an unpolarised field over-stabilises every open d shell.
+//!
+//! The band-energy inversion is a screen for ordering trials, not a proof of local optimality — probed
+//! 2026-12-26 on iron: Fe+ from its Madelung base (3d5 4s2, since 4s fills before 3d) shows no 4s→3d
+//! inversion because ε(3d↓) read in the 3d5 field ignores the shell's relaxation once the electron moves,
+//! yet the self-consistent 3d6 4s1 total sits 0.148 Ha lower. So when the inversion moves stop improving,
+//! the search probes one-electron moves between subshells adjacent in the Madelung sequence and lets the
+//! self-consistent totals judge those too. Every accepted configuration, from either phase, is a strict
+//! total-energy descent; the phases differ only in which trials get bought.
 
 use super::grid::Grid;
 use super::kohn_sham::{self, AtomError, Field, Method, Shell, Solution};
@@ -216,7 +224,54 @@ fn better_configuration(
     let margin = 1e-9 * fmax(1.0, fabs(best.energy));
     let mut improved: Option<(Vec<Shell>, Solution)> = None;
     let mut seen: Vec<[u64; AUFBAU.len()]> = Vec::new();
-    for (_, source, target, amount) in moves {
+    let mut trials: Vec<(f64, usize, usize, f64)> = moves;
+    // Phase two below appends its moves to this same loop by refilling `trials` once, when the
+    // screened moves have all been judged without improvement (see the module doc).
+    let mut index = 0;
+    let mut probed_neighbours = false;
+    // The refill check belongs at the head of the loop, not its tail: a screened list can be empty
+    // (no band inversion anywhere — Fe+'s base is exactly this), and the `continue`s below would
+    // skip a tail check on the last trial. Head-of-loop probing runs in all three cases.
+    while index < trials.len() || (!probed_neighbours && improved.is_none()) {
+        if index >= trials.len() && improved.is_none() && !probed_neighbours {
+            probed_neighbours = true;
+            let mut neighbours: Vec<(f64, usize, usize, f64)> = Vec::new();
+            for source in 0..AUFBAU.len() {
+                if fills[source] <= 0.0 {
+                    continue;
+                }
+                for target in 0..AUFBAU.len() {
+                    // Positions differ by one or two in the sequence (unsigned distance, wrapping
+                    // neither way: subshells 0 and the last are not neighbours).
+                    let distance = if source > target {
+                        source - target
+                    } else {
+                        target - source
+                    };
+                    if distance == 0 || distance > 2 {
+                        continue;
+                    }
+                    let room = AUFBAU[target].capacity as f64 - fills[target];
+                    if room < 1.0 {
+                        continue;
+                    }
+                    let inversion = leaving(source, channels[source])
+                        - entering(target, channels[target]);
+                    let rank = if inversion.is_nan() {
+                        f64::NEG_INFINITY
+                    } else {
+                        inversion
+                    };
+                    neighbours.push((rank, source, target, 1.0));
+                }
+            }
+            neighbours.sort_by(|a, b| b.0.total_cmp(&a.0));
+            neighbours.truncate(CANDIDATES);
+            trials.extend(neighbours);
+            continue;
+        }
+        let (_, source, target, amount) = trials[index];
+        index += 1;
         let mut next = fills;
         next[source] -= amount;
         next[target] += amount;

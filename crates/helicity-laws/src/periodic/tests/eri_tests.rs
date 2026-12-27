@@ -117,11 +117,7 @@ fn the_screened_eri_does_not_know_which_pair_is_first() {
             worst = residue;
         }
     }
-    assert!(
-        worst < 1e-12,
-        "a permutation moved the integral by {:.3e}",
-        worst
-    );
+    assert!(worst < 1e-12, "a permutation moved the integral by {:.3e}", worst);
 }
 
 /// **The order is measured, not inherited.** The `s`-pair kernel was measured at order 40 and that carried this
@@ -167,12 +163,7 @@ fn the_screen_swallows_a_tight_pair_and_not_a_diffuse_one() {
     let mut previous = fabs(whole_tight);
     for alpha in [1.0, 2.5, 8.0] {
         let kept = fabs(screened(tight, alpha, QUADRATURE_ORDER));
-        assert!(
-            kept < previous,
-            "α = {} kept {:.3e}, above the previous",
-            alpha,
-            kept
-        );
+        assert!(kept < previous, "α = {} kept {:.3e}, above the previous", alpha, kept);
         previous = kept;
     }
     let tight_eight = fabs(screened(tight, 8.0, QUADRATURE_ORDER)) / fabs(whole_tight);
