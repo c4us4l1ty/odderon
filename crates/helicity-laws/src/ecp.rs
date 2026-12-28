@@ -47,7 +47,7 @@
 
 use alloc::vec::Vec;
 
-use helicity_dmath::{exp, sqrt, PI};
+use helicity_dmath::{exp, fabs, sqrt, PI};
 
 use crate::gaussian::Primitive;
 
@@ -371,7 +371,7 @@ fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
             piece
         };
         let h = projected.scale(ratio);
-        let norm: f64 = h.terms.iter().map(|&(_, _, _, c)| c.abs()).sum();
+        let norm: f64 = h.terms.iter().map(|&(_, _, _, c)| fabs(c)).sum();
         assert!(
             norm.is_finite(),
             "ECP harmonic series overflowed (α={alpha}, |d|²={d2}, l={l}, k={k});              such a pair is normally removed by the Cauchy-Schwarz bound before reaching the series"
