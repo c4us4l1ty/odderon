@@ -130,6 +130,7 @@ fn diamond_is_the_white_gate() {
         .map(|f| Site {
             at: *f,
             charge: 6.0,
+            ecp: None,
         })
         .collect();
     let mut basis: Vec<Function> = Vec::new();

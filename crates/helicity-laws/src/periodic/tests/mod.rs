@@ -10,6 +10,7 @@ mod angular_eri_tests;
 mod angular_ewald_tests;
 mod bloch_eri_tests;
 mod dielectric_tests;
+mod ecp_tests;
 mod eri_tests;
 mod ewald_eri_tests;
 mod ewald_tests;
@@ -40,5 +41,6 @@ fn sites() -> [Site; 1] {
     [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }]
 }

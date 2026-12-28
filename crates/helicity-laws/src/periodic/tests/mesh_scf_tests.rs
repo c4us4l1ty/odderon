@@ -141,6 +141,7 @@ fn the_converged_density_is_stationary_and_point_dependent() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }];
     let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
@@ -214,10 +215,12 @@ fn two_sites_occupy_two_levels() {
         Site {
             at: [0.0; 3],
             charge: 2.0,
+            ecp: None,
         },
         Site {
             at: [0.5, 0.0, 0.0],
             charge: 2.0,
+            ecp: None,
         },
     ];
     let mesh = MonkhorstPack::new(1, &lattice).unwrap();

@@ -13,6 +13,7 @@ fn helium(second: f64) -> ([Function; 2], [Site; 1]) {
         [Site {
             at: [0.0; 3],
             charge: 2.0,
+            ecp: None,
         }],
     )
 }
@@ -204,6 +205,7 @@ fn more_functions_lower_the_energy() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }];
     let one = [Function::new(&[Primitive::s([0.0; 3], 1.6)], &[1.0])];
     let single = periodic_scf(&one, &sites, &lattice, split(side, 1.4, 4.0), 2, 60)

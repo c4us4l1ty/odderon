@@ -71,7 +71,7 @@ use crate::rhf::{jacobi, orthonormaliser, solve_generalised, Matrix, MAX_FUNCTIO
 pub const MAX_CONTRACTED: usize = crate::basis::MAX_PRIMITIVES;
 
 /// The widest shell this file will turn into functions, in Cartesian components: one `s` or three `p`.
-const MAX_COMPONENTS: usize = 6;
+const MAX_COMPONENTS: usize = 10;
 
 /// One contracted basis function, normalised to unit self-overlap.
 #[derive(Clone, Copy, Debug)]
@@ -256,7 +256,7 @@ pub fn placement(
 /// is the primitive integral exactly — which is what makes the bit-for-bit gate possible.
 #[allow(clippy::needless_range_loop)] // the indices are matrix and tensor positions, not iterator positions
 pub(crate) fn assemble(functions: &[Function], nuclei: &[([f64; 3], f64)]) -> Integrals {
-    assemble_with_screen(functions, nuclei, true, None).0
+    assemble_with_screen(functions, nuclei, true, None, None).0
 }
 
 /// Caller-owned one-electron cache for successive contracted gradient evaluations.
@@ -353,6 +353,7 @@ fn assemble_with_screen(
     nuclei: &[([f64; 3], f64)],
     screen: bool,
     mut cache: Option<&mut GradientCache>,
+    ecps: Option<&[([f64; 3], crate::ecp::Ecp)]>,
 ) -> (Integrals, usize) {
     let n = functions.len();
 
@@ -381,7 +382,7 @@ fn assemble_with_screen(
     for i in 0..n {
         for j in 0..=i {
             let reuse_st = unchanged[i] && unchanged[j];
-            let reuse_v = reuse_st && same_nuclei;
+            let reuse_v = reuse_st && same_nuclei && ecps.is_none();
             let (mut ov, mut tk, mut at) = (0.0, 0.0, 0.0);
             if let Some(previous) = cache.as_deref() {
                 if reuse_st {
@@ -409,6 +410,11 @@ fn assemble_with_screen(
                         // Do not regroup attractions by nucleus: that would change the summation bits.
                         for &(centre, charge) in nuclei {
                             at += weight * nuclear(pa, pb, charge, centre);
+                        }
+                        if let Some(ecps) = ecps {
+                            for &(centre, ecp) in ecps {
+                                at += weight * crate::ecp::matrix_element(pa, pb, &ecp, centre);
+                            }
                         }
                     }
                 }
@@ -709,7 +715,7 @@ pub fn gradient_polarized(
         nuclei.len(),
         out.len()
     );
-    let integrals = assemble_with_screen(functions, nuclei, true, None).0;
+    let integrals = assemble_with_screen(functions, nuclei, true, None, None).0;
     let seed = superposed_atomic_density(functions, nuclei);
     let (reference, coefficients_beta, eigenvalues_beta) = roothaan_polarized_explicit_with_beta(
         &integrals,
@@ -767,7 +773,7 @@ fn gradient_impl(
     out: &mut [[f64; 3]],
     cache: Option<&mut GradientCache>,
 ) -> Solution {
-    let integrals = assemble_with_screen(functions, nuclei, true, cache).0;
+    let integrals = assemble_with_screen(functions, nuclei, true, cache, None).0;
     gradient_from_integrals(functions, nuclei, electrons, iterations, out, &integrals)
 }
 
@@ -1254,6 +1260,79 @@ pub fn solve_reference(
     let seed = superposed_atomic_density(functions, nuclei);
     roothaan(
         &assemble(functions, nuclei),
+        electrons,
+        iterations,
+        seed.as_ref(),
+    )
+}
+
+/// Every integral [`solve_ecp`] needs, with one-electron attractions carrying the ECP terms.
+///
+/// `nuclei` charges are the *reduced* charges (`Z − core`) at ECP-carrying centres — see
+/// [`crate::ecp`] — and `ecps` lists `(centre, potential)` pairs whose centres should match those nuclei.
+/// The nuclear repulsion inside the returned integrals is formed from `nuclei` as given, reduced charges
+/// included, which is the convention the reference implementation (PySCF) uses.
+pub(crate) fn assemble_ecp(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+) -> Integrals {
+    assemble_with_screen(functions, nuclei, true, None, Some(ecps)).0
+}
+
+/// Run the closed-shell Roothaan loop in a contracted basis carrying effective core potentials.
+///
+/// `nuclei` are `(centre, reduced charge)` pairs — at an ECP centre the charge is `Z − core_electrons`, so
+/// pass [`crate::ecp::Ecp::reduced_charge`] applied to the atomic number — and `ecps` are the potentials
+/// seated at those centres. `electrons` is the valence count (the core electrons are gone).
+///
+/// # Panics
+///
+/// As [`solve`], and as [`crate::ecp::matrix_element`] for primitives of degree above three.
+pub fn solve_ecp(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+    electrons: usize,
+    iterations: usize,
+) -> Solution {
+    assert!(
+        functions.len() <= MAX_FUNCTIONS,
+        "the contracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        functions.len()
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan(
+        &assemble_ecp(functions, nuclei, ecps),
+        electrons,
+        iterations,
+        seed.as_ref(),
+    )
+    .solution
+}
+
+/// [`solve_ecp`] with the whole reference kept, as [`solve_reference`] is to [`solve`].
+///
+/// # Panics
+///
+/// As [`solve_ecp`].
+pub fn solve_reference_ecp(
+    functions: &[Function],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
+    assert!(
+        functions.len() <= MAX_FUNCTIONS,
+        "the contracted surface carries {} functions; {} were asked",
+        MAX_FUNCTIONS,
+        functions.len()
+    );
+    let seed = superposed_atomic_density(functions, nuclei);
+    roothaan(
+        &assemble_ecp(functions, nuclei, ecps),
         electrons,
         iterations,
         seed.as_ref(),
@@ -2154,9 +2233,9 @@ mod performance_baseline {
                 used += placement(centre, basis, &mut functions[used..]).expect("place basis");
             }
             let (integrals, _) =
-                super::assemble_with_screen(&functions[..used], &nuclei, false, None);
+                super::assemble_with_screen(&functions[..used], &nuclei, false, None, None);
             let (screened, skipped) =
-                super::assemble_with_screen(&functions[..used], &nuclei, true, None);
+                super::assemble_with_screen(&functions[..used], &nuclei, true, None, None);
             assert!(skipped > 0, "{name}: skipped {skipped} ordered quartets");
             // pair_index uses the maximum basis width, leaving holes for small bases.
             let pairs: std::vec::Vec<_> = (0..used)
@@ -2455,10 +2534,11 @@ mod integral_audit {
                     let functions = place(&nuclei, &oxygen, &hydrogen);
                     let case = std::format!("{name} {label} dx={displacement} bohr");
                     let (dense, dense_skips) =
-                        assemble_with_screen(&functions, &nuclei, false, None);
-                    let (screened, skipped) = assemble_with_screen(&functions, &nuclei, true, None);
+                        assemble_with_screen(&functions, &nuclei, false, None, None);
+                    let (screened, skipped) =
+                        assemble_with_screen(&functions, &nuclei, true, None, None);
                     let (cached, cache_skips) =
-                        assemble_with_screen(&functions, &nuclei, true, Some(cache));
+                        assemble_with_screen(&functions, &nuclei, true, Some(cache), None);
                     assert_eq!(dense_skips, 0);
                     assert_eq!(skipped, cache_skips);
                     if nelec == 10 {
@@ -2563,7 +2643,13 @@ mod integral_speed {
                 for mode in order {
                     let mut cache = GradientCache::default();
                     if mode == 2 {
-                        assemble_with_screen(&initial_functions, &initial, true, Some(&mut cache));
+                        assemble_with_screen(
+                            &initial_functions,
+                            &initial,
+                            true,
+                            Some(&mut cache),
+                            None,
+                        );
                     }
                     let mut force = [[0.0; 3]; 3];
                     rebuild_trace::start();
@@ -2573,6 +2659,7 @@ mod integral_speed {
                         &displaced,
                         mode != 0,
                         if mode == 2 { Some(&mut cache) } else { None },
+                        None,
                     );
                     let solution = gradient_from_integrals(
                         &functions, &displaced, 10, 200, &mut force, &integrals,

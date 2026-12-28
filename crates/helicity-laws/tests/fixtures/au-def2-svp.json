@@ -1,0 +1,247 @@
+{
+ "molssi_bse_schema": {
+  "schema_version": "0.1",
+  "name": "def2-SVP (Au, H subset)",
+  "description": "Exported from PySCF/basis-set-exchange def2svp for Au and H only; Cartesian convention asserted by reader."
+ },
+ "elements": {
+  "79": {
+   "element": "Au",
+   "electron_shells": [
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "20.115299",
+      "12.193477"
+     ],
+     "coefficients": [
+      [
+       "-0.15910719389",
+       "0.79105526778"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "6.0735294368"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "1.3174451569"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "0.58596768244"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "0.13875427354"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "0.048876985527"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      1
+     ],
+     "exponents": [
+      "8.609665",
+      "7.335326",
+      "1.6575296365",
+      "0.78159310216"
+     ],
+     "coefficients": [
+      [
+       "0.50053018599",
+       "-0.72681584494",
+       "0.57315511417",
+       "0.49579068859"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      1
+     ],
+     "exponents": [
+      "0.32384840661"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      1
+     ],
+     "exponents": [
+      "0.054"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      2
+     ],
+     "exponents": [
+      "4.143949",
+      "3.568257",
+      "1.234575713",
+      "0.48190232338"
+     ],
+     "coefficients": [
+      [
+       "-0.37099566643",
+       "0.40197233762",
+       "0.46001988624",
+       "0.46152130957882"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      2
+     ],
+     "exponents": [
+      "0.16490636769"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      3
+     ],
+     "exponents": [
+      "0.72482"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    }
+   ]
+  },
+  "1": {
+   "element": "H",
+   "electron_shells": [
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "13.010701",
+      "1.9622572",
+      "0.44453796"
+     ],
+     "coefficients": [
+      [
+       "0.019682158",
+       "0.13796524",
+       "0.47831935"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      0
+     ],
+     "exponents": [
+      "0.12194962"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    },
+    {
+     "function_type": "gto",
+     "angular_momentum": [
+      1
+     ],
+     "exponents": [
+      "0.8"
+     ],
+     "coefficients": [
+      [
+       "1.0"
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -161,6 +161,16 @@ impl Primitive {
             (2, 3) => (1, 1, 0),
             (2, 4) => (1, 0, 1),
             (2, 5) => (0, 1, 1),
+            (3, 0) => (3, 0, 0),
+            (3, 1) => (0, 3, 0),
+            (3, 2) => (0, 0, 3),
+            (3, 3) => (2, 1, 0),
+            (3, 4) => (2, 0, 1),
+            (3, 5) => (1, 2, 0),
+            (3, 6) => (0, 2, 1),
+            (3, 7) => (1, 0, 2),
+            (3, 8) => (0, 1, 2),
+            (3, 9) => (1, 1, 1),
             _ => panic!("no Cartesian component {component} of angular momentum {angular}"),
         };
         Self {
@@ -192,7 +202,7 @@ impl Primitive {
     }
 }
 
-/// How many Cartesian functions an angular momentum spans: `1` for `s`, `3` for `p`, `6` for `d`.
+/// How many Cartesian functions an angular momentum spans: `1` for `s`, `3` for `p`, `6` for `d`, `10` for `f`.
 ///
 /// `6`, not `5`: these are the Cartesian quadratics, and the honest name for the fifth-and-sixth is the
 /// *contamination* — the combination `xx + yy + zz` is angular momentum zero wearing a `d` label. A file that
@@ -202,7 +212,8 @@ pub const fn components(angular: u8) -> usize {
     match angular {
         0 => 1,
         1 => 3,
-        _ => 6,
+        2 => 6,
+        _ => 10,
     }
 }
 

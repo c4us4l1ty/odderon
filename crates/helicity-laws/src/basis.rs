@@ -24,7 +24,8 @@
 //! * **Several exponents, one contraction each.** `coefficients` is a list of *columns* over the same exponent
 //!   set, because an `sp` shell shares its primitives between an `s` and a `p` function. A shell whose column
 //!   count disagrees with its `angular_momentum` length is refused, not padded.
-//! * **Angular momentum above `d` is refused**, and a `d` column is refused *until the caller says which `d` it is*.
+//! * **Angular momentum above `f` is refused**, and an `f` (like a `d`) column is refused *until the caller
+//!   says which it is*.
 //!   This is the one place the format is silent about a fact the arithmetic depends on: `electron_shell` in schema
 //!   `0.1` has exactly five members — `function_type`, `region`, `angular_momentum`, `exponents`, `coefficients` —
 //!   and **none of them says whether an `[2]` column means six Cartesian quadratics or five pure spherical
@@ -35,7 +36,9 @@
 //!   [`basis_cartesian`] is the caller's claim that these are Cartesian. Six is what that claim buys, because six
 //!   Cartesian functions are what this crate can integrate; the five pure ones need a spherical transform it does
 //!   not have, so a caller who means those has nothing to call and is told so. Above `d` (an `f`) there is nothing
-//!   to be honest about yet, and the file is refused instead of being silently narrowed.
+//!   to be honest about yet, and the file is refused instead of being silently narrowed. The same ambiguity
+//!   now extends to `f` — ten Cartesian cubics or seven pure harmonics — so the claim requirement covers
+//!   `l ≥ 2`, and the capacity runs to `f` because def2-SVP's gold needs one; above `f` remains refused.
 //! * **Capacity is refused, not truncated.** A shell with more primitives or columns than this reader holds, or
 //!   an element with more shells, returns the number it needed — a truncated basis is a different basis that
 //!   parses.
@@ -78,8 +81,8 @@ pub const MAX_PRIMITIVES: usize = 8;
 /// on its own is one column; `spd` is the shape that needs three, and it is why the constant moved.
 pub const MAX_COLUMNS: usize = 3;
 
-/// Largest number of shells one element may have. 6-31G's oxygen has three.
-pub const MAX_SHELLS: usize = 8;
+/// Largest number of shells one element may have. 6-31G's oxygen has three; def2-SVP's gold has twelve.
+pub const MAX_SHELLS: usize = 16;
 
 /// One `electron_shell`: an exponent set, and one contracted function per column over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,7 +105,7 @@ impl Shell {
         self.columns
     }
 
-    /// The angular momentum of `column`: `0` for `s`, `1` for `p`, `2` for `d`.
+    /// The angular momentum of `column`: `0` for `s`, `1` for `p`, `2` for `d`, `3` for `f`.
     pub fn angular(&self, column: usize) -> u8 {
         self.angular[column]
     }
@@ -117,7 +120,7 @@ impl Shell {
         self.coefficients[column][k]
     }
 
-    /// How many Cartesian functions one column spans: `1` for `s`, `3` for `p`, `6` for `d`.
+    /// How many Cartesian functions one column spans: `1` for `s`, `3` for `p`, `6` for `d`, `10` for `f`.
     ///
     /// Not `2l + 1`, which is the count of *pure* functions: see [`crate::gaussian::components`] for why this
     /// reader's `d` is the six Cartesian quadratics and what that costs a file that meant five.
@@ -303,7 +306,7 @@ impl fmt::Display for BasisError {
             BasisError::TooManyPrimitives(n) => write!(f, "{n} primitives, over {MAX_PRIMITIVES}"),
             BasisError::TooManyColumns(n) => write!(f, "{n} columns, over {MAX_COLUMNS}"),
             BasisError::TooManyShells(n) => write!(f, "{n} shells, over {MAX_SHELLS}"),
-            BasisError::Angular(l) => write!(f, "angular momentum {l} is above d"),
+            BasisError::Angular(l) => write!(f, "angular momentum {l} is above f"),
             BasisError::Harmonic(column) => write!(
                 f,
                 "column {column} is a d shell, and schema 0.1 does not say whether that is \
@@ -444,12 +447,12 @@ fn read_shell(s: &mut Scanner<'_>, harmonic: Option<Harmonic>) -> Result<Shell, 
                     return Err(BasisError::TooManyColumns(needed));
                 }
                 let l = s.number()? as u8;
-                if l > 2 {
+                if l > 3 {
                     return Err(BasisError::Angular(l));
                 }
-                // A `d` column is only meaningful once somebody has said which `d` it is; `sp` needs no such
-                // statement, which is why the older path is untouched by this.
-                if l == 2 && harmonic.is_none() {
+                // A `d` (or `f`) column is only meaningful once somebody has said which one it is; `sp` needs
+                // no such statement, which is why the older path is untouched by this.
+                if l >= 2 && harmonic.is_none() {
                     return Err(BasisError::Harmonic(angular));
                 }
                 shell.angular[angular] = l;

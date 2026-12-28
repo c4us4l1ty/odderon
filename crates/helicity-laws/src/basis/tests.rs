@@ -193,18 +193,27 @@ fn an_s_and_p_document_is_read_by_either_reader_and_identically() {
 }
 
 #[test]
-fn an_f_is_refused_by_both_readers() {
-    // Stating a `d` convention must not become a way to smuggle in an `f`: the two refusals are ordered, and the
-    // angular momentum is checked before the convention is consulted.
+fn an_f_rides_the_d_claim_and_a_g_is_refused() {
+    // `f` carries the same unstated fact as `d` — ten Cartesian cubics or seven pure harmonics — so it rides the
+    // same claim; `g` and above remain over capacity however the caller claims, and are refused by the claimed
+    // reader too.
     let with_f = WITH_D.replacen(
         "\"angular_momentum\": [\n                        2\n                    ]",
         "\"angular_momentum\": [\n                        3\n                    ]",
         1,
     );
-    assert_eq!(basis(&with_f, 8).err(), Some(BasisError::Angular(3)));
+    assert_eq!(basis(&with_f, 8).err(), Some(BasisError::Harmonic(0)));
+    let claimed = basis_cartesian(&with_f, 8).expect("the convention is stated");
+    assert_eq!(claimed.functions(), 20);
+    assert_eq!(claimed.shells()[0].cartesians(0), 10);
+    let with_g = WITH_D.replacen(
+        "\"angular_momentum\": [\n                        2\n                    ]",
+        "\"angular_momentum\": [\n                        4\n                    ]",
+        1,
+    );
     assert_eq!(
-        basis_cartesian(&with_f, 8).err(),
-        Some(BasisError::Angular(3))
+        basis_cartesian(&with_g, 8).err(),
+        Some(BasisError::Angular(4))
     );
 }
 
@@ -396,9 +405,9 @@ fn every_refusal_names_what_it_refused() {
             "angular_momentum\": [\n                        0,\n                        1\n                    ]",
             "angular_momentum\": [\n                        0,\n                        3\n                    ]",
             8,
-            // `f` and above: an angular momentum with nothing behind it in this crate, refused rather than
-            // narrowed to the `s` and `p` it can integrate.
-            BasisError::Angular(3),
+            // `f` rides the `d` convention claim, so the unclaimed reader refuses the column as harmonic —
+            // the index carried is the column's, here the second.
+            BasisError::Harmonic(1),
         ),
         (
             "angular_momentum\": [\n                        0,\n                        1\n                    ]",
