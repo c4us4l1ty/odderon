@@ -49,7 +49,14 @@ fn helium() -> ([Function; 1], [Site; 1]) {
 #[test]
 fn the_pieces_are_the_gated_sums_without_their_g0_term() {
     let sites = rock_salt();
-    let split = split(2.0, 1.2, 1.0);
+    // The helper's image count resolves the point-charge sum; the attraction piece's window is adaptive
+    // (`image_radius` at the screened kernel's reduced exponent) and reaches one shell past it at
+    // `gamma = 0.7` — converged shells, but a second opinion about the sum, which is what this gate
+    // refuses. Six images put both windows on the same cube again.
+    let split = Split {
+        images: 6,
+        ..split(2.0, 1.2, 1.0)
+    };
     for (centre, gamma) in [([0.05, 0.1, -0.2], 2.0), ([0.4, -0.3, 0.2], 0.7)] {
         let gated = ewald_pair_potential(centre, gamma, &sites, &Lattice::cubic(2.0), split)
             .expect("a neutral lattice");

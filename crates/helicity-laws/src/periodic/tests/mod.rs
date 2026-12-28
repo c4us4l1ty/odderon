@@ -6,6 +6,7 @@
 use super::*;
 
 mod angular_attraction_tests;
+mod au_h_scf_tests;
 mod angular_eri_tests;
 mod angular_ewald_tests;
 mod bloch_eri_tests;

@@ -12,8 +12,8 @@
 //!   tail is the diffuse functions', not the ECP's: the ECP Gaussians are short-ranged, the basis functions are
 //!   not, and at `α = 0.054` the sum is still converging at three shells, 0.016 short — measured).
 //! * [`the_screened_home_carries_the_same_ecp_sum`] — the screened assembly carries exactly that double sum,
-//!   checked internally at one image shell against [`lattice_ecp_bloch_sum`] with the assembly's own image
-//!   set, the same sum written out
+//!   checked internally against [`lattice_ecp_bloch_sum`] over the assembly's own per-pair image radii, the
+//!   same sum written out
 //!   primitive by primitive through [`crate::ecp::matrix_element`] with no screened machinery in between. The
 //!   subset spans `s`, `p`, `d` and `f` shapes, so the test stays quick while exercising every path the ECP
 //!   term takes through the assembly (the `s`–`s` shortcut included — it is stood down when a site carries an
@@ -78,18 +78,18 @@ fn screened_ecp_part(
 
 /// The Bloch double sum `Σ_{T,S} ⟨φ^T|V^S|φ^0⟩` over a truncated image set, written out primitive by primitive
 /// through [`crate::ecp::matrix_element`] — no screened machinery (no quadrature, no Ewald split) anywhere.
-/// `T` ranges over images of the first function out to `t_radius(α_min)` cells (α_min the smaller primitive
-/// exponent of the pair — the tail is the diffuse function's), and `S` over the `base ± s_halfwidth(γ)`
-/// window [`cell_of`] centres on the pair density (γ the pair's exponent sum — the ECP Gaussian's reach from
-/// the pair), plus, when `site_of_translated` is set, the ECP site under the translated function and the home
-/// site. Two instantiations are gated: the assembly's own set (`t_radius ≡ 1`, `s_halfwidth ≡ 1`, no extras —
+/// `T` ranges over images of the first function out to `t_radius(αa, αb)` cells (the tail is the diffuse
+/// function's), and `S` over the `base ± s_halfwidth(γ)` window [`cell_of`] centres on the pair density (γ
+/// the pair's exponent sum — the ECP Gaussian's reach from the pair), plus, when `site_of_translated` is set,
+/// the ECP site under the translated function and the home site. Two instantiations are gated: the assembly's
+/// own set (the library's [`image_radius`]/[`ecp_halfwidth`] rules at floor 1, no extras —
 /// [`the_screened_home_carries_the_same_ecp_sum`], where the comparison isolates bookkeeping from truncation),
 /// and the converged set sized per pair by exponent ([`the_lattice_ecp_sum_matches_pyscf_pbc`]).
 fn lattice_ecp_bloch_sum(
     basis: &[Function],
     lattice: &Lattice,
-    t_radius: fn(f64) -> i32,
-    s_halfwidth: fn(f64) -> i32,
+    t_radius: &dyn Fn(f64, f64) -> i32,
+    s_halfwidth: &dyn Fn(f64) -> i32,
     site_of_translated: bool,
 ) -> Vec<Vec<f64>> {
     let ecp = crate::ecp::AU_DEF2;
@@ -102,9 +102,8 @@ fn lattice_ecp_bloch_sum(
                 let pa0 = basis[i].primitive(a);
                 for b in 0..basis[j].count() {
                     let pb = basis[j].primitive(b);
-                    let alpha_min = pa0.alpha.min(pb.alpha);
                     let gamma = pa0.alpha + pb.alpha;
-                    let tr = t_radius(alpha_min);
+                    let tr = t_radius(pa0.alpha, pb.alpha);
                     let hw = s_halfwidth(gamma);
                     for tx in -tr..=tr {
                         for ty in -tr..=tr {
@@ -184,7 +183,7 @@ fn pyscf_translation() -> ([usize; 37], [f64; 37]) {
         crate::ecp::factor(2, 1, 0),
         crate::ecp::factor(2, 1, 0),
         crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(1, 1, 0),
+        crate::ecp::factor(1, 1, 1),
         crate::ecp::factor(2, 1, 0),
         crate::ecp::factor(3, 0, 0),
         crate::ecp::factor(2, 1, 0),
@@ -211,7 +210,8 @@ fn the_lattice_ecp_sum_matches_pyscf_pbc() {
     let ours = lattice_ecp_bloch_sum(
         &subset,
         &lattice,
-        |alpha_min| {
+        &|aa: f64, ab: f64| {
+            let alpha_min = if aa < ab { aa } else { ab };
             if alpha_min <= 0.1 {
                 5
             } else if alpha_min <= 0.3 {
@@ -220,7 +220,7 @@ fn the_lattice_ecp_sum_matches_pyscf_pbc() {
                 2
             }
         },
-        |gamma| if gamma <= 0.25 { 2 } else { 1 },
+        &|gamma: f64| if gamma <= 0.25 { 2 } else { 1 },
         true,
     );
     let (map, g) = pyscf_translation();
@@ -286,7 +286,19 @@ fn the_screened_home_carries_the_same_ecp_sum() {
         &lattice,
         split,
     );
-    let direct = lattice_ecp_bloch_sum(&subset, &lattice, |_| 1, |_| 1, false);
+    // The assembly's own radii at the same floor the split above passes: the per-pair function box and the
+    // ECP site window, both from the library's rules — the comparison then isolates bookkeeping (cell
+    // centring, windows, signs) from truncation, with the radii themselves gated against PySCF above and
+    // by the Au+H Fock gate in `au_h_scf_tests`.
+    let shortest = shortest_vector(&lattice);
+    let beta_min = ecp_beta_min(&crate::ecp::AU_DEF2);
+    let direct = lattice_ecp_bloch_sum(
+        &subset,
+        &lattice,
+        &|aa: f64, ab: f64| image_radius(aa * ab / (aa + ab), shortest, split.images),
+        &|gamma: f64| ecp_halfwidth(gamma, beta_min, shortest, split.images),
+        false,
+    );
     let n = subset.len();
     let mut worst = 0.0f64;
     let mut at = (0usize, 0usize);
