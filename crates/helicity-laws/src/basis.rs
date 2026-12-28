@@ -24,7 +24,8 @@
 //! * **Several exponents, one contraction each.** `coefficients` is a list of *columns* over the same exponent
 //!   set, because an `sp` shell shares its primitives between an `s` and a `p` function. A shell whose column
 //!   count disagrees with its `angular_momentum` length is refused, not padded.
-//! * **Angular momentum above `f` is refused**, and an `f` (like a `d`) column is refused *until the caller says which it is*.
+//! * **Angular momentum above `f` is refused**, and an `f` (like a `d`) column is refused *until the caller
+//!   says which it is*.
 //!   This is the one place the format is silent about a fact the arithmetic depends on: `electron_shell` in schema
 //!   `0.1` has exactly five members — `function_type`, `region`, `angular_momentum`, `exponents`, `coefficients` —
 //!   and **none of them says whether an `[2]` column means six Cartesian quadratics or five pure spherical
@@ -35,7 +36,9 @@
 //!   [`basis_cartesian`] is the caller's claim that these are Cartesian. Six is what that claim buys, because six
 //!   Cartesian functions are what this crate can integrate; the five pure ones need a spherical transform it does
 //!   not have, so a caller who means those has nothing to call and is told so. Above `d` (an `f`) there is nothing
-//!   to be honest about yet, and the file is refused instead of being silently narrowed. The same ambiguity now extends to `f` — ten Cartesian cubics or seven pure harmonics — so the claim requirement covers `l ≥ 2`, and the capacity runs to `f` because def2-SVP's gold needs one; above `f` remains refused.
+//!   to be honest about yet, and the file is refused instead of being silently narrowed. The same ambiguity
+//!   now extends to `f` — ten Cartesian cubics or seven pure harmonics — so the claim requirement covers
+//!   `l ≥ 2`, and the capacity runs to `f` because def2-SVP's gold needs one; above `f` remains refused.
 //! * **Capacity is refused, not truncated.** A shell with more primitives or columns than this reader holds, or
 //!   an element with more shells, returns the number it needed — a truncated basis is a different basis that
 //!   parses.

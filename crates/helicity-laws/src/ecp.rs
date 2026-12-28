@@ -374,7 +374,8 @@ fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
         let norm: f64 = h.terms.iter().map(|&(_, _, _, c)| fabs(c)).sum();
         assert!(
             norm.is_finite(),
-            "ECP harmonic series overflowed (α={alpha}, |d|²={d2}, l={l}, k={k});              such a pair is normally removed by the Cauchy-Schwarz bound before reaching the series"
+            "ECP harmonic series overflowed (α={alpha}, |d|²={d2}, l={l}, k={k}); \
+             such a pair is normally removed by the Cauchy-Schwarz bound before reaching the series"
         );
         series.push(h);
         if norm > max_norm {
@@ -484,7 +485,8 @@ fn tseries_sum(
 /// `∫ polyA(r−A) polyB(r−B) exp(−α|r−A|² − α'|r−B|² − β|r−C|²) dr` — no primitive norms; the caller multiplies
 /// those in. The three Gaussians merge at their weighted centre `W` with exponent `δ = α + α' + β`; both
 /// polynomials are re-expanded about `W` and integrated against `e^{−δ|r−W|²}` by [`Poly::gauss_integral`].
-#[allow(clippy::too_many_arguments)] // three centres, three exponents, two polynomials, one beta: the call sites read plainly this way
+// Three centres, three exponents, two polynomials, one beta: the call sites read plainly this way.
+#[allow(clippy::too_many_arguments)]
 fn moment3(
     ca: [f64; 3],
     alpha: f64,
