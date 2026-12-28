@@ -142,6 +142,22 @@ pub fn solve(
     reference(basis, nuclei, electrons, iterations).solution
 }
 
+/// [`solve`] with effective core potentials on the uncontracted surface: `nuclei` carry reduced charges at
+/// ECP centres and `ecps` seat the potentials, as in [`crate::contraction::solve_ecp`].
+///
+/// # Panics
+///
+/// As [`solve`], and as [`crate::ecp::matrix_element`].
+pub fn solve_ecp(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+    electrons: usize,
+    iterations: usize,
+) -> Solution {
+    reference_ecp(basis, nuclei, ecps, electrons, iterations).solution
+}
+
 pub struct Reference {
     pub solution: Solution,
     pub coefficients: Matrix,
@@ -164,6 +180,27 @@ pub(crate) fn reference(
     electrons: usize,
     iterations: usize,
 ) -> Reference {
+    reference_inner(basis, nuclei, &[], electrons, iterations)
+}
+
+/// [`reference`] with ECP terms in the assembled core Hamiltonian.
+pub(crate) fn reference_ecp(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
+    reference_inner(basis, nuclei, ecps, electrons, iterations)
+}
+
+fn reference_inner(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+    electrons: usize,
+    iterations: usize,
+) -> Reference {
     // The seed builder speaks `Function`, and a one-primitive contraction *is* the primitive bit-for-bit
     // (`Function::new` leaves the no-op contraction alone), so the uncontracted path seeds exactly as the
     // contracted one does.
@@ -180,7 +217,7 @@ pub(crate) fn reference(
     }
     let seed = crate::contraction::superposed_atomic_density(&wrapped[..basis.len()], nuclei);
     roothaan(
-        &assemble(basis, nuclei),
+        &assemble_ecp(basis, nuclei, ecps),
         electrons,
         iterations,
         seed.as_ref(),
@@ -208,8 +245,23 @@ pub(crate) struct Integrals {
 ///
 /// A contracted basis assembles the same six quantities by summing over primitives inside each function; see
 /// [`crate::contraction::assemble`].
+/// [`assemble`] with ECP terms added to the one-electron attractions; `nuclei` charges are the reduced
+/// charges at ECP centres, as in [`crate::contraction::solve_ecp`].
 #[allow(clippy::needless_range_loop)]
-pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integrals {
+pub(crate) fn assemble_ecp(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+) -> Integrals {
+    assemble_with_ecp(basis, nuclei, ecps)
+}
+
+#[allow(clippy::needless_range_loop)]
+fn assemble_with_ecp(
+    basis: &[Primitive],
+    nuclei: &[([f64; 3], f64)],
+    ecps: &[([f64; 3], crate::ecp::Ecp)],
+) -> Integrals {
     let n = basis.len();
     let mut s = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut t = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -222,6 +274,9 @@ pub(crate) fn assemble(basis: &[Primitive], nuclei: &[([f64; 3], f64)]) -> Integ
             let mut at = 0.0;
             for &(centre, charge) in nuclei {
                 at += nuclear(&basis[i], &basis[j], charge, centre);
+            }
+            for &(centre, ecp) in ecps {
+                at += crate::ecp::matrix_element(&basis[i], &basis[j], &ecp, centre);
             }
             s[i][j] = ov;
             s[j][i] = ov;

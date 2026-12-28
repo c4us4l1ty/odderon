@@ -38,6 +38,7 @@ fn helium() -> ([Function; 1], [Site; 1]) {
         [Site {
             at: [0.0; 3],
             charge: 2.0,
+            ecp: None,
         }],
     )
 }
@@ -175,6 +176,7 @@ fn the_molecular_limit_is_the_k_meshs_and_not_this_rungs() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }];
     let density = occupation(2.0);
 
@@ -236,6 +238,7 @@ fn the_matrix_is_symmetric_and_the_indices_are_the_physics() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }];
     let split = split(side, 1.3, 2.2);
     let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -292,6 +295,7 @@ fn a_basis_too_large_is_refused() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 2.0,
+        ecp: None,
     }];
     let error = periodic_fock(
         &basis,

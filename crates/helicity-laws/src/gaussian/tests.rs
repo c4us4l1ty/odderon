@@ -599,27 +599,30 @@ fn the_angular_nuclear_attraction_matches_its_oracles() {
 
 /// The capacity of a differentiated [`Series`](super::series::Series), measured rather than argued.
 ///
-/// A `d` on each of four centres asks for eight differentiations in one axis, and `MAX_TERMS` has to hold twice the
-/// widest list that produces. Before `d` existed the constant was `64` on the strength of a comment whose own
-/// arithmetic was wrong, and the first `d`–`d` two-electron integral tripped the guard. So the number is now
-/// *counted*: every distribution of up to eight orders across three axes, at the exponent a real integral uses.
+/// An `f` on each of four centres asks for twelve differentiations in one axis, and `MAX_TERMS` has to hold twice
+/// the widest list that *feeds* a differentiation. Before `d` existed the constant was `64` on the strength of a
+/// comment whose own arithmetic was wrong, and the first `d`–`d` two-electron integral tripped the guard; the
+/// `f` that def2-SVP's gold carries tripped it the same way at 256. So the number is *counted*: every
+/// distribution of up to twelve orders across three axes, at the exponent a real integral uses.
 #[test]
-fn the_series_is_big_enough_for_every_d_it_can_be_asked() {
+fn the_series_is_big_enough_for_every_f_it_can_be_asked() {
     let k = 0.7;
     let mut worst = 0;
     let mut at = [0u32; 3];
-    for px in 0..=8u32 {
-        for py in 0..=(8 - px) {
-            for pz in 0..=(8 - px - py) {
+    // The guard's own quantity: the widest list that is ever *input* to a differentiation, since the output can
+    // at most double it. (`differentiate` returns a new list while the old is borrowed, so two lists are live.)
+    let mut worst_input = 0;
+    for px in 0..=12u32 {
+        for py in 0..=(12 - px) {
+            for pz in 0..=(12 - px - py) {
                 let mut series = Series::seed(1.0);
-                for _ in 0..px {
-                    series = series.differentiate(0, k);
-                }
-                for _ in 0..py {
-                    series = series.differentiate(1, k);
-                }
-                for _ in 0..pz {
-                    series = series.differentiate(2, k);
+                for axis in 0..3 {
+                    for _ in 0..[px, py, pz][axis] {
+                        if series.terms() > worst_input {
+                            worst_input = series.terms();
+                        }
+                        series = series.differentiate(axis, k);
+                    }
                 }
                 if series.terms() > worst {
                     worst = series.terms();
@@ -628,15 +631,15 @@ fn the_series_is_big_enough_for_every_d_it_can_be_asked() {
             }
         }
     }
-    // Measured, and *not* what the first derivation predicted: 70 terms, and at eight orders in one axis rather
-    // than spread across three — the parity spread of the derivative beats the even distribution, 70 against the
-    // guessed 48. Two live lists are needed at once (`differentiate` returns a new one while the old is borrowed),
-    // so the guard is `2·worst ≤ MAX_TERMS`: 140 against a capacity of 256.
-    assert_eq!(worst, 70, "the widest series at orders {at:?}");
+    // Measured, and *not* what the first derivation predicted (for `d`: 70 terms and at eight orders in one axis
+    // rather than spread across three, against a guessed 48). At twelve orders the widest list is again one
+    // axis: 924 terms live, fed by a 462-term list, so the guard wants `2 · 462 = 924 ≤ MAX_TERMS` — the
+    // capacity the constant now holds.
+    assert_eq!(worst, 924, "the widest series at orders {at:?}");
     assert!(
-        2 * worst <= MAX_TERMS,
+        2 * worst_input <= MAX_TERMS,
         "{} terms live at once, over a capacity of {MAX_TERMS}",
-        2 * worst
+        2 * worst_input
     );
 }
 

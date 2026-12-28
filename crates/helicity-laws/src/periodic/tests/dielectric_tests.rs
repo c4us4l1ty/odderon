@@ -28,10 +28,12 @@ fn two_sites() -> [Site; 2] {
         Site {
             at: [0.0; 3],
             charge: 2.0,
+            ecp: None,
         },
         Site {
             at: [0.2, 0.0, 0.0],
             charge: 2.0,
+            ecp: None,
         },
     ]
 }

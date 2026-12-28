@@ -62,8 +62,14 @@ use crate::rhf::{
 pub struct Site {
     /// Position in fractional coordinates of the lattice rows, each component in `[0, 1)`.
     pub at: [f64; 3],
-    /// Charge in units of the elementary charge; positive is a cation.
+    /// Charge in units of the elementary charge; positive is a cation. At an ECP-carrying site this is the
+    /// *reduced* charge `Z − core` (see [`crate::ecp`]): every attraction, Madelung and nuclear-repulsion sum
+    /// in this module reads it as given, so the reduction is the caller's one-line act, not a silent branch here.
     pub charge: f64,
+    /// An effective core potential seated at this site, if any. Its matrix elements are short-ranged (Gaussian
+    /// projectors), so they enter only the real-space attraction sums — [`lattice_potential`] and the screened
+    /// kernel behind [`screened_nuclear`] — never the reciprocal pieces.
+    pub ecp: Option<crate::ecp::Ecp>,
 }
 
 /// The cell a crystal is periodic in: three lattice vectors (rows, in bohr) and the reciprocal
@@ -643,6 +649,16 @@ pub fn lattice_potential(
                             total += a.coefficient(i)
                                 * b.coefficient(j)
                                 * nuclear(a.primitive(i), b.primitive(j), site.charge, centre);
+                            if let Some(ecp) = &site.ecp {
+                                total += a.coefficient(i)
+                                    * b.coefficient(j)
+                                    * crate::ecp::matrix_element(
+                                        a.primitive(i),
+                                        b.primitive(j),
+                                        ecp,
+                                        centre,
+                                    );
+                            }
                         }
                     }
                 }
@@ -1013,7 +1029,7 @@ pub fn screened_nuclear(
     order: usize,
 ) -> f64 {
     let rule = Rule::build(order);
-    screened_nuclear_ruled(a, b, charge, c, alpha, &rule)
+    screened_nuclear_ruled(a, b, charge, c, alpha, &rule, None)
 }
 
 /// `screened_nuclear` with its rule already built — see `Rule`.
@@ -1024,6 +1040,7 @@ fn screened_nuclear_ruled(
     c: [f64; 3],
     alpha: f64,
     rule: &Rule,
+    ecp: Option<&crate::ecp::Ecp>,
 ) -> f64 {
     let gamma = a.alpha + b.alpha;
     let mut separation = 0.0;
@@ -1032,7 +1049,14 @@ fn screened_nuclear_ruled(
         separation += delta * delta;
     }
     let k = exp(-a.alpha * b.alpha / gamma * separation);
+    // The ECP element is short-ranged and unscreened: it rides the real-space sum whole, beside the
+    // erfc-screened part of the nuclear attraction, and the reciprocal sum never sees it.
+    let ecp_part = match ecp {
+        Some(ecp) => crate::ecp::matrix_element(a, b, ecp, c),
+        None => 0.0,
+    };
     nuclear(a, b, charge, c)
+        + ecp_part
         + charge * a.norm() * b.norm() * k * screened_moment_ruled(a, b, c, alpha, rule)
 }
 
@@ -2070,7 +2094,10 @@ pub fn attraction_piece(
     split: Split,
 ) -> f64 {
     let (centre, gamma, envelope) = pair_density(a, b);
-    if a.angular() == 0 && b.angular() == 0 {
+    // The `s`–`s` shortcut evaluates the screened attraction through [`s_attraction_piece`], which knows
+    // nothing of ECPs; an ECP-carrying site there would silently drop its term (for gold's 1s diagonal, 232 Ha
+    // of it), so the shortcut is taken only when no site carries one.
+    if a.angular() == 0 && b.angular() == 0 && sites.iter().all(|site| site.ecp.is_none()) {
         return envelope * s_attraction_piece(centre, gamma, sites, lattice, split);
     }
 
@@ -2098,7 +2125,15 @@ pub fn attraction_piece(
                     if gap > 0.0 && alpha * gap > 8.0 {
                         continue;
                     }
-                    real += screened_nuclear_ruled(a, b, site.charge, c, alpha, &rule);
+                    real += screened_nuclear_ruled(
+                        a,
+                        b,
+                        site.charge,
+                        c,
+                        alpha,
+                        &rule,
+                        site.ecp.as_ref(),
+                    );
                 }
             }
         }
@@ -2223,6 +2258,7 @@ fn madelung_const(lattice: &Lattice, split: Split) -> f64 {
     let probe = [Site {
         at: [0.0; 3],
         charge: 1.0,
+        ecp: None,
     }];
     let kappa = PI / (lattice.volume * split.alpha * split.alpha);
     -2.0 * (nuclear_piece(&probe, lattice, split) - 0.5 * kappa)
@@ -2320,7 +2356,10 @@ fn home_one_electron(
                                 if envelope * fabs(weight) < 1e-13 {
                                     continue;
                                 }
-                                if first.angular() == 0 && second.angular() == 0 {
+                                if first.angular() == 0
+                                    && second.angular() == 0
+                                    && sites.iter().all(|site| site.ecp.is_none())
+                                {
                                     // Keep the old multiplication order for contracted s pairs as well.
                                     let (centre, gamma, envelope) = pair_density(&shifted, second);
                                     value += weight

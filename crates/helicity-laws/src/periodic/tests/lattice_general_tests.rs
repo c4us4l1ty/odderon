@@ -37,7 +37,11 @@ fn rock_salt_conventional() -> [Site; 8] {
     ];
     core::array::from_fn(|slot| {
         let (at, charge) = entries[slot];
-        Site { at, charge }
+        Site {
+            at,
+            charge,
+            ecp: None,
+        }
     })
 }
 
@@ -48,10 +52,12 @@ fn rock_salt_primitive() -> [Site; 2] {
         Site {
             at: [0.0; 3],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: [0.5; 3],
             charge: -1.0,
+            ecp: None,
         },
     ]
 }
@@ -196,6 +202,7 @@ fn scf_energy_on_primitive_fcc_is_translation_invariant() {
                     .try_into()
                     .unwrap(),
                 charge: site.charge,
+                ecp: None,
             })
             .collect();
         let basis: Vec<Function> = sites
@@ -250,6 +257,7 @@ fn the_home_core_is_symmetric_where_pair_centres_fall_on_cell_faces() {
         .map(|f| Site {
             at: *f,
             charge: 6.0,
+            ecp: None,
         })
         .collect();
     let split = Split {

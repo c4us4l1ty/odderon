@@ -329,6 +329,7 @@ fn the_reciprocal_grid_is_cubically_symmetric() {
     let sites = [Site {
         at: [0.0; 3],
         charge: 6.0,
+        ecp: None,
     }];
     let assembly =
         LatticeAssembly::build(&basis, &sites, &lattice, split(side, 0.9, 2.0)).expect("assembly");

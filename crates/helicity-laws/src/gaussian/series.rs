@@ -20,7 +20,7 @@ struct Term {
     power: [u32; 3],
 }
 
-/// A term list, sized for the worst case the reader can hand it: `256` terms, and the number is measured.
+/// A term list, sized for the worst case the reader can hand it: `1024` terms, and the number is measured.
 ///
 /// Three claims were wrong here before a `d` arrived, and each of them is worth naming.
 ///
@@ -35,10 +35,15 @@ struct Term {
 /// in one axis rather than the one spread evenly. That measurement is pinned in
 /// `the_series_is_big_enough_for_every_d_it_can_be_asked`, which fails if this constant stops covering it.
 ///
-/// So the requirement is `2 · 70 = 140`, and `256` is the next power of two above it — 6 KiB of stack per live
-/// list, twice that inside `differentiate`. An `f` on all four centres would ask for more than this and hit the
-/// guard, which panics rather than truncating: a truncated derivative series is a wrong integral that returns.
-pub(super) const MAX_TERMS: usize = 256;
+/// So the requirement is `2 · 70 = 140`, and `256` was the next power of two above it — 6 KiB of stack per live
+/// list, twice that inside `differentiate`.
+///
+/// Then `f` arrived (def2-SVP's gold shell), and with it the case that comment used to wave at: twelve orders in
+/// one axis measure **924** terms live, the list before the last differentiation holding 462, so the guard wants
+/// `2 · 462 = 924 ≤ MAX_TERMS` and `1024` is the next power of two above — 24 KiB per live list. The measurement
+/// is pinned in `the_series_is_big_enough_for_every_f_it_can_be_asked`, extended from the `d` enumeration, and
+/// the guard still panics rather than truncating: a truncated derivative series is a wrong integral that returns.
+pub(super) const MAX_TERMS: usize = 1024;
 
 /// A differentiated Boys function, held as a list of [`Term`]s.
 pub(super) struct Series {

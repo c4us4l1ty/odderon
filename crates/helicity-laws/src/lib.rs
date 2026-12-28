@@ -60,6 +60,7 @@ pub mod burning;
 pub mod combustion;
 pub mod contraction;
 pub mod diffusion;
+pub mod ecp;
 pub mod ensemble;
 pub mod eos;
 pub mod evolve;

@@ -19,34 +19,42 @@ pub(super) fn rock_salt() -> [Site; 8] {
         Site {
             at: cations[0],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: cations[1],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: cations[2],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: cations[3],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: anions[0],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: anions[1],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: anions[2],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: anions[3],
             charge: -1.0,
+            ecp: None,
         },
     ]
 }
@@ -57,10 +65,12 @@ fn caesium_chloride() -> [Site; 2] {
         Site {
             at: [0.0, 0.0, 0.0],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: [0.5, 0.5, 0.5],
             charge: -1.0,
+            ecp: None,
         },
     ]
 }
@@ -83,34 +93,42 @@ fn zincblende() -> [Site; 8] {
         Site {
             at: zinc[0],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: zinc[1],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: zinc[2],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: zinc[3],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: sulphur[0],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: sulphur[1],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: sulphur[2],
             charge: -1.0,
+            ecp: None,
         },
         Site {
             at: sulphur[3],
             charge: -1.0,
+            ecp: None,
         },
     ]
 }
@@ -241,10 +259,12 @@ fn a_charged_cell_is_refused() {
         Site {
             at: [0.0, 0.0, 0.0],
             charge: 1.0,
+            ecp: None,
         },
         Site {
             at: [0.5, 0.5, 0.5],
             charge: 1.0,
+            ecp: None,
         },
     ];
     match ewald(&sites, &Lattice::cubic(1.0), 7.0, 3, 10) {

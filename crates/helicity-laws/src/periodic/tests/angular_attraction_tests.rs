@@ -5,6 +5,7 @@ const SIDE: f64 = 4.0;
 const SITE: [Site; 1] = [Site {
     at: [0.0; 3],
     charge: 2.0,
+    ecp: None,
 }];
 
 fn shell(p: Primitive) -> Function {
