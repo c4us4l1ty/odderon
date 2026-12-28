@@ -519,6 +519,42 @@ pub(crate) fn orthonormaliser(s: &Matrix, n: usize) -> Matrix {
     x
 }
 
+/// `X` with `Xᵀ S X = 1` on the kept subspace, by the spectral decomposition: `S = UΛUᵀ` from [`jacobi`],
+/// columns `u_k/√λ_k` for the eigenvalues above `tol` times the largest, nothing for the rest. The second
+/// return is the kept count `m`; columns `m .. n` of `X` are zero.
+///
+/// [`orthonormaliser`]'s Cholesky factorisation refuses every overlap that is not numerically positive
+/// definite, which is the right refusal where a collapsed pivot means two functions are the same function.
+/// A *lattice* overlap can be indefinite for a different reason: the Bloch sum is truncated, and a diffuse
+/// shell's tail cut at the image box leaves eigenvalues near zero whose sign is the truncation's, not the
+/// function's (on Au+H the exact Bloch spectrum has four eigenvalues at ~1e-7 against a largest of ~29,
+/// and a four-shell truncation puts the smallest at −6e-5). Keeping such a direction hands the solve a
+/// `1/√λ` amplification of a direction the basis barely contains — a spurious level thousands of hartree
+/// deep or high, at the mercy of a sign — while dropping it costs a subspace no density could occupy
+/// without coefficients of order `1/√λ` in functions that cancel. The caller states how many electrons
+/// the kept subspace must hold, and refuses the cell when it cannot.
+pub(crate) fn canonical_orthonormaliser(s: &Matrix, n: usize, tol: f64) -> (Matrix, usize) {
+    let mut x = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    if n == 0 {
+        return (x, 0);
+    }
+    let mut work = *s;
+    let mut vectors = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let values = jacobi(&mut work, n, &mut vectors);
+    let threshold = tol * values[n - 1];
+    let mut kept = 0;
+    for col in 0..n {
+        if values[col] > threshold && values[col] > 0.0 {
+            let scale = 1.0 / sqrt(values[col]);
+            for row in 0..n {
+                x[row][kept] = vectors[row][col] * scale;
+            }
+            kept += 1;
+        }
+    }
+    (x, kept)
+}
+
 /// Cyclic Jacobi on a symmetric matrix: eigenvalues ascending, eigenvectors as the *columns* of `vectors`.
 pub(crate) fn jacobi(a: &mut Matrix, n: usize, vectors: &mut Matrix) -> [f64; MAX_FUNCTIONS] {
     for i in 0..n {
@@ -623,6 +659,107 @@ pub(crate) fn solve_generalised(
         }
     }
     (values, c)
+}
+
+/// [`solve_generalised`] on the first `m` columns of a rectangular `X` (`Xᵀ S X = 1` on those columns):
+/// `m` eigenvalues ascending, `c`'s first `m` columns the coefficients, the rest zero. Reduces to
+/// `solve_generalised` when `X` is square unitary-equivalent — but with a rectangular transform the
+/// caller reads the eigenvectors as *vectors in the full basis*, and `m` of them, so an occupied count
+/// the kept subspace cannot hold is the caller's to refuse.
+pub(crate) fn solve_generalised_subspace(
+    fock: &Matrix,
+    x: &Matrix,
+    n: usize,
+    m: usize,
+) -> ([f64; MAX_FUNCTIONS], Matrix) {
+    let mut reduced = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..m {
+        for j in 0..m {
+            let mut acc = 0.0;
+            for p in 0..n {
+                for q in 0..n {
+                    acc += x[p][i] * fock[p][q] * x[q][j];
+                }
+            }
+            reduced[i][j] = acc;
+        }
+    }
+
+    let mut vectors = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let values = jacobi(&mut reduced, m, &mut vectors);
+
+    let mut c = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for o in 0..m {
+            let mut acc = 0.0;
+            for p in 0..m {
+                acc += x[i][p] * vectors[p][o];
+            }
+            c[i][o] = acc;
+        }
+    }
+    (values, c)
+}
+
+/// `X (Xᵀ E X) Xᵀ` over the kept columns of `X`: the error matrix `E` with its dropped-direction blocks
+/// removed and the rest embedded back into the full basis. A subspace solve sees only the kept block of
+/// every Fock matrix it is handed, so an extrapolation driven by the full `E` chases components no density
+/// in the subspace can answer — see [`projected_stationarity`].
+pub(crate) fn project_error(error: &Matrix, x: &Matrix, n: usize, m: usize) -> Matrix {
+    let mut projected = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..m {
+        for j in 0..m {
+            let mut acc = 0.0;
+            for p in 0..n {
+                let mut inner = 0.0;
+                for q in 0..n {
+                    inner += error[p][q] * x[q][j];
+                }
+                acc += x[p][i] * inner;
+            }
+            projected[i][j] = acc;
+        }
+    }
+    let mut embedded = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            let mut acc = 0.0;
+            for p in 0..m {
+                for q in 0..m {
+                    acc += x[i][p] * projected[p][q] * x[j][q];
+                }
+            }
+            embedded[i][j] = acc;
+        }
+    }
+    embedded
+}
+
+/// `max |Xᵀ E X|` over the kept columns of `X`: the stationarity a subspace solution can reach. At a
+/// subspace solution the full-space commutator `F D S − S D F` does not vanish — it is
+/// `2(R CᵀS − S C Rᵀ)` with `R` the leakage of `F C` out of the kept subspace, the coupling to directions
+/// the basis was judged not to contain — while its projection `Xᵀ(FDS − SDF)X` is zero by construction of
+/// the solve. Certifying against the full-space number would report every dropped-direction cell
+/// unconverged at its own solution, forever.
+pub(crate) fn projected_stationarity(error: &Matrix, x: &Matrix, n: usize, m: usize) -> f64 {
+    let mut worst = 0.0;
+    for i in 0..m {
+        for j in 0..m {
+            let mut acc = 0.0;
+            for p in 0..n {
+                let mut inner = 0.0;
+                for q in 0..n {
+                    inner += error[p][q] * x[q][j];
+                }
+                acc += x[p][i] * inner;
+            }
+            let deviation = fabs(acc);
+            if deviation > worst {
+                worst = deviation;
+            }
+        }
+    }
+    worst
 }
 
 /// Trapezoid integral of `φ_a φ_b w` over the grid.
