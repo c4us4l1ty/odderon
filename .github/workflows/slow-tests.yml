@@ -26,4 +26,4 @@ jobs:
       - name: cargo test (slow convergence studies)
         run: >-
           cargo test --locked -p helicity-laws --features slow-tests
-          --test assembly_matrix --test exchange_energy
+          --test assembly_matrix --test exchange_energy --test au_h_fock

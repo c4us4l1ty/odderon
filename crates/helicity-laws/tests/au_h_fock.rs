@@ -1,6 +1,6 @@
 //! **End-to-end periodic Fock on an ECP system (M3 rung 3):** gold with a hydrogen at the octahedral hole of
 //! the primitive fcc cell — 42 Cartesian functions, 20 electrons, the Au site carrying
-//! [`AU_DEF2`](crate::ecp::AU_DEF2) at charge 19. The reference is PySCF's pbc RHF on the identical cell
+//! [`AU_DEF2`](helicity_laws::ecp::AU_DEF2) at charge 19. The reference is PySCF's pbc RHF on the identical cell
 //! (def2-SVP, `def2-ECP`, Cartesian), evaluated by its FFT engine at mesh 105³ and cross-checked mesh-free
 //! at 75³ (agreement 1e-12) and against density fitting (which sits 9.2e-6 Ha low):
 //! `E = −136.36800011781244 Ha`, HOMO–LUMO gap 1.016 Ha.
@@ -19,14 +19,21 @@
 //! wavevector cutoff is `70γ`, not `30γ` — at thirty the product-transform tail against a tight partner
 //! left 2.2e-3 Ha on the tightest `s` Fock diagonal while leaving the energy's trace nearly clean.
 //!
-//! The assembly takes the better part of an hour, so the gate sits behind the `slow-tests` feature with
-//! the other convergence studies.
+//! The assembly takes the better part of an hour, so this file runs only under `--features slow-tests`
+//! (`.github/workflows/slow-tests.yml`, which names its test targets explicitly — a lib test would not be
+//! reached there).
 
-use super::*;
+use helicity_dmath::{fabs, sqrt};
+use helicity_laws::basis::basis_cartesian;
+use helicity_laws::contraction::{placement, Function};
+use helicity_laws::ecp::{factor, AU_DEF2};
+use helicity_laws::gaussian::Primitive;
+use helicity_laws::periodic::{lattice_overlap, periodic_fock, Lattice, Site, Split};
+use helicity_laws::rhf::{Matrix, MAX_FUNCTIONS};
 
 /// Half the conventional cube edge, in bohr: `2.039 Å × 1.8897261246257702`, the factor PySCF's Angstrom
 /// conversion uses — the gate's lattice is then the reference's lattice bit for bit (the same constant as
-/// `ecp_tests`).
+/// the ECP lattice gates).
 const HALF_EDGE: f64 = 3.853_151_568_111_945_5;
 
 /// The system: primitive fcc gold (`a = 4.078 Å`) with hydrogen at `(½,½,½)` in primitive coordinates —
@@ -43,17 +50,16 @@ fn au_h_lattice() -> Lattice {
 /// def2-SVP gold (37 Cartesian) at the origin plus def2-SVP hydrogen (5 Cartesian) at the hole, in PySCF's
 /// atom order — gold first, then hydrogen.
 fn au_h_functions() -> Vec<Function> {
-    let text = include_str!("../../../tests/fixtures/au-def2-svp.json");
-    let au = crate::basis::basis_cartesian(text, 79).expect("gold is in the fixture");
-    let h = crate::basis::basis_cartesian(text, 1).expect("hydrogen is in the fixture");
+    let text = include_str!("fixtures/au-def2-svp.json");
+    let au = basis_cartesian(text, 79).expect("gold is in the fixture");
+    let h = basis_cartesian(text, 1).expect("hydrogen is in the fixture");
     assert_eq!(au.functions(), 37, "def2-SVP gold, Cartesian");
     assert_eq!(h.functions(), 5, "def2-SVP hydrogen, Cartesian");
     let placeholder = Function::new(&[Primitive::s([0.0; 3], 1.0)], &[1.0]);
-    let mut functions = alloc::vec![placeholder; 42];
-    let written = crate::contraction::placement([0.0; 3], &au, &mut functions).expect("room");
+    let mut functions = vec![placeholder; 42];
+    let written = placement([0.0; 3], &au, &mut functions).expect("room");
     assert_eq!(written, 37);
-    let written =
-        crate::contraction::placement([HALF_EDGE; 3], &h, &mut functions[37..]).expect("room");
+    let written = placement([HALF_EDGE; 3], &h, &mut functions[37..]).expect("room");
     assert_eq!(written, 5);
     functions
 }
@@ -63,7 +69,7 @@ fn au_h_sites() -> [Site; 2] {
         Site {
             at: [0.0; 3],
             charge: 19.0,
-            ecp: Some(crate::ecp::AU_DEF2),
+            ecp: Some(AU_DEF2),
         },
         Site {
             at: [0.5; 3],
@@ -76,13 +82,13 @@ fn au_h_sites() -> [Site; 2] {
 /// PySCF pbc RHF, def2-SVP Cartesian + def2-ECP, FFT engine (mesh-converged): the exact-functional energy.
 const REFERENCE: f64 = -136.368_000_117_812_44;
 
-/// The direct Bloch overlap `Σ_T ⟨φ_μ|φ_ν(T)⟩` over a `(2R+1)³` box, primitive by primitive — no screened
-/// machinery. Its spectrum says whether the `[periodic_scf]` failure at `images = 1` (a negative Cholesky
-/// pivot in the orthonormaliser) is the truncation's indefiniteness or an assembly bug: measured,
-/// `S[5,5]` grows 8.920 (R=1) → 12.361 (R=2) → 12.726 (R=3) → 12.739 (R=4) against the converged
-/// 12.738988, and the smallest eigenvalue stays negative at every radius (−0.354, −0.117, −0.0055,
-/// −6.2e-5) — the truncated Bloch overlap is indefinite because the diffuse shell's tail is cut, which is
-/// why the gate below fixes the density instead of converging it.
+/// The direct Bloch overlap `Σ_T ⟨φ_μ|φ_ν(T)⟩` over a `(2R+1)³` box ([`lattice_overlap`]). Its spectrum
+/// says whether the `periodic_scf` failure at `images = 1` (a negative Cholesky pivot in the
+/// orthonormaliser) is the truncation's indefiniteness or an assembly bug: measured, `S[5,5]` grows 8.920
+/// (R=1) → 12.361 (R=2) → 12.726 (R=3) → 12.739 (R=4) against the converged 12.738988, and the smallest
+/// eigenvalue stays negative at every radius (−0.354, −0.117, −0.0055, −6.2e-5) — the truncated Bloch
+/// overlap is indefinite because the diffuse shell's tail is cut, which is why the gate below fixes the
+/// density instead of converging it.
 #[test]
 #[ignore = "offline measurement: Bloch overlap conditioning vs image box"]
 #[allow(clippy::needless_range_loop)] // the Jacobi rotations index four entries of one matrix at once
@@ -90,32 +96,16 @@ fn probe_au_h_overlap_spectrum() {
     let basis = au_h_functions();
     let lattice = au_h_lattice();
     let n = basis.len();
-    let mut report = alloc::format!(
+    let mut report = format!(
         "fn5: angular={} centre={:?}\n",
         basis[5].angular(),
         basis[5].centre()
     );
     for radius in [1i32, 2, 3, 4] {
-        let mut s = alloc::vec![alloc::vec![0.0; n]; n];
+        let mut s = vec![vec![0.0; n]; n];
         for i in 0..n {
             for j in 0..n {
-                let mut acc = 0.0;
-                for tx in -radius..=radius {
-                    for ty in -radius..=radius {
-                        for tz in -radius..=radius {
-                            let cell = [tx, ty, tz];
-                            for a in 0..basis[i].count() {
-                                for b in 0..basis[j].count() {
-                                    let pb = translated(basis[j].primitive(b), cell, &lattice);
-                                    acc += basis[i].coefficient(a)
-                                        * basis[j].coefficient(b)
-                                        * overlap(basis[i].primitive(a), &pb);
-                                }
-                            }
-                        }
-                    }
-                }
-                s[i][j] = acc;
+                s[i][j] = lattice_overlap(&basis[i], &basis[j], &lattice, radius);
             }
         }
         // Cyclic Jacobi eigenvalues of the symmetric matrix.
@@ -175,23 +165,19 @@ fn probe_au_h_overlap_spectrum() {
                 negative += 1;
             }
         }
-        report += &alloc::format!(
+        report += &format!(
             "R={} S55={:.6} lambda_min={:.6e} lambda_max={:.6} negative={}\n",
-            radius,
-            s[5][5],
-            lo,
-            hi,
-            negative
+            radius, s[5][5], lo, hi, negative
         );
     }
     panic!("{report}");
 }
 
-/// Same translation as `ecp_tests::pyscf_translation`, extended to the hydrogen block (identity, `g = 1`
-/// for `s` and `p`): `map[pyscf] = ours`, and a matrix element in PySCF's basis is `g_i g_j` times ours.
-/// The `g` entries are `factor(powers)` per PySCF component — `factor(1, 1, 1)` at the `xyz` slot, whose
-/// squared ratio against its neighbours is itself (105/15 = 7): the overlap diagonals arbitrate every
-/// entry (`S_pyscf/S_ours = g²` to the Bloch truncation).
+/// Same translation as the ECP lattice gates, extended to the hydrogen block (identity, `g = 1` for `s`
+/// and `p`): `map[pyscf] = ours`, and a matrix element in PySCF's basis is `g_i g_j` times ours. The `g`
+/// entries are `factor(powers)` per PySCF component — `factor(1, 1, 1)` at the `xyz` slot, whose squared
+/// ratio against its neighbours is itself (105/15 = 7): the overlap diagonals arbitrate every entry
+/// (`S_pyscf/S_ours = g²` to the Bloch truncation).
 fn translation_42() -> ([usize; 42], [f64; 42]) {
     let mut map = [0usize; 42];
     for (i, slot) in map.iter_mut().enumerate() {
@@ -205,12 +191,12 @@ fn translation_42() -> ([usize; 42], [f64; 42]) {
         }
     }
     let gd = [
-        crate::ecp::factor(2, 0, 0),
-        crate::ecp::factor(1, 1, 0),
-        crate::ecp::factor(1, 1, 0),
-        crate::ecp::factor(2, 0, 0),
-        crate::ecp::factor(1, 1, 0),
-        crate::ecp::factor(2, 0, 0),
+        factor(2, 0, 0),
+        factor(1, 1, 0),
+        factor(1, 1, 0),
+        factor(2, 0, 0),
+        factor(1, 1, 0),
+        factor(2, 0, 0),
     ];
     for base in [15usize, 21] {
         for (slot, value) in g[base..base + 6].iter_mut().zip(&gd) {
@@ -222,16 +208,16 @@ fn translation_42() -> ([usize; 42], [f64; 42]) {
         map[27 + p] = 27 + o;
     }
     let gf = [
-        crate::ecp::factor(3, 0, 0),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(1, 1, 1),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(3, 0, 0),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(2, 1, 0),
-        crate::ecp::factor(3, 0, 0),
+        factor(3, 0, 0),
+        factor(2, 1, 0),
+        factor(2, 1, 0),
+        factor(2, 1, 0),
+        factor(1, 1, 1),
+        factor(2, 1, 0),
+        factor(3, 0, 0),
+        factor(2, 1, 0),
+        factor(2, 1, 0),
+        factor(3, 0, 0),
     ];
     for (slot, value) in g[27..37].iter_mut().zip(&gf) {
         *slot = *value;
@@ -240,7 +226,7 @@ fn translation_42() -> ([usize; 42], [f64; 42]) {
 }
 
 fn load_matrix(text: &str, n: usize) -> Vec<Vec<f64>> {
-    let mut matrix = alloc::vec![alloc::vec![0.0; n]; n];
+    let mut matrix = vec![vec![0.0; n]; n];
     let mut row = 0;
     for line in text.lines() {
         if line.starts_with('#') || line.trim().is_empty() {
@@ -271,14 +257,8 @@ fn the_fock_at_the_reference_density_matches_pyscf() {
     let sites = au_h_sites();
     let lattice = au_h_lattice();
     let (map, g) = translation_42();
-    let dm_p = load_matrix(
-        include_str!("../../../tests/fixtures/auh-pbc-fft-dm.txt"),
-        42,
-    );
-    let f_p = load_matrix(
-        include_str!("../../../tests/fixtures/auh-pbc-fft-fock.txt"),
-        42,
-    );
+    let dm_p = load_matrix(include_str!("fixtures/auh-pbc-fft-dm.txt"), 42);
+    let f_p = load_matrix(include_str!("fixtures/auh-pbc-fft-fock.txt"), 42);
     // The density in our ordering and normalisation: D_ours[map i][map j] = g_i g_j D_p[i][j] (the same
     // scaling a matrix element takes, which tr[DS] = 20 confirms below).
     let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];

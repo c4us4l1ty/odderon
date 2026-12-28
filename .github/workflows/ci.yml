@@ -37,7 +37,7 @@ jobs:
   # dropped whatever requires it, which is exactly the kind of silent change this file is written against.
   #
   # `helicity-laws` is split in two (its periodic-SCF unit tests are most of its CPU time), test profiles build
-  # at `opt-level = 3` (Cargo.toml), and two convergence studies that take 7-12 CPU-minutes each sit behind the
+  # at `opt-level = 3` (Cargo.toml), and three convergence studies sit behind the
   # `slow-tests` feature, run by `.github/workflows/slow-tests.yml`.
   # -------------------------------------------------------------------------------------------
 
