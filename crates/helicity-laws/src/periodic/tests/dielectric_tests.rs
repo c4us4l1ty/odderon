@@ -43,14 +43,15 @@ fn two_sites() -> [Site; 2] {
 #[allow(clippy::needless_range_loop)] // band and orbital indices are matrix positions
 fn the_gamma_point_is_the_real_solve() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = two_sites();
-    let scf = periodic_scf(&basis, &sites, side, split, 2, 80).expect("toy cell converges");
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 2, 80).expect("toy cell converges");
     assert!(scf.converged, "the toy Γ solve did not settle");
 
-    let reference = periodic_fock(&basis, &scf.density, &sites, side, split).expect("Γ fock");
-    let bloch = bloch_overlap(&basis, side, [0.0; 3], 1);
+    let reference = periodic_fock(&basis, &scf.density, &sites, &lattice, split).expect("Γ fock");
+    let bloch = bloch_overlap(&basis, &lattice, [0.0; 3], 1);
     let mut overlap: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..2 {
         for j in 0..2 {
@@ -61,8 +62,8 @@ fn the_gamma_point_is_the_real_solve() {
     let x = orthonormaliser(&overlap, 2);
     let (expected, _) = solve_generalised(&reference.matrix, &x, 2);
 
-    let mesh = MonkhorstPack::new(1, side).unwrap();
-    let points = bands_at_points(&basis, &sites, &scf.density, mesh, side, split, 1).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
+    let points = bands_at_points(&basis, &sites, &scf.density, mesh, &lattice, split, 1).unwrap();
     assert_eq!(points.len(), 1);
     assert_eq!(
         points[0].energies.len(),
@@ -87,15 +88,16 @@ fn the_gamma_point_is_the_real_solve() {
 #[allow(clippy::needless_range_loop)] // band and orbital indices are matrix positions
 fn band_points_are_s_orthonormal_with_hermitian_momenta() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = two_sites();
-    let scf = periodic_scf(&basis, &sites, side, split, 2, 80).expect("toy cell converges");
-    let mesh = MonkhorstPack::new(2, side).unwrap();
-    let points = bands_at_points(&basis, &sites, &scf.density, mesh, side, split, 1).unwrap();
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 2, 80).expect("toy cell converges");
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let points = bands_at_points(&basis, &sites, &scf.density, mesh, &lattice, split, 1).unwrap();
     assert_eq!(points.len(), 8);
     for point in &points {
-        let s = bloch_overlap(&basis, side, point.wavevector, 1);
+        let s = bloch_overlap(&basis, &lattice, point.wavevector, 1);
         for a in 0..2 {
             for b in 0..2 {
                 let (mut re, mut im) = (0.0, 0.0);
@@ -144,12 +146,13 @@ fn band_points_are_s_orthonormal_with_hermitian_momenta() {
 #[test]
 fn eps2_is_a_nonnegative_spectrum_under_the_sum_rule() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = two_sites();
-    let scf = periodic_scf(&basis, &sites, side, split, 2, 80).expect("toy cell converges");
-    let mesh = MonkhorstPack::new(2, side).unwrap();
-    let points = bands_at_points(&basis, &sites, &scf.density, mesh, side, split, 1).unwrap();
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 2, 80).expect("toy cell converges");
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let points = bands_at_points(&basis, &sites, &scf.density, mesh, &lattice, split, 1).unwrap();
     // The grid follows the toy bands' own gaps (plus margin for the Gaussian tails): a fixed
     // window that happened to miss every transition would pass vacuously.
     let widest = points

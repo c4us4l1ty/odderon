@@ -13,7 +13,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells_split;
-use helicity_laws::periodic::Split;
+use helicity_laws::periodic::{Lattice, Split};
 
 const CENTRES: [[f64; 3]; 4] = [
     [0.0, 0.0, 0.0],
@@ -53,7 +53,7 @@ fn term(offsets_a: i32, offsets_d: i32, pair_sum: bool) -> f64 {
         &shells[1],
         &shells[2],
         &shells[3],
-        SIDE,
+        &Lattice::cubic(SIDE),
         split(),
         offsets_a,
         offsets_d,

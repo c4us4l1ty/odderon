@@ -163,7 +163,7 @@ fn the_madelung_constants_come_out_of_the_lattice_sum() {
         ),
     ];
     for (label, sites, units, neighbour, want, tolerance) in cases {
-        let sum = ewald(sites, 1.0, 7.0, 3, 12).expect("a neutral cell");
+        let sum = ewald(sites, &Lattice::cubic(1.0), 7.0, 3, 12).expect("a neutral cell");
         let got = madelung(sum.total, units, neighbour);
         assert!(
             fabs(got - want) < tolerance * want,
@@ -187,9 +187,11 @@ fn the_split_does_not_matter() {
     // falls, the reciprocal cutoff as `α` rises, and the numbers were chosen so that both tails are under
     // 1e−30 in the term that carries them — which is what lets the disagreement between them be a statement
     // about the formula rather than about the cutoffs.
-    let reference = ewald(&sites, 1.0, 6.0, 4, 14).expect("neutral").total;
+    let reference = ewald(&sites, &Lattice::cubic(1.0), 6.0, 4, 14)
+        .expect("neutral")
+        .total;
     for (alpha, images, harmonics) in [(4.0, 6, 16), (7.0, 3, 12), (9.0, 3, 20)] {
-        let sum = ewald(&sites, 1.0, alpha, images, harmonics).expect("neutral");
+        let sum = ewald(&sites, &Lattice::cubic(1.0), alpha, images, harmonics).expect("neutral");
         assert!(
             fabs(sum.total - reference) < 1e-10 * fabs(reference),
             "alpha {}: total {:.15} against {:.15}, real {:.6} reciprocal {:.6}",
@@ -201,8 +203,8 @@ fn the_split_does_not_matter() {
         );
     }
     // And the two halves really do move: this is the assertion that makes the one above worth having.
-    let wide = ewald(&sites, 1.0, 4.0, 6, 16).expect("neutral");
-    let narrow = ewald(&sites, 1.0, 9.0, 3, 20).expect("neutral");
+    let wide = ewald(&sites, &Lattice::cubic(1.0), 4.0, 6, 16).expect("neutral");
+    let narrow = ewald(&sites, &Lattice::cubic(1.0), 9.0, 3, 20).expect("neutral");
     assert!(
         fabs(wide.real - narrow.real) > 0.1 && fabs(wide.reciprocal - narrow.reciprocal) > 0.1,
         "the halves did not move: real {} vs {}, reciprocal {} vs {}",
@@ -218,8 +220,8 @@ fn the_split_does_not_matter() {
 /// allow.
 #[test]
 fn the_answer_does_not_know_the_side() {
-    let small = ewald(&rock_salt(), 1.0, 7.0, 3, 12).expect("neutral");
-    let large = ewald(&rock_salt(), 3.0, 7.0 / 3.0, 3, 12).expect("neutral");
+    let small = ewald(&rock_salt(), &Lattice::cubic(1.0), 7.0, 3, 12).expect("neutral");
+    let large = ewald(&rock_salt(), &Lattice::cubic(3.0), 7.0 / 3.0, 3, 12).expect("neutral");
     let a = madelung(small.total, 4.0, 0.5);
     let b = madelung(large.total, 4.0, 1.5);
     assert!(
@@ -245,22 +247,22 @@ fn a_charged_cell_is_refused() {
             charge: 1.0,
         },
     ];
-    match ewald(&sites, 1.0, 7.0, 3, 10) {
+    match ewald(&sites, &Lattice::cubic(1.0), 7.0, 3, 10) {
         Err(EwaldError::Charged { total }) => {
             assert!(fabs(total - 2.0) < 1e-15, "total {}", total)
         }
         other => panic!("a cell of charge +2 was not refused: {:?}", other.is_ok()),
     }
-    assert_eq!(ewald(&[], 1.0, 7.0, 3, 10).err(), Some(EwaldError::Empty));
     assert_eq!(
-        ewald(&rock_salt(), -1.0, 7.0, 3, 10).err(),
-        Some(EwaldError::Split {
-            side: -1.0,
-            alpha: 7.0
-        })
+        ewald(&[], &Lattice::cubic(1.0), 7.0, 3, 10).err(),
+        Some(EwaldError::Empty)
     );
     assert_eq!(
-        ewald(&rock_salt(), 1.0, 7.0, 0, 10).err(),
+        ewald(&rock_salt(), &Lattice::cubic(-1.0), 7.0, 3, 10).err(),
+        Some(EwaldError::Lattice { determinant: -1.0 })
+    );
+    assert_eq!(
+        ewald(&rock_salt(), &Lattice::cubic(1.0), 7.0, 0, 10).err(),
         Some(EwaldError::NoImages)
     );
 }

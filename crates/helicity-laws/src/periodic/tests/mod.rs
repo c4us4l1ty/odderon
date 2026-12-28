@@ -13,6 +13,7 @@ mod dielectric_tests;
 mod eri_tests;
 mod ewald_eri_tests;
 mod ewald_tests;
+mod lattice_general_tests;
 mod lattice_tests;
 mod matrix_tests;
 mod mesh_band_tests;

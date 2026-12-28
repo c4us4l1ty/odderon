@@ -44,18 +44,19 @@ fn density() -> Matrix {
 #[test]
 fn the_gamma_levels_are_the_real_solution() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = sites();
     let density = density();
 
-    let reference = periodic_fock(&basis, &density, &sites, side, split).unwrap();
+    let reference = periodic_fock(&basis, &density, &sites, &lattice, split).unwrap();
     let x = orthonormaliser(&reference.overlap, 2);
     let (expected, _) = solve_generalised(&reference.matrix, &x, 2);
 
-    let mesh = MonkhorstPack::new(1, side).unwrap();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     let mut values = [[0.0; MAX_FUNCTIONS]; 1];
-    let bands = mesh_bands(&basis, &sites, &density, mesh, side, split, &mut values).unwrap();
+    let bands = mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut values).unwrap();
     assert_eq!(bands.points, 1);
     assert_eq!(bands.levels, 4);
     let spread = fabs(expected[0] - expected[1]);
@@ -87,12 +88,13 @@ fn the_gamma_levels_are_the_real_solution() {
 #[test]
 fn the_exchange_is_complex_off_gamma() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
-    let (one, _, _) = home_one_electron(&basis, &sites(), side, split);
+    let (one, _, _) = home_one_electron(&basis, &sites(), &lattice, split);
     let density = density();
     let wavevector = [0.37, 0.0, 0.0];
-    let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, wavevector).unwrap();
+    let (re, im) = fock_at_transfer(&basis, &density, &one, &lattice, split, wavevector).unwrap();
     let mut biggest = 0.0;
     for row in im.iter().take(2) {
         for entry in row.iter().take(2) {
@@ -121,17 +123,18 @@ fn the_exchange_is_complex_off_gamma() {
 #[test]
 fn time_reversal_pairs_the_bands() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = sites();
     let density = density();
-    let (one, home_overlap, _) = home_one_electron(&basis, &sites, side, split);
+    let (one, home_overlap, _) = home_one_electron(&basis, &sites, &lattice, split);
     let x = orthonormaliser(&home_overlap, 2);
     let forward = [0.29, 0.13, 0.0];
     let backward = [-0.29, -0.13, 0.0];
-    let (re, im) = fock_at_transfer(&basis, &density, &one, side, split, forward).unwrap();
+    let (re, im) = fock_at_transfer(&basis, &density, &one, &lattice, split, forward).unwrap();
     let (re_back, im_back) =
-        fock_at_transfer(&basis, &density, &one, side, split, backward).unwrap();
+        fock_at_transfer(&basis, &density, &one, &lattice, split, backward).unwrap();
     let (here, _) = complex_eigen(&re, &im, &x, 2);
     let (there, _) = complex_eigen(&re_back, &im_back, &x, 2);
     let mut worst = 0.0;
@@ -153,11 +156,12 @@ fn time_reversal_pairs_the_bands() {
 #[test]
 fn the_embedding_doubles_every_level() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let basis = basis();
     let sites = sites();
     let density = density();
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let points = mesh.points();
     let mut values = [[0.0; MAX_FUNCTIONS]; 8];
     let bands = mesh_bands(
@@ -165,7 +169,7 @@ fn the_embedding_doubles_every_level() {
         &sites,
         &density,
         mesh,
-        side,
+        &lattice,
         split,
         &mut values[..points],
     )
@@ -194,23 +198,24 @@ fn the_embedding_doubles_every_level() {
 #[test]
 fn the_ceilings_are_refusals() {
     let side = 4.0;
+    let lattice = Lattice::cubic(side);
     let split = split();
     let sites = sites();
     let density = density();
     let shell = Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]);
     let wide = [shell; MAX_FUNCTIONS / 2 + 1];
     let mut values = [[0.0; MAX_FUNCTIONS]; 8];
-    let mesh = MonkhorstPack::new(1, side).unwrap();
-    match mesh_bands(&wide, &sites, &density, mesh, side, split, &mut values) {
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
+    match mesh_bands(&wide, &sites, &density, mesh, &lattice, split, &mut values) {
         Err(EwaldError::Complex { shells }) => {
             assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
         }
         other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
     }
-    let mesh = MonkhorstPack::new(2, side).unwrap();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let basis = basis();
     let mut one = [[0.0; MAX_FUNCTIONS]; 1];
-    match mesh_bands(&basis, &sites, &density, mesh, side, split, &mut one) {
+    match mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut one) {
         Err(EwaldError::Levels { points, slots }) => {
             assert_eq!(points, 8);
             assert_eq!(slots, 1);

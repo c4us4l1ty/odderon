@@ -91,7 +91,8 @@ fn the_split_does_not_matter() {
             harmonics,
             order: 160,
         };
-        let piece = ewald_eri(&a, &b, &c, &d, 3.0, split).expect("a positive side and split");
+        let piece = ewald_eri(&a, &b, &c, &d, &Lattice::cubic(3.0), split)
+            .expect("a positive side and split");
         let total = piece.total();
         let bare = piece.real + piece.reciprocal;
         if total < lowest {
@@ -143,14 +144,15 @@ fn the_real_half_is_the_screened_integral_over_the_images() {
         harmonics: 6,
         order: 160,
     };
-    let piece = ewald_eri(&a, &b, &c, &d, 3.0, split).expect("a positive side and split");
+    let piece =
+        ewald_eri(&a, &b, &c, &d, &Lattice::cubic(3.0), split).expect("a positive side and split");
     let real = piece.real;
     let mut sum = 0.0;
     for nx in -4..=4 {
         for ny in -4..=4 {
             for nz in -4..=4 {
-                let image_c = translated(&c, [nx, ny, nz], 3.0);
-                let image_d = translated(&d, [nx, ny, nz], 3.0);
+                let image_c = translated(&c, [nx, ny, nz], &Lattice::cubic(3.0));
+                let image_d = translated(&d, [nx, ny, nz], &Lattice::cubic(3.0));
                 sum += screened_eri(&a, &b, &image_c, &image_d, 1.6, 160);
             }
         }
@@ -181,6 +183,7 @@ fn the_real_half_is_the_screened_integral_over_the_images() {
 #[test]
 fn the_lattice_sum_agrees_with_the_point_charge_route() {
     let side = 1.0;
+    let lattice = Lattice::cubic(side);
     let centre = [0.15, 0.05, 0.05];
     let pair = Primitive::s(centre, 1500.0);
     let sites = rock_salt();
@@ -194,13 +197,13 @@ fn the_lattice_sum_agrees_with_the_point_charge_route() {
     for site in &sites {
         let at = [site.at[0] * side, site.at[1] * side, site.at[2] * side];
         let probe = Primitive::s(at, 1500.0);
-        let piece = ewald_eri(&pair, &pair, &probe, &probe, side, split)
+        let piece = ewald_eri(&pair, &pair, &probe, &probe, &lattice, split)
             .expect("a positive side and split")
             .total();
         four_centre += site.charge * piece;
     }
     let point_charge =
-        -ewald_pair_potential(centre, 3000.0, &sites, side, split).expect("neutral rock salt");
+        -ewald_pair_potential(centre, 3000.0, &sites, &lattice, split).expect("neutral rock salt");
     assert!(
         fabs(four_centre - point_charge) < 1e-13,
         "the four-centre route gives {:.15} and the point-charge route {:.15}",
@@ -226,23 +229,17 @@ fn a_broken_split_is_refused() {
         order: 160,
     };
     assert_eq!(
-        ewald_eri(&a, &b, &c, &d, 0.0, good).err(),
-        Some(EwaldError::Split {
-            side: 0.0,
-            alpha: 1.6
-        })
+        ewald_eri(&a, &b, &c, &d, &Lattice::cubic(0.0), good).err(),
+        Some(EwaldError::Lattice { determinant: 0.0 })
     );
     let no_alpha = Split { alpha: 0.0, ..good };
     assert_eq!(
-        ewald_eri(&a, &b, &c, &d, 3.0, no_alpha).err(),
-        Some(EwaldError::Split {
-            side: 3.0,
-            alpha: 0.0
-        })
+        ewald_eri(&a, &b, &c, &d, &Lattice::cubic(3.0), no_alpha).err(),
+        Some(EwaldError::Split { alpha: 0.0 })
     );
     let no_images = Split { images: 0, ..good };
     assert_eq!(
-        ewald_eri(&a, &b, &c, &d, 3.0, no_images).err(),
+        ewald_eri(&a, &b, &c, &d, &Lattice::cubic(3.0), no_images).err(),
         Some(EwaldError::NoImages)
     );
 }
@@ -267,15 +264,22 @@ fn a_p_pair_is_carried() {
         centre[0] += delta;
         let mut four = [a, b, c, d];
         four[3] = Primitive::s(centre, d.alpha);
-        ewald_eri(&four[0], &four[1], &four[2], &four[3], 3.0, split)
-            .expect("a positive side and split")
-            .total()
+        ewald_eri(
+            &four[0],
+            &four[1],
+            &four[2],
+            &four[3],
+            &Lattice::cubic(3.0),
+            split,
+        )
+        .expect("a positive side and split")
+        .total()
     };
     let coarse = (moved(step) - moved(-step)) / (2.0 * step);
     let fine = (moved(0.5 * step) - moved(-0.5 * step)) / step;
     let route = (4.0 * fine - coarse) / 3.0 / sqrt(d.alpha);
     let p = Primitive::p(d.centre, d.alpha, 0);
-    let got = ewald_eri(&a, &b, &c, &p, 3.0, split)
+    let got = ewald_eri(&a, &b, &c, &p, &Lattice::cubic(3.0), split)
         .expect("a positive side and split")
         .total();
     let residue = fabs(got - route);

@@ -27,8 +27,8 @@ fn s_attraction_preserves_the_old_arithmetic() {
         * pow_of(PI / gamma, 1.5);
     for alpha in [0.7, 1.0, 1.3] {
         let cut = split(SIDE, alpha, gamma);
-        let old = charge * s_attraction_piece(centre, gamma, &SITE, SIDE, cut);
-        let new = attraction_piece(&a, &b, &SITE, SIDE, cut);
+        let old = charge * s_attraction_piece(centre, gamma, &SITE, &Lattice::cubic(SIDE), cut);
+        let new = attraction_piece(&a, &b, &SITE, &Lattice::cubic(SIDE), cut);
         assert_ne!(old, 0.0);
         assert_eq!(new.to_bits(), old.to_bits());
     }
@@ -39,7 +39,7 @@ fn cubic_attraction_has_the_expected_parity_and_axis_symmetry() {
     let s = Primitive::s([0.0; 3], 1.2);
     let p = [0, 1, 2].map(|axis| Primitive::component([0.0; 3], 1.2, 1, axis));
     let cut = split(SIDE, 1.0, 2.4);
-    let v = |a, b| attraction_piece(a, b, &SITE, SIDE, cut);
+    let v = |a, b| attraction_piece(a, b, &SITE, &Lattice::cubic(SIDE), cut);
     let diagonal = v(&p[0], &p[0]);
     assert!(fabs(diagonal) > 0.1);
     for (i, a) in p.iter().enumerate() {
@@ -62,18 +62,18 @@ fn angular_attraction_matches_the_s_centre_derivative() {
     let cut = split(SIDE, 1.0, 3.2);
     let displaced = |dx| {
         let b = Primitive::s([centre[0] + dx, 0.0, 0.0], 1.6);
-        attraction_piece(&a, &b, &SITE, SIDE, cut)
+        attraction_piece(&a, &b, &SITE, &Lattice::cubic(SIDE), cut)
     };
     let h = 1e-4;
     let quotient = (displaced(h) - displaced(-h)) / (2.0 * h * sqrt(1.6));
-    let exact = attraction_piece(&a, &p, &SITE, SIDE, cut);
+    let exact = attraction_piece(&a, &p, &SITE, &Lattice::cubic(SIDE), cut);
     assert_eq!(overlap(&a, &p), 0.0);
     assert!(fabs(exact) > 0.1);
     assert!(
         fabs(exact - quotient) < 1e-7,
         "{exact:.12} vs {quotient:.12}"
     );
-    assert!(fabs(exact - attraction_piece(&p, &a, &SITE, SIDE, cut)) < 1e-12);
+    assert!(fabs(exact - attraction_piece(&p, &a, &SITE, &Lattice::cubic(SIDE), cut)) < 1e-12);
 }
 
 #[test]
@@ -93,12 +93,12 @@ fn angular_fock_is_split_independent() {
     let mut corrected_d = [0.0; 3];
     for (i, alpha) in alphas.into_iter().enumerate() {
         let cut = split(SIDE, alpha, 3.2);
-        let f = periodic_fock(&basis, &density, &SITE, SIDE, cut).unwrap();
+        let f = periodic_fock(&basis, &density, &SITE, &Lattice::cubic(SIDE), cut).unwrap();
         let kappa = PI / (SIDE * SIDE * SIDE * alpha * alpha);
         energies[i] = f.total;
-        bare[i] = attraction_piece(&p, &p, &SITE, SIDE, cut);
-        corrected_d[i] =
-            attraction_piece(&s, &d, &SITE, SIDE, cut) + kappa * SITE[0].charge * overlap(&s, &d);
+        bare[i] = attraction_piece(&p, &p, &SITE, &Lattice::cubic(SIDE), cut);
+        corrected_d[i] = attraction_piece(&s, &d, &SITE, &Lattice::cubic(SIDE), cut)
+            + kappa * SITE[0].charge * overlap(&s, &d);
     }
     let span = |values: [f64; 3]| {
         values
@@ -132,8 +132,8 @@ fn sp_scf_is_stationary_and_lowers_the_energy() {
         shell(Primitive::component(centre, 1.6, 1, 0)),
     ];
     let cut = split(SIDE, 1.0, 3.2);
-    let small = periodic_scf(&basis[..1], &SITE, SIDE, cut, 2, 60).unwrap();
-    let large = periodic_scf(&basis, &SITE, SIDE, cut, 2, 60).unwrap();
+    let small = periodic_scf(&basis[..1], &SITE, &Lattice::cubic(SIDE), cut, 2, 60).unwrap();
+    let large = periodic_scf(&basis, &SITE, &Lattice::cubic(SIDE), cut, 2, 60).unwrap();
     assert!(
         small.converged && large.converged,
         "residual {:.3e}",
@@ -154,29 +154,29 @@ fn angular_assembly_preserves_input_refusals() {
     let density = periodic_fock_tests::occupation(2.0);
     let cut = split(SIDE, 1.0, 3.2);
     assert!(matches!(
-        periodic_fock(&[], &density, &SITE, SIDE, cut),
+        periodic_fock(&[], &density, &SITE, &Lattice::cubic(SIDE), cut),
         Err(EwaldError::Empty)
     ));
     assert!(matches!(
-        periodic_fock(&basis, &density, &SITE, SIDE, cut),
+        periodic_fock(&basis, &density, &SITE, &Lattice::cubic(SIDE), cut),
         Err(EwaldError::Basis { .. })
     ));
     assert!(matches!(
-        periodic_fock(&basis[..1], &density, &SITE, 0.0, cut),
-        Err(EwaldError::Split { .. })
+        periodic_fock(&basis[..1], &density, &SITE, &Lattice::cubic(0.0), cut),
+        Err(EwaldError::Lattice { .. })
     ));
     assert!(matches!(
         periodic_fock(
             &basis[..1],
             &density,
             &SITE,
-            SIDE,
+            &Lattice::cubic(SIDE),
             Split { images: 0, ..cut }
         ),
         Err(EwaldError::NoImages)
     ));
     assert!(matches!(
-        periodic_scf(&basis[..1], &SITE, SIDE, cut, 1, 60),
+        periodic_scf(&basis[..1], &SITE, &Lattice::cubic(SIDE), cut, 1, 60),
         Err(EwaldError::Occupation { .. })
     ));
 }

@@ -21,7 +21,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::exact_exchange_split;
-use helicity_laws::periodic::{home_cell_exchange, HomeCellMatrix, MonkhorstPack, Split};
+use helicity_laws::periodic::{home_cell_exchange, HomeCellMatrix, Lattice, MonkhorstPack, Split};
 use helicity_laws::rhf::MAX_FUNCTIONS;
 
 const CAPACITY: usize = MAX_FUNCTIONS;
@@ -79,13 +79,13 @@ fn exchange(
         sparse[0][0] = (1.0, 0.0);
         vec![sparse]
     };
-    let mesh = MonkhorstPack::new(points, SIDE).expect("a mesh");
+    let mesh = MonkhorstPack::new(points, &Lattice::cubic(SIDE)).expect("a mesh");
     let parted = exact_exchange_split(
         &basis,
         &density,
         mesh,
         destination,
-        SIDE,
+        &Lattice::cubic(SIDE),
         split(),
         offsets.0,
         offsets.1,
@@ -107,12 +107,12 @@ fn exchange(
 /// is the whole matrix against the loop the ladder started from, not one element of it.
 #[test]
 fn the_whole_matrix_reduces_to_the_home_cell_at_gamma() {
-    let mesh = MonkhorstPack::new(1, SIDE).expect("a mesh");
+    let mesh = MonkhorstPack::new(1, &Lattice::cubic(SIDE)).expect("a mesh");
     let basis = basis();
     let mut sparse = empty();
     sparse[0][0] = (1.0, 0.0);
-    let home =
-        home_cell_exchange(&basis, &[sparse], mesh, 0, SIDE, split()).expect("the home cell");
+    let home = home_cell_exchange(&basis, &[sparse], mesh, 0, &Lattice::cubic(SIDE), split())
+        .expect("the home cell");
     let assembled = exchange(0, 1, (0, 0), false);
     for (mu, row) in assembled.iter().enumerate() {
         for (lambda, cell) in row.iter().enumerate() {

@@ -53,8 +53,10 @@ fn the_rule_is_exact_on_polynomials() {
 /// the order this module uses, for five parameter sets — four of them inside the range the lattice tests use and
 /// one (`α = 2.5`, `γ = 0.3`, `β = 3.0`, a diffuse cloud far from the charge) deliberately outside it, where the
 /// integrand is hardest. Measured: 1e−15 or better on the first four, **5.4e−13** on the fifth, against a gate of
-/// 1e−11. The last assertion is the one that keeps the order honest: at twelve points the hard case is 7.3e−3
-/// away, so the order is doing work rather than decorating a result that was already converged.
+/// 1e−11. The assertions after the loop guard the pieces the integrand is now integrated in: at twelve points the
+/// hard case is within 2.3e-12 of forty, and at `β = 30` — where the unsplit rule's error *grew* with separation
+/// and reached 1.4e-4 of pure noise against a true value of zero — twelve points return noise under 1e-12. The
+/// pieces, not the order, do the resolving.
 #[test]
 fn the_screened_kernel_converges() {
     let cases = [
@@ -80,9 +82,14 @@ fn the_screened_kernel_converges() {
     let coarse = screened_pair(2.5, 0.3, 3.0, 12);
     let fine = screened_pair(2.5, 0.3, 3.0, QUADRATURE_ORDER);
     assert!(
-        fabs(coarse - fine) > 1e-4 * fabs(fine),
-        "twelve points were already within {:.2e} of forty — the order is not doing anything",
+        fabs(coarse - fine) < 1e-11,
+        "twelve points are {:.2e} from forty at the hard case — the pieces stopped resolving",
         fabs(coarse - fine)
+    );
+    let far = screened_pair(0.6, 1.0, 30.0, 12);
+    assert!(
+        fabs(far) < 1e-12,
+        "at β = 30 the screened pair returned {far:.3e} where erfc(αβ)/β is zero to machine precision"
     );
 }
 
@@ -139,7 +146,8 @@ fn the_split_does_not_matter() {
                 order: QUADRATURE_ORDER,
             };
             values[slot] =
-                ewald_pair_potential([0.0; 3], gamma, &sites, 1.0, split).expect("a neutral cell");
+                ewald_pair_potential([0.0; 3], gamma, &sites, &Lattice::cubic(1.0), split)
+                    .expect("a neutral cell");
         }
         let mut low = values[0];
         let mut high = values[0];
@@ -181,8 +189,10 @@ fn the_cutoff_is_converged_at_three_shells() {
         harmonics: 10,
         order: QUADRATURE_ORDER,
     };
-    let near = ewald_pair_potential([0.0; 3], 120.0, &sites, 1.0, three).expect("neutral");
-    let far = ewald_pair_potential([0.0; 3], 120.0, &sites, 1.0, six).expect("neutral");
+    let near = ewald_pair_potential([0.0; 3], 120.0, &sites, &Lattice::cubic(1.0), three)
+        .expect("neutral");
+    let far =
+        ewald_pair_potential([0.0; 3], 120.0, &sites, &Lattice::cubic(1.0), six).expect("neutral");
     assert!(
         fabs(near - far) < 1e-11,
         "three shells {:.15} against six {:.15}",
@@ -199,14 +209,15 @@ fn the_cutoff_is_converged_at_three_shells() {
 fn the_screened_sum_reproduces_the_unscreened_one() {
     let sites = rock_salt();
     let tight = shell([0.0; 3], 60.0);
-    let unscreened = lattice_potential(&tight, &tight, &sites, 1.0, 6);
+    let unscreened = lattice_potential(&tight, &tight, &sites, &Lattice::cubic(1.0), 6);
     let split = Split {
         alpha: 1.2,
         images: 3,
         harmonics: 8,
         order: QUADRATURE_ORDER,
     };
-    let screened = ewald_pair_potential([0.0; 3], 120.0, &sites, 1.0, split).expect("neutral");
+    let screened = ewald_pair_potential([0.0; 3], 120.0, &sites, &Lattice::cubic(1.0), split)
+        .expect("neutral");
     assert!(
         fabs(screened - unscreened) < 1e-5,
         "screened {:.12} against unscreened {:.12}, residue {:.2e}",

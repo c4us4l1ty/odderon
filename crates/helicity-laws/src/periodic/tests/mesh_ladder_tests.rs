@@ -29,7 +29,8 @@ pub(super) fn rung(
     order: usize,
     split: Split,
 ) -> MeshScf {
-    let mesh = MonkhorstPack::new(order, side).expect("a mesh order in one to four");
+    let mesh =
+        MonkhorstPack::new(order, &Lattice::cubic(side)).expect("a mesh order in one to four");
     let points = mesh.points();
     // Heap, not ~4.5 MB of fixed array on a two-MiB test-thread stack.
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; MAX_MESH_POINTS];
@@ -38,7 +39,7 @@ pub(super) fn rung(
         &mut density[..points],
         sites,
         mesh,
-        side,
+        &Lattice::cubic(side),
         split,
         2,
         40,

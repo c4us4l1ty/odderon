@@ -58,12 +58,208 @@ use crate::rhf::{
     fock, orthonormaliser, pair_index, solve_generalised, total, zeroed_box, Matrix, MAX_FUNCTIONS,
 };
 
-/// A point charge in a cell, in fractional coordinates of the cell's cubic side.
+/// A point charge in a cell, in fractional coordinates of the cell's lattice vectors.
 pub struct Site {
-    /// Position as a fraction of the cell's side, each component in `[0, 1)`.
+    /// Position in fractional coordinates of the lattice rows, each component in `[0, 1)`.
     pub at: [f64; 3],
     /// Charge in units of the elementary charge; positive is a cation.
     pub charge: f64,
+}
+
+/// The cell a crystal is periodic in: three lattice vectors (rows, in bohr) and the reciprocal
+/// rows they imply (`b_i · a_j = 2π δij`). Fractional coordinates are with respect to the rows;
+/// a cubic cell of side `s` is the special case [`Lattice::cubic`], and every lattice sum in
+/// this module is written against the rows, so the cubic path and a primitive
+/// fcc/rhombohedral/hexagonal path are the same code. Right-handed cells only (`det > 0`): a
+/// degenerate or left-handed triple is refused at construction (`Lattice::new`) rather than
+/// summed with a reciprocal lattice that does not exist.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lattice {
+    rows: [[f64; 3]; 3],
+    recip: [[f64; 3]; 3],
+    inv: [[f64; 3]; 3],
+    volume: f64,
+}
+
+fn det3(a: [[f64; 3]; 3]) -> f64 {
+    a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
+}
+
+/// The inverse of a 3×3 matrix by the adjugate formula, `det` already known.
+fn inv3(a: [[f64; 3]; 3], det: f64) -> [[f64; 3]; 3] {
+    let adj = [
+        [
+            a[1][1] * a[2][2] - a[1][2] * a[2][1],
+            a[0][2] * a[2][1] - a[0][1] * a[2][2],
+            a[0][1] * a[1][2] - a[0][2] * a[1][1],
+        ],
+        [
+            a[1][2] * a[2][0] - a[1][0] * a[2][2],
+            a[0][0] * a[2][2] - a[0][2] * a[2][0],
+            a[0][2] * a[1][0] - a[0][0] * a[1][2],
+        ],
+        [
+            a[1][0] * a[2][1] - a[1][1] * a[2][0],
+            a[0][1] * a[2][0] - a[0][0] * a[2][1],
+            a[0][0] * a[1][1] - a[0][1] * a[1][0],
+        ],
+    ];
+    adj.map(|row| row.map(|v| v / det))
+}
+
+impl Lattice {
+    /// A cubic cell of the given side (bohr). Unchecked, as the `side: f64` parameters this
+    /// replaces were: the `Result`-returning sums validate via [`Lattice::is_valid`] and refuse
+    /// with [`EwaldError::Lattice`]; the plain sums inherit the old contract.
+    pub fn cubic(side: f64) -> Self {
+        let recip = 2.0 * PI / side;
+        let inv = 1.0 / side;
+        Self {
+            rows: [[side, 0.0, 0.0], [0.0, side, 0.0], [0.0, 0.0, side]],
+            recip: [[recip, 0.0, 0.0], [0.0, recip, 0.0], [0.0, 0.0, recip]],
+            inv: [[inv, 0.0, 0.0], [0.0, inv, 0.0], [0.0, 0.0, inv]],
+            volume: side * side * side,
+        }
+    }
+
+    /// A cell from its three lattice vectors (rows, bohr). Refused unless every component is
+    /// finite and the determinant is positive.
+    pub fn new(rows: [[f64; 3]; 3]) -> Result<Self, EwaldError> {
+        let det = det3(rows);
+        if !(det.is_finite() && det > 0.0) || rows.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(EwaldError::Lattice { determinant: det });
+        }
+        let inv = inv3(rows, det);
+        // Reciprocal row `i` is `2π` times column `i` of the inverse, so `b_i · a_j = 2π δij`.
+        let recip = [
+            [
+                2.0 * PI * inv[0][0],
+                2.0 * PI * inv[1][0],
+                2.0 * PI * inv[2][0],
+            ],
+            [
+                2.0 * PI * inv[0][1],
+                2.0 * PI * inv[1][1],
+                2.0 * PI * inv[2][1],
+            ],
+            [
+                2.0 * PI * inv[0][2],
+                2.0 * PI * inv[1][2],
+                2.0 * PI * inv[2][2],
+            ],
+        ];
+        Ok(Self {
+            rows,
+            recip,
+            inv,
+            volume: det,
+        })
+    }
+
+    /// Whether the cell can be summed over: finite rows and a positive finite volume.
+    pub fn is_valid(&self) -> bool {
+        self.volume.is_finite()
+            && self.volume > 0.0
+            && self.rows.iter().flatten().all(|v| v.is_finite())
+    }
+
+    /// The cell volume (determinant), in bohr³.
+    pub fn volume(&self) -> f64 {
+        self.volume
+    }
+
+    /// The lattice vectors (rows), in bohr.
+    pub fn rows(&self) -> [[f64; 3]; 3] {
+        self.rows
+    }
+
+    /// The reciprocal lattice vectors (rows), in bohr⁻¹: `b_i · a_j = 2π δij`.
+    pub fn recip(&self) -> [[f64; 3]; 3] {
+        self.recip
+    }
+
+    /// Whether the cell is cubic (equal orthogonal rows): the special case every pre-existing
+    /// caller described with a bare side.
+    pub fn is_cubic(&self) -> bool {
+        let r = self.rows;
+        r[0][1] == 0.0
+            && r[0][2] == 0.0
+            && r[1][0] == 0.0
+            && r[1][2] == 0.0
+            && r[2][0] == 0.0
+            && r[2][1] == 0.0
+            && r[0][0] == r[1][1]
+            && r[1][1] == r[2][2]
+    }
+
+    fn combine(rows: [[f64; 3]; 3], c: [f64; 3]) -> [f64; 3] {
+        [
+            c[0] * rows[0][0] + c[1] * rows[1][0] + c[2] * rows[2][0],
+            c[0] * rows[0][1] + c[1] * rows[1][1] + c[2] * rows[2][1],
+            c[0] * rows[0][2] + c[1] * rows[1][2] + c[2] * rows[2][2],
+        ]
+    }
+
+    /// The Cartesian translation `n₁a₁ + n₂a₂ + n₃a₃` for integer cell indices `n`.
+    pub fn translation(&self, n: [i32; 3]) -> [f64; 3] {
+        Self::combine(self.rows, [n[0] as f64, n[1] as f64, n[2] as f64])
+    }
+
+    /// Fractional coordinates to Cartesian (bohr): `Σ fracᵢ aᵢ`.
+    pub fn to_cartesian(&self, frac: [f64; 3]) -> [f64; 3] {
+        Self::combine(self.rows, frac)
+    }
+
+    /// Cartesian (bohr) to fractional coordinates: `cart · A⁻¹`.
+    pub fn to_fractional(&self, cart: [f64; 3]) -> [f64; 3] {
+        [
+            cart[0] * self.inv[0][0] + cart[1] * self.inv[1][0] + cart[2] * self.inv[2][0],
+            cart[0] * self.inv[0][1] + cart[1] * self.inv[1][1] + cart[2] * self.inv[2][1],
+            cart[0] * self.inv[0][2] + cart[1] * self.inv[1][2] + cart[2] * self.inv[2][2],
+        ]
+    }
+
+    /// The reciprocal lattice vector `m₁b₁ + m₂b₂ + m₃b₃` (bohr⁻¹) for integer indices `m`.
+    pub fn recip_vector(&self, m: [i32; 3]) -> [f64; 3] {
+        Self::combine(self.recip, [m[0] as f64, m[1] as f64, m[2] as f64])
+    }
+
+    /// The shortest nonzero reciprocal vector among the nearest index neighbours — the length
+    /// scale the `G + k = 0` band in [`ewald_eri_at_ruled`] is measured against. For a cubic cell
+    /// this is `2π/side`.
+    pub(crate) fn reciprocal_spacing(&self) -> f64 {
+        let mut best = f64::INFINITY;
+        for a in -1..=1 {
+            for b in -1..=1 {
+                for c in -1..=1 {
+                    if a == 0 && b == 0 && c == 0 {
+                        continue;
+                    }
+                    let g = self.recip_vector([a, b, c]);
+                    let len = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+                    if len < best {
+                        best = len;
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// The longest lattice vector's length (bohr) — the cell's own length scale, for tolerances
+    /// stated against a side. For a cubic cell this is the side.
+    pub(crate) fn longest_row(&self) -> f64 {
+        let mut best = 0.0;
+        for row in self.rows {
+            best = fmax(
+                best,
+                sqrt(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]),
+            );
+        }
+        best
+    }
 }
 
 /// The three pieces of an Ewald total, kept apart so a test can watch them move against each other.
@@ -88,12 +284,16 @@ pub enum EwaldError {
         /// The total charge that was found.
         total: f64,
     },
-    /// A side that is not finite and positive, or an `α` that is not.
+    /// An Ewald splitting parameter that is not finite and positive.
     Split {
-        /// The side that was given.
-        side: f64,
         /// The splitting parameter that was given.
         alpha: f64,
+    },
+    /// A cell whose determinant is not finite and positive: degenerate or left-handed, so no
+    /// reciprocal lattice exists to sum over.
+    Lattice {
+        /// The determinant that was found (bohr³; the signed volume).
+        determinant: f64,
     },
     /// No images in one of the two sums: the answer would be a single term of something that is not a lattice sum.
     NoImages,
@@ -168,7 +368,7 @@ pub enum EwaldError {
 /// `the_split_does_not_matter` in `tests/ewald_tests.rs` is what says so rather than this sentence.
 pub fn ewald(
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     alpha: f64,
     images: i32,
     harmonics: i32,
@@ -176,8 +376,13 @@ pub fn ewald(
     if sites.is_empty() {
         return Err(EwaldError::Empty);
     }
-    if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
-        return Err(EwaldError::Split { side, alpha });
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
+        });
+    }
+    if !(alpha.is_finite() && alpha > 0.0) {
+        return Err(EwaldError::Split { alpha });
     }
     if images < 1 || harmonics < 1 {
         return Err(EwaldError::NoImages);
@@ -192,7 +397,7 @@ pub fn ewald(
         return Err(EwaldError::Charged { total: charge });
     }
 
-    let volume = side * side * side;
+    let volume = lattice.volume;
     let mut real = 0.0;
     for (i, first) in sites.iter().enumerate() {
         for (j, second) in sites.iter().enumerate() {
@@ -202,12 +407,13 @@ pub fn ewald(
                         if i == j && nx == 0 && ny == 0 && nz == 0 {
                             continue;
                         }
-                        let mut distance2 = 0.0;
-                        for axis in 0..3 {
-                            let delta =
-                                (second.at[axis] - first.at[axis] + image(axis, nx, ny, nz)) * side;
-                            distance2 += delta * delta;
-                        }
+                        let delta = lattice.to_cartesian([
+                            second.at[0] - first.at[0] + nx as f64,
+                            second.at[1] - first.at[1] + ny as f64,
+                            second.at[2] - first.at[2] + nz as f64,
+                        ]);
+                        let distance2 =
+                            delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
                         let distance = sqrt(distance2);
                         real += first.charge * second.charge * erfc(alpha * distance) / distance;
                     }
@@ -225,11 +431,8 @@ pub fn ewald(
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let mut g2 = 0.0;
-                for m in [mx, my, mz] {
-                    let g = 2.0 * PI * m as f64 / side;
-                    g2 += g * g;
-                }
+                let g = lattice.recip_vector([mx, my, mz]);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut cosine = 0.0;
                 let mut sine = 0.0;
                 for site in sites {
@@ -261,15 +464,6 @@ pub fn ewald(
     })
 }
 
-/// The `n`-th component of a translation vector, spelled out so the triple loop above stays one expression.
-fn image(axis: usize, nx: i32, ny: i32, nz: i32) -> f64 {
-    match axis {
-        0 => nx as f64,
-        1 => ny as f64,
-        _ => nz as f64,
-    }
-}
-
 /// `cos` and `sin` through the crate's own kernel, so the phase sum cannot pick up a host libm call.
 fn cos_of(phase: f64) -> f64 {
     helicity_dmath::cos(phase)
@@ -297,16 +491,14 @@ fn sin_of(phase: f64) -> f64 {
 /// Returned per unit volume is not what is wanted here: the sum is a density of one Gaussian in the cell's images,
 /// and the caller divides by the volume if it wants a mean. `side` is the cubic cell's side in bohr, `alpha` the
 /// Gaussian exponent in bohr⁻², and `r` the offset from the source in bohr.
-pub fn gaussian_lattice_direct(alpha: f64, r: [f64; 3], side: f64, images: i32) -> f64 {
+pub fn gaussian_lattice_direct(alpha: f64, r: [f64; 3], lattice: &Lattice, images: i32) -> f64 {
     let mut total = 0.0;
     for nx in -images..=images {
         for ny in -images..=images {
             for nz in -images..=images {
-                let mut distance2 = 0.0;
-                for (axis, m) in [nx, ny, nz].iter().enumerate() {
-                    let delta = r[axis] + *m as f64 * side;
-                    distance2 += delta * delta;
-                }
+                let t = lattice.translation([nx, ny, nz]);
+                let delta = [r[0] + t[0], r[1] + t[1], r[2] + t[2]];
+                let distance2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
                 total += exp(-alpha * distance2);
             }
         }
@@ -317,23 +509,24 @@ pub fn gaussian_lattice_direct(alpha: f64, r: [f64; 3], side: f64, images: i32) 
 /// The same sum through Poisson summation — the reciprocal-space form of [`gaussian_lattice_direct`]. `harmonics`
 /// counts reciprocal lattice vectors in each direction; the imaginary part cancels by the `m ↔ −m` pairing, which is
 /// why a cosine is the whole of it for a real offset.
-pub fn gaussian_lattice_reciprocal(alpha: f64, r: [f64; 3], side: f64, harmonics: i32) -> f64 {
-    let volume = side * side * side;
+pub fn gaussian_lattice_reciprocal(
+    alpha: f64,
+    r: [f64; 3],
+    lattice: &Lattice,
+    harmonics: i32,
+) -> f64 {
     let mut total = 0.0;
     for mx in -harmonics..=harmonics {
         for my in -harmonics..=harmonics {
             for mz in -harmonics..=harmonics {
-                let mut square = 0.0;
-                let mut phase = 0.0;
-                for (axis, m) in [mx, my, mz].iter().enumerate() {
-                    square += (*m * *m) as f64;
-                    phase += 2.0 * PI * *m as f64 * r[axis] / side;
-                }
-                total += exp(-PI * PI * square / (alpha * side * side)) * cos_of(phase);
+                let g = lattice.recip_vector([mx, my, mz]);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
+                let phase = g[0] * r[0] + g[1] * r[1] + g[2] * r[2];
+                total += exp(-g2 / (4.0 * alpha)) * cos_of(phase);
             }
         }
     }
-    total * pow_of(PI / alpha, 1.5) / volume
+    total * pow_of(PI / alpha, 1.5) / lattice.volume
 }
 
 /// `x^p` for the one half-integer power this module needs, without pulling `powf` into the kernel: `(π/α)^{3/2}` is
@@ -352,12 +545,13 @@ fn pow_of(base: f64, p: f64) -> f64 {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// A primitive translated by `n` whole cells.
-pub(crate) fn translated(primitive: &Primitive, n: [i32; 3], side: f64) -> Primitive {
+pub(crate) fn translated(primitive: &Primitive, n: [i32; 3], lattice: &Lattice) -> Primitive {
+    let t = lattice.translation(n);
     Primitive {
         centre: [
-            primitive.centre[0] + n[0] as f64 * side,
-            primitive.centre[1] + n[1] as f64 * side,
-            primitive.centre[2] + n[2] as f64 * side,
+            primitive.centre[0] + t[0],
+            primitive.centre[1] + t[1],
+            primitive.centre[2] + t[2],
         ],
         ..*primitive
     }
@@ -366,7 +560,7 @@ pub(crate) fn translated(primitive: &Primitive, n: [i32; 3], side: f64) -> Primi
 /// **`S_{ab}` over every image of the cell** — the overlap of a function in the home cell with one in cell `n`,
 /// summed over `n`. This converges absolutely, and fast: the product of two Gaussians is one Gaussian, so the sum
 /// falls off like `e^{−μ|n a|²}` with `μ = α_a α_b/(α_a + α_b)`.
-pub fn lattice_overlap(a: &Function, b: &Function, side: f64, images: i32) -> f64 {
+pub fn lattice_overlap(a: &Function, b: &Function, lattice: &Lattice, images: i32) -> f64 {
     let mut total = 0.0;
     for nx in -images..=images {
         for ny in -images..=images {
@@ -377,7 +571,7 @@ pub fn lattice_overlap(a: &Function, b: &Function, side: f64, images: i32) -> f6
                             * b.coefficient(j)
                             * overlap(
                                 a.primitive(i),
-                                &translated(b.primitive(j), [nx, ny, nz], side),
+                                &translated(b.primitive(j), [nx, ny, nz], lattice),
                             );
                     }
                 }
@@ -389,7 +583,7 @@ pub fn lattice_overlap(a: &Function, b: &Function, side: f64, images: i32) -> f6
 
 /// The same lattice sum for the kinetic energy. Converges at the same Gaussian rate as [`lattice_overlap`], because
 /// the product Gaussian's exponent is the same `p` and the `|n a|²` factor is a polynomial against an exponential.
-pub fn lattice_kinetic(a: &Function, b: &Function, side: f64, images: i32) -> f64 {
+pub fn lattice_kinetic(a: &Function, b: &Function, lattice: &Lattice, images: i32) -> f64 {
     let mut total = 0.0;
     for nx in -images..=images {
         for ny in -images..=images {
@@ -400,7 +594,7 @@ pub fn lattice_kinetic(a: &Function, b: &Function, side: f64, images: i32) -> f6
                             * b.coefficient(j)
                             * kinetic(
                                 a.primitive(i),
-                                &translated(b.primitive(j), [nx, ny, nz], side),
+                                &translated(b.primitive(j), [nx, ny, nz], lattice),
                             );
                     }
                 }
@@ -431,7 +625,7 @@ pub fn lattice_potential(
     a: &Function,
     b: &Function,
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     images: i32,
 ) -> f64 {
     let mut total = 0.0;
@@ -439,11 +633,11 @@ pub fn lattice_potential(
         for ny in -images..=images {
             for nz in -images..=images {
                 for site in sites {
-                    let centre = [
-                        site.at[0] * side + nx as f64 * side,
-                        site.at[1] * side + ny as f64 * side,
-                        site.at[2] * side + nz as f64 * side,
-                    ];
+                    let centre = lattice.to_cartesian([
+                        site.at[0] + nx as f64,
+                        site.at[1] + ny as f64,
+                        site.at[2] + nz as f64,
+                    ]);
                     for i in 0..a.count() {
                         for j in 0..b.count() {
                             total += a.coefficient(i)
@@ -603,14 +797,35 @@ fn screened_pair_ruled(alpha: f64, gamma: f64, beta: f64, rule: &Rule) -> f64 {
     if alpha <= 0.0 {
         return whole;
     }
+    // [0, α] in geometric pieces from the peak outward. For β large the integrand lives in t ≲ 1/β at
+    // the origin — narrower than this rule's node spacing on the whole interval — and the unsplit rule
+    // returns noise that *grows* with β (measured: 6e-4 at β = 50, α = 0.6, order 12, where the true
+    // value is erfc(αβ)/β ≈ 0), so far images of a lattice sum contribute garbage instead of nothing.
+    // Pieces of width 2/β, then ×2 each, keep a few widths per piece at every scale the integrand
+    // varies on; at small β the first piece is the whole interval and this is the old rule.
     let mut integral = 0.0;
-    for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
-        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
-        let t = 0.5 * alpha * (1.0 + *node);
-        let q = gamma + t * t;
-        integral += *weight * pow_of(PI / q, 1.5) * exp(-gamma * t * t * beta * beta / q);
+    let mut lo = 0.0;
+    let mut width = if beta > 0.0 { 2.0 / beta } else { alpha };
+    loop {
+        let hi = if lo + width < alpha {
+            lo + width
+        } else {
+            alpha
+        };
+        let mid = 0.5 * (lo + hi);
+        let half = 0.5 * (hi - lo);
+        for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
+            let t = mid + half * *node;
+            let q = gamma + t * t;
+            integral +=
+                half * *weight * pow_of(PI / q, 1.5) * exp(-gamma * t * t * beta * beta / q);
+        }
+        if hi >= alpha {
+            break;
+        }
+        lo = hi;
+        width *= 2.0;
     }
-    integral *= 0.5 * alpha;
     whole - (2.0 / sqrt(PI)) * pow_of(gamma / PI, 1.5) * integral
 }
 
@@ -997,39 +1212,64 @@ fn screened_eri_general_ruled(
         );
     }
     let mut table = [[0.0; MAX_PAIR_MOMENT + 1]; MAX_PAIR_MOMENT + 1];
+    // The `screened_eri_s_ruled` split, for the same reason: the moment damping in `t` concentrates
+    // at the origin when the pair centres are far apart, and the unsplit rule's error there is noise
+    // at exactly the separations where the screened integral is the small difference of two halves.
+    let square = (p[0] - q[0]) * (p[0] - q[0])
+        + (p[1] - q[1]) * (p[1] - q[1])
+        + (p[2] - q[2]) * (p[2] - q[2]);
     let mut integral = 0.0;
-    for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
-        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
-        let t = 0.5 * alpha * (1.0 + *node);
-        let c = t * t;
-        let mut value = 1.0;
-        for axis in 0..3 {
-            let (det, form) = pair_moment_table(
-                count_ab[axis] - 1,
-                count_cd[axis] - 1,
-                gamma,
-                rho,
-                c,
-                &mut table,
-            );
-            let delta = p[axis] - q[axis];
-            let mut sum = 0.0;
-            for i in 0..count_ab[axis] {
-                if coef_ab[axis][i] == 0.0 {
-                    continue;
-                }
-                for j in 0..count_cd[axis] {
-                    if coef_cd[axis][j] == 0.0 {
+    let mut lo = 0.0;
+    let mut width = if square > 0.0 {
+        2.0 / sqrt(square)
+    } else {
+        alpha
+    };
+    loop {
+        let hi = if lo + width < alpha {
+            lo + width
+        } else {
+            alpha
+        };
+        let mid = 0.5 * (lo + hi);
+        let half = 0.5 * (hi - lo);
+        for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
+            let t = mid + half * *node;
+            let c = t * t;
+            let mut value = 1.0;
+            for axis in 0..3 {
+                let (det, form) = pair_moment_table(
+                    count_ab[axis] - 1,
+                    count_cd[axis] - 1,
+                    gamma,
+                    rho,
+                    c,
+                    &mut table,
+                );
+                let delta = p[axis] - q[axis];
+                let mut sum = 0.0;
+                for i in 0..count_ab[axis] {
+                    if coef_ab[axis][i] == 0.0 {
                         continue;
                     }
-                    sum += coef_ab[axis][i]
-                        * coef_cd[axis][j]
-                        * pair_axis_moment(i, j, c, delta, &table, form, det);
+                    for j in 0..count_cd[axis] {
+                        if coef_cd[axis][j] == 0.0 {
+                            continue;
+                        }
+                        sum += coef_ab[axis][i]
+                            * coef_cd[axis][j]
+                            * pair_axis_moment(i, j, c, delta, &table, form, det);
+                    }
                 }
+                value *= sum;
             }
-            value *= sum;
+            integral += half * *weight * value;
         }
-        integral += *weight * value;
+        if hi >= alpha {
+            break;
+        }
+        lo = hi;
+        width *= 2.0;
     }
     let scale = a.norm()
         * b.norm()
@@ -1037,7 +1277,7 @@ fn screened_eri_general_ruled(
         * d.norm()
         * exp(-a.alpha * b.alpha / gamma * separation_ab)
         * exp(-c.alpha * d.alpha / rho * separation_cd);
-    whole - scale * (2.0 / sqrt(PI)) * (0.5 * alpha) * integral
+    whole - scale * (2.0 / sqrt(PI)) * integral
 }
 
 /// **`(ab|erfc(α r₁₂)/r₁₂|cd)`** — the short-ranged half of the Ewald split for two pair densities, which is the
@@ -1132,19 +1372,42 @@ fn screened_eri_s_ruled(
     }
     let damping_ab = a.alpha * b.alpha / gamma * separation_ab;
     let damping_cd = c.alpha * d.alpha / rho * separation_cd;
+    // The same split as [`screened_pair_ruled`]: for widely separated pair densities the integrand
+    // lives in t ≲ 1/√square at the origin and the unsplit rule's error there is the answer's noise
+    // floor at large separation, where the screened integral is exactly the small quantity the
+    // `whole − correction` cancellation is reaching for.
     let mut integral = 0.0;
-    for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
-        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
-        let t = 0.5 * alpha * (1.0 + *node);
-        let t2 = t * t;
-        let shifted = rho + t2;
-        let sigma = rho * t2 / shifted;
-        integral += *weight
-            * pow_of(PI / shifted, 1.5)
-            * pow_of(PI / (gamma + sigma), 1.5)
-            * exp(-gamma * sigma * square / (gamma + sigma));
+    let mut lo = 0.0;
+    let mut width = if square > 0.0 {
+        2.0 / sqrt(square)
+    } else {
+        alpha
+    };
+    loop {
+        let hi = if lo + width < alpha {
+            lo + width
+        } else {
+            alpha
+        };
+        let mid = 0.5 * (lo + hi);
+        let half = 0.5 * (hi - lo);
+        for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
+            let t = mid + half * *node;
+            let t2 = t * t;
+            let shifted = rho + t2;
+            let sigma = rho * t2 / shifted;
+            integral += half
+                * *weight
+                * pow_of(PI / shifted, 1.5)
+                * pow_of(PI / (gamma + sigma), 1.5)
+                * exp(-gamma * sigma * square / (gamma + sigma));
+        }
+        if hi >= alpha {
+            break;
+        }
+        lo = hi;
+        width *= 2.0;
     }
-    integral *= 0.5 * alpha;
     let norms = a.norm() * b.norm() * c.norm() * d.norm();
     let scale = norms * exp(-damping_ab - damping_cd);
     whole - scale * (2.0 / sqrt(PI)) * integral
@@ -1164,15 +1427,20 @@ pub fn ewald_pair_potential(
     centre: [f64; 3],
     gamma: f64,
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<f64, EwaldError> {
     if sites.is_empty() {
         return Err(EwaldError::Empty);
     }
     let alpha = split.alpha;
-    if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
-        return Err(EwaldError::Split { side, alpha });
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
+        });
+    }
+    if !(alpha.is_finite() && alpha > 0.0) {
+        return Err(EwaldError::Split { alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
@@ -1184,26 +1452,26 @@ pub fn ewald_pair_potential(
     if fabs(charge) > 1e-12 {
         return Err(EwaldError::Charged { total: charge });
     }
-    let volume = side * side * side;
+    let volume = lattice.volume;
     let rule = Rule::build(split.order);
 
     // Centred on the density's own cell, exactly as in [`s_attraction_piece`] — the same set of nuclei in
     // the same order, so the two sums stay the same sum.
-    let base = [
-        cell_of(centre[0], side),
-        cell_of(centre[1], side),
-        cell_of(centre[2], side),
-    ];
+    let base = cell_of(lattice, centre);
     let mut potential = 0.0;
     for nx in base[0] - split.images..=base[0] + split.images {
         for ny in base[1] - split.images..=base[1] + split.images {
             for nz in base[2] - split.images..=base[2] + split.images {
                 for site in sites {
-                    let mut square = 0.0;
-                    for (axis, n) in [nx, ny, nz].iter().enumerate() {
-                        let delta = centre[axis] - (site.at[axis] * side + *n as f64 * side);
-                        square += delta * delta;
-                    }
+                    let c = lattice.to_cartesian([
+                        site.at[0] + nx as f64,
+                        site.at[1] + ny as f64,
+                        site.at[2] + nz as f64,
+                    ]);
+                    let d0 = centre[0] - c[0];
+                    let d1 = centre[1] - c[1];
+                    let d2 = centre[2] - c[2];
+                    let square = d0 * d0 + d1 * d1 + d2 * d2;
                     let screened = screened_pair_ruled(alpha, gamma, sqrt(square), &rule);
                     potential += site.charge * screened;
                 }
@@ -1217,18 +1485,14 @@ pub fn ewald_pair_potential(
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let mut g2 = 0.0;
-                for m in [mx, my, mz] {
-                    let g = 2.0 * PI * m as f64 / side;
-                    g2 += g * g;
-                }
+                let g = lattice.recip_vector([mx, my, mz]);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut structure = 0.0;
                 for site in sites {
-                    let mut phase = 0.0;
-                    for (axis, m) in [mx, my, mz].iter().enumerate() {
-                        phase +=
-                            2.0 * PI * *m as f64 * (centre[axis] - site.at[axis] * side) / side;
-                    }
+                    let sc = lattice.to_cartesian(site.at);
+                    let phase = g[0] * (centre[0] - sc[0])
+                        + g[1] * (centre[1] - sc[1])
+                        + g[2] * (centre[2] - sc[2]);
                     structure += site.charge * cos_of(phase);
                 }
                 let damped = exp(-g2 / (4.0 * alpha * alpha)) * exp(-g2 / (4.0 * gamma));
@@ -1410,10 +1674,10 @@ pub fn ewald_eri(
     b: &Primitive,
     c: &Primitive,
     d: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<EwaldEri, EwaldError> {
-    let at = ewald_eri_at(a, b, c, d, side, split, [0.0; 3])?;
+    let at = ewald_eri_at(a, b, c, d, lattice, split, [0.0; 3])?;
     Ok(EwaldEri {
         real: at.real.0,
         reciprocal: at.reciprocal.0,
@@ -1453,7 +1717,7 @@ pub fn ewald_eri_at(
     b: &Primitive,
     c: &Primitive,
     d: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     k: [f64; 3],
 ) -> Result<BlochEri, EwaldError> {
@@ -1463,7 +1727,7 @@ pub fn ewald_eri_at(
         return Err(EwaldError::Order { order: split.order });
     }
     let rule = Rule::build(split.order);
-    ewald_eri_at_ruled(a, b, c, d, side, split, k, &rule)
+    ewald_eri_at_ruled(a, b, c, d, lattice, split, k, &rule)
 }
 
 /// `ewald_eri_at` with its rule already built — see `Rule`. The validations are the public function's, kept
@@ -1475,14 +1739,19 @@ fn ewald_eri_at_ruled(
     b: &Primitive,
     c: &Primitive,
     d: &Primitive,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     k: [f64; 3],
     rule: &Rule,
 ) -> Result<BlochEri, EwaldError> {
     let alpha = split.alpha;
-    if !(side.is_finite() && side > 0.0 && alpha.is_finite() && alpha > 0.0) {
-        return Err(EwaldError::Split { side, alpha });
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
+        });
+    }
+    if !(alpha.is_finite() && alpha > 0.0) {
+        return Err(EwaldError::Split { alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
@@ -1557,18 +1826,19 @@ fn ewald_eri_at_ruled(
     for nx in -split.images..=split.images {
         for ny in -split.images..=split.images {
             for nz in -split.images..=split.images {
-                let image_c = translated(c, [nx, ny, nz], side);
-                let image_d = translated(d, [nx, ny, nz], side);
+                let image_c = translated(c, [nx, ny, nz], lattice);
+                let image_d = translated(d, [nx, ny, nz], lattice);
                 let value = screened_eri_ruled(a, b, &image_c, &image_d, alpha, rule);
-                let phase = side * (nx as f64 * k[0] + ny as f64 * k[1] + nz as f64 * k[2]);
+                let t = lattice.translation([nx, ny, nz]);
+                let phase = t[0] * k[0] + t[1] * k[1] + t[2] * k[2];
                 real.0 += value * cos_of(phase);
                 real.1 += value * sin_of(phase);
             }
         }
     }
 
-    let volume = side * side * side;
-    let reciprocal_spacing = 2.0 * PI / side;
+    let volume = lattice.volume;
+    let reciprocal_spacing = lattice.reciprocal_spacing();
     // `T(0)` is real because `H_n(0)` vanishes for every odd `n`, so an odd monomial contributes nothing there and what
     // survives is the pair's net charge against the even part of its expansion. Needed at the one point where
     // `|G + k| = 0`, if the window contains it.
@@ -1583,21 +1853,20 @@ fn ewald_eri_at_ruled(
     for mx in -split.harmonics..=split.harmonics {
         for my in -split.harmonics..=split.harmonics {
             for mz in -split.harmonics..=split.harmonics {
-                let mut g2 = 0.0;
-                let mut phase = 0.0;
+                let gv = lattice.recip_vector([mx, my, mz]);
+                let g = [gv[0] + k[0], gv[1] + k[1], gv[2] + k[2]];
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
+                let phase = g[0] * (p[0] - q[0]) + g[1] * (p[1] - q[1]) + g[2] * (p[2] - q[2]);
                 let mut shape_ab = (1.0, 0.0);
                 let mut shape_cd = (1.0, 0.0);
-                for (axis, m) in [mx, my, mz].iter().enumerate() {
-                    let g = 2.0 * PI * *m as f64 / side + k[axis];
-                    g2 += g * g;
-                    phase += g * (p[axis] - q[axis]);
+                for axis in 0..3 {
                     shape_ab = complex_product(
                         shape_ab,
-                        pair_shape(count_ab[axis], &coef_ab[axis], gamma, g),
+                        pair_shape(count_ab[axis], &coef_ab[axis], gamma, g[axis]),
                     );
                     shape_cd = complex_product(
                         shape_cd,
-                        pair_shape(count_cd[axis], &coef_cd[axis], rho, -g),
+                        pair_shape(count_cd[axis], &coef_cd[axis], rho, -g[axis]),
                     );
                 }
                 // Where `|G + k| = 0` the summand has no `1/g²` to carry it, and its limit is `−1/(4α²)` times the two
@@ -1702,14 +1971,25 @@ fn pair_fourier_shape(
 /// origin cell includes a different set of nuclei for a pair centre and for the same centre one cell over, which
 /// is a truncation that depends on where the centre sits, and a one-electron matrix element computed from the
 /// two ends (`one[i][j]` against `one[j][i]`, the two centres a lattice vector apart) would then disagree with
-/// itself by that much, and no density built from it could be stationary.
-fn cell_of(x: f64, side: f64) -> i32 {
-    let t = x / side;
-    let mut base = t as i32;
-    if (base as f64) > t {
-        base -= 1;
-    }
-    base
+/// itself by that much, and no density built from it could be stationary. Coordinates within `1e-12` of an
+/// integer snap to it first: an equal-exponent pair on dyadic sites (an `s` and a `p` sharing a shell's
+/// exponents, in a cell whose sites sit at quarters and halves) averages to a centre *exactly* on a cell face,
+/// and a rounding error below the integer floors one cell lower there while the same centre a lattice vector
+/// away rounds above it — the cube differs by a layer between the two ends of one matrix element, at
+/// boundary-term size for a diffuse pair. Snapping makes the choice a function of the centre's cell rather
+/// than of its last bit.
+fn cell_of(lattice: &Lattice, cart: [f64; 3]) -> [i32; 3] {
+    lattice.to_fractional(cart).map(|t| {
+        let snapped = nearest_int(t);
+        if fabs(t - snapped as f64) < 1e-12 {
+            return snapped;
+        }
+        let mut base = t as i32;
+        if (base as f64) > t {
+            base -= 1;
+        }
+        base
+    })
 }
 
 /// **The attraction of a unit Gaussian pair density to a lattice of point charges, with no `G = 0` term.**
@@ -1723,34 +2003,34 @@ fn s_attraction_piece(
     centre: [f64; 3],
     gamma: f64,
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> f64 {
     let alpha = split.alpha;
     let rule = Rule::build(split.order);
     // The image cube is centred on the pair density's own cell ([`cell_of`]), not on the origin cell, so the
     // sum is invariant under translating the centre by a lattice vector.
-    let base = [
-        cell_of(centre[0], side),
-        cell_of(centre[1], side),
-        cell_of(centre[2], side),
-    ];
+    let base = cell_of(lattice, centre);
     let mut real = 0.0;
     for nx in base[0] - split.images..=base[0] + split.images {
         for ny in base[1] - split.images..=base[1] + split.images {
             for nz in base[2] - split.images..=base[2] + split.images {
                 for site in sites {
-                    let mut square = 0.0;
-                    for (axis, n) in [nx, ny, nz].iter().enumerate() {
-                        let delta = centre[axis] - (site.at[axis] * side + *n as f64 * side);
-                        square += delta * delta;
-                    }
+                    let c = lattice.to_cartesian([
+                        site.at[0] + nx as f64,
+                        site.at[1] + ny as f64,
+                        site.at[2] + nz as f64,
+                    ]);
+                    let d0 = centre[0] - c[0];
+                    let d1 = centre[1] - c[1];
+                    let d2 = centre[2] - c[2];
+                    let square = d0 * d0 + d1 * d1 + d2 * d2;
                     real += site.charge * screened_pair_ruled(alpha, gamma, sqrt(square), &rule);
                 }
             }
         }
     }
-    let volume = side * side * side;
+    let volume = lattice.volume;
     let mut reciprocal = 0.0;
     for mx in -split.harmonics..=split.harmonics {
         for my in -split.harmonics..=split.harmonics {
@@ -1758,18 +2038,14 @@ fn s_attraction_piece(
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let mut g2 = 0.0;
-                for m in [mx, my, mz] {
-                    let g = 2.0 * PI * m as f64 / side;
-                    g2 += g * g;
-                }
+                let g = lattice.recip_vector([mx, my, mz]);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut structure = 0.0;
                 for site in sites {
-                    let mut phase = 0.0;
-                    for (axis, m) in [mx, my, mz].iter().enumerate() {
-                        phase +=
-                            2.0 * PI * *m as f64 * (centre[axis] - site.at[axis] * side) / side;
-                    }
+                    let sc = lattice.to_cartesian(site.at);
+                    let phase = g[0] * (centre[0] - sc[0])
+                        + g[1] * (centre[1] - sc[1])
+                        + g[2] * (centre[2] - sc[2]);
                     structure += site.charge * cos_of(phase);
                 }
                 let damped = exp(-g2 / (4.0 * alpha * alpha)) * exp(-g2 / (4.0 * gamma));
@@ -1790,31 +2066,28 @@ pub fn attraction_piece(
     a: &Primitive,
     b: &Primitive,
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> f64 {
     let (centre, gamma, envelope) = pair_density(a, b);
     if a.angular() == 0 && b.angular() == 0 {
-        return envelope * s_attraction_piece(centre, gamma, sites, side, split);
+        return envelope * s_attraction_piece(centre, gamma, sites, lattice, split);
     }
 
     let alpha = split.alpha;
     let rule = Rule::build(split.order);
     // Centred on the pair's own cell, as in [`s_attraction_piece`].
-    let base = [
-        cell_of(centre[0], side),
-        cell_of(centre[1], side),
-        cell_of(centre[2], side),
-    ];
+    let base = cell_of(lattice, centre);
     let mut real = 0.0;
     for nx in base[0] - split.images..=base[0] + split.images {
         for ny in base[1] - split.images..=base[1] + split.images {
             for nz in base[2] - split.images..=base[2] + split.images {
                 for site in sites {
-                    let image = [nx, ny, nz];
-                    let c = core::array::from_fn(|axis| {
-                        site.at[axis] * side + image[axis] as f64 * side
-                    });
+                    let c = lattice.to_cartesian([
+                        site.at[0] + nx as f64,
+                        site.at[1] + ny as f64,
+                        site.at[2] + nz as f64,
+                    ]);
                     // The same reach cut as [`s_attraction_piece`]: past the pair density's `8/√γ` reach
                     // and a further `α·gap > 8`, the image's screened contribution is under `1e-25` of the
                     // pair scale, and evaluating it would only re-add cancellation noise.
@@ -1851,7 +2124,7 @@ pub fn attraction_piece(
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let g = [mx, my, mz].map(|m| 2.0 * PI * m as f64 / side);
+                let g = lattice.recip_vector([mx, my, mz]);
                 let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut shape = (1.0, 0.0);
                 for axis in 0..3 {
@@ -1862,10 +2135,10 @@ pub fn attraction_piece(
                 }
                 let mut structure = 0.0;
                 for site in sites {
-                    let mut phase = 0.0;
-                    for axis in 0..3 {
-                        phase += g[axis] * (centre[axis] - site.at[axis] * side);
-                    }
+                    let sc = lattice.to_cartesian(site.at);
+                    let phase = g[0] * (centre[0] - sc[0])
+                        + g[1] * (centre[1] - sc[1])
+                        + g[2] * (centre[2] - sc[2]);
                     structure += site.charge * (shape.0 * cos_of(phase) - shape.1 * sin_of(phase));
                 }
                 let damped = exp(-g2 / (4.0 * alpha * alpha)) * exp(-g2 / (4.0 * gamma));
@@ -1873,17 +2146,17 @@ pub fn attraction_piece(
             }
         }
     }
-    real - (4.0 * PI / (side * side * side) * envelope) * reciprocal
+    real - (4.0 * PI / lattice.volume * envelope) * reciprocal
 }
 
 /// **The Ewald energy of a lattice of point charges, with no `G = 0` term** — [`ewald`]'s three sums without its
 /// refusal, for the same reason [`attraction_piece`] exists.
 #[allow(clippy::needless_range_loop)] // the axis indexes the two sites' fractional coordinates
-pub fn nuclear_piece(sites: &[Site], side: f64, split: Split) -> f64 {
+pub fn nuclear_piece(sites: &[Site], lattice: &Lattice, split: Split) -> f64 {
     let alpha = split.alpha;
     let images = split.images;
     let harmonics = split.harmonics;
-    let volume = side * side * side;
+    let volume = lattice.volume;
     let mut real = 0.0;
     for (i, first) in sites.iter().enumerate() {
         for (j, second) in sites.iter().enumerate() {
@@ -1893,12 +2166,13 @@ pub fn nuclear_piece(sites: &[Site], side: f64, split: Split) -> f64 {
                         if i == j && nx == 0 && ny == 0 && nz == 0 {
                             continue;
                         }
-                        let mut distance2 = 0.0;
-                        for axis in 0..3 {
-                            let delta =
-                                (second.at[axis] - first.at[axis] + image(axis, nx, ny, nz)) * side;
-                            distance2 += delta * delta;
-                        }
+                        let delta = lattice.to_cartesian([
+                            second.at[0] - first.at[0] + nx as f64,
+                            second.at[1] - first.at[1] + ny as f64,
+                            second.at[2] - first.at[2] + nz as f64,
+                        ]);
+                        let distance2 =
+                            delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
                         let distance = sqrt(distance2);
                         real += first.charge * second.charge * erfc(alpha * distance) / distance;
                     }
@@ -1914,11 +2188,8 @@ pub fn nuclear_piece(sites: &[Site], side: f64, split: Split) -> f64 {
                 if mx == 0 && my == 0 && mz == 0 {
                     continue;
                 }
-                let mut g2 = 0.0;
-                for m in [mx, my, mz] {
-                    let g = 2.0 * PI * m as f64 / side;
-                    g2 += g * g;
-                }
+                let g = lattice.recip_vector([mx, my, mz]);
+                let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
                 let mut cosine = 0.0;
                 let mut sine = 0.0;
                 for site in sites {
@@ -1948,14 +2219,13 @@ pub fn nuclear_piece(sites: &[Site], side: f64, split: Split) -> f64 {
 /// `G = 0` term the Bloch reciprocal sum omits and no one-electron term telescopes with: the exchange carries
 /// `M·SDS` in its place (the prescription PySCF's `pbc.tools.madelung` evaluates the same way, at one `k` point as
 /// at a mesh). Alpha-free when the gated sums are converged, like every other piece of the assembly.
-fn madelung_const(side: f64, split: Split) -> f64 {
+fn madelung_const(lattice: &Lattice, split: Split) -> f64 {
     let probe = [Site {
         at: [0.0; 3],
         charge: 1.0,
     }];
-    let volume = side * side * side;
-    let kappa = PI / (volume * split.alpha * split.alpha);
-    -2.0 * (nuclear_piece(&probe, side, split) - 0.5 * kappa)
+    let kappa = PI / (lattice.volume * split.alpha * split.alpha);
+    -2.0 * (nuclear_piece(&probe, lattice, split) - 0.5 * kappa)
 }
 
 /// **One lattice ERI between two contracted functions**: the four-primitive contraction over [`ewald_eri`], `total`
@@ -1970,7 +2240,7 @@ fn lattice_eri(
     b: &Function,
     c: &Function,
     d: &Function,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> f64 {
     let rule = Rule::build(split.order);
@@ -1989,12 +2259,12 @@ fn lattice_eri(
                         b.primitive(j),
                         c.primitive(k),
                         d.primitive(l),
-                        side,
+                        lattice,
                         split,
                         [0.0; 3],
                         &rule,
                     )
-                    .expect("a positive side and split");
+                    .expect("a valid cell and split");
                     total += weight * integral.total().0;
                 }
             }
@@ -2013,15 +2283,21 @@ fn lattice_eri(
 fn home_one_electron(
     basis: &[Function],
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> (Matrix, Matrix, f64) {
     let shells = basis.len();
     let mut one: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     let mut home_overlap: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    // Only the lower triangle is evaluated and both entries are filled from it: the two directed evaluations
+    // sum images of opposite functions, and for a pair centre on a cell face their image cubes can differ by a
+    // layer ([`cell_of`]), which leaves the core matrix asymmetric at boundary-term size — and a density built
+    // from an asymmetric core cannot be stationary at any mixing, because `F P S = S P F` has no solution with
+    // symmetric `P`. One evaluation per unordered pair makes the symmetry a property of the assignment, not of
+    // two truncations agreeing.
     for i in 0..shells {
-        for j in 0..shells {
-            let mut value = lattice_kinetic(&basis[i], &basis[j], side, split.images);
+        for j in 0..=i {
+            let mut value = lattice_kinetic(&basis[i], &basis[j], lattice, split.images);
             for a in 0..basis[i].count() {
                 for b in 0..basis[j].count() {
                     let first = basis[i].primitive(a);
@@ -2034,17 +2310,7 @@ fn home_one_electron(
                     for nx in -split.images..=split.images {
                         for ny in -split.images..=split.images {
                             for nz in -split.images..=split.images {
-                                let shifted = Primitive {
-                                    centre: [
-                                        first.centre[0] + nx as f64 * side,
-                                        first.centre[1] + ny as f64 * side,
-                                        first.centre[2] + nz as f64 * side,
-                                    ],
-                                    alpha: first.alpha,
-                                    i: first.i,
-                                    j: first.j,
-                                    k: first.k,
-                                };
+                                let shifted = translated(first, [nx, ny, nz], lattice);
                                 // The shifted pair's envelope carries the shift's decay: a shift whose pair
                                 // density has decayed under `1e-13` contributes under that of the attraction's
                                 // scale at every nucleus image, so the whole shift is skipped here rather
@@ -2059,10 +2325,10 @@ fn home_one_electron(
                                     let (centre, gamma, envelope) = pair_density(&shifted, second);
                                     value += weight
                                         * envelope
-                                        * s_attraction_piece(centre, gamma, sites, side, split);
+                                        * s_attraction_piece(centre, gamma, sites, lattice, split);
                                 } else {
                                     value += weight
-                                        * attraction_piece(&shifted, second, sites, side, split);
+                                        * attraction_piece(&shifted, second, sites, lattice, split);
                                 }
                             }
                         }
@@ -2072,16 +2338,18 @@ fn home_one_electron(
             // The Γ overlap is a lattice sum, like the kinetic energy above: `⟨μ|ν⟩` over the home pair alone
             // misses every image of ν, which in a small cell with diffuse functions is a percent-level error —
             // and it is the same `S` the `κ` term below multiplies, whose `G = 0` origin is the Bloch sum's.
-            let home = lattice_overlap(&basis[i], &basis[j], side, split.images);
+            let home = lattice_overlap(&basis[i], &basis[j], lattice, split.images);
             one[i][j] = value;
+            one[j][i] = value;
             home_overlap[i][j] = home;
+            home_overlap[j][i] = home;
         }
     }
     let mut charge = 0.0;
     for site in sites {
         charge += site.charge;
     }
-    let volume = side * side * side;
+    let volume = lattice.volume;
     let kappa = PI / (volume * split.alpha * split.alpha);
     for i in 0..shells {
         for j in 0..shells {
@@ -2148,7 +2416,7 @@ fn fock_at_transfer(
     basis: &[Function],
     density: &Matrix,
     one: &Matrix,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     transfer: [f64; 3],
 ) -> Result<(Matrix, Matrix), EwaldError> {
@@ -2164,11 +2432,11 @@ fn fock_at_transfer(
                         continue;
                     }
                     let direct = home_cell_pair_kernel(
-                        &basis[i], &basis[j], &basis[l], &basis[m], side, split, [0.0; 3],
+                        &basis[i], &basis[j], &basis[l], &basis[m], lattice, split, [0.0; 3],
                     )?;
                     re[i][j] += weight * (direct.real.0 + direct.reciprocal.0 + direct.background);
                     let exchange = home_cell_pair_kernel(
-                        &basis[i], &basis[l], &basis[j], &basis[m], side, split, transfer,
+                        &basis[i], &basis[l], &basis[j], &basis[m], lattice, split, transfer,
                     )?;
                     let real = exchange.real.0 + exchange.reciprocal.0 + exchange.background;
                     re[i][j] -= 0.5 * weight * real;
@@ -2195,7 +2463,7 @@ pub fn mesh_bands(
     sites: &[Site],
     density: &Matrix,
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     values: &mut [[f64; MAX_FUNCTIONS]],
 ) -> Result<MeshBands, EwaldError> {
@@ -2209,11 +2477,13 @@ pub fn mesh_bands(
     if shells > MAX_COMPLEX_FUNCTIONS {
         return Err(EwaldError::Complex { shells });
     }
-    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
-        return Err(EwaldError::Split {
-            side,
-            alpha: split.alpha,
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
         });
+    }
+    if !(split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split { alpha: split.alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
@@ -2224,7 +2494,7 @@ pub fn mesh_bands(
             slots: values.len(),
         });
     }
-    let (one, home_overlap, _charge) = home_one_electron(basis, sites, side, split);
+    let (one, home_overlap, _charge) = home_one_electron(basis, sites, lattice, split);
     let x = orthonormaliser(&home_overlap, shells);
     let mut bands = MeshBands {
         points: mesh.points(),
@@ -2241,10 +2511,10 @@ pub fn mesh_bands(
         // home-pair kernel there is a different `G = 0` bookkeeping, and a mesh that contains Γ should say so
         // once, through [`periodic_fock`], rather than twice.
         let (re, im) = if wavevector == [0.0; 3] {
-            let reference = periodic_fock(basis, density, sites, side, split)?;
+            let reference = periodic_fock(basis, density, sites, lattice, split)?;
             (reference.matrix, [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS])
         } else {
-            fock_at_transfer(basis, density, &one, side, split, wavevector)?
+            fock_at_transfer(basis, density, &one, lattice, split, wavevector)?
         };
         for i in 0..shells {
             for j in 0..shells {
@@ -2357,7 +2627,7 @@ fn nearest_int(x: f64) -> i32 {
 
 /// Whether two shells are translates of one another: the same primitives — powers exactly, exponents,
 /// coefficients and centres relative to the shell centre to the rounding a translation can cost.
-fn same_shell(a: &Function, b: &Function, side: f64) -> bool {
+fn same_shell(a: &Function, b: &Function, lattice: &Lattice) -> bool {
     if a.count() != b.count() {
         return false;
     }
@@ -2377,7 +2647,7 @@ fn same_shell(a: &Function, b: &Function, side: f64) -> bool {
         for axis in 0..3 {
             let rel_a = pa.centre[axis] - centre_a[axis];
             let rel_b = pb.centre[axis] - centre_b[axis];
-            if fabs(rel_a - rel_b) > 1e-11 * fmax(1.0, side) {
+            if fabs(rel_a - rel_b) > 1e-11 * fmax(1.0, lattice.longest_row()) {
                 return false;
             }
         }
@@ -2395,9 +2665,9 @@ fn same_place(x: [f64; 3], y: [f64; 3]) -> bool {
 }
 
 /// The site a shell sits on, if it sits on one: its centre, in cell fractions, against every site's.
-fn shell_site(shell: &Function, sites: &[Site], side: f64) -> Option<usize> {
+fn shell_site(shell: &Function, sites: &[Site], lattice: &Lattice) -> Option<usize> {
     let centre = shell.centre();
-    let at = [centre[0] / side, centre[1] / side, centre[2] / side].map(wrap_unit);
+    let at = lattice.to_fractional(centre).map(wrap_unit);
     sites.iter().position(|site| same_place(site.at, at))
 }
 
@@ -2423,10 +2693,13 @@ fn shell_site(shell: &Function, sites: &[Site], side: f64) -> Option<usize> {
 fn translations(
     basis: &[Function],
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
 ) -> Vec<Vec<Vec<Option<(usize, [i32; 3])>>>> {
     const WORK_BOUND: usize = 4_000_000;
-    let home: Vec<Option<usize>> = basis.iter().map(|s| shell_site(s, sites, side)).collect();
+    let home: Vec<Option<usize>> = basis
+        .iter()
+        .map(|s| shell_site(s, sites, lattice))
+        .collect();
     let mut map = alloc::vec![
         alloc::vec![alloc::vec![None; basis.len()]; sites.len()];
         sites.len()
@@ -2443,11 +2716,7 @@ fn translations(
             ];
             for (f, shell) in basis.iter().enumerate() {
                 let centre = shell.centre();
-                let frac = [
-                    wrap_unit(centre[0] / side),
-                    wrap_unit(centre[1] / side),
-                    wrap_unit(centre[2] / side),
-                ];
+                let frac = lattice.to_fractional(centre).map(wrap_unit);
                 let target = [
                     wrap_unit(frac[0] + shift[0]),
                     wrap_unit(frac[1] + shift[1]),
@@ -2457,14 +2726,12 @@ fn translations(
                     continue;
                 };
                 for (g, candidate) in basis.iter().enumerate() {
-                    if home[g] == Some(s) && same_shell(shell, candidate, side) {
+                    if home[g] == Some(s) && same_shell(shell, candidate, lattice) {
                         let gc = candidate.centre();
-                        let lattice = [
-                            nearest_int(wrap_unit(gc[0] / side) - frac[0] - shift[0]),
-                            nearest_int(wrap_unit(gc[1] / side) - frac[1] - shift[1]),
-                            nearest_int(wrap_unit(gc[2] / side) - frac[2] - shift[2]),
-                        ];
-                        map[from][to][f] = Some((g, lattice));
+                        let gcf = lattice.to_fractional(gc).map(wrap_unit);
+                        let cell = [0usize, 1, 2]
+                            .map(|axis| nearest_int(gcf[axis] - frac[axis] - shift[axis]));
+                        map[from][to][f] = Some((g, cell));
                         break;
                     }
                 }
@@ -2478,7 +2745,7 @@ impl LatticeAssembly {
     fn build(
         basis: &[Function],
         sites: &[Site],
-        side: f64,
+        lattice: &Lattice,
         split: Split,
     ) -> Result<Self, EwaldError> {
         let shells = basis.len();
@@ -2488,11 +2755,13 @@ impl LatticeAssembly {
         if shells > MAX_FUNCTIONS {
             return Err(EwaldError::Basis { shells });
         }
-        if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
-            return Err(EwaldError::Split {
-                side,
-                alpha: split.alpha,
+        if !lattice.is_valid() {
+            return Err(EwaldError::Lattice {
+                determinant: lattice.volume,
             });
+        }
+        if !(split.alpha.is_finite() && split.alpha > 0.0) {
+            return Err(EwaldError::Split { alpha: split.alpha });
         }
         if split.images < 1 || split.harmonics < 1 {
             return Err(EwaldError::NoImages);
@@ -2501,7 +2770,7 @@ impl LatticeAssembly {
             return Err(EwaldError::Order { order: split.order });
         }
 
-        let (one, overlap, charge) = home_one_electron(basis, sites, side, split);
+        let (one, overlap, charge) = home_one_electron(basis, sites, lattice, split);
 
         // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs whole — their `G = 0` terms
         // included, since a periodic integral is a well-defined object on its own: half the storage, and the pair
@@ -2526,8 +2795,11 @@ impl LatticeAssembly {
         // it never approximates. A `computed` mask over the pair space is what remembers which representatives
         // have been evaluated — screening alone cannot say so, since a screened zero and a computed zero are
         // both `0.0` in the tensor.
-        let orbit = translations(basis, sites, side);
-        let home: Vec<Option<usize>> = basis.iter().map(|s| shell_site(s, sites, side)).collect();
+        let orbit = translations(basis, sites, lattice);
+        let home: Vec<Option<usize>> = basis
+            .iter()
+            .map(|s| shell_site(s, sites, lattice))
+            .collect();
         // A pair under the earliest shift carrying both its shells onto basis shells *by the same lattice
         // vector* — the condition `translations`' note lays out: `(pair index, μ', ν')`.
         let canonical_pair = |mu: usize, nu: usize| -> Option<(usize, usize, usize)> {
@@ -2559,7 +2831,7 @@ impl LatticeAssembly {
         // handful of harmonics the way the Ewald sums do, and a grid truncated under a pair's own reach is
         // not a cheap split but a wrong tensor. Storage is ragged — one transform row per pair, cut at its
         // own shell — so a stiff core pair's long row does not rent the whole grid for every pair.
-        let volume = side * side * side;
+        let volume = lattice.volume;
         let pair_slots = shells * (shells + 1) / 2;
         let mut pair_gamma_max = alloc::vec![0.0f64; pair_slots];
         let mut gamma_global = 0.0f64;
@@ -2579,10 +2851,11 @@ impl LatticeAssembly {
                 }
             }
         }
+        let spacing = lattice.reciprocal_spacing();
         let shell_of = |g2cut: f64, harm: i32| -> i32 {
             let mut slim = harm;
             while slim > 0 {
-                let gs = 2.0 * PI * slim as f64 / side;
+                let gs = spacing * slim as f64;
                 if gs * gs <= g2cut {
                     break;
                 }
@@ -2590,7 +2863,7 @@ impl LatticeAssembly {
             }
             slim
         };
-        let harm_float = sqrt(30.0 * gamma_global) * side / (2.0 * PI);
+        let harm_float = sqrt(30.0 * gamma_global) / spacing;
         let harm_needed = harm_float as i32
             + if harm_float > harm_float as i32 as f64 {
                 1
@@ -2614,11 +2887,7 @@ impl LatticeAssembly {
                 if !half {
                     return;
                 }
-                let g = [
-                    2.0 * PI * mx as f64 / side,
-                    2.0 * PI * my as f64 / side,
-                    2.0 * PI * mz as f64 / side,
-                ];
+                let g = lattice.recip_vector([mx, my, mz]);
                 gvec.push(g);
                 g2s.push(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
             };
@@ -2675,7 +2944,7 @@ impl LatticeAssembly {
                             for ny in -split.images..=split.images {
                                 for nz in -split.images..=split.images {
                                     let second =
-                                        translated(basis[nu].primitive(cb), [nx, ny, nz], side);
+                                        translated(basis[nu].primitive(cb), [nx, ny, nz], lattice);
                                     let (centre, _gamma, envelope) = pair_density(first, &second);
                                     if envelope * fabs(weight) < 1e-13 {
                                         continue;
@@ -2787,14 +3056,14 @@ impl LatticeAssembly {
         }
 
         let kappa = PI / (volume * split.alpha * split.alpha);
-        let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+        let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
         Ok(Self {
             one,
             overlap,
             charge,
             nuclear,
             kappa,
-            madelung: madelung_const(side, split),
+            madelung: madelung_const(lattice, split),
             eri,
         })
     }
@@ -2866,10 +3135,10 @@ pub fn periodic_fock(
     basis: &[Function],
     density: &Matrix,
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<PeriodicFock, EwaldError> {
-    let assembly = LatticeAssembly::build(basis, sites, side, split)?;
+    let assembly = LatticeAssembly::build(basis, sites, lattice, split)?;
     Ok(assembly.fock(density, basis.len()))
 }
 
@@ -2915,13 +3184,13 @@ pub struct PeriodicScf {
 pub fn periodic_scf(
     basis: &[Function],
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     electrons: usize,
     iterations: usize,
 ) -> Result<PeriodicScf, EwaldError> {
     let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    periodic_scf_from(basis, sites, side, split, electrons, iterations, &zero)
+    periodic_scf_from(basis, sites, lattice, split, electrons, iterations, &zero)
 }
 
 /// The same loop from a density the caller chooses.
@@ -2937,7 +3206,7 @@ pub fn periodic_scf(
 pub fn periodic_scf_from(
     basis: &[Function],
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     electrons: usize,
     iterations: usize,
@@ -2954,7 +3223,7 @@ pub fn periodic_scf_from(
     // extrapolation cannot start from a direction that is identically nothing. It also carries `S`, which the loop
     // needs and which no density changes.
     let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
-    let assembly = LatticeAssembly::build(basis, sites, side, split)?;
+    let assembly = LatticeAssembly::build(basis, sites, lattice, split)?;
     let core = assembly.fock(&zero, shells);
     let overlap = core.overlap;
     let n = shells;
@@ -3073,20 +3342,24 @@ pub fn periodic_scf_from(
     })
 }
 
-/// A uniform cubic Monkhorst–Pack grid in reciprocal bohr, with lexicographic point order.
-/// Odd orders contain Γ, even orders are shifted by half a grid spacing.
+/// A uniform Monkhorst–Pack grid in the reciprocal rows of a [`Lattice`], with lexicographic
+/// point order. Odd orders contain Γ, even orders are shifted by half a grid spacing.
 #[derive(Clone, Copy, Debug)]
 pub struct MonkhorstPack {
     order: usize,
+    recip: [[f64; 3]; 3],
     scale: f64,
 }
 
 impl MonkhorstPack {
-    /// Construct a mesh with 1–4 points along each axis, for a finite positive side in bohr.
-    pub fn new(order: usize, side: f64) -> Option<Self> {
-        let scale = 2.0 * PI / side;
-        if (1..=4).contains(&order) && side.is_finite() && side > 0.0 && scale.is_finite() {
-            Some(Self { order, scale })
+    /// Construct a mesh with 1–4 points along each axis, for a valid lattice.
+    pub fn new(order: usize, lattice: &Lattice) -> Option<Self> {
+        if (1..=4).contains(&order) && lattice.is_valid() {
+            Some(Self {
+                order,
+                recip: lattice.recip,
+                scale: lattice.reciprocal_spacing(),
+            })
         } else {
             None
         }
@@ -3097,8 +3370,8 @@ impl MonkhorstPack {
         self.order * self.order * self.order
     }
 
-    /// The reciprocal scale `2π/side`, which is what a caller outside this module needs in order to describe a mesh it
-    /// has rejected.
+    /// The shortest reciprocal vector's length, which is what a caller outside this module needs in order to describe
+    /// a mesh it has rejected. For a cubic cell it is `2π/side`.
     pub const fn scale(self) -> f64 {
         self.scale
     }
@@ -3110,12 +3383,20 @@ impl MonkhorstPack {
         }
         let n = self.order;
         let digits = [index / (n * n), index / n % n, index % n];
-        let k = digits.map(|i| (2.0 * i as f64 + 1.0 - n as f64) / (2.0 * n as f64) * self.scale);
-        Some((k, 1.0 / self.points() as f64))
+        let frac = digits.map(|i| (2.0 * i as f64 + 1.0 - n as f64) / (2.0 * n as f64));
+        Some((self.combine(frac), 1.0 / self.points() as f64))
+    }
+
+    fn combine(self, frac: [f64; 3]) -> [f64; 3] {
+        [
+            frac[0] * self.recip[0][0] + frac[1] * self.recip[1][0] + frac[2] * self.recip[2][0],
+            frac[0] * self.recip[0][1] + frac[1] * self.recip[1][1] + frac[2] * self.recip[2][1],
+            frac[0] * self.recip[0][2] + frac[1] * self.recip[1][2] + frac[2] * self.recip[2][2],
+        ]
     }
 
     /// The transfer grid is unshifted even when the underlying MP grid is shifted. By reducing the
-    /// integer difference before multiplying by the reciprocal scale, identical grid transfers are
+    /// integer difference before combining the reciprocal rows, identical grid transfers are
     /// identical in bits, and Γ is exactly zero, including on even meshes.
     pub fn transfer(self, destination: usize, source: usize) -> Option<[f64; 3]> {
         if destination >= self.points() || source >= self.points() {
@@ -3126,15 +3407,16 @@ impl MonkhorstPack {
         let a = digits(destination);
         let b = digits(source);
         let n = n as i32;
-        Some(core::array::from_fn(|axis| {
+        let frac = core::array::from_fn(|axis| {
             let mut d = a[axis] as i32 - b[axis] as i32;
             if 2 * d > n {
                 d -= n;
             } else if 2 * d < -n {
                 d += n;
             }
-            d as f64 / n as f64 * self.scale
-        }))
+            d as f64 / n as f64
+        });
+        Some(self.combine(frac))
     }
 }
 
@@ -3146,7 +3428,7 @@ pub fn home_cell_pair_kernel(
     b: &Function,
     c: &Function,
     d: &Function,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     transfer: [f64; 3],
 ) -> Result<BlochEri, EwaldError> {
@@ -3164,7 +3446,7 @@ pub fn home_cell_pair_kernel(
                         b.primitive(j),
                         c.primitive(k),
                         d.primitive(l),
-                        side,
+                        lattice,
                         split,
                         transfer,
                     )?;
@@ -3196,24 +3478,26 @@ pub struct HomeCellInteraction {
 
 /// Whether a mesh, a density and a destination describe the same cell.
 ///
-/// These are caller errors, not cases to report as "nothing to do", so they are refused. The side is compared
-/// against the mesh's scale with a band rather than an exact equality: `2π/side` computed by the caller and by the
-/// mesh agree to the last bit only by luck, and an equality test would refuse a correct caller for a reason that
-/// has nothing to do with the cell.
+/// These are caller errors, not cases to report as "nothing to do", so they are refused. The lattice's reciprocal
+/// rows are compared against the mesh's with a band rather than an exact equality: `2π/side` computed by the caller
+/// and by the mesh agree to the last bit only by luck, and an equality test would refuse a correct caller for a
+/// reason that has nothing to do with the cell.
 fn mesh_agrees(
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
 ) -> Result<(), EwaldError> {
-    let scale = 2.0 * PI / side;
-    let disagrees = !scale.is_finite() || fabs(scale - mesh.scale) > 1e-12 * mesh.scale;
+    let disagrees = !lattice.is_valid()
+        || (0..3).any(|i| {
+            (0..3).any(|j| fabs(lattice.recip[i][j] - mesh.recip[i][j]) > 1e-12 * mesh.scale)
+        });
     if density.len() != mesh.points() || destination >= mesh.points() || disagrees {
         return Err(EwaldError::Mesh {
             points: mesh.points(),
             density: density.len(),
             destination,
-            scale,
+            scale: lattice.reciprocal_spacing(),
         });
     }
     Ok(())
@@ -3241,7 +3525,7 @@ pub fn home_cell_direct(
     basis: &[Function],
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<HomeCellInteraction, EwaldError> {
     let n = basis.len();
@@ -3251,7 +3535,7 @@ pub fn home_cell_direct(
     if n > MAX_FUNCTIONS {
         return Err(EwaldError::Basis { shells: n });
     }
-    mesh_agrees(density, mesh, 0, side)?;
+    mesh_agrees(density, mesh, 0, lattice)?;
     let mut parted = no_interaction();
     let mut summed = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for d in density {
@@ -3269,7 +3553,7 @@ pub fn home_cell_direct(
             for l in 0..n {
                 for s in 0..n {
                     let direct = home_cell_pair_kernel(
-                        &basis[i], &basis[j], &basis[l], &basis[s], side, split, [0.0; 3],
+                        &basis[i], &basis[j], &basis[l], &basis[s], lattice, split, [0.0; 3],
                     )?;
                     let value = (
                         direct.real.0 + direct.reciprocal.0,
@@ -3303,7 +3587,7 @@ pub fn home_cell_exchange(
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<HomeCellInteraction, EwaldError> {
     let n = basis.len();
@@ -3313,7 +3597,7 @@ pub fn home_cell_exchange(
     if n > MAX_FUNCTIONS {
         return Err(EwaldError::Basis { shells: n });
     }
-    mesh_agrees(density, mesh, destination, side)?;
+    mesh_agrees(density, mesh, destination, lattice)?;
     let mut parted = no_interaction();
     for i in 0..n {
         for j in 0..n {
@@ -3335,7 +3619,7 @@ pub fn home_cell_exchange(
                             scale: mesh.scale,
                         })?;
                         let exchange = home_cell_pair_kernel(
-                            &basis[i], &basis[l], &basis[j], &basis[s], side, split, transfer,
+                            &basis[i], &basis[l], &basis[j], &basis[s], lattice, split, transfer,
                         )?;
                         let value = (
                             exchange.real.0 + exchange.reciprocal.0,
@@ -3373,11 +3657,11 @@ pub fn home_cell_interaction(
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<HomeCellInteraction, EwaldError> {
-    let mut whole = home_cell_direct(basis, density, mesh, side, split)?;
-    let exchange = home_cell_exchange(basis, density, mesh, destination, side, split)?;
+    let mut whole = home_cell_direct(basis, density, mesh, lattice, split)?;
+    let exchange = home_cell_exchange(basis, density, mesh, destination, lattice, split)?;
     for i in 0..MAX_FUNCTIONS {
         for j in 0..MAX_FUNCTIONS {
             whole.regular[i][j].0 += exchange.regular[i][j].0;
@@ -3527,13 +3811,13 @@ fn gamma_assembly_for(
     basis: &[Function],
     sites: &[Site],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<Option<LatticeAssembly>, EwaldError> {
     for d in 0..mesh.points() {
         if let Some((wavevector, _)) = mesh.point(d) {
             if wavevector == [0.0; 3] {
-                return LatticeAssembly::build(basis, sites, side, split).map(Some);
+                return LatticeAssembly::build(basis, sites, lattice, split).map(Some);
             }
         }
     }
@@ -3548,7 +3832,7 @@ fn point_fock(
     density: &[HomeCellMatrix],
     mesh: MonkhorstPack,
     destination: usize,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     one: &Matrix,
     direct: &HomeCellInteraction,
@@ -3580,7 +3864,7 @@ fn point_fock(
             }
         }
     }
-    let exchange = home_cell_exchange(basis, density, mesh, destination, side, split)?;
+    let exchange = home_cell_exchange(basis, density, mesh, destination, lattice, split)?;
     let mut fock: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
     for i in 0..shells {
         for j in 0..shells {
@@ -3683,7 +3967,7 @@ pub fn mesh_report(
     density: &[HomeCellMatrix],
     sites: &[Site],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
 ) -> Result<MeshReport, EwaldError> {
     let shells = basis.len();
@@ -3696,24 +3980,26 @@ pub fn mesh_report(
     if shells > MAX_COMPLEX_FUNCTIONS {
         return Err(EwaldError::Complex { shells });
     }
-    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
-        return Err(EwaldError::Split {
-            side,
-            alpha: split.alpha,
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
         });
+    }
+    if !(split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split { alpha: split.alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
     }
-    mesh_agrees(density, mesh, 0, side)?;
+    mesh_agrees(density, mesh, 0, lattice)?;
 
-    let (one, home_overlap, charge) = home_one_electron(basis, sites, side, split);
-    let volume = side * side * side;
+    let (one, home_overlap, charge) = home_one_electron(basis, sites, lattice, split);
+    let volume = lattice.volume;
     let kappa = PI / (volume * split.alpha * split.alpha);
-    let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+    let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
     let overlap = real_to_complex(&home_overlap, shells);
-    let direct = home_cell_direct(basis, density, mesh, side, split)?;
-    let gamma_assembly = gamma_assembly_for(basis, sites, mesh, side, split)?;
+    let direct = home_cell_direct(basis, density, mesh, lattice, split)?;
+    let gamma_assembly = gamma_assembly_for(basis, sites, mesh, lattice, split)?;
 
     let mut energy = nuclear;
     let mut stationarity = 0.0;
@@ -3736,7 +4022,7 @@ pub fn mesh_report(
             density,
             mesh,
             d,
-            side,
+            lattice,
             split,
             &one,
             &direct,
@@ -3801,13 +4087,13 @@ pub fn mesh_scf(
     density: &mut [HomeCellMatrix],
     sites: &[Site],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     electrons: usize,
     iterations: usize,
 ) -> Result<MeshScf, EwaldError> {
     mesh_solve(
-        basis, density, sites, mesh, side, split, electrons, iterations, 0.0,
+        basis, density, sites, mesh, lattice, split, electrons, iterations, 0.0,
     )
 }
 
@@ -3846,7 +4132,7 @@ pub fn mesh_scf_smeared(
     density: &mut [HomeCellMatrix],
     sites: &[Site],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     electrons: usize,
     iterations: usize,
@@ -3856,7 +4142,7 @@ pub fn mesh_scf_smeared(
         return Err(EwaldError::Width { width });
     }
     mesh_solve(
-        basis, density, sites, mesh, side, split, electrons, iterations, width,
+        basis, density, sites, mesh, lattice, split, electrons, iterations, width,
     )
 }
 
@@ -3869,7 +4155,7 @@ fn mesh_solve(
     density: &mut [HomeCellMatrix],
     sites: &[Site],
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     electrons: usize,
     iterations: usize,
@@ -3889,27 +4175,29 @@ fn mesh_solve(
     if electrons % 2 != 0 || occupied < 1 || occupied > shells {
         return Err(EwaldError::Occupation { electrons });
     }
-    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
-        return Err(EwaldError::Split {
-            side,
-            alpha: split.alpha,
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
         });
+    }
+    if !(split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split { alpha: split.alpha });
     }
     if split.images < 1 || split.harmonics < 1 {
         return Err(EwaldError::NoImages);
     }
-    mesh_agrees(density, mesh, 0, side)?;
+    mesh_agrees(density, mesh, 0, lattice)?;
 
-    let (one, home_overlap, charge) = home_one_electron(basis, sites, side, split);
-    let volume = side * side * side;
+    let (one, home_overlap, charge) = home_one_electron(basis, sites, lattice, split);
+    let volume = lattice.volume;
     let kappa = PI / (volume * split.alpha * split.alpha);
-    let nuclear = nuclear_piece(sites, side, split) - 0.5 * kappa * charge * charge;
+    let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
     let overlap = real_to_complex(&home_overlap, shells);
     let x = orthonormaliser(&home_overlap, shells);
     let points = mesh.points();
     // A mesh containing the zone centre reads its `Γ` Fock from the Bloch assembly (see [`point_fock`]);
     // the assembly is built once, here, and contracted per pass.
-    let gamma_assembly = gamma_assembly_for(basis, sites, mesh, side, split)?;
+    let gamma_assembly = gamma_assembly_for(basis, sites, mesh, lattice, split)?;
     // One point at the zone centre with the fixed occupation *is* the `k = 0` solve, and is delegated to it
     // outright: the mesh loop's plain mixing is not contractive enough on every cell to reach the zone-centre
     // fixed point in a honest pass count, where the Γ loop's DIIS is. The smeared one-point mesh keeps the
@@ -3924,7 +4212,7 @@ fn mesh_solve(
                     }
                 }
                 let solved =
-                    periodic_scf_from(basis, sites, side, split, electrons, iterations, &guess)?;
+                    periodic_scf_from(basis, sites, lattice, split, electrons, iterations, &guess)?;
                 for i in 0..shells {
                     for j in 0..shells {
                         density[0][i][j] = (solved.density[i][j], 0.0);
@@ -3963,7 +4251,7 @@ fn mesh_solve(
     let mut used = 0u32;
 
     for iteration in 0..iterations {
-        let direct = home_cell_direct(basis, density, mesh, side, split)?;
+        let direct = home_cell_direct(basis, density, mesh, lattice, split)?;
         let mut energy = nuclear;
         let mut defect = 0.0;
         // Phase one: every point's Fock matrix, its distinct spectrum, and the coefficients of each level. With a
@@ -3986,7 +4274,7 @@ fn mesh_solve(
                 density,
                 mesh,
                 d,
-                side,
+                lattice,
                 split,
                 &one,
                 &direct,
@@ -4095,21 +4383,21 @@ fn mesh_solve(
 
     // The reported numbers are the returned density's, recomputed by the assembly rather than carried out of the
     // loop: a loop that broke on a stale matrix would pass its own check and fail the gate that recomputes.
-    let report = mesh_report(basis, density, sites, mesh, side, split)?;
+    let report = mesh_report(basis, density, sites, mesh, lattice, split)?;
 
     // The entropy is the returned density's, like every other reported number, so the fills are re-solved from that
     // density's spectrum rather than taken from the last pass -- the last pass built a density from the pass before it.
     // This is one extra Fock build and one extra diagonalisation per point, and only when the width is not zero.
     let mut entropy = 0.0;
     if width > 0.0 {
-        let direct = home_cell_direct(basis, density, mesh, side, split)?;
+        let direct = home_cell_direct(basis, density, mesh, lattice, split)?;
         for d in 0..points {
             let fock = point_fock(
                 basis,
                 density,
                 mesh,
                 d,
-                side,
+                lattice,
                 split,
                 &one,
                 &direct,
@@ -4189,7 +4477,7 @@ enum BlochKernel {
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions and image shells at once
 fn bloch_kernel_sum(
     basis: &[Function],
-    side: f64,
+    lattice: &Lattice,
     wavevector: [f64; 3],
     images: i32,
     kernel: BlochKernel,
@@ -4202,14 +4490,14 @@ fn bloch_kernel_sum(
             for nx in -images..=images {
                 for ny in -images..=images {
                     for nz in -images..=images {
-                        let phase = wavevector[0] * nx as f64 * side
-                            + wavevector[1] * ny as f64 * side
-                            + wavevector[2] * nz as f64 * side;
+                        let t = lattice.translation([nx, ny, nz]);
+                        let phase =
+                            wavevector[0] * t[0] + wavevector[1] * t[1] + wavevector[2] * t[2];
                         let (cosine, sine) = (cos_of(phase), sin_of(phase));
                         for i in 0..basis[mu].count() {
                             for j in 0..basis[nu].count() {
                                 let shifted =
-                                    translated(basis[nu].primitive(j), [nx, ny, nz], side);
+                                    translated(basis[nu].primitive(j), [nx, ny, nz], lattice);
                                 let value = basis[mu].coefficient(i)
                                     * basis[nu].coefficient(j)
                                     * match kernel {
@@ -4236,11 +4524,11 @@ fn bloch_kernel_sum(
 /// `S(k) = Σ_R e^{ik·R} ⟨φ_μ0|φ_νR⟩`, the Bloch overlap at `wavevector`.
 pub fn bloch_overlap(
     basis: &[Function],
-    side: f64,
+    lattice: &Lattice,
     wavevector: [f64; 3],
     images: i32,
 ) -> HomeCellMatrix {
-    bloch_kernel_sum(basis, side, wavevector, images, BlochKernel::Overlap)
+    bloch_kernel_sum(basis, lattice, wavevector, images, BlochKernel::Overlap)
 }
 
 /// `Pα(k) = ⟨χ_μk|−i∂α|χ_νk⟩`, the Bloch momentum matrices: with `A + iB = Σ_R e^{ik·R}⟨φ_μ0|∂α|φ_νR⟩`,
@@ -4248,14 +4536,20 @@ pub fn bloch_overlap(
 #[allow(clippy::needless_range_loop)] // axis and shell indices are matrix positions
 pub fn bloch_momentum(
     basis: &[Function],
-    side: f64,
+    lattice: &Lattice,
     wavevector: [f64; 3],
     images: i32,
 ) -> [HomeCellMatrix; 3] {
     let shells = basis.len();
     let mut momenta: [HomeCellMatrix; 3] = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 3];
     for axis in 0..3 {
-        let sum = bloch_kernel_sum(basis, side, wavevector, images, BlochKernel::Gradient(axis));
+        let sum = bloch_kernel_sum(
+            basis,
+            lattice,
+            wavevector,
+            images,
+            BlochKernel::Gradient(axis),
+        );
         for mu in 0..shells {
             for nu in 0..shells {
                 let (a, b) = sum[mu][nu];
@@ -4275,7 +4569,7 @@ pub fn bloch_momentum(
 fn bloch_delta_h(
     basis: &[Function],
     sites: &[Site],
-    side: f64,
+    lattice: &Lattice,
     wavevector: [f64; 3],
     images: i32,
 ) -> HomeCellMatrix {
@@ -4290,16 +4584,16 @@ fn bloch_delta_h(
                         if nx == 0 && ny == 0 && nz == 0 {
                             continue;
                         }
-                        let phase = wavevector[0] * nx as f64 * side
-                            + wavevector[1] * ny as f64 * side
-                            + wavevector[2] * nz as f64 * side;
+                        let t = lattice.translation([nx, ny, nz]);
+                        let phase =
+                            wavevector[0] * t[0] + wavevector[1] * t[1] + wavevector[2] * t[2];
                         let (cosine, sine) = (cos_of(phase), sin_of(phase));
                         let mut direct = 0.0;
                         for i in 0..basis[mu].count() {
                             for j in 0..basis[nu].count() {
                                 let first = basis[mu].primitive(i);
                                 let shifted =
-                                    translated(basis[nu].primitive(j), [nx, ny, nz], side);
+                                    translated(basis[nu].primitive(j), [nx, ny, nz], lattice);
                                 let weight = basis[mu].coefficient(i) * basis[nu].coefficient(j);
                                 direct += weight * kinetic(first, &shifted);
                                 if fabs(overlap(first, &shifted)) < 1e-12 {
@@ -4309,11 +4603,11 @@ fn bloch_delta_h(
                                     for mx in -images..=images {
                                         for my in -images..=images {
                                             for mz in -images..=images {
-                                                let centre = [
-                                                    site.at[0] * side + mx as f64 * side,
-                                                    site.at[1] * side + my as f64 * side,
-                                                    site.at[2] * side + mz as f64 * side,
-                                                ];
+                                                let centre = lattice.to_cartesian([
+                                                    site.at[0] + mx as f64,
+                                                    site.at[1] + my as f64,
+                                                    site.at[2] + mz as f64,
+                                                ]);
                                                 direct += weight
                                                     * nuclear(first, &shifted, site.charge, centre);
                                             }
@@ -4575,7 +4869,7 @@ pub fn bands_at_points(
     sites: &[Site],
     density: &Matrix,
     mesh: MonkhorstPack,
-    side: f64,
+    lattice: &Lattice,
     split: Split,
     images: i32,
 ) -> Result<Vec<BandPoint>, EwaldError> {
@@ -4586,22 +4880,24 @@ pub fn bands_at_points(
     if shells > MAX_FUNCTIONS {
         return Err(EwaldError::Basis { shells });
     }
-    if !(side.is_finite() && side > 0.0 && split.alpha.is_finite() && split.alpha > 0.0) {
-        return Err(EwaldError::Split {
-            side,
-            alpha: split.alpha,
+    if !lattice.is_valid() {
+        return Err(EwaldError::Lattice {
+            determinant: lattice.volume,
         });
+    }
+    if !(split.alpha.is_finite() && split.alpha > 0.0) {
+        return Err(EwaldError::Split { alpha: split.alpha });
     }
     if split.images < 1 || split.harmonics < 1 || images < 0 {
         return Err(EwaldError::NoImages);
     }
-    let (one, _home_overlap, _charge) = home_one_electron(basis, sites, side, split);
+    let (one, _home_overlap, _charge) = home_one_electron(basis, sites, lattice, split);
     // The Γ reference, built once: at `k = 0` the transfer Fock *is* this matrix (Δh vanishes and
     // the exchange is at zero transfer), so the zone centre never pays for a lattice-sum rebuild —
     // `periodic_fock`'s cached tensor against `fock_at_transfer`'s per-voxel kernel sums. Other
     // points still assemble through `fock_at_transfer`; screening those sums is future work, noted
     // in `docs/M3-OPTICAL-AUDIT.md`.
-    let reference = periodic_fock(basis, density, sites, side, split)?;
+    let reference = periodic_fock(basis, density, sites, lattice, split)?;
     let mut points = Vec::with_capacity(mesh.points());
     for d in 0..mesh.points() {
         let (wavevector, weight) = match mesh.point(d) {
@@ -4618,18 +4914,18 @@ pub fn bands_at_points(
         let (re, im) = if wavevector == [0.0; 3] {
             (reference.matrix, [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS])
         } else {
-            fock_at_transfer(basis, density, &one, side, split, wavevector)?
+            fock_at_transfer(basis, density, &one, lattice, split, wavevector)?
         };
-        let delta = bloch_delta_h(basis, sites, side, wavevector, images);
+        let delta = bloch_delta_h(basis, sites, lattice, wavevector, images);
         let mut fock: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
         for i in 0..shells {
             for j in 0..shells {
                 fock[i][j] = (re[i][j] + delta[i][j].0, im[i][j] + delta[i][j].1);
             }
         }
-        let overlap = bloch_overlap(basis, side, wavevector, images);
+        let overlap = bloch_overlap(basis, lattice, wavevector, images);
         let (energies, coefficients) = bloch_eigen(&fock, &overlap, shells);
-        let momenta = bloch_momentum(basis, side, wavevector, images);
+        let momenta = bloch_momentum(basis, lattice, wavevector, images);
         points.push(BandPoint {
             wavevector,
             weight,

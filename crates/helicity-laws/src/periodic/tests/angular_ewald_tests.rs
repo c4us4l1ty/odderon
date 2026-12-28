@@ -65,9 +65,16 @@ fn displaced(which: usize, axis: usize, delta: f64) -> [Primitive; 4] {
 }
 
 fn evaluate(four: &[Primitive; 4], split: Split) -> f64 {
-    ewald_eri(&four[0], &four[1], &four[2], &four[3], SIDE, split)
-        .expect("a positive side and split")
-        .total()
+    ewald_eri(
+        &four[0],
+        &four[1],
+        &four[2],
+        &four[3],
+        &Lattice::cubic(SIDE),
+        split,
+    )
+    .expect("a positive side and split")
+    .total()
 }
 
 /// **The per-axis transform is an integral.** [`pair_shape`] divides `Σ c_n ∫xⁿe^{−γx²}e^{igx}dx` by its own
@@ -232,9 +239,16 @@ fn the_two_pairs_may_be_swapped() {
         let four = row([0.0; 3], first, fourth);
         let split = split(1.0, 3, 5);
         let direct = evaluate(&four, split);
-        let swapped = ewald_eri(&four[2], &four[3], &four[0], &four[1], SIDE, split)
-            .expect("a positive side and split")
-            .total();
+        let swapped = ewald_eri(
+            &four[2],
+            &four[3],
+            &four[0],
+            &four[1],
+            &Lattice::cubic(SIDE),
+            split,
+        )
+        .expect("a positive side and split")
+        .total();
         assert!(
             fabs(direct - swapped) < 1e-12 * fabs(direct),
             "{} with the pairs exchanged: {:+.15} against {:+.15}",

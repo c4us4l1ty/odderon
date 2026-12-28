@@ -2,7 +2,7 @@ use helicity_dmath::fabs;
 use helicity_laws::contraction::Function;
 use helicity_laws::gaussian::Primitive;
 use helicity_laws::lattice_four::lattice_four_shells;
-use helicity_laws::periodic::Split;
+use helicity_laws::periodic::{Lattice, Split};
 
 const CENTRES: [[f64; 3]; 4] = [
     [0.0, 0.0, 0.0],
@@ -36,11 +36,29 @@ fn relative_correction(angular: u8, component: usize, side: f64) -> f64 {
         order: 8,
     };
     let home = lattice_four_shells(
-        &shells[0], &shells[1], &shells[2], &shells[3], side, split, 0, K2, K4, TOTAL,
+        &shells[0],
+        &shells[1],
+        &shells[2],
+        &shells[3],
+        &Lattice::cubic(side),
+        split,
+        0,
+        K2,
+        K4,
+        TOTAL,
     )
     .expect("home-cell exchange integral");
     let cells = lattice_four_shells(
-        &shells[0], &shells[1], &shells[2], &shells[3], side, split, 1, K2, K4, TOTAL,
+        &shells[0],
+        &shells[1],
+        &shells[2],
+        &shells[3],
+        &Lattice::cubic(side),
+        split,
+        1,
+        K2,
+        K4,
+        TOTAL,
     )
     .expect("one-shell exchange integral");
     let home_total = home.real.0 + home.reciprocal.0 + home.background.0;

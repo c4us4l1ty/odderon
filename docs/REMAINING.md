@@ -16,7 +16,7 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > **Note, 2026-12-27, after M2/M3:** §1 is dated again (its renderer and gate rows were already
 > superseded by the 2026-12-13 note above), and §2B's physics claims are superseded in part. The
 > kernel is now seven crates and 103,559 lines of Rust by `wc`, with 1,508 `#[test]` sites by
-> grep; the library suite passes 503 tests (5 ignored) in release, and the 2026-12-27 CI run
+> grep; the library suite passes 510 tests (5 ignored) in release, and the 2026-12-27 CI run
 > passes 13 checks. The atomic substrate §2B priced at zero now exists and is gated:
 > self-consistent Kohn–Sham atoms (Schrödinger and Dirac, spin-polarised) reproduce the dftatom
 > pin for Z = 1…92 (`atom_reference`); the ionisation curves pass their pre-registered bands
@@ -24,7 +24,7 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > Curve B: 53/54 genuine within 1.0 eV, MAE 0.1560 eV under Dirac/LB94 since its 2026-12-27
 > promotion — Dirac/LSDA read 0.2685 eV — no unsolved rungs); the molecular
 > fidelity matrix passes 30/30 rows; and the periodic engine passes its diamond dielectric
-> gate (E = −299.315457869242 Ha/cell) — all recorded in `M2-ATOMIC-SOURCE-AUDIT.md` and
+> gate (E = −299.316161311618 Ha/cell — the value moved under the M3 general-lattice rung's screened-quadrature correction; see D18) — all recorded in `M2-ATOMIC-SOURCE-AUDIT.md` and
 > `M3-OPTICAL-AUDIT.md`. What has *not* moved: LAW-3 equilibrium chemistry and LAW-4 materials
 > are still zero as game systems (no `thermo-cea` data class has been acquired, and no
 > Gibbs/combustion network exists), §2A's data-class census and §4's game order of operations
