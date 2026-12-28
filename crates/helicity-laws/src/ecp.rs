@@ -755,12 +755,18 @@ impl Poly {
     /// `∫ p(r) exp(−δ|r|²) dr` by per-axis Gaussian moments: odd powers vanish, even ones recurse
     /// `M_{n+2} = M_n (n+1)/(2δ)` from `M_0 = √(π/δ)`.
     fn gauss_integral(&self, delta: f64) -> f64 {
-        let max_deg = self
-            .terms
-            .iter()
-            .map(|&(i, j, k, _)| i.max(j).max(k))
-            .max()
-            .unwrap_or(0);
+        let mut max_deg = 0u32;
+        for &(i, j, k, _) in &self.terms {
+            if i > max_deg {
+                max_deg = i;
+            }
+            if j > max_deg {
+                max_deg = j;
+            }
+            if k > max_deg {
+                max_deg = k;
+            }
+        }
         let mut moments = alloc::vec![0.0; max_deg as usize + 1];
         moments[0] = sqrt(PI / delta);
         let mut n = 0usize;
@@ -830,7 +836,7 @@ mod tests {
         let ecp = single(-1, 3.0, 7.0);
         let a = Primitive::s([0.0; 3], 20.115299);
         let got = matrix_element(&a, &a, &ecp, [0.0; 3]);
-        assert!((got - 6.284_140_806_391_831).abs() < 1e-12, "{got}");
+        assert!(fabs(got - 6.284_140_806_391_831)) < 1e-12, "{got}");
     }
 
     /// The `d` block against PySCF (`int1e_ecp` through a one-term custom ECP, `β = 3`, `c = 7`, `α = 2`),
@@ -845,9 +851,9 @@ mod tests {
         let dxx = matrix_element(&xx, &xx, &ecp, [0.0; 3]);
         let dxy = matrix_element(&xy, &xy, &ecp, [0.0; 3]);
         let cross = matrix_element(&xx, &yy, &ecp, [0.0; 3]);
-        assert!((dxx - 0.438_815_896_1).abs() < 1e-9, "{dxx}");
-        assert!((dxy - 0.987_335_766_2).abs() < 1e-9, "{dxy}");
-        assert!((cross + 0.219_407_948_1).abs() < 1e-9, "{cross}");
+        assert!(fabs(dxx - 0.438_815_896_1)) < 1e-9, "{dxx}");
+        assert!(fabs(dxy - 0.987_335_766_2)) < 1e-9, "{dxy}");
+        assert!(fabs(cross + 0.219_407_948_1)) < 1e-9, "{cross}");
     }
 
     /// The `f` block's `l = 1` diagonal, PySCF's probe values (`0.850781`, `0.094531`) divided by `g_a g_b`
@@ -860,8 +866,8 @@ mod tests {
         let xxy = Primitive::component([0.0; 3], 2.0, 3, 3);
         let dxxx = matrix_element(&xxx, &xxx, &ecp, [0.0; 3]);
         let dxxy = matrix_element(&xxy, &xxy, &ecp, [0.0; 3]);
-        assert!((dxxx - 0.473_921_005_7).abs() < 1e-6, "{dxxx}");
-        assert!((dxxy - 0.263_288_828_7).abs() < 2e-6, "{dxxy}");
+        assert!(fabs(dxxx - 0.473_921_005_7)) < 1e-6, "{dxxx}");
+        assert!(fabs(dxxy - 0.263_288_828_7)) < 2e-6, "{dxxy}");
     }
 
     /// Both primitives off-centre: the T-series path, against PySCF's `8.819889132e-05` for displaced
@@ -873,7 +879,7 @@ mod tests {
         let a = Primitive::s([0.0, 0.0, 3.0], 0.7);
         let b = Primitive::s([1.5, 0.5, 2.5], 0.7);
         let got = matrix_element(&a, &b, &ecp, [0.0; 3]);
-        assert!((got - 8.819_889_132e-05).abs() < 1e-11, "{got}");
+        assert!(fabs(got - 8.819_889_132e-05)) < 1e-11, "{got}");
     }
 
     /// Both primitives off-centre with angular momentum of their own: displaced `pz`–`pz` against PySCF's
@@ -895,7 +901,7 @@ mod tests {
             let ecp = single(l, beta, 1.0);
             let got = matrix_element(&pz, &pz, &ecp, [0.0; 3]);
             assert!(
-                (got - want).abs() < 1e-12,
+                fabs(got - want)) < 1e-12,
                 "l={l} beta={beta}: {got} vs {want}"
             );
         }
@@ -959,7 +965,7 @@ mod tests {
             *slot = matrix_element(&p, &p, &ecp, [0.0; 3]);
         }
         assert!(
-            (d[0] - d[1]).abs() < 1e-12 && (d[0] - d[2]).abs() < 1e-12,
+            fabs(d[0] - d[1])) < 1e-12 && fabs(d[0] - d[2])) < 1e-12,
             "d diagonals {d:?}"
         );
         let mut f = [0.0; 3];
@@ -968,7 +974,7 @@ mod tests {
             *slot = matrix_element(&p, &p, &ecp, [0.0; 3]);
         }
         assert!(
-            (f[0] - f[1]).abs() < 1e-12 && (f[0] - f[2]).abs() < 1e-12,
+            fabs(f[0] - f[1])) < 1e-12 && fabs(f[0] - f[2])) < 1e-12,
             "f diagonals {f:?}"
         );
     }
@@ -1037,7 +1043,7 @@ mod tests {
         for i in 0..42 {
             for j in 0..42 {
                 let ours = g[i] * g[j] * integrals.h[map[i]][map[j]];
-                let diff = (ours - reference[i][j]).abs();
+                let diff = fabs(ours - reference[i][j]));
                 if diff > worst {
                     worst = diff;
                     at = (i, j);
@@ -1072,7 +1078,7 @@ mod tests {
         let ecps = [([0.0; 3], AU_DEF2)];
         let solution = crate::contraction::solve_ecp(&functions, &nuclei, &ecps, 20, 200);
         assert!(
-            (solution.energy - (-135.343_860_753_679)).abs() < 1e-6,
+            fabs(solution.energy - (-135.343_860_753_679))) < 1e-6,
             "AuH ECP total {}",
             solution.energy
         );
