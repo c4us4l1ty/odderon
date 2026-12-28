@@ -993,25 +993,47 @@ fn screened_moment_ruled(
             &mut coef[axis],
         );
     }
+    // [0, α] in geometric pieces from the peak outward, as in [`screened_pair_ruled`]: for a site far
+    // from the pair centre the integrand lives in t ≲ 1/β at the origin, narrower than this rule's node
+    // spacing on the whole interval, and the unsplit rule returns noise that grows with β instead of the
+    // true ~0 — far images of a lattice sum would contribute garbage. Pieces of width 2/β, then ×2 each,
+    // keep a few widths per piece at every scale; at small β the first piece is the whole interval and
+    // this is the old rule.
+    let beta = sqrt(square);
     let mut integral = 0.0;
-    for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
-        // [0, α] mapped onto [−1, 1]: t = α(1 + u)/2, dt = α/2 du.
-        let t = 0.5 * alpha * (1.0 + *node);
-        let t2 = t * t;
-        let q = gamma + t2;
-        let mut value = pow_of(PI / q, 1.5) * exp(-gamma * t2 * square / q);
-        for axis in 0..3 {
-            let mut moment = 0.0;
-            for s in 0..count[axis] {
-                if coef[axis][s] != 0.0 {
-                    moment += coef[axis][s] * axis_moment(s as u32, d[axis], q, t2);
+    let mut lo = 0.0;
+    let mut width = if beta > 0.0 { 2.0 / beta } else { alpha };
+    loop {
+        let hi = if lo + width < alpha {
+            lo + width
+        } else {
+            alpha
+        };
+        let mid = 0.5 * (lo + hi);
+        let half = 0.5 * (hi - lo);
+        for (node, weight) in rule.nodes.iter().zip(rule.weights.iter()).take(rule.order) {
+            let t = mid + half * *node;
+            let t2 = t * t;
+            let q = gamma + t2;
+            let mut value = pow_of(PI / q, 1.5) * exp(-gamma * t2 * square / q);
+            for axis in 0..3 {
+                let mut moment = 0.0;
+                for s in 0..count[axis] {
+                    if coef[axis][s] != 0.0 {
+                        moment += coef[axis][s] * axis_moment(s as u32, d[axis], q, t2);
+                    }
                 }
+                value *= moment;
             }
-            value *= moment;
+            integral += half * *weight * value;
         }
-        integral += *weight * value;
+        if hi >= alpha {
+            break;
+        }
+        lo = hi;
+        width *= 2.0;
     }
-    2.0 / sqrt(PI) * (0.5 * alpha) * integral
+    2.0 / sqrt(PI) * integral
 }
 
 /// **`∫ erfc(α|r−C|)/|r−C| · a b`** — the nuclear attraction of a pair of any angular momentum, through the screen.
@@ -1042,6 +1064,18 @@ fn screened_nuclear_ruled(
     rule: &Rule,
     ecp: Option<&crate::ecp::Ecp>,
 ) -> f64 {
+    // The ECP element is short-ranged and unscreened: it rides the real-space sum whole, beside the
+    // erfc-screened part of the nuclear attraction, and the reciprocal sum never sees it.
+    let ecp_part = match ecp {
+        Some(ecp) => crate::ecp::matrix_element(a, b, ecp, c),
+        None => 0.0,
+    };
+    // Both nuclear terms are proportional to the charge, so a zero charge (the ECP-only calls past the
+    // nuclear window in [`attraction_piece`]) is the ECP element alone — and skipping the screened moment
+    // there is the cost control that makes the wider ECP window affordable.
+    if charge == 0.0 {
+        return ecp_part;
+    }
     let gamma = a.alpha + b.alpha;
     let mut separation = 0.0;
     for axis in 0..3 {
@@ -1049,12 +1083,6 @@ fn screened_nuclear_ruled(
         separation += delta * delta;
     }
     let k = exp(-a.alpha * b.alpha / gamma * separation);
-    // The ECP element is short-ranged and unscreened: it rides the real-space sum whole, beside the
-    // erfc-screened part of the nuclear attraction, and the reciprocal sum never sees it.
-    let ecp_part = match ecp {
-        Some(ecp) => crate::ecp::matrix_element(a, b, ecp, c),
-        None => 0.0,
-    };
     nuclear(a, b, charge, c)
         + ecp_part
         + charge * a.norm() * b.norm() * k * screened_moment_ruled(a, b, c, alpha, rule)
@@ -2035,10 +2063,19 @@ fn s_attraction_piece(
     // The image cube is centred on the pair density's own cell ([`cell_of`]), not on the origin cell, so the
     // sum is invariant under translating the centre by a lattice vector.
     let base = cell_of(lattice, centre);
+    // The window follows the pair's reach ([`image_radius`] at the screened kernel's reduced exponent
+    // `γα²/(γ+α²)`), floored at the caller's `split.images`: a diffuse pair density reaches sites shells
+    // past a tight pair's, and a window sized by shells alone truncates its attraction by percent.
+    let shortest = shortest_vector(lattice);
+    let half = image_radius(
+        gamma * alpha * alpha / (gamma + alpha * alpha),
+        shortest,
+        split.images,
+    );
     let mut real = 0.0;
-    for nx in base[0] - split.images..=base[0] + split.images {
-        for ny in base[1] - split.images..=base[1] + split.images {
-            for nz in base[2] - split.images..=base[2] + split.images {
+    for nx in base[0] - half..=base[0] + half {
+        for ny in base[1] - half..=base[1] + half {
+            for nz in base[2] - half..=base[2] + half {
                 for site in sites {
                     let c = lattice.to_cartesian([
                         site.at[0] + nx as f64,
@@ -2105,11 +2142,52 @@ pub fn attraction_piece(
     let rule = Rule::build(split.order);
     // Centred on the pair's own cell, as in [`s_attraction_piece`].
     let base = cell_of(lattice, centre);
+    // The nuclear window follows the pair's reach at the screened kernel's reduced exponent (floored at
+    // the caller's `split.images`); an ECP rides the real-space sum unscreened, so its window reaches as
+    // far as its Gaussians do ([`ecp_halfwidth`]). The two parts are gated separately below — the nuclear
+    // part by its window and reach, the ECP part by its own — and a site past one window but inside the
+    // other contributes only the part that reaches it.
+    let shortest = shortest_vector(lattice);
+    let mut betas = alloc::vec![1e300; sites.len()];
+    let mut beta_min = 1e300;
+    let mut any_ecp = false;
+    for (idx, site) in sites.iter().enumerate() {
+        if let Some(ecp) = &site.ecp {
+            any_ecp = true;
+            betas[idx] = ecp_beta_min(ecp);
+            if betas[idx] < beta_min {
+                beta_min = betas[idx];
+            }
+        }
+    }
+    // The nuclear window follows the same reach rule as [`s_attraction_piece`] (the screened kernel's
+    // reduced exponent against the pair), and the loop window is the wider of the two parts'.
+    let nuc_half = image_radius(
+        gamma * alpha * alpha / (gamma + alpha * alpha),
+        shortest,
+        split.images,
+    );
+    let half = if any_ecp {
+        let ecp_hw = ecp_halfwidth(gamma, beta_min, shortest, split.images);
+        if ecp_hw > nuc_half {
+            ecp_hw
+        } else {
+            nuc_half
+        }
+    } else {
+        nuc_half
+    };
     let mut real = 0.0;
-    for nx in base[0] - split.images..=base[0] + split.images {
-        for ny in base[1] - split.images..=base[1] + split.images {
-            for nz in base[2] - split.images..=base[2] + split.images {
-                for site in sites {
+    for nx in base[0] - half..=base[0] + half {
+        for ny in base[1] - half..=base[1] + half {
+            for nz in base[2] - half..=base[2] + half {
+                let in_nuclear = nx - base[0] >= -nuc_half
+                    && nx - base[0] <= nuc_half
+                    && ny - base[1] >= -nuc_half
+                    && ny - base[1] <= nuc_half
+                    && nz - base[2] >= -nuc_half
+                    && nz - base[2] <= nuc_half;
+                for (idx, site) in sites.iter().enumerate() {
                     let c = lattice.to_cartesian([
                         site.at[0] + nx as f64,
                         site.at[1] + ny as f64,
@@ -2121,18 +2199,28 @@ pub fn attraction_piece(
                     let d0 = centre[0] - c[0];
                     let d1 = centre[1] - c[1];
                     let d2 = centre[2] - c[2];
-                    let gap = sqrt(d0 * d0 + d1 * d1 + d2 * d2) - 8.0 / sqrt(gamma);
-                    if gap > 0.0 && alpha * gap > 8.0 {
+                    let dist2 = d0 * d0 + d1 * d1 + d2 * d2;
+                    let gap = sqrt(dist2) - 8.0 / sqrt(gamma);
+                    let nuclear_dead = gap > 0.0 && alpha * gap > 8.0;
+                    // The ECP part's own reach: past `exp(−35)` of the pair–ECP envelope the element is
+                    // dead, and the call drops to whichever part still reaches.
+                    let ecp_live = site.ecp.is_some()
+                        && gamma * betas[idx] / (gamma + betas[idx]) * dist2 <= 35.0;
+                    if (!in_nuclear || nuclear_dead) && !ecp_live {
                         continue;
                     }
                     real += screened_nuclear_ruled(
                         a,
                         b,
-                        site.charge,
+                        if in_nuclear && !nuclear_dead {
+                            site.charge
+                        } else {
+                            0.0
+                        },
                         c,
                         alpha,
                         &rule,
-                        site.ecp.as_ref(),
+                        if ecp_live { site.ecp.as_ref() } else { None },
                     );
                 }
             }
@@ -2309,6 +2397,83 @@ fn lattice_eri(
     total
 }
 
+/// The shortest lattice vector's length, in bohr — the spacing the image-radius rule below prices a shell
+/// boundary at. Twenty-six neighbours, no search: the shortest vector of a lattice is among the
+/// `{-1,0,1}³` combinations of its rows unless the cell is pathological, and every cell this crate builds
+/// (cubic, primitive fcc, the rung-1 skewed set) is not.
+fn shortest_vector(lattice: &Lattice) -> f64 {
+    let mut best = 1e300;
+    for nx in -1..=1 {
+        for ny in -1..=1 {
+            for nz in -1..=1 {
+                if nx == 0 && ny == 0 && nz == 0 {
+                    continue;
+                }
+                let v = lattice.to_cartesian([nx as f64, ny as f64, nz as f64]);
+                let len2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                if len2 < best {
+                    best = len2;
+                }
+            }
+        }
+    }
+    sqrt(best)
+}
+
+/// The image radius a pair with reduced exponent `mu = αa·αb/(αa+αb)` needs, in shells: the smallest radius
+/// at or above the caller's `floor` whose box holds every translate whose pair envelope `exp(−μr²)` exceeds
+/// `1e-13` — priced at the first excluded shell, `(R+1)` shortest vectors out, where the envelope is
+/// `exp(−32)` ≈ 1.3e-14 at the boundary the rule solves for. A box sized by shells alone truncates a diffuse
+/// pair's Bloch sum by percent (gold's `α ≈ 0.05` `s` at one shell is 30% short, measured against the
+/// converged sum); this rule is the per-pair version of the envelope skip the loops already apply, so the
+/// loops stop cutting what they would not have skipped. Capped at 24 shells — past that the basis, not the
+/// box, is the problem.
+fn image_radius(mu: f64, shortest: f64, floor: i32) -> i32 {
+    if !(mu.is_finite() && mu > 0.0 && shortest.is_finite() && shortest > 0.0) {
+        return floor;
+    }
+    let reach = sqrt(32.0 / mu) / shortest;
+    let mut radius = reach as i32;
+    if (radius as f64) < reach {
+        radius += 1;
+    }
+    if radius < floor {
+        radius = floor;
+    }
+    if radius > 24 {
+        radius = 24;
+    }
+    radius
+}
+
+/// The smallest exponent in an ECP — the longest-ranged of its Gaussians, which sets how far from a pair
+/// density the operator can still be felt.
+fn ecp_beta_min(ecp: &crate::ecp::Ecp) -> f64 {
+    let mut best = 1e300;
+    for k in 0..ecp.local.count {
+        let (beta, coeff) = ecp.local.terms[k];
+        if coeff != 0.0 && beta < best {
+            best = beta;
+        }
+    }
+    for channel in &ecp.semilocal {
+        for k in 0..channel.count {
+            let (beta, coeff) = channel.terms[k];
+            if coeff != 0.0 && beta < best {
+                best = beta;
+            }
+        }
+    }
+    best
+}
+
+/// The site-image halfwidth an ECP term needs around a pair density of exponent sum `gamma`: the same
+/// envelope rule as [`image_radius`] with the pair–ECP reduced exponent `γβ/(γ+β)` — the ECP Gaussian's
+/// reach from the density, in cells, never under the caller's `floor`.
+fn ecp_halfwidth(gamma: f64, beta_min: f64, shortest: f64, floor: i32) -> i32 {
+    image_radius(gamma * beta_min / (gamma + beta_min), shortest, floor)
+}
+
 /// `h_μν = T_μν + Σ_Z V_μν^Z + κ Z S_μν` and the home-cell overlap `S_μν`, plus the cell's ionic charge.
 ///
 /// This is [`periodic_fock`]'s first block lifted out so that the mesh rungs (B3.21's interaction, B3.23's bands) use
@@ -2331,21 +2496,38 @@ fn home_one_electron(
     // from an asymmetric core cannot be stationary at any mixing, because `F P S = S P F` has no solution with
     // symmetric `P`. One evaluation per unordered pair makes the symmetry a property of the assignment, not of
     // two truncations agreeing.
+    let shortest = shortest_vector(lattice);
     for i in 0..shells {
         for j in 0..=i {
-            let mut value = lattice_kinetic(&basis[i], &basis[j], lattice, split.images);
+            // The radius this pair needs: the smallest reduced exponent among its primitive pairs sets the
+            // box ([`image_radius`]); the caller's `split.images` is the floor, never the whole rule.
+            let mut mu_min = 1e300;
+            for a in 0..basis[i].count() {
+                for b in 0..basis[j].count() {
+                    let aa = basis[i].primitive(a).alpha;
+                    let ab = basis[j].primitive(b).alpha;
+                    let mu = aa * ab / (aa + ab);
+                    if mu < mu_min {
+                        mu_min = mu;
+                    }
+                }
+            }
+            let radius = image_radius(mu_min, shortest, split.images);
+            let mut value = lattice_kinetic(&basis[i], &basis[j], lattice, radius);
             for a in 0..basis[i].count() {
                 for b in 0..basis[j].count() {
                     let first = basis[i].primitive(a);
                     let second = basis[j].primitive(b);
                     let weight = basis[i].coefficient(a) * basis[j].coefficient(b);
+                    let mu = first.alpha * second.alpha / (first.alpha + second.alpha);
+                    let pair_radius = image_radius(mu, shortest, split.images);
                     // The Γ attraction is a lattice sum like the kinetic energy and the overlap:
                     // `Σ_R ∫φ_first^R φ_second V` over the images of the first function. The home pair
                     // alone misses every image term, which in a small cell with diffuse functions is
                     // not a correction but the larger half of the matrix element.
-                    for nx in -split.images..=split.images {
-                        for ny in -split.images..=split.images {
-                            for nz in -split.images..=split.images {
+                    for nx in -pair_radius..=pair_radius {
+                        for ny in -pair_radius..=pair_radius {
+                            for nz in -pair_radius..=pair_radius {
                                 let shifted = translated(first, [nx, ny, nz], lattice);
                                 // The shifted pair's envelope carries the shift's decay: a shift whose pair
                                 // density has decayed under `1e-13` contributes under that of the attraction's
@@ -2377,7 +2559,7 @@ fn home_one_electron(
             // The Γ overlap is a lattice sum, like the kinetic energy above: `⟨μ|ν⟩` over the home pair alone
             // misses every image of ν, which in a small cell with diffuse functions is a percent-level error —
             // and it is the same `S` the `κ` term below multiplies, whose `G = 0` origin is the Bloch sum's.
-            let home = lattice_overlap(&basis[i], &basis[j], lattice, split.images);
+            let home = lattice_overlap(&basis[i], &basis[j], lattice, radius);
             one[i][j] = value;
             one[j][i] = value;
             home_overlap[i][j] = home;
@@ -2863,10 +3045,13 @@ impl LatticeAssembly {
         // before the shape algebra runs.
         //
         // The grid is laid out in Chebyshev shells (`(2πs/side)² ≤ G²` on shell `s`), and a pair density's
-        // transform carries `exp(−G²/(4γ))`: past `G² = 30γ` the transform is down by `e^{−7.5}` and the ERI
-        // tail by its square against the `(4π/Ω)` prefactor, so the fill stops at a pair's own shell and the
-        // tensor sum stops at the smaller of its two pairs' — at any split harmonics. The grid itself extends
-        // to `max(split.harmonics, √(30γ_max)·side/2π)`: the Bloch sum has no `α` damping to converge at a
+        // transform carries `exp(−G²/(4γ))`: past `G² = 70γ` the transform is down by `e^{−17.5}`. The factor
+        // is seventy and not thirty because the tail an ERI feels is the *product* transform's, and against a
+        // tight partner — whose transform is still ~1 where this one has died — the product is down by only
+        // the dying factor once, leaving an `erfc(√70/2)·√γ` tail of ~1e-3 at thirty (`√γ`-scaled, measured
+        // on Au+H at the tightest `s` diagonal) against ~1e-10 here. So the fill stops at a pair's own shell
+        // and the tensor sum stops at the smaller of its two pairs' — at any split harmonics. The grid itself extends
+        // to `max(split.harmonics, √(70γ_max)·side/2π)`: the Bloch sum has no `α` damping to converge at a
         // handful of harmonics the way the Ewald sums do, and a grid truncated under a pair's own reach is
         // not a cheap split but a wrong tensor. Storage is ragged — one transform row per pair, cut at its
         // own shell — so a stiff core pair's long row does not rent the whole grid for every pair.
@@ -2902,7 +3087,7 @@ impl LatticeAssembly {
             }
             slim
         };
-        let harm_float = sqrt(30.0 * gamma_global) / spacing;
+        let harm_float = sqrt(70.0 * gamma_global) / spacing;
         let harm_needed = harm_float as i32
             + if harm_float > harm_float as i32 as f64 {
                 1
@@ -2960,10 +3145,11 @@ impl LatticeAssembly {
         let mut pair_limit = alloc::vec![0usize; pair_slots];
         let mut pair_offset = alloc::vec![0usize; pair_slots + 1];
         for slot in 0..pair_slots {
-            let slim = shell_of(30.0 * pair_gamma_max[slot], harm);
+            let slim = shell_of(70.0 * pair_gamma_max[slot], harm);
             pair_limit[slot] = shell_bounds[(slim + 1) as usize];
             pair_offset[slot + 1] = pair_offset[slot] + pair_limit[slot];
         }
+        let shortest = shortest_vector(lattice);
         let mut mbar = alloc::vec![0.0; pair_offset[pair_slots] * 2];
         for mu in 0..shells {
             for nu in 0..=mu {
@@ -2977,11 +3163,16 @@ impl LatticeAssembly {
                         }
                         let first = basis[mu].primitive(ca);
                         let gamma = first.alpha + basis[nu].primitive(cb).alpha;
-                        let g2cut = 30.0 * gamma;
+                        let g2cut = 70.0 * gamma;
                         let glimit = shell_bounds[(shell_of(g2cut, harm) + 1) as usize];
-                        for nx in -split.images..=split.images {
-                            for ny in -split.images..=split.images {
-                                for nz in -split.images..=split.images {
+                        // The translate box is per-pair ([`image_radius`]): a diffuse pair's Bloch sum
+                        // reaches shells past the caller's floor, and the envelope skip below then costs
+                        // only the shifts that survive it.
+                        let reduced = first.alpha * basis[nu].primitive(cb).alpha / gamma;
+                        let pair_radius = image_radius(reduced, shortest, split.images);
+                        for nx in -pair_radius..=pair_radius {
+                            for ny in -pair_radius..=pair_radius {
+                                for nz in -pair_radius..=pair_radius {
                                     let second =
                                         translated(basis[nu].primitive(cb), [nx, ny, nz], lattice);
                                     let (centre, _gamma, envelope) = pair_density(first, &second);
