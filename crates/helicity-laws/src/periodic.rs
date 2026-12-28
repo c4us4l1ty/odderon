@@ -2310,7 +2310,7 @@ fn home_one_electron(
                     for nx in -split.images..=split.images {
                         for ny in -split.images..=split.images {
                             for nz in -split.images..=split.images {
-                                let shifted = translated(&first, [nx, ny, nz], lattice);
+                                let shifted = translated(first, [nx, ny, nz], lattice);
                                 // The shifted pair's envelope carries the shift's decay: a shift whose pair
                                 // density has decayed under `1e-13` contributes under that of the attraction's
                                 // scale at every nucleus image, so the whole shift is skipped here rather

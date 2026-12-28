@@ -113,8 +113,8 @@ fn fractional_and_reciprocal_algebra_on_primitive_fcc() {
         let mut e = [0i32; 3];
         e[i] = 1;
         let b = cell.recip_vector(e);
-        for j in 0..3 {
-            let dot = b[0] * rows[j][0] + b[1] * rows[j][1] + b[2] * rows[j][2];
+        for (j, row) in rows.iter().enumerate() {
+            let dot = b[0] * row[0] + b[1] * row[1] + b[2] * row[2];
             let want = if i == j { 2.0 * PI } else { 0.0 };
             assert!(
                 fabs(dot - want) < 1e-12,
