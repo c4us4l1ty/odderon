@@ -28,7 +28,7 @@ use helicity_laws::basis::basis_cartesian;
 use helicity_laws::contraction::{placement, Function};
 use helicity_laws::ecp::{factor, AU_DEF2};
 use helicity_laws::gaussian::Primitive;
-use helicity_laws::periodic::{lattice_overlap, periodic_fock, Lattice, Site, Split};
+use helicity_laws::periodic::{lattice_overlap, periodic_fock, periodic_scf, Lattice, Site, Split};
 use helicity_laws::rhf::{Matrix, MAX_FUNCTIONS};
 
 /// Half the conventional cube edge, in bohr: `2.039 Å × 1.8897261246257702`, the factor PySCF's Angstrom
@@ -87,8 +87,10 @@ const REFERENCE: f64 = -136.368_000_117_812_44;
 /// orthonormaliser) is the truncation's indefiniteness or an assembly bug: measured, `S[5,5]` grows 8.920
 /// (R=1) → 12.361 (R=2) → 12.726 (R=3) → 12.739 (R=4) against the converged 12.738988, and the smallest
 /// eigenvalue stays negative at every radius (−0.354, −0.117, −0.0055, −6.2e-5) — the truncated Bloch
-/// overlap is indefinite because the diffuse shell's tail is cut, which is why the gate below fixes the
-/// density instead of converging it.
+/// overlap is indefinite because the diffuse shell's tail is cut. At R=6 the four junk eigenvalues sit at
+/// ~1e-7 absolute (relative ~4e-9) with the smallest genuine one at 3.1e-4: the gap `1e-6` relative
+/// (canonical orthogonalisation's cutoff in the Γ loop) drops exactly the junk. The gate below therefore
+/// fixes the density, and `probe_au_h_scf_loop` converges it.
 #[test]
 #[ignore = "offline measurement: Bloch overlap conditioning vs image box"]
 #[allow(clippy::needless_range_loop)] // the Jacobi rotations index four entries of one matrix at once
@@ -101,7 +103,7 @@ fn probe_au_h_overlap_spectrum() {
         basis[5].angular(),
         basis[5].centre()
     );
-    for radius in [1i32, 2, 3, 4] {
+    for radius in [1i32, 2, 3, 4, 6] {
         let mut s = vec![vec![0.0; n]; n];
         for i in 0..n {
             for j in 0..n {
@@ -169,8 +171,51 @@ fn probe_au_h_overlap_spectrum() {
             "R={} S55={:.6} lambda_min={:.6e} lambda_max={:.6} negative={}\n",
             radius, s[5][5], lo, hi, negative
         );
+        let mut eig: Vec<f64> = (0..n).map(|i| a[i][i]).collect();
+        eig.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        report += &format!("  small={:?}\n", &eig[..14.min(n)]);
     }
     panic!("{report}");
+}
+
+/// **The Γ loop converges the Au+H cell from a zero density.** Before canonical orthogonalisation this
+/// panicked in the Cholesky orthonormaliser: the truncated Bloch overlap is indefinite (see the spectrum
+/// probe above), and a negative pivot is the refusal. Now the loop runs in the kept subspace — 42
+/// functions minus the four near-null directions the 1e-6 relative cutoff drops — and must land on the
+/// certified energy with a stationary (projected, onto that subspace), idempotent density holding 20
+/// electrons, `converged` fired.
+#[test]
+#[ignore = "offline measurement: Au+H SCF loop at the gate split"]
+fn probe_au_h_scf_loop() {
+    let basis = au_h_functions();
+    let sites = au_h_sites();
+    let lattice = au_h_lattice();
+    let split = Split {
+        alpha: 0.6,
+        images: 1,
+        harmonics: 8,
+        order: 12,
+    };
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 20, 200);
+    match scf {
+        Ok(scf) => {
+            let kept = scf.eigenvalues[..42].iter().filter(|&&e| e != 0.0).count();
+            panic!(
+                "energy={:.12} dE={:.3e} converged={} iterations={} Ne={:.9} idempotency={:.3e} \
+                 stationarity={:.3e} nonzero_eigenvalues={} occupied={}",
+                scf.energy,
+                scf.energy - REFERENCE,
+                scf.converged,
+                scf.iterations,
+                scf.electrons,
+                scf.idempotency,
+                scf.stationarity,
+                kept,
+                scf.occupied
+            );
+        }
+        Err(e) => panic!("periodic_scf refused the cell: {e:?}"),
+    }
 }
 
 /// Same translation as the ECP lattice gates, extended to the hydrogen block (identity, `g = 1` for `s`

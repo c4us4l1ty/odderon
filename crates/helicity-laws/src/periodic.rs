@@ -55,7 +55,9 @@ use crate::gaussian_rhf::{
     extrapolate, residual, stationarity, CONVERGED, DIIS_DEPTH, MIX, STATIONARY,
 };
 use crate::rhf::{
-    fock, orthonormaliser, pair_index, solve_generalised, total, zeroed_box, Matrix, MAX_FUNCTIONS,
+    canonical_orthonormaliser, fock, orthonormaliser, pair_index, project_error,
+    projected_stationarity, solve_generalised, solve_generalised_subspace, total, zeroed_box,
+    Matrix, MAX_FUNCTIONS,
 };
 
 /// A point charge in a cell, in fractional coordinates of the cell's lattice vectors.
@@ -309,7 +311,8 @@ pub enum EwaldError {
         shells: usize,
     },
     /// A closed-shell occupation that no density can hold: an odd electron count, or more orbitals than the basis
-    /// has functions.
+    /// has functions — where, for a lattice overlap whose near-null directions canonical orthogonalisation
+    /// dropped, "the basis" is the kept subspace.
     Occupation {
         /// The electron count that was asked for.
         electrons: usize,
@@ -3386,10 +3389,13 @@ pub struct PeriodicScf {
     /// into [`PeriodicScf::energy`].
     pub charge_term: f64,
     /// Orbital energies, ascending. `k = 0` only, so these are the band edges of one point and not a band structure.
+    /// When canonical orthogonalisation dropped near-null overlap directions, only the kept subspace has
+    /// eigenvalues; the entries past it are zero, like the matching columns of `vectors`.
     pub eigenvalues: [f64; MAX_FUNCTIONS],
     /// The orbitals themselves, as the columns of the generalised eigenproblem: `S`-orthonormal, so
     /// `c_μi S_μν c_νj = δ_ij`. A rotation between two of them is the density direction the energy is stationary
-    /// along, which is Brillouin's theorem and the only direction it is stationary along.
+    /// along, which is Brillouin's theorem and the only direction it is stationary along. Columns past the kept
+    /// subspace (see `eigenvalues`) are zero.
     pub vectors: Matrix,
     /// Occupied orbitals, `N_e/2`.
     pub occupied: usize,
@@ -3399,7 +3405,10 @@ pub struct PeriodicScf {
     pub iterations: u32,
     /// `max |D S D − 2D|`: zero for a closed-shell density.
     pub idempotency: f64,
-    /// `max |F D S − S D F|`: zero at a stationary point.
+    /// `max |F D S − S D F|`: zero at a stationary point. When canonical orthogonalisation dropped
+    /// near-null directions it is the same maximum over the kept subspace instead: the full-space
+    /// residual at a subspace solution is the coupling to the dropped directions and does not vanish
+    /// there, so the full-space number could never certify the solution the loop actually found.
     pub stationarity: f64,
     /// Whether both thresholds were reached before the iteration count ran out.
     pub converged: bool,
@@ -3422,6 +3431,15 @@ pub fn periodic_scf(
     let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
     periodic_scf_from(basis, sites, lattice, split, electrons, iterations, &zero)
 }
+
+/// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop: overlap eigenvalues below this fraction of
+/// the largest are dropped before the solve. The value is set by the Au+H cell (def2-SVP, 42 functions), whose
+/// truncated Bloch overlap has four eigenvalues at ~1e-7 absolute against a largest of ~29 — a relative
+/// ~4e-9, three orders below the smallest genuine eigenvalue (~3e-4 absolute, ~1e-5 relative) — so 1e-6 sits
+/// in the gap with margin on both sides. A Cholesky factorisation refuses that overlap outright (one
+/// eigenvalue is negative at every truncation radius up to four shells); see
+/// [`canonical_orthonormaliser`].
+const CANONICAL_TOL: f64 = 1e-6;
 
 /// The same loop from a density the caller chooses.
 ///
@@ -3457,7 +3475,13 @@ pub fn periodic_scf_from(
     let core = assembly.fock(&zero, shells);
     let overlap = core.overlap;
     let n = shells;
-    let x = orthonormaliser(&overlap, n);
+    // Canonical, not Cholesky: a truncated Bloch overlap need not be positive definite (see `CANONICAL_TOL`),
+    // and the directions it drops are ones no density in this basis could occupy anyway. The loop below runs
+    // in the kept subspace; every density, Fock matrix and residual stays a full-basis matrix.
+    let (x, kept) = canonical_orthonormaliser(&overlap, n, CANONICAL_TOL);
+    if kept < occupied {
+        return Err(EwaldError::Occupation { electrons });
+    }
 
     let mut density = *guess;
     let mut current = core.one;
@@ -3471,7 +3495,7 @@ pub fn periodic_scf_from(
     let mut extrapolated = false;
     let mut fock = core;
     for iteration in 0..iterations {
-        let (values, c) = solve_generalised(&current, &x, n);
+        let (values, c) = solve_generalised_subspace(&current, &x, n, kept);
         eigenvalues = values;
         vectors = c;
         let mut next = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -3506,6 +3530,21 @@ pub fn periodic_scf_from(
         // The tensor is built once (`assembly`); an iteration only contracts it.
         fock = assembly.fock(&density, shells);
         let error = residual(&fock.matrix, &density, &overlap, n);
+        // Where canonical orthogonalisation dropped directions, DIIS and the convergence certificate work
+        // with the projected error: the full-space residual at a subspace solution is the coupling to the
+        // dropped directions (see `projected_stationarity`), which no density in the kept subspace can
+        // answer, so certifying against it would never fire — the loop would sit on its solution reporting
+        // unconverged forever. With nothing dropped both are exactly the quantities the molecular loop uses.
+        let deviation = if kept < n {
+            projected_stationarity(&error, &x, n, kept)
+        } else {
+            stationarity(&fock.matrix, &density, &overlap, n)
+        };
+        let error = if kept < n {
+            project_error(&error, &x, n, kept)
+        } else {
+            error
+        };
         if history < DIIS_DEPTH {
             focks[history] = fock.matrix;
             errors[history] = error;
@@ -3521,7 +3560,7 @@ pub fn periodic_scf_from(
         used = iteration as u32 + 1;
         // A settled density and a small residual: extrapolation can leave one without the other, and only the pair
         // means a fixed point.
-        if change < CONVERGED && stationarity(&fock.matrix, &density, &overlap, n) < STATIONARY {
+        if change < CONVERGED && deviation < STATIONARY {
             converged = true;
             break;
         }
@@ -3536,7 +3575,12 @@ pub fn periodic_scf_from(
     }
 
     // Recomputed from the density that came out rather than from the one that went in, so a stale matrix cannot pass.
-    let deviation = stationarity(&fock.matrix, &density, &overlap, n);
+    // In the kept subspace when directions were dropped, for the reason given in the loop.
+    let deviation = if kept < n {
+        projected_stationarity(&residual(&fock.matrix, &density, &overlap, n), &x, n, kept)
+    } else {
+        stationarity(&fock.matrix, &density, &overlap, n)
+    };
     let mut idempotency = 0.0;
     let mut held = 0.0;
     for i in 0..n {

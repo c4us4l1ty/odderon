@@ -242,3 +242,92 @@ fn an_impossible_occupation_is_refused() {
         }
     }
 }
+
+/// **A near-null overlap direction is dropped, and the loop still certifies its solution.** A ladder of
+/// diffuse `s` functions in a small cell at one image shell: the truncated Bloch overlap's smallest
+/// eigenvalue is ~5e-7 of its largest, below the Γ loop's canonical cutoff, so the solve runs in a
+/// two-dimensional subspace of the three-function basis. At that subspace solution the *full-space*
+/// residual is the coupling to the dropped direction and does not vanish; the reported stationarity is
+/// the projected one, which does — that is what lets `converged` fire at all. (The Au+H cell is the same
+/// phenomenon at 42 functions, an hour per look; this is the cheap witness.)
+#[test]
+fn a_near_null_overlap_direction_is_dropped_and_the_loop_still_certifies() {
+    use crate::rhf::jacobi;
+
+    let side = 4.0;
+    let lattice = Lattice::cubic(side);
+    let basis: [Function; 3] = [
+        Function::new(&[Primitive::s([0.0; 3], 0.5)], &[1.0]),
+        Function::new(&[Primitive::s([0.0; 3], 0.1)], &[1.0]),
+        Function::new(&[Primitive::s([0.0; 3], 0.03)], &[1.0]),
+    ];
+    let sites = [Site {
+        at: [0.0; 3],
+        charge: 2.0,
+        ecp: None,
+    }];
+    let split = Split {
+        alpha: 0.6,
+        images: 1,
+        harmonics: 8,
+        order: 12,
+    };
+
+    // The precondition, established on the same overlap the loop orthogonalises: one direction below the
+    // cutoff, two kept.
+    let zero: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let screened = periodic_fock(&basis, &zero, &sites, &lattice, split).expect("a valid cell");
+    let mut work = screened.overlap;
+    let mut eigvecs: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let values = jacobi(&mut work, 3, &mut eigvecs);
+    assert!(
+        values[0] < 1e-6 * values[2],
+        "smallest eigenvalue {} against largest {}",
+        values[0],
+        values[2]
+    );
+    let (_, kept) = canonical_orthonormaliser(&screened.overlap, 3, 1e-6);
+    assert_eq!(kept, 2);
+
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 2, 80).expect("a valid cell");
+    assert!(
+        scf.converged,
+        "the loop used {} iterations and stopped",
+        scf.iterations
+    );
+    assert_eq!(scf.occupied, 1);
+    assert!(
+        fabs(scf.electrons - 2.0) < 1e-12,
+        "the density holds {} electrons against two protons",
+        scf.electrons
+    );
+    assert!(
+        scf.idempotency < 1e-12,
+        "the density is {:.3e} from idempotent",
+        scf.idempotency
+    );
+    assert!(
+        scf.stationarity < 1e-9,
+        "the reported (projected) stationarity is {:.3e}",
+        scf.stationarity
+    );
+    // The certificate needed projecting: against the full-space residual the same solution is not
+    // stationary, because it couples to the dropped direction.
+    let full = stationarity(&scf.matrix, &scf.density, &scf.overlap, 3);
+    assert!(
+        full > 1e-9,
+        "the full-space residual is {full:.3e} — the projection is doing work"
+    );
+    // Only the kept subspace has eigenvalues; the dropped column is exactly zero.
+    let nonzero = scf.eigenvalues[..3].iter().filter(|&&e| e != 0.0).count();
+    assert_eq!(nonzero, kept);
+    // And the energy is the assembly's at the density that came out.
+    let recomputed =
+        periodic_fock(&basis, &scf.density, &sites, &lattice, split).expect("a valid cell");
+    assert!(
+        fabs(recomputed.total - scf.energy) < 1e-12,
+        "the loop reported {} and the assembly gives {}",
+        scf.energy,
+        recomputed.total
+    );
+}

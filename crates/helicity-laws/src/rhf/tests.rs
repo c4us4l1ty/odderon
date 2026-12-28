@@ -262,6 +262,202 @@ fn a_dependent_basis_fails_loudly() {
 }
 
 #[test]
+fn canonical_orthonormalisation_drops_the_null_directions_of_a_singular_overlap() {
+    let mut s: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    s[0][0] = 1.0;
+    s[0][1] = 1.0;
+    s[1][0] = 1.0;
+    s[1][1] = 1.0;
+    s[2][2] = 2.0;
+    let (x, kept) = canonical_orthonormaliser(&s, 3, 1e-6);
+    assert_eq!(kept, 2);
+    for i in 0..2 {
+        for j in 0..2 {
+            let mut acc = 0.0;
+            for p in 0..3 {
+                for q in 0..3 {
+                    acc += x[p][i] * s[p][q] * x[q][j];
+                }
+            }
+            let target = if i == j { 1.0 } else { 0.0 };
+            assert!(fabs(acc - target) < 1e-12, "XᵀSX [{i}][{j}] = {acc}");
+        }
+    }
+    // The dropped column is exactly zero, not merely small.
+    for row in 0..3 {
+        assert_eq!(x[row][2], 0.0);
+    }
+}
+
+#[test]
+fn canonical_orthonormalisation_keeps_a_well_conditioned_overlap_whole() {
+    // A Kac–Murdock–Szegő overlap, `0.5^|i−j|`: positive definite with a condition number in the tens.
+    // (The Beryllium basis is *not* usable here — its overlap carries a genuine sub-1e-6 direction, which
+    // is itself a case canonical orthogonalisation must handle, not a witness that it keeps everything.)
+    let n = 6;
+    let mut s: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            s[i][j] = 0.5f64.powi((i as i32 - j as i32).abs());
+        }
+    }
+    let (x, kept) = canonical_orthonormaliser(&s, n, 1e-6);
+    assert_eq!(kept, n);
+    for i in 0..n {
+        for j in 0..n {
+            let mut acc = 0.0;
+            for p in 0..n {
+                for q in 0..n {
+                    acc += x[p][i] * s[p][q] * x[q][j];
+                }
+            }
+            let target = if i == j { 1.0 } else { 0.0 };
+            assert!(fabs(acc - target) < 1e-10, "XᵀSX [{i}][{j}] = {acc}");
+        }
+    }
+}
+
+#[test]
+fn the_subspace_solve_agrees_with_the_full_solve_on_a_well_conditioned_overlap() {
+    let n = 6;
+    let mut s: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut fock: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            s[i][j] = 0.5f64.powi((i as i32 - j as i32).abs());
+            // A diagonal ladder with a weak coupling: well-separated eigenvalues, so each projector is
+            // defined up to sign alone and the comparison below is meaningful.
+            fock[i][j] = if i == j {
+                0.7 * i as f64 - 1.0
+            } else if (i as i32 - j as i32).abs() == 1 {
+                0.1
+            } else {
+                0.0
+            };
+        }
+    }
+    let x_cholesky = orthonormaliser(&s, n);
+    let (x_canon, kept) = canonical_orthonormaliser(&s, n, 1e-6);
+    assert_eq!(kept, n);
+    let (full_values, full_c) = solve_generalised(&fock, &x_cholesky, n);
+    let (sub_values, sub_c) = solve_generalised_subspace(&fock, &x_canon, n, kept);
+    for i in 0..n {
+        // Eigenvector signs are free; the comparison is on the projectors.
+        assert!(
+            fabs(sub_values[i] - full_values[i]) < 1e-9,
+            "eigenvalue {i}: {} against {}",
+            sub_values[i],
+            full_values[i]
+        );
+        let mut acc = 0.0;
+        for a in 0..n {
+            for b in 0..n {
+                let stated = sub_c[a][i] * sub_c[b][i];
+                let reference = full_c[a][i] * full_c[b][i];
+                acc += (stated - reference) * (stated - reference);
+            }
+        }
+        assert!(acc < 1e-16, "eigenvector {i} projector differs by {acc}");
+    }
+}
+
+/// `F D S − S D F` by hand, for the certificate test below — the same loops `residual` runs, kept here so
+/// the test states the quantity instead of borrowing the code under test.
+fn commutator(fock: &Matrix, density: &Matrix, s: &Matrix, n: usize) -> Matrix {
+    let mut out: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            let mut left = 0.0;
+            let mut right = 0.0;
+            for k in 0..n {
+                for l in 0..n {
+                    left += fock[i][k] * density[k][l] * s[l][j];
+                    right += s[i][k] * density[k][l] * fock[l][j];
+                }
+            }
+            out[i][j] = left - right;
+        }
+    }
+    out
+}
+
+#[test]
+fn the_full_space_certificate_cannot_fire_at_a_subspace_solution_but_the_projected_one_does() {
+    // An overlap with one near-null direction (eigenvalue 1e-9 against 3 and 1) and a Fock matrix that
+    // couples it to the kept plane. Canonical orthogonalisation keeps the plane; the solve finds its exact
+    // solution there; and at that solution the full-space commutator is the leakage `2(RCᵀS − SCRᵀ)`,
+    // which no density in the kept subspace can make vanish — while the projection is zero by construction.
+    let n = 3;
+    let mut s: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    s[0][0] = 2.0;
+    s[0][1] = 1.0;
+    s[1][0] = 1.0;
+    s[1][1] = 2.0;
+    s[2][2] = 1e-9;
+    let mut fock: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    fock[0][0] = 0.3;
+    fock[0][1] = 0.1;
+    fock[0][2] = 0.7;
+    fock[1][0] = 0.1;
+    fock[1][1] = -0.2;
+    fock[1][2] = 0.4;
+    fock[2][0] = 0.7;
+    fock[2][1] = 0.4;
+    fock[2][2] = 0.9;
+    let (x, kept) = canonical_orthonormaliser(&s, n, 1e-6);
+    assert_eq!(kept, 2);
+    let (_, c) = solve_generalised_subspace(&fock, &x, n, kept);
+    let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            density[i][j] = 2.0 * c[i][0] * c[j][0];
+        }
+    }
+    let error = commutator(&fock, &density, &s, n);
+    let mut full = 0.0;
+    for i in 0..n {
+        for j in 0..n {
+            if fabs(error[i][j]) > full {
+                full = fabs(error[i][j]);
+            }
+        }
+    }
+    assert!(
+        full > 0.1,
+        "the leakage residual is {full} — the coupling is real"
+    );
+    assert!(
+        projected_stationarity(&error, &x, n, kept) < 1e-12,
+        "the projected residual vanishes at the subspace solution"
+    );
+    // What DIIS would store at the solution is the zero matrix, not the leakage.
+    let embedded = project_error(&error, &x, n, kept);
+    let mut stored = 0.0f64;
+    for i in 0..n {
+        for j in 0..n {
+            if fabs(embedded[i][j]) > stored {
+                stored = fabs(embedded[i][j]);
+            }
+        }
+    }
+    assert!(stored < 1e-12, "the projected error stored is {stored}");
+
+    // Away from the solution the projected certificate is not vacuous: rotate the density inside the kept
+    // plane and the projected residual appears.
+    let mut moved: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            moved[i][j] = density[i][j] + 0.05 * (x[i][0] * x[j][1] + x[i][1] * x[j][0]);
+        }
+    }
+    let moved_error = commutator(&fock, &moved, &s, n);
+    assert!(
+        projected_stationarity(&moved_error, &x, n, kept) > 1e-3,
+        "a displaced density is seen to be displaced"
+    );
+}
+
+#[test]
 fn the_eigensolver_reaches_the_analytic_spectrum_at_full_size() {
     // The path graph's adjacency matrix — ones on the two off-diagonals, zero elsewhere — has the closed-form
     // spectrum 2cos(kπ/(n+1)), k = 1..n. At n = 15 that is the size this module works at, and it is the only
