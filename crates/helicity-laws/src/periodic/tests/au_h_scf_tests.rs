@@ -52,8 +52,8 @@ fn au_h_functions() -> Vec<Function> {
     let mut functions = alloc::vec![placeholder; 42];
     let written = crate::contraction::placement([0.0; 3], &au, &mut functions).expect("room");
     assert_eq!(written, 37);
-    let written = crate::contraction::placement([HALF_EDGE; 3], &h, &mut functions[37..])
-        .expect("room");
+    let written =
+        crate::contraction::placement([HALF_EDGE; 3], &h, &mut functions[37..]).expect("room");
     assert_eq!(written, 5);
     functions
 }
@@ -85,6 +85,7 @@ const REFERENCE: f64 = -136.368_000_117_812_44;
 /// why the gate below fixes the density instead of converging it.
 #[test]
 #[ignore = "offline measurement: Bloch overlap conditioning vs image box"]
+#[allow(clippy::needless_range_loop)] // the Jacobi rotations index four entries of one matrix at once
 fn probe_au_h_overlap_spectrum() {
     let basis = au_h_functions();
     let lattice = au_h_lattice();
@@ -105,8 +106,7 @@ fn probe_au_h_overlap_spectrum() {
                             let cell = [tx, ty, tz];
                             for a in 0..basis[i].count() {
                                 for b in 0..basis[j].count() {
-                                    let pb =
-                                        translated(basis[j].primitive(b), cell, &lattice);
+                                    let pb = translated(basis[j].primitive(b), cell, &lattice);
                                     acc += basis[i].coefficient(a)
                                         * basis[j].coefficient(b)
                                         * overlap(basis[i].primitive(a), &pb);
@@ -271,8 +271,14 @@ fn the_fock_at_the_reference_density_matches_pyscf() {
     let sites = au_h_sites();
     let lattice = au_h_lattice();
     let (map, g) = translation_42();
-    let dm_p = load_matrix(include_str!("../../../tests/fixtures/auh-pbc-fft-dm.txt"), 42);
-    let f_p = load_matrix(include_str!("../../../tests/fixtures/auh-pbc-fft-fock.txt"), 42);
+    let dm_p = load_matrix(
+        include_str!("../../../tests/fixtures/auh-pbc-fft-dm.txt"),
+        42,
+    );
+    let f_p = load_matrix(
+        include_str!("../../../tests/fixtures/auh-pbc-fft-fock.txt"),
+        42,
+    );
     // The density in our ordering and normalisation: D_ours[map i][map j] = g_i g_j D_p[i][j] (the same
     // scaling a matrix element takes, which tr[DS] = 20 confirms below).
     let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];

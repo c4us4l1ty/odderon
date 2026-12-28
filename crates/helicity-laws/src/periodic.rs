@@ -2067,8 +2067,11 @@ fn s_attraction_piece(
     // `γα²/(γ+α²)`), floored at the caller's `split.images`: a diffuse pair density reaches sites shells
     // past a tight pair's, and a window sized by shells alone truncates its attraction by percent.
     let shortest = shortest_vector(lattice);
-    let half =
-        image_radius(gamma * alpha * alpha / (gamma + alpha * alpha), shortest, split.images);
+    let half = image_radius(
+        gamma * alpha * alpha / (gamma + alpha * alpha),
+        shortest,
+        split.images,
+    );
     let mut real = 0.0;
     for nx in base[0] - half..=base[0] + half {
         for ny in base[1] - half..=base[1] + half {
@@ -2159,11 +2162,18 @@ pub fn attraction_piece(
     }
     // The nuclear window follows the same reach rule as [`s_attraction_piece`] (the screened kernel's
     // reduced exponent against the pair), and the loop window is the wider of the two parts'.
-    let nuc_half =
-        image_radius(gamma * alpha * alpha / (gamma + alpha * alpha), shortest, split.images);
+    let nuc_half = image_radius(
+        gamma * alpha * alpha / (gamma + alpha * alpha),
+        shortest,
+        split.images,
+    );
     let half = if any_ecp {
         let ecp_hw = ecp_halfwidth(gamma, beta_min, shortest, split.images);
-        if ecp_hw > nuc_half { ecp_hw } else { nuc_half }
+        if ecp_hw > nuc_half {
+            ecp_hw
+        } else {
+            nuc_half
+        }
     } else {
         nuc_half
     };
@@ -2419,7 +2429,7 @@ fn shortest_vector(lattice: &Lattice) -> f64 {
 /// loops stop cutting what they would not have skipped. Capped at 24 shells — past that the basis, not the
 /// box, is the problem.
 fn image_radius(mu: f64, shortest: f64, floor: i32) -> i32 {
-    if !(mu > 0.0) || !(shortest > 0.0) {
+    if !(mu.is_finite() && mu > 0.0 && shortest.is_finite() && shortest > 0.0) {
         return floor;
     }
     let reach = sqrt(32.0 / mu) / shortest;
