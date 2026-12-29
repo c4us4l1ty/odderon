@@ -533,3 +533,203 @@ fn the_hermitian_solve_is_the_embedding() {
          orthonormality toy {toy_orthonormal:.3e} ladder {ladder_orthonormal:.3e}"
     );
 }
+
+/// **The complex-density Poisson contractions are the kernel's.** The mesh loop contracts complex
+/// per-point densities where its predecessors walked [`home_cell_direct`] (the summed direct) and
+/// [`home_cell_exchange`] (per destination) quartet by quartet. Both Poisson halves must return the
+/// kernel's totals — regular plus background, the exchange with its `−½` restored — on a Hermitian
+/// density with genuine imaginary parts: the real-density identity above does not cover a complex
+/// contraction, and a wrong conjugate in the grouped exchange would surface here first.
+#[test]
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in several matrices at once
+fn the_complex_poisson_contractions_are_the_kernel() {
+    let lattice = Lattice::cubic(4.0);
+    let split = split();
+    let basis = basis();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut densities: Vec<HomeCellMatrix> = Vec::new();
+    for q in 0..mesh.points() {
+        let mut d: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        d[0][0] = (0.5 + 0.03 * q as f64, 0.0);
+        d[1][1] = (0.3 + 0.01 * q as f64, 0.0);
+        let off = (0.13 + 0.01 * q as f64, 0.05 * (1.0 + q as f64));
+        d[0][1] = off;
+        d[1][0] = (off.0, -off.1);
+        densities.push(d);
+    }
+    let prepared = prepare_pairs(&basis).unwrap();
+    let mut worst = 0.0f64;
+    // Direct: the summed-density contraction against the kernel walk's halves.
+    let kernel_direct = home_cell_direct(&basis, &densities, mesh, &lattice, split).unwrap();
+    let poisson_direct = summed_direct(&prepared, &lattice, &densities, 2);
+    for i in 0..2 {
+        for j in 0..2 {
+            let want = (
+                kernel_direct.regular[i][j].0 + kernel_direct.background[i][j].0,
+                kernel_direct.regular[i][j].1 + kernel_direct.background[i][j].1,
+            );
+            worst = fmax(worst, fabs(poisson_direct[i][j].0 - want.0));
+            worst = fmax(worst, fabs(poisson_direct[i][j].1 - want.1));
+        }
+    }
+    // Exchange at one destination: kernel walk against the per-source Poisson sums.
+    let destination = 3;
+    let kernel_exchange =
+        home_cell_exchange(&basis, &densities, mesh, destination, &lattice, split).unwrap();
+    let mut poisson_exchange: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for q in 0..mesh.points() {
+        let transfer = mesh.transfer(destination, q).unwrap();
+        let contracted =
+            poisson_exchange_complex_grouped(&prepared, &lattice, 2, &[&densities[q]], transfer);
+        for i in 0..2 {
+            for j in 0..2 {
+                poisson_exchange[i][j].0 -= 0.5 * contracted[i][j].0;
+                poisson_exchange[i][j].1 -= 0.5 * contracted[i][j].1;
+            }
+        }
+    }
+    for i in 0..2 {
+        for j in 0..2 {
+            let want = (
+                kernel_exchange.regular[i][j].0 + kernel_exchange.background[i][j].0,
+                kernel_exchange.regular[i][j].1 + kernel_exchange.background[i][j].1,
+            );
+            worst = fmax(worst, fabs(poisson_exchange[i][j].0 - want.0));
+            worst = fmax(worst, fabs(poisson_exchange[i][j].1 - want.1));
+        }
+    }
+    assert!(
+        worst < 1e-9,
+        "complex Poisson against the kernel walk differs by {worst:.3e}"
+    );
+}
+
+/// **Folded transfers differ from the raw ones by a reciprocal lattice vector — and group exactly
+/// when they should.** `point_fock` sweeps sources grouped by [`fold_transfer`]'s key; a key that
+/// merged two genuinely different transfers (or split one transfer in two) would corrupt every
+/// off-Γ Fock matrix by a grid relabelling. On the 2- and 3-point meshes: the fold differs from
+/// the transfer by integer fractional coordinates, and equal keys mean equal folded fractions.
+#[test]
+fn folded_transfers_differ_by_reciprocal_lattice_vectors() {
+    let cubic = Lattice::cubic(4.0);
+    let skewed =
+        Lattice::new([[7.0, 0.0, 0.0], [2.0, 6.5, 0.0], [1.0, 2.0, 6.0]]).expect("a skewed cell");
+    for lattice in [&cubic, &skewed] {
+        let rows = lattice.rows();
+        let frac = |t: [f64; 3]| -> [f64; 3] {
+            core::array::from_fn(|axis| {
+                (t[0] * rows[axis][0] + t[1] * rows[axis][1] + t[2] * rows[axis][2]) / (2.0 * PI)
+            })
+        };
+        for order in [2, 3] {
+            let mesh = MonkhorstPack::new(order, lattice).unwrap();
+            for destination in 0..mesh.points() {
+                for source in 0..mesh.points() {
+                    let raw = mesh.transfer(destination, source).unwrap();
+                    let (key, folded) = fold_transfer(lattice, raw);
+                    let shift = frac([raw[0] - folded[0], raw[1] - folded[1], raw[2] - folded[2]]);
+                    for axis in 0..3 {
+                        let nearest = round_bounded(shift[axis]);
+                        assert!(
+                            fabs(shift[axis] - nearest) < 1e-9,
+                            "fold shift not integral on axis {axis}: {}",
+                            shift[axis]
+                        );
+                    }
+                    assert!(
+                        key.0.abs() <= 4096 && key.1.abs() <= 4096 && key.2.abs() <= 4096,
+                        "fold key out of the first zone: {key:?}"
+                    );
+                }
+            }
+        }
+    }
+    let lattice = &cubic;
+    // The ±½ seam folds together: on the 2-mesh every ±½ component lands on one representative.
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut keys: Vec<(i64, i64, i64)> = Vec::new();
+    for destination in 0..mesh.points() {
+        for source in 0..mesh.points() {
+            let (key, _) = fold_transfer(&lattice, mesh.transfer(destination, source).unwrap());
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    assert_eq!(
+        keys.len(),
+        8,
+        "the 2-mesh folds to eight transfers, got {}: {keys:?}",
+        keys.len()
+    );
+}
+
+/// **A mesh point's Fock matrix is the kernel's, folded transfers and all.** `point_fock` groups
+/// sources by folded transfer and sweeps each group once against the summed direct; this builds
+/// every destination's matrix that way and against `h + home_cell_direct + home_cell_exchange`
+/// quartet by quartet, on distinct Hermitian densities with genuine imaginary parts. The 2-mesh has
+/// no Γ point, so no destination takes the assembly branch — the gate is the off-Γ path whole.
+#[test]
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in several matrices at once
+fn point_fock_is_the_kernel_at_every_destination() {
+    let lattice = Lattice::cubic(4.0);
+    let split = split();
+    let basis = basis();
+    let sites = sites();
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut densities: Vec<HomeCellMatrix> = Vec::new();
+    for q in 0..mesh.points() {
+        let mut d: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        d[0][0] = (0.11 + 0.01 * q as f64, 0.0);
+        d[1][1] = (0.09 + 0.005 * q as f64, 0.0);
+        let off = (
+            0.02 * (q % 3) as f64 - 0.01,
+            0.04 * ((q % 2) as f64 - 0.5) + 0.01 * q as f64,
+        );
+        d[0][1] = off;
+        d[1][0] = (off.0, -off.1);
+        densities.push(d);
+    }
+    let (one, _, _) = home_one_electron(&basis, &sites, &lattice, split);
+    let prepared = prepare_pairs(&basis).unwrap();
+    let direct = summed_direct(&prepared, &lattice, &densities, 2);
+    let kernel_direct = home_cell_direct(&basis, &densities, mesh, &lattice, split).unwrap();
+    let mut worst = 0.0f64;
+    for destination in 0..mesh.points() {
+        let got = point_fock(
+            &basis,
+            &densities,
+            mesh,
+            destination,
+            &lattice,
+            &one,
+            &prepared,
+            &direct,
+            None,
+        )
+        .unwrap();
+        let kernel_exchange =
+            home_cell_exchange(&basis, &densities, mesh, destination, &lattice, split).unwrap();
+        for i in 0..2 {
+            for j in 0..2 {
+                let want = (
+                    one[i][j]
+                        + kernel_direct.regular[i][j].0
+                        + kernel_direct.background[i][j].0
+                        + kernel_exchange.regular[i][j].0
+                        + kernel_exchange.background[i][j].0,
+                    kernel_direct.regular[i][j].1
+                        + kernel_direct.background[i][j].1
+                        + kernel_exchange.regular[i][j].1
+                        + kernel_exchange.background[i][j].1,
+                );
+                worst = fmax(worst, fabs(got[i][j].0 - want.0));
+                worst = fmax(worst, fabs(got[i][j].1 - want.1));
+            }
+        }
+    }
+    assert!(
+        worst < 1e-9,
+        "point Fock against the kernel walk differs by {worst:.3e}"
+    );
+}
