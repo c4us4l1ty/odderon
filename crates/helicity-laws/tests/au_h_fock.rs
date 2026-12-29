@@ -90,7 +90,7 @@ const REFERENCE: f64 = -136.368_000_117_812_44;
 /// overlap is indefinite because the diffuse shell's tail is cut. At R=6 the four junk eigenvalues sit at
 /// ~1e-7 absolute (relative ~4e-9) with the smallest genuine one at 3.1e-4: the gap `1e-6` relative
 /// (canonical orthogonalisation's cutoff in the Γ loop) drops exactly the junk. The gate below therefore
-/// fixes the density, and `probe_au_h_scf_loop` converges it.
+/// fixes the density, and `the_scf_loop_from_zero_density_reaches_the_certified_energy` converges it.
 #[test]
 #[ignore = "offline measurement: Bloch overlap conditioning vs image box"]
 #[allow(clippy::needless_range_loop)] // the Jacobi rotations index four entries of one matrix at once
@@ -178,15 +178,20 @@ fn probe_au_h_overlap_spectrum() {
     panic!("{report}");
 }
 
-/// **The Γ loop converges the Au+H cell from a zero density.** Before canonical orthogonalisation this
-/// panicked in the Cholesky orthonormaliser: the truncated Bloch overlap is indefinite (see the spectrum
-/// probe above), and a negative pivot is the refusal. Now the loop runs in the kept subspace — 42
-/// functions minus the four near-null directions the 1e-6 relative cutoff drops — and must land on the
-/// certified energy with a stationary (projected, onto that subspace), idempotent density holding 20
-/// electrons, `converged` fired.
+/// **The Γ loop converges Au+H from a zero density to the certified energy.** The question the
+/// density-fixed gate below cannot answer: `periodic_scf` must find the density itself, in the kept
+/// subspace canonical orthogonalisation leaves of the indefinite truncated Bloch overlap — 38 of the 42
+/// functions, the four near-null directions dropped (see the spectrum probe). Measured: E =
+/// −136.367995444864, ΔE = 4.7e-6 against the certified −136.36800011781244 — inside the assembly's own
+/// agreement with the reference density — converged in 33 iterations, projected stationarity 3.5e-11,
+/// idempotency 1.3e-14. The energy tolerance is the Fock gate's; the rest are the loop's own certificates
+/// with orders of magnitude of room.
 #[test]
-#[ignore = "offline measurement: Au+H SCF loop at the gate split"]
-fn probe_au_h_scf_loop() {
+#[cfg_attr(
+    not(feature = "slow-tests"),
+    ignore = "slow convergence study: cargo test --features slow-tests"
+)]
+fn the_scf_loop_from_zero_density_reaches_the_certified_energy() {
     let basis = au_h_functions();
     let sites = au_h_sites();
     let lattice = au_h_lattice();
@@ -196,26 +201,43 @@ fn probe_au_h_scf_loop() {
         harmonics: 8,
         order: 12,
     };
-    let scf = periodic_scf(&basis, &sites, &lattice, split, 20, 200);
-    match scf {
-        Ok(scf) => {
-            let kept = scf.eigenvalues[..42].iter().filter(|&&e| e != 0.0).count();
-            panic!(
-                "energy={:.12} dE={:.3e} converged={} iterations={} Ne={:.9} idempotency={:.3e} \
-                 stationarity={:.3e} nonzero_eigenvalues={} occupied={}",
-                scf.energy,
-                scf.energy - REFERENCE,
-                scf.converged,
-                scf.iterations,
-                scf.electrons,
-                scf.idempotency,
-                scf.stationarity,
-                kept,
-                scf.occupied
-            );
-        }
-        Err(e) => panic!("periodic_scf refused the cell: {e:?}"),
-    }
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 20, 200)
+        .expect("a neutral cell with a valid split");
+    assert!(
+        scf.converged,
+        "the loop used {} iterations and stopped",
+        scf.iterations
+    );
+    assert!(
+        scf.iterations < 200,
+        "convergence at the iteration cap is exhaustion, not convergence: {}",
+        scf.iterations
+    );
+    assert!(
+        fabs(scf.energy - REFERENCE) < 2e-5,
+        "E = {} against the certified {}",
+        scf.energy,
+        REFERENCE
+    );
+    assert!(
+        fabs(scf.electrons - 20.0) < 1e-9,
+        "tr[DS] = {} electrons against 20",
+        scf.electrons
+    );
+    assert!(
+        scf.stationarity < 1e-9,
+        "the projected stationarity is {:.3e}",
+        scf.stationarity
+    );
+    assert!(
+        scf.idempotency < 1e-12,
+        "the density is {:.3e} from idempotent",
+        scf.idempotency
+    );
+    assert_eq!(scf.occupied, 10);
+    // The kept subspace itself: 42 functions minus the four near-null directions (see the spectrum probe).
+    let nonzero = scf.eigenvalues[..42].iter().filter(|&&e| e != 0.0).count();
+    assert_eq!(nonzero, 38, "kept eigenvalues of 42 functions");
 }
 
 /// Same translation as the ECP lattice gates, extended to the hydrogen block (identity, `g = 1` for `s`
