@@ -55,9 +55,8 @@ use crate::gaussian_rhf::{
     extrapolate, residual, stationarity, CONVERGED, DIIS_DEPTH, MIX, STATIONARY,
 };
 use crate::rhf::{
-    canonical_orthonormaliser, fock, orthonormaliser, pair_index, project_error,
-    projected_stationarity, solve_generalised, solve_generalised_subspace, total, zeroed_box,
-    Matrix, MAX_FUNCTIONS,
+    canonical_orthonormaliser, fock, pair_index, project_error, projected_stationarity,
+    solve_generalised_subspace, total, zeroed_box, Matrix, MAX_FUNCTIONS,
 };
 
 /// A point charge in a cell, in fractional coordinates of the cell's lattice vectors.
@@ -2586,12 +2585,24 @@ fn home_one_electron(
 /// The most shells the Hermitian solve accepts: the embedding doubles the matrix and [`MAX_FUNCTIONS`] is 16.
 pub const MAX_COMPLEX_FUNCTIONS: usize = MAX_FUNCTIONS / 2;
 
+/// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop and the mesh paths: overlap eigenvalues
+/// below this fraction of the largest are dropped before the solve. The value is set by the Au+H cell
+/// (def2-SVP, 42 functions), whose truncated Bloch overlap has four eigenvalues at ~1e-7 absolute against a
+/// largest of ~29 — a relative ~4e-9, three orders below the smallest genuine eigenvalue (~3e-4 absolute,
+/// ~1e-5 relative) — so 1e-6 sits in the gap with margin on both sides. A Cholesky factorisation refuses
+/// that overlap outright (one eigenvalue is negative at every truncation radius up to four shells); see
+/// [`canonical_orthonormaliser`]. The mesh paths drop by the *home* overlap's spectrum, one
+/// k-independent subspace for every point.
+const CANONICAL_TOL: f64 = 1e-6;
+
 /// What a mesh's bands came to, and the two numbers that say how much of the model is actually doing work.
 #[derive(Debug)]
 pub struct MeshBands {
     /// Points the solve ran on.
     pub points: usize,
-    /// Levels each point produced: twice the shell count, because the embedding returns every level twice.
+    /// Levels each point produced: twice the kept count, because the embedding returns every level twice.
+    /// When canonical orthogonalisation dropped near-null overlap directions the kept count is below the
+    /// shell count, and `values` rows carry zeros past `levels`.
     pub levels: usize,
     /// The largest imaginary part of any Fock element on the mesh. Zero at `k = 0`; **not** zero anywhere else,
     /// which is why the spectrum needs a Hermitian solve rather than a real one with the imaginary part dropped.
@@ -2604,15 +2615,18 @@ pub struct MeshBands {
 /// Eigenvalues and vectors of a Hermitian problem `F C = S C ε` with **real** `S`, by the real embedding
 /// `[[Re F, -Im F], [Im F, Re F]]` under the metric `diag(S, S)`.
 ///
-/// `X` is the symmetric orthonormaliser of `S`, so `diag(X, X)` orthonormalises `diag(S, S)` and [`solve_generalised`]
-/// does the rest. The price is that every level comes out twice — the embedded matrix commutes with the swap of its
-/// two halves — and [`mesh_bands`] measures that gap instead of assuming it is zero.
+/// The first `kept` columns of `X` orthonormalise `S` (`Xᵀ S X = 1` there — canonical orthonormalisation,
+/// see [`CANONICAL_TOL`]), so `diag(X, X)` orthonormalises `diag(S, S)` on its first `2·kept` columns and
+/// [`solve_generalised_subspace`] does the rest. The price is that every level comes out twice — the
+/// embedded matrix commutes with the swap of its two halves — and [`mesh_bands`] measures that gap instead
+/// of assuming it is zero. With `kept == shells` this is the square Cholesky-era solve, unchanged.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
 fn complex_eigen(
     re: &Matrix,
     im: &Matrix,
     x: &Matrix,
     shells: usize,
+    kept: usize,
 ) -> ([f64; MAX_FUNCTIONS], Matrix) {
     let wide = 2 * shells;
     let mut fock = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
@@ -2623,11 +2637,15 @@ fn complex_eigen(
             fock[i][j + shells] = -im[i][j];
             fock[i + shells][j] = im[i][j];
             fock[i + shells][j + shells] = re[i][j];
+        }
+        for j in 0..kept {
             metric[i][j] = x[i][j];
-            metric[i + shells][j + shells] = x[i][j];
+            // The bottom block starts at column `kept`, not `shells`: the subspace solve reads the first
+            // `2·kept` columns, so the two halves pack side by side there.
+            metric[i + shells][kept + j] = x[i][j];
         }
     }
-    solve_generalised(&fock, &metric, wide)
+    solve_generalised_subspace(&fock, &metric, wide, 2 * kept)
 }
 
 /// The Fock matrix at one wavevector from a fixed density: `h + J - ½K(k)`, as real and imaginary parts.
@@ -2679,8 +2697,10 @@ fn fock_at_transfer(
 /// structure in the gated operator rather than a self-consistent one: self-consistency is the next rung, and it will
 /// reuse [`complex_eigen`] and this assembly rather than repeat them.
 ///
-/// Levels are written to `values[q][0..2n]`, ascending, each level twice. Returns the numbers the model is worth:
-/// how large the imaginary part gets off `k = 0`, and how exactly the doubling holds.
+/// Levels are written to `values[q][0..2m]`, ascending, each level twice, where `m` is the kept subspace
+/// canonical orthogonalisation leaves of the home overlap (see [`CANONICAL_TOL`]); entries past `2m` are
+/// zero. Returns the numbers the model is worth: how large the imaginary part gets off `k = 0`, and how
+/// exactly the doubling holds.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions in two matrices at once
 pub fn mesh_bands(
     basis: &[Function],
@@ -2719,10 +2739,10 @@ pub fn mesh_bands(
         });
     }
     let (one, home_overlap, _charge) = home_one_electron(basis, sites, lattice, split);
-    let x = orthonormaliser(&home_overlap, shells);
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
     let mut bands = MeshBands {
         points: mesh.points(),
-        levels: 2 * shells,
+        levels: 2 * kept,
         biggest_imaginary: 0.0,
         doubling: 0.0,
     };
@@ -2748,9 +2768,9 @@ pub fn mesh_bands(
                 }
             }
         }
-        let (eigenvalues, _vectors) = complex_eigen(&re, &im, &x, shells);
-        values[q][..2 * shells].copy_from_slice(&eigenvalues[..2 * shells]);
-        for level in 0..shells {
+        let (eigenvalues, _vectors) = complex_eigen(&re, &im, &x, shells, kept);
+        values[q][..2 * kept].copy_from_slice(&eigenvalues[..2 * kept]);
+        for level in 0..kept {
             let gap = fabs(eigenvalues[2 * level] - eigenvalues[2 * level + 1]);
             if gap > bands.doubling {
                 bands.doubling = gap;
@@ -3432,15 +3452,6 @@ pub fn periodic_scf(
     periodic_scf_from(basis, sites, lattice, split, electrons, iterations, &zero)
 }
 
-/// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop: overlap eigenvalues below this fraction of
-/// the largest are dropped before the solve. The value is set by the Au+H cell (def2-SVP, 42 functions), whose
-/// truncated Bloch overlap has four eigenvalues at ~1e-7 absolute against a largest of ~29 — a relative
-/// ~4e-9, three orders below the smallest genuine eigenvalue (~3e-4 absolute, ~1e-5 relative) — so 1e-6 sits
-/// in the gap with margin on both sides. A Cholesky factorisation refuses that overlap outright (one
-/// eigenvalue is negative at every truncation radius up to four shells); see
-/// [`canonical_orthonormaliser`].
-const CANONICAL_TOL: f64 = 1e-6;
-
 /// The same loop from a density the caller chooses.
 ///
 /// The guess is a gate and not a convenience: a self-consistent solution is a fixed point, and the cheapest statement
@@ -3971,6 +3982,9 @@ pub struct MeshScf {
     /// Passes actually used.
     pub iterations: u32,
     /// `max_d ‖F_d D_d S − S D_d F_d‖` at the returned density, recomputed after the loop from the density itself.
+    /// When canonical orthogonalisation dropped near-null directions of the home overlap it is the same
+    /// maximum over the kept subspace: the full-space defect at a subspace solution is the coupling to the
+    /// dropped directions and does not vanish there, so it could never certify the solution found.
     pub stationarity: f64,
     /// Whether the energy and the defect both settled before the pass count ran out.
     pub converged: bool,
@@ -4002,7 +4016,8 @@ pub struct MeshReport {
     /// Per cell, in hartree: `Σ_d ½ tr[P_d (h + F_d)] + nuclear`.
     pub energy: f64,
     /// `max_d ‖F_d D_d S − S D_d F_d‖`, with `D_d = P_d / w_d` so the number is the density's own defect and not the
-    /// weighted one.
+    /// weighted one. When canonical orthogonalisation dropped near-null directions of the home overlap it is
+    /// the same maximum over the kept subspace (see [`MeshScf::stationarity`]).
     pub stationarity: f64,
     /// `Σ_d tr[P_d S]`.
     pub electrons: f64,
@@ -4075,6 +4090,47 @@ fn share_defect(
     let left = complex_multiply(fock, &complex_multiply(density, overlap, shells), shells);
     let right = complex_multiply(overlap, &complex_multiply(density, fock, shells), shells);
     complex_distance(&left, &right, shells)
+}
+
+/// [`share_defect`] over the kept subspace: the largest element of `Xᵀ(FDS − SDF)X` for the first `kept`
+/// columns of `X` (`Xᵀ S X = 1` there), in the same component-sum magnitude. At a subspace solution the
+/// full-space defect is the coupling to the dropped directions and does not vanish — the mesh analogue of
+/// the Γ loop's projected stationarity (see `projected_stationarity` in `rhf`) — while this projection is
+/// zero by construction of the per-point solves. The mesh loop and its report certify against this where
+/// canonical orthogonalisation dropped directions, and against [`share_defect`] where it did not.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+fn share_defect_projected(
+    fock: &HomeCellMatrix,
+    density: &HomeCellMatrix,
+    overlap: &HomeCellMatrix,
+    x: &Matrix,
+    shells: usize,
+    kept: usize,
+) -> f64 {
+    let left = complex_multiply(fock, &complex_multiply(density, overlap, shells), shells);
+    let right = complex_multiply(overlap, &complex_multiply(density, fock, shells), shells);
+    let mut worst = 0.0;
+    for i in 0..kept {
+        for j in 0..kept {
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for p in 0..shells {
+                let mut inner_re = 0.0;
+                let mut inner_im = 0.0;
+                for q in 0..shells {
+                    inner_re += (left[p][q].0 - right[p][q].0) * x[q][j];
+                    inner_im += (left[p][q].1 - right[p][q].1) * x[q][j];
+                }
+                re += x[p][i] * inner_re;
+                im += x[p][i] * inner_im;
+            }
+            let size = fabs(re) + fabs(im);
+            if size > worst {
+                worst = size;
+            }
+        }
+    }
+    worst
 }
 
 /// The Fock matrix at one mesh point, from a density that already carries its mesh weight: `h + J − ½K_d`.
@@ -4272,6 +4328,7 @@ pub fn mesh_report(
     let kappa = PI / (volume * split.alpha * split.alpha);
     let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
     let overlap = real_to_complex(&home_overlap, shells);
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
     let direct = home_cell_direct(basis, density, mesh, lattice, split)?;
     let gamma_assembly = gamma_assembly_for(basis, sites, mesh, lattice, split)?;
 
@@ -4311,7 +4368,11 @@ pub fn mesh_report(
         }
         energy += 0.5 * trace_product(&half, &density[d], shells);
         electrons += trace_product(&overlap, &density[d], shells);
-        let local = share_defect(&fock, &density[d], &overlap, shells) / weight;
+        let local = if kept < shells {
+            share_defect_projected(&fock, &density[d], &overlap, &x, shells, kept) / weight
+        } else {
+            share_defect(&fock, &density[d], &overlap, shells) / weight
+        };
         if local > stationarity {
             stationarity = local;
         }
@@ -4352,7 +4413,8 @@ pub fn mesh_report(
 /// # Errors
 ///
 /// [`EwaldError::Empty`], [`EwaldError::Basis`], [`EwaldError::Complex`], [`EwaldError::Occupation`] (an odd electron
-/// count, or more occupied orbitals than the basis holds), [`EwaldError::Split`], [`EwaldError::NoImages`], and
+/// count, or more occupied orbitals than the basis holds — or than its kept subspace holds where canonical
+/// orthogonalisation dropped near-null directions), [`EwaldError::Split`], [`EwaldError::NoImages`], and
 /// [`EwaldError::Mesh`] for a density slice that is not one matrix per mesh point or a side that disagrees with the
 /// mesh's scale.
 #[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation and the caller's density
@@ -4467,7 +4529,13 @@ fn mesh_solve(
     let kappa = PI / (volume * split.alpha * split.alpha);
     let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
     let overlap = real_to_complex(&home_overlap, shells);
-    let x = orthonormaliser(&home_overlap, shells);
+    // Canonical, not Cholesky — the same refusal and the same cutoff as the Γ loop (`CANONICAL_TOL`), here
+    // on the home overlap, one subspace for every point. Where directions were dropped the loop's defect is
+    // the projected one (see `share_defect_projected`).
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
+    if kept < occupied {
+        return Err(EwaldError::Occupation { electrons });
+    }
     let points = mesh.points();
     // A mesh containing the zone centre reads its `Γ` Fock from the Bloch assembly (see [`point_fock`]);
     // the assembly is built once, here, and contracted per pass.
@@ -4567,15 +4635,19 @@ fn mesh_solve(
             // The energy and the defect are the *input* density's: they are the numbers that decide whether this pass
             // moved, and the loop reports them from the density it returns only at the end.
             energy += 0.5 * trace_product(&half, &density[d], shells);
-            let local = share_defect(&fock, &density[d], &overlap, shells) / weight;
+            let local = if kept < shells {
+                share_defect_projected(&fock, &density[d], &overlap, &x, shells, kept) / weight
+            } else {
+                share_defect(&fock, &density[d], &overlap, shells) / weight
+            };
             if local > defect {
                 defect = local;
             }
-            let (values, vectors) = complex_eigen(&re, &im, &x, shells);
+            let (values, vectors) = complex_eigen(&re, &im, &x, shells, kept);
             // The column is `2 o`, not `o`: the embedding returns every level **twice**, so the distinct spectrum is
             // the even columns of the wide result, and the filling of a level must be read from the level and not
             // from its pair.
-            for o in 0..shells {
+            for o in 0..kept {
                 levels[d][o] = values[2 * o];
                 let column = 2 * o;
                 for i in 0..shells {
@@ -4587,7 +4659,7 @@ fn mesh_solve(
         // One number in the pass is not a property of a point: the chemical potential. It is solved from the pass's
         // whole spectrum, so every filling below is consistent with the levels it came from.
         if width > 0.0 {
-            chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
+            chemical = chemical_potential(&levels, mesh, kept, electrons as f64, width);
         }
         // Phase two: occupations, and the density each of them contributes.
         fractional = 0.0;
@@ -4597,7 +4669,7 @@ fn mesh_solve(
                 None => 0.0,
             };
             let mut built: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
-            for o in 0..shells {
+            for o in 0..kept {
                 let filling = if width > 0.0 {
                     fermi(levels[d][o], chemical, width)
                 } else if o < occupied {
@@ -4685,18 +4757,18 @@ fn mesh_solve(
                     im[i][j] = fock[i][j].1;
                 }
             }
-            let (values, _) = complex_eigen(&re, &im, &x, shells);
-            for o in 0..shells {
+            let (values, _) = complex_eigen(&re, &im, &x, shells, kept);
+            for o in 0..kept {
                 levels[d][o] = values[2 * o];
             }
         }
-        chemical = chemical_potential(&levels, mesh, shells, electrons as f64, width);
+        chemical = chemical_potential(&levels, mesh, kept, electrons as f64, width);
         for d in 0..points {
             let weight = match mesh.point(d) {
                 Some((_, weight)) => weight,
                 None => 0.0,
             };
-            for o in 0..shells {
+            for o in 0..kept {
                 let filling = fermi(levels[d][o], chemical, width);
                 // `0 ln 0` is zero by the limit, and a filling that is exactly 0 or 1 contributes nothing: only a
                 // partly filled level has entropy, which is the statement the whole rung turns on.

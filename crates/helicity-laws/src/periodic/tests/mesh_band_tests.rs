@@ -6,6 +6,9 @@
 //! each of them fails if a piece of that sentence is dropped: the imaginary part has to be there off `k = 0`, the
 //! doubling has to hold exactly, and `k = 0` has to return the real solve.
 
+use crate::rhf::{orthonormaliser, solve_generalised};
+
+use super::mesh_scf_tests::{diffuse_ladder, ladder_home_spectrum};
 use super::*;
 
 fn split() -> Split {
@@ -135,8 +138,8 @@ fn time_reversal_pairs_the_bands() {
     let (re, im) = fock_at_transfer(&basis, &density, &one, &lattice, split, forward).unwrap();
     let (re_back, im_back) =
         fock_at_transfer(&basis, &density, &one, &lattice, split, backward).unwrap();
-    let (here, _) = complex_eigen(&re, &im, &x, 2);
-    let (there, _) = complex_eigen(&re_back, &im_back, &x, 2);
+    let (here, _) = complex_eigen(&re, &im, &x, 2, 2);
+    let (there, _) = complex_eigen(&re_back, &im_back, &x, 2, 2);
     let mut worst = 0.0;
     for level in 0..4 {
         let residue = fabs(here[level] - there[level]);
@@ -222,6 +225,53 @@ fn the_ceilings_are_refusals() {
         }
         other => {
             panic!("a one-point buffer for an eight-point mesh should be refused: {other:?}")
+        }
+    }
+}
+
+/// **Bands from a near-null home overlap are the kept subspace's bands.** On the diffuse-ladder cell the
+/// home overlap has one eigenvalue below the canonical cutoff, so every point produces `2·kept` levels —
+/// each still doubled, which is asserted to the same tolerance as the full-space case — and the entries
+/// past them are untouched zeros. Before canonical orthogonalisation this cell's spectrum was available
+/// only at the mercy of a Cholesky pivot.
+#[test]
+fn bands_on_a_near_null_home_overlap_come_from_the_kept_subspace() {
+    let (basis, sites, lattice, split) = diffuse_ladder();
+    let (eigenvalues, kept) = ladder_home_spectrum(&basis, &sites, &lattice, split);
+    assert!(
+        eigenvalues[0] < 1e-6 * eigenvalues[2],
+        "smallest eigenvalue {} against largest {}",
+        eigenvalues[0],
+        eigenvalues[2]
+    );
+    assert_eq!(kept, 2);
+
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let mut values = [[0.0; MAX_FUNCTIONS]; 8];
+    let bands = mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut values)
+        .expect("a valid cell");
+    assert_eq!(bands.points, 8);
+    assert_eq!(bands.levels, 2 * kept);
+    assert!(
+        bands.doubling < 1e-11,
+        "the doubling is {:.3e} wide",
+        bands.doubling
+    );
+    for point in values.iter() {
+        for level in 0..2 * kept {
+            assert!(point[level].is_finite(), "a non-finite level");
+            if level > 0 {
+                assert!(
+                    point[level] >= point[level - 1],
+                    "levels not ascending: {} after {}",
+                    point[level],
+                    point[level - 1]
+                );
+            }
+        }
+        for level in point[2 * kept..].iter() {
+            assert_eq!(*level, 0.0, "an unwritten level was touched");
         }
     }
 }
