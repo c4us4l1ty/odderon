@@ -9,7 +9,8 @@
 //! tree's ordering — not the SCF loop. The loop's first step, Cholesky-orthonormalising the Γ-point Bloch
 //! overlap, meets an indefinite matrix: the diffuse Au `s` shell makes the truncated Bloch overlap
 //! near-singular (`S[5,5]` still growing at four image shells, smallest eigenvalue negative throughout;
-//! [`probe_au_h_overlap_spectrum`] measures it directly). Canonical orthogonalisation is its own rung;
+//! measured offline, the junk eigenvalues sit at ~1e-7 absolute against the smallest genuine at 3.1e-4).
+//! Canonical orthogonalisation is its own rung;
 //! until it lands, the density-fixed Fock is the strongest statement the assembly can be held to, and it
 //! exercises every term — ECP attraction, screened nuclear attraction, the reciprocal ERI sum, the
 //! Madelung and `G = 0` corrections — with no diagonalisation to hide behind.
@@ -23,12 +24,14 @@
 //! (`.github/workflows/slow-tests.yml`, which names its test targets explicitly — a lib test would not be
 //! reached there).
 
-use helicity_dmath::{fabs, sqrt};
+use helicity_dmath::{fabs, fmax};
 use helicity_laws::basis::basis_cartesian;
 use helicity_laws::contraction::{placement, Function};
 use helicity_laws::ecp::{factor, AU_DEF2};
 use helicity_laws::gaussian::Primitive;
-use helicity_laws::periodic::{lattice_overlap, periodic_fock, periodic_scf, Lattice, Site, Split};
+use helicity_laws::periodic::{
+    mesh_bands, periodic_fock, periodic_scf, Lattice, MonkhorstPack, Site, Split,
+};
 use helicity_laws::rhf::{Matrix, MAX_FUNCTIONS};
 
 /// Half the conventional cube edge, in bohr: `2.039 Å × 1.8897261246257702`, the factor PySCF's Angstrom
@@ -82,106 +85,11 @@ fn au_h_sites() -> [Site; 2] {
 /// PySCF pbc RHF, def2-SVP Cartesian + def2-ECP, FFT engine (mesh-converged): the exact-functional energy.
 const REFERENCE: f64 = -136.368_000_117_812_44;
 
-/// The direct Bloch overlap `Σ_T ⟨φ_μ|φ_ν(T)⟩` over a `(2R+1)³` box ([`lattice_overlap`]). Its spectrum
-/// says whether the `periodic_scf` failure at `images = 1` (a negative Cholesky pivot in the
-/// orthonormaliser) is the truncation's indefiniteness or an assembly bug: measured, `S[5,5]` grows 8.920
-/// (R=1) → 12.361 (R=2) → 12.726 (R=3) → 12.739 (R=4) against the converged 12.738988, and the smallest
-/// eigenvalue stays negative at every radius (−0.354, −0.117, −0.0055, −6.2e-5) — the truncated Bloch
-/// overlap is indefinite because the diffuse shell's tail is cut. At R=6 the four junk eigenvalues sit at
-/// ~1e-7 absolute (relative ~4e-9) with the smallest genuine one at 3.1e-4: the gap `1e-6` relative
-/// (canonical orthogonalisation's cutoff in the Γ loop) drops exactly the junk. The gate below therefore
-/// fixes the density, and `the_scf_loop_from_zero_density_reaches_the_certified_energy` converges it.
-#[test]
-#[ignore = "offline measurement: Bloch overlap conditioning vs image box"]
-#[allow(clippy::needless_range_loop)] // the Jacobi rotations index four entries of one matrix at once
-fn probe_au_h_overlap_spectrum() {
-    let basis = au_h_functions();
-    let lattice = au_h_lattice();
-    let n = basis.len();
-    let mut report = format!(
-        "fn5: angular={} centre={:?}\n",
-        basis[5].angular(),
-        basis[5].centre()
-    );
-    for radius in [1i32, 2, 3, 4, 6] {
-        let mut s = vec![vec![0.0; n]; n];
-        for i in 0..n {
-            for j in 0..n {
-                s[i][j] = lattice_overlap(&basis[i], &basis[j], &lattice, radius);
-            }
-        }
-        // Cyclic Jacobi eigenvalues of the symmetric matrix.
-        let mut a = s.clone();
-        for _ in 0..100 {
-            let mut off = 0.0;
-            for i in 0..n {
-                for j in i + 1..n {
-                    off += a[i][j] * a[i][j];
-                }
-            }
-            if off < 1e-28 {
-                break;
-            }
-            for p in 0..n {
-                for q in p + 1..n {
-                    if fabs(a[p][q]) < 1e-16 {
-                        continue;
-                    }
-                    let theta = 0.5 * (a[q][q] - a[p][p]) / a[p][q];
-                    let t = (if theta >= 0.0 { 1.0 } else { -1.0 })
-                        / (fabs(theta) + sqrt(theta * theta + 1.0));
-                    let c = 1.0 / sqrt(t * t + 1.0);
-                    let sn = t * c;
-                    let tau = sn / (1.0 + c);
-                    let app = a[p][p];
-                    let aqq = a[q][q];
-                    let apq = a[p][q];
-                    a[p][p] = app - t * apq;
-                    a[q][q] = aqq + t * apq;
-                    a[p][q] = 0.0;
-                    a[q][p] = 0.0;
-                    for k in 0..n {
-                        if k != p && k != q {
-                            let akp = a[k][p];
-                            let akq = a[k][q];
-                            a[k][p] = akp - sn * (akq + tau * akp);
-                            a[p][k] = a[k][p];
-                            a[k][q] = akq + sn * (akp - tau * akq);
-                            a[q][k] = a[k][q];
-                        }
-                    }
-                }
-            }
-        }
-        let mut lo = f64::MAX;
-        let mut hi = f64::MIN;
-        let mut negative = 0usize;
-        for i in 0..n {
-            if a[i][i] < lo {
-                lo = a[i][i];
-            }
-            if a[i][i] > hi {
-                hi = a[i][i];
-            }
-            if a[i][i] < 0.0 {
-                negative += 1;
-            }
-        }
-        report += &format!(
-            "R={} S55={:.6} lambda_min={:.6e} lambda_max={:.6} negative={}\n",
-            radius, s[5][5], lo, hi, negative
-        );
-        let mut eig: Vec<f64> = (0..n).map(|i| a[i][i]).collect();
-        eig.sort_by(|x, y| x.partial_cmp(y).unwrap());
-        report += &format!("  small={:?}\n", &eig[..14.min(n)]);
-    }
-    panic!("{report}");
-}
-
 /// **The Γ loop converges Au+H from a zero density to the certified energy.** The question the
 /// density-fixed gate below cannot answer: `periodic_scf` must find the density itself, in the kept
 /// subspace canonical orthogonalisation leaves of the indefinite truncated Bloch overlap — 38 of the 42
-/// functions, the four near-null directions dropped (see the spectrum probe). Measured: E =
+/// functions, the four near-null directions dropped (overlap spectrum measured offline: junk ~1e-7
+/// absolute, smallest genuine 3.1e-4, indefinite at every image radius). Measured: E =
 /// −136.367995444864, ΔE = 4.7e-6 against the certified −136.36800011781244 — inside the assembly's own
 /// agreement with the reference density — converged in 33 iterations, projected stationarity 3.5e-11,
 /// idempotency 1.3e-14. The energy tolerance is the Fock gate's; the rest are the loop's own certificates
@@ -235,7 +143,8 @@ fn the_scf_loop_from_zero_density_reaches_the_certified_energy() {
         scf.idempotency
     );
     assert_eq!(scf.occupied, 10);
-    // The kept subspace itself: 42 functions minus the four near-null directions (see the spectrum probe).
+    // The kept subspace itself: 42 functions minus the four near-null directions (overlap spectrum:
+    // junk eigenvalues ~1e-7 absolute against the smallest genuine at 3.1e-4, measured offline).
     let nonzero = scf.eigenvalues[..42].iter().filter(|&&e| e != 0.0).count();
     assert_eq!(nonzero, 38, "kept eigenvalues of 42 functions");
 }
@@ -370,5 +279,95 @@ fn the_fock_at_the_reference_density_matches_pyscf() {
         fabs(fock.electrons - 20.0) < 1e-9,
         "tr[DS] = {} electrons against 20",
         fock.electrons
+    );
+}
+
+/// **The Au+H bands on a mesh (B3.46).** The fixed-density spectrum on the 2×2×2 Monkhorst–Pack mesh of
+/// the primitive fcc cell, at the certified density: 8 points, the 38 levels the assembly's canonical
+/// subspace keeps (the same 38 of 42 the certified Γ Fock carries — the Γ point builds one assembly and
+/// the mesh inherits its subspace), time-reversal pairing between opposite points, and the spectrum
+/// checksum as the regression pin.
+/// Before B3.46 this system could not be asked at all: the kernel walk behind `mesh_bands` cost ~15 ms a
+/// quartet (~25 hours a point) and the embedding's thirty-three-shell cap refused the basis outright; the
+/// Poisson factorisation and the subspace Hermitian solve are what the two numbers below rest on.
+#[test]
+#[cfg_attr(
+    not(feature = "slow-tests"),
+    ignore = "slow convergence study: cargo test --features slow-tests"
+)]
+fn bands_on_the_au_h_mesh_are_the_fixed_density_spectrum() {
+    let basis = au_h_functions();
+    let sites = au_h_sites();
+    let lattice = au_h_lattice();
+    let (map, g) = translation_42();
+    let dm_p = load_matrix(include_str!("fixtures/auh-pbc-fft-dm.txt"), 42);
+    // The certified density in our ordering and normalisation — the same translation the Fock gate uses.
+    let mut density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..42 {
+        for j in 0..42 {
+            density[map[i]][map[j]] = g[i] * g[j] * dm_p[i][j];
+        }
+    }
+    let split = Split {
+        alpha: 0.6,
+        images: 1,
+        harmonics: 8,
+        order: 12,
+    };
+    let mesh = MonkhorstPack::new(2, &lattice).expect("a valid lattice");
+    assert_eq!(mesh.points(), 8);
+    let mut values = [[0.0; MAX_FUNCTIONS]; 8];
+    let bands = mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut values)
+        .expect("a neutral cell with a valid split");
+    assert_eq!(bands.points, 8);
+    assert_eq!(bands.levels, 38);
+    assert!(
+        bands.biggest_imaginary > 1e-3,
+        "the largest imaginary Fock element on the mesh is {:.3e}: the mesh is not leaving Γ",
+        bands.biggest_imaginary
+    );
+    for point in values.iter() {
+        for level in 0..bands.levels {
+            assert!(point[level].is_finite(), "a non-finite level");
+            if level > 0 {
+                assert!(
+                    point[level] >= point[level - 1],
+                    "levels not ascending: {} after {}",
+                    point[level],
+                    point[level - 1]
+                );
+            }
+        }
+        for level in point[bands.levels..].iter() {
+            assert_eq!(*level, 0.0, "an unwritten level was touched");
+        }
+    }
+    // Time reversal: the spectrum at `-k` is the spectrum at `k`.
+    let mut worst_tr = 0.0f64;
+    for q in 0..mesh.points() {
+        let (kq, _) = mesh.point(q).expect("a mesh point");
+        let partner = (0..mesh.points())
+            .find(|&r| {
+                let (kr, _) = mesh.point(r).expect("a mesh point");
+                (0..3).all(|axis| fabs(kr[axis] + kq[axis]) < 1e-12)
+            })
+            .expect("the mesh pairs every point with its time reverse");
+        for level in 0..bands.levels {
+            worst_tr = fmax(worst_tr, fabs(values[q][level] - values[partner][level]));
+        }
+    }
+    assert!(
+        worst_tr < 1e-9,
+        "time reversal differs by {worst_tr:.3e} in the levels"
+    );
+    // The checksum: every level at every point, summed — the regression pin for the whole assembly.
+    let checksum: f64 = values
+        .iter()
+        .flat_map(|row| row[..bands.levels].iter())
+        .sum();
+    let expected = -1551.2394204493;
+    assert!(
+        fabs(checksum - expected) < 1e-6,
+        "band checksum {checksum:.10}, expected {expected:.10}"
     );
 }

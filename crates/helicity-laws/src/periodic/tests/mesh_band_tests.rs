@@ -3,8 +3,9 @@
 //! The interaction of B3.21 is gated; this rung puts the interaction's eigenproblem on the mesh. What it does *not*
 //! do is occupy the mesh self-consistently — the density is the closed-shell one and is the same at every point, so
 //! these are bands in a fixed operator rather than a converged band structure. The gates below are written so that
-//! each of them fails if a piece of that sentence is dropped: the imaginary part has to be there off `k = 0`, the
-//! doubling has to hold exactly, and `k = 0` has to return the real solve.
+//! each of them fails if a piece of that sentence is dropped: the imaginary part has to be there off `k = 0`,
+//! the levels have to be the distinct spectrum (the Hermitian solve returns each once), and `k = 0` has to
+//! return the real solve.
 
 use crate::rhf::{orthonormaliser, solve_generalised};
 
@@ -61,15 +62,14 @@ fn the_gamma_levels_are_the_real_solution() {
     let mut values = [[0.0; MAX_FUNCTIONS]; 1];
     let bands = mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut values).unwrap();
     assert_eq!(bands.points, 1);
-    assert_eq!(bands.levels, 4);
+    assert_eq!(bands.levels, 2);
     let spread = fabs(expected[0] - expected[1]);
     assert!(
         spread > 1e-3,
         "the two levels are {spread:.3e} apart, too close for the comparison to mean anything"
     );
     for level in 0..2 {
-        // Each level appears twice; the lower of each pair is the real solve's level.
-        let here = values[0][2 * level];
+        let here = values[0][level];
         let residue = fabs(here - expected[level]);
         assert!(
             residue < 1e-9,
@@ -138,10 +138,10 @@ fn time_reversal_pairs_the_bands() {
     let (re, im) = fock_at_transfer(&basis, &density, &one, &lattice, split, forward).unwrap();
     let (re_back, im_back) =
         fock_at_transfer(&basis, &density, &one, &lattice, split, backward).unwrap();
-    let (here, _) = complex_eigen(&re, &im, &x, 2, 2);
-    let (there, _) = complex_eigen(&re_back, &im_back, &x, 2, 2);
+    let (here, _) = hermitian_eigen(&re, &im, &x, 2, 2);
+    let (there, _) = hermitian_eigen(&re_back, &im_back, &x, 2, 2);
     let mut worst = 0.0;
-    for level in 0..4 {
+    for level in 0..2 {
         let residue = fabs(here[level] - there[level]);
         if residue > worst {
             worst = residue;
@@ -153,11 +153,12 @@ fn time_reversal_pairs_the_bands() {
     );
 }
 
-/// **The embedding doubles every level, and the mesh run says so.** `complex_eigen` maps a Hermitian problem onto
-/// a real one twice its size, so the spectrum comes back with every level repeated. The gate measures the pairing
-/// over a mesh with more than one point rather than trusting the construction.
+/// **The levels are the distinct spectrum, once each.** The Hermitian solve diagonalises in the kept
+/// subspace directly, so a mesh point returns its `kept` levels without the repetition the old real
+/// embedding imposed — the gate pins the count and the separation that makes a repeated level visible
+/// if one ever creeps back, over a mesh with more than one point.
 #[test]
-fn the_embedding_doubles_every_level() {
+fn the_levels_are_the_distinct_spectrum() {
     let side = 4.0;
     let lattice = Lattice::cubic(side);
     let split = split();
@@ -177,17 +178,12 @@ fn the_embedding_doubles_every_level() {
         &mut values[..points],
     )
     .unwrap();
-    // Level 0 and level 2 are two *different* levels: the doubling is only visible if the pair's neighbours are
-    // further away than the pair's own gap.
-    let spread = fabs(values[0][2] - values[0][0]);
+    assert_eq!(bands.levels, 2);
+    // The two levels are two *different* levels, further apart than any repetition would sit.
+    let spread = fabs(values[0][1] - values[0][0]);
     assert!(
         spread > 1e-4,
-        "the levels at the first point are {spread:.3e} apart, too close to see the doubling"
-    );
-    assert!(
-        bands.doubling < 1e-11,
-        "a level and its pair differ by {:.3e}: the embedding is not the one written down",
-        bands.doubling
+        "the levels at the first point are {spread:.3e} apart, too close to tell a repetition from a level"
     );
     assert!(
         bands.biggest_imaginary > 1e-4,
@@ -196,8 +192,10 @@ fn the_embedding_doubles_every_level() {
     );
 }
 
-/// **A basis the embedding cannot hold is refused**, and a buffer that cannot hold the mesh is refused: both are
-/// ceilings of this rung, and a refusal is how they are stated.
+/// **A basis past the fixed width is refused**, and a buffer that cannot hold the mesh is refused: both are
+/// ceilings of this rung, and a refusal is how they are stated. (The thirty-three-shell embedding cap this
+/// test used to pin is gone with the embedding: `mesh_bands` diagonalises in the kept subspace, which fits
+/// the fixed width at any shell count the width itself allows.)
 #[test]
 fn the_ceilings_are_refusals() {
     let side = 4.0;
@@ -206,14 +204,12 @@ fn the_ceilings_are_refusals() {
     let sites = sites();
     let density = density();
     let shell = Function::new(&[Primitive::s([0.0; 3], 1.1)], &[1.0]);
-    let wide = [shell; MAX_FUNCTIONS / 2 + 1];
+    let wide = [shell; MAX_FUNCTIONS + 1];
     let mut values = [[0.0; MAX_FUNCTIONS]; 8];
     let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     match mesh_bands(&wide, &sites, &density, mesh, &lattice, split, &mut values) {
-        Err(EwaldError::Complex { shells }) => {
-            assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
-        }
-        other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
+        Err(EwaldError::Basis { shells }) => assert_eq!(shells, MAX_FUNCTIONS + 1),
+        other => panic!("a basis past the fixed width should be refused, got {other:?}"),
     }
     let mesh = MonkhorstPack::new(2, &lattice).unwrap();
     let basis = basis();
@@ -230,10 +226,9 @@ fn the_ceilings_are_refusals() {
 }
 
 /// **Bands from a near-null home overlap are the kept subspace's bands.** On the diffuse-ladder cell the
-/// home overlap has one eigenvalue below the canonical cutoff, so every point produces `2·kept` levels —
-/// each still doubled, which is asserted to the same tolerance as the full-space case — and the entries
-/// past them are untouched zeros. Before canonical orthogonalisation this cell's spectrum was available
-/// only at the mercy of a Cholesky pivot.
+/// home overlap has one eigenvalue below the canonical cutoff, so every point produces `kept` levels and
+/// the entries past them are untouched zeros. Before canonical orthogonalisation this cell's spectrum was
+/// available only at the mercy of a Cholesky pivot.
 #[test]
 fn bands_on_a_near_null_home_overlap_come_from_the_kept_subspace() {
     let (basis, sites, lattice, split) = diffuse_ladder();
@@ -252,14 +247,9 @@ fn bands_on_a_near_null_home_overlap_come_from_the_kept_subspace() {
     let bands = mesh_bands(&basis, &sites, &density, mesh, &lattice, split, &mut values)
         .expect("a valid cell");
     assert_eq!(bands.points, 8);
-    assert_eq!(bands.levels, 2 * kept);
-    assert!(
-        bands.doubling < 1e-11,
-        "the doubling is {:.3e} wide",
-        bands.doubling
-    );
+    assert_eq!(bands.levels, kept);
     for point in values.iter() {
-        for level in 0..2 * kept {
+        for level in 0..kept {
             assert!(point[level].is_finite(), "a non-finite level");
             if level > 0 {
                 assert!(
@@ -270,8 +260,276 @@ fn bands_on_a_near_null_home_overlap_come_from_the_kept_subspace() {
                 );
             }
         }
-        for level in point[2 * kept..].iter() {
+        for level in point[kept..].iter() {
             assert_eq!(*level, 0.0, "an unwritten level was touched");
         }
     }
+}
+
+/// The transfer Fock built the slow way: every quartet through [`home_cell_pair_kernel`], direct and exchange
+/// alike — the arithmetic `fock_at_transfer` used before the Poisson factorisation, kept here as its oracle.
+#[allow(clippy::needless_range_loop)] // four matrix indices in the Coulomb contraction
+fn manual_kernel_fock(
+    basis: &[Function],
+    density: &Matrix,
+    one: &Matrix,
+    lattice: &Lattice,
+    split: Split,
+    transfer: [f64; 3],
+) -> (Matrix, Matrix) {
+    let n = basis.len();
+    let mut re = *one;
+    let mut im = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..n {
+        for j in 0..n {
+            for l in 0..n {
+                for m in 0..n {
+                    let weight = density[l][m];
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    let direct = home_cell_pair_kernel(
+                        &basis[i], &basis[j], &basis[l], &basis[m], lattice, split, [0.0; 3],
+                    )
+                    .unwrap();
+                    re[i][j] += weight * direct.total().0;
+                    let exchange = home_cell_pair_kernel(
+                        &basis[i], &basis[l], &basis[j], &basis[m], lattice, split, transfer,
+                    )
+                    .unwrap();
+                    re[i][j] -= 0.5 * weight * exchange.total().0;
+                    im[i][j] -= 0.5 * weight * exchange.total().1;
+                }
+            }
+        }
+    }
+    (re, im)
+}
+
+/// **The Poisson contraction is the kernel's.** The mesh assembly reaches the B3.21 kernel's numbers by a
+/// different summation — home pair transforms on a shifted reciprocal grid, no screened images, no damping,
+/// no background term — so the gate contracts the same density both ways, quartet by quartet through the
+/// kernel and point by point through [`fock_at_transfer`], at zero transfer and off it, on the toy cell and
+/// on the diffuse ladder (whose α = 0.03 shell is where both truncations are loosest). Agreement to the
+/// worse of the two truncations is the statement that the factorisation changed the cost and not the operator.
+#[allow(clippy::needless_range_loop)] // four matrix indices in the Coulomb contraction
+#[test]
+fn the_poisson_sum_is_the_kernel() {
+    let worst_of = |basis: &[Function],
+                    density: &Matrix,
+                    one: &Matrix,
+                    lattice: &Lattice,
+                    split: Split,
+                    oracle_split: Split,
+                    transfers: &[[f64; 3]]|
+     -> f64 {
+        let n = basis.len();
+        let mut worst = 0.0f64;
+        for &transfer in transfers {
+            let (re, im) = fock_at_transfer(basis, density, one, lattice, split, transfer).unwrap();
+            let (expect_re, expect_im) =
+                manual_kernel_fock(basis, density, one, lattice, oracle_split, transfer);
+            for i in 0..n {
+                for j in 0..n {
+                    worst = fmax(worst, fabs(re[i][j] - expect_re[i][j]));
+                    worst = fmax(worst, fabs(im[i][j] - expect_im[i][j]));
+                }
+            }
+        }
+        worst
+    };
+    let lattice = Lattice::cubic(4.0);
+    let split = split();
+    let toy = basis();
+    let (one, _, _) = home_one_electron(&toy, &sites(), &lattice, split);
+    let toy_worst = worst_of(
+        &toy,
+        &density(),
+        &one,
+        &lattice,
+        split,
+        split,
+        &[[0.0; 3], [0.29, 0.13, 0.0], [-0.41, 0.07, 0.23]],
+    );
+    let (ladder_basis, ladder_sites, ladder_lattice, ladder_split) = diffuse_ladder();
+    let (ladder_one, _, _) =
+        home_one_electron(&ladder_basis, &ladder_sites, &ladder_lattice, ladder_split);
+    let mut ladder_density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..3 {
+        for j in 0..3 {
+            ladder_density[i][j] = 0.4 / (1.0 + fabs(i as f64 - j as f64));
+        }
+    }
+    // The ladder's own split is `cheap()` — harmonics 2, images 1 — at which the kernel itself sits 1.7e-2
+    // from converged on the α = 0.03 shell, so the oracle runs at a boosted split while the Poisson side
+    // keeps `cheap()`: the identity being gated is between the two summations at convergence, and the
+    // Poisson side's indifference to the cutoffs is part of what is being shown.
+    let ladder_oracle = Split {
+        alpha: ladder_split.alpha,
+        images: 6,
+        harmonics: 16,
+        order: 80,
+    };
+    let ladder_worst = worst_of(
+        &ladder_basis,
+        &ladder_density,
+        &ladder_one,
+        &ladder_lattice,
+        ladder_split,
+        ladder_oracle,
+        &[[0.0; 3], [0.31, -0.17, 0.11]],
+    );
+    assert!(
+        toy_worst < 1e-11 && ladder_worst < 1e-9,
+        "poisson vs kernel: toy worst {toy_worst:.3e}, ladder worst {ladder_worst:.3e}"
+    );
+}
+
+/// **The Hermitian solve is the embedding's, without the doubling.** [`hermitian_eigen`] diagonalises in
+/// the kept subspace directly where the old solver embedded into a twice-wide real problem; the oracle
+/// here rebuilds that embedding in the test and solves it with the subspace solver, so the distinct
+/// spectrum is compared against the arithmetic it replaced — on the toy cell at full kept count and on
+/// the ladder in a proper subspace (`kept < shells`). The returned coefficients are held to the equation
+/// itself: `F c = ε S c` and `C† S C = 1`, which is what `mesh_solve` builds densities from.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+#[test]
+fn the_hermitian_solve_is_the_embedding() {
+    use crate::rhf::solve_generalised_subspace;
+    // The retired solver, rebuilt as an oracle: embed, solve the subspace problem, keep the even levels.
+    let oracle_levels = |re: &Matrix,
+                         im: &Matrix,
+                         x: &Matrix,
+                         shells: usize,
+                         kept: usize|
+     -> [f64; MAX_FUNCTIONS] {
+        let wide = 2 * shells;
+        let mut fock = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        let mut metric = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+        for i in 0..shells {
+            for j in 0..shells {
+                fock[i][j] = re[i][j];
+                fock[i][j + shells] = -im[i][j];
+                fock[i + shells][j] = im[i][j];
+                fock[i + shells][j + shells] = re[i][j];
+            }
+            for j in 0..kept {
+                metric[i][j] = x[i][j];
+                metric[i + shells][kept + j] = x[i][j];
+            }
+        }
+        let (values, _) = solve_generalised_subspace(&fock, &metric, wide, 2 * kept);
+        let mut distinct = [0.0; MAX_FUNCTIONS];
+        for o in 0..kept {
+            distinct[o] = values[2 * o];
+        }
+        distinct
+    };
+    let check_case = |basis: &[Function],
+                      density: &Matrix,
+                      sites: &[Site],
+                      lattice: &Lattice,
+                      split: Split,
+                      transfer: [f64; 3],
+                      canonical: bool|
+     -> (f64, f64, f64) {
+        let shells = basis.len();
+        let (one, overlap, _) = home_one_electron(basis, sites, lattice, split);
+        let (x, kept) = if canonical {
+            canonical_orthonormaliser(&overlap, shells, CANONICAL_TOL)
+        } else {
+            (orthonormaliser(&overlap, shells), shells)
+        };
+        let (re, im) = fock_at_transfer(basis, density, &one, lattice, split, transfer).unwrap();
+        let (values, coefficients) = hermitian_eigen(&re, &im, &x, shells, kept);
+        let oracle = oracle_levels(&re, &im, &x, shells, kept);
+        let mut worst_level = 0.0f64;
+        for o in 0..kept {
+            worst_level = fmax(worst_level, fabs(values[o] - oracle[o]));
+        }
+        // The Ritz residual `Xᵀ(F c - ε S c)` — the component inside the kept subspace, which is the
+        // part the diagonalisation controls (outside it, a subspace pair's residual is the projection
+        // the canonicalisation chose, not an error) — and orthonormality `C† S C = 1`, in the shell basis.
+        let mut worst_residual = 0.0f64;
+        let mut worst_orthonormal = 0.0f64;
+        for o in 0..kept {
+            let mut norm = 0.0f64;
+            for a in 0..kept {
+                let (mut fr, mut fi) = (0.0f64, 0.0f64);
+                for i in 0..shells {
+                    let (mut gr, mut gi) = (0.0f64, 0.0f64);
+                    for j in 0..shells {
+                        let (cr, ci) = coefficients[j][o];
+                        gr += re[i][j] * cr - im[i][j] * ci;
+                        gi += re[i][j] * ci + im[i][j] * cr;
+                    }
+                    let mut sr = 0.0f64;
+                    let mut si = 0.0f64;
+                    for j in 0..shells {
+                        sr += overlap[i][j] * coefficients[j][o].0;
+                        si += overlap[i][j] * coefficients[j][o].1;
+                    }
+                    fr += x[i][a] * (gr - values[o] * sr);
+                    fi += x[i][a] * (gi - values[o] * si);
+                }
+                norm += fr * fr + fi * fi;
+            }
+            worst_residual = fmax(worst_residual, sqrt(norm));
+            for p in 0..kept {
+                let (mut gr, mut gi) = (0.0f64, 0.0f64);
+                for i in 0..shells {
+                    let mut scr = 0.0f64;
+                    let mut sci = 0.0f64;
+                    for j in 0..shells {
+                        scr += overlap[i][j] * coefficients[j][p].0;
+                        sci += overlap[i][j] * coefficients[j][p].1;
+                    }
+                    gr += coefficients[i][o].0 * scr + coefficients[i][o].1 * sci;
+                    gi += coefficients[i][o].0 * sci - coefficients[i][o].1 * scr;
+                }
+                let want_re = if o == p { 1.0 } else { 0.0 };
+                worst_orthonormal = fmax(worst_orthonormal, fabs(gr - want_re));
+                worst_orthonormal = fmax(worst_orthonormal, fabs(gi));
+            }
+        }
+        (worst_level, worst_residual, worst_orthonormal)
+    };
+    let lattice = Lattice::cubic(4.0);
+    let split = split();
+    let toy = basis();
+    let (toy_level, toy_residual, toy_orthonormal) = check_case(
+        &toy,
+        &density(),
+        &sites(),
+        &lattice,
+        split,
+        [0.29, 0.13, 0.0],
+        false,
+    );
+    let (ladder_basis, ladder_sites, ladder_lattice, ladder_split) = diffuse_ladder();
+    let mut ladder_density: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..3 {
+        for j in 0..3 {
+            ladder_density[i][j] = 0.4 / (1.0 + fabs(i as f64 - j as f64));
+        }
+    }
+    let (ladder_level, ladder_residual, ladder_orthonormal) = check_case(
+        &ladder_basis,
+        &ladder_density,
+        &ladder_sites,
+        &ladder_lattice,
+        ladder_split,
+        [0.31, -0.17, 0.11],
+        true,
+    );
+    assert!(
+        toy_level < 1e-10
+            && ladder_level < 1e-9
+            && toy_residual < 1e-10
+            && ladder_residual < 1e-9
+            && toy_orthonormal < 1e-10
+            && ladder_orthonormal < 1e-9,
+        "levels toy {toy_level:.3e} ladder {ladder_level:.3e}; \
+         residual toy {toy_residual:.3e} ladder {ladder_residual:.3e}; \
+         orthonormality toy {toy_orthonormal:.3e} ladder {ladder_orthonormal:.3e}"
+    );
 }
