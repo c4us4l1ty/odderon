@@ -164,9 +164,14 @@ fn the_eight_point_mesh_is_not_the_zone_centre() {
 
 /// **The converged density is stationary, and the gate builds the number rather than reading it.** The loop's own
 /// convergence test looks at the density at the start of the pass that broke; this calls [`mesh_report`] on the
-/// returned density, which is the claim a caller would like to trust, and it also checks that the density is not
-/// the same matrix at every point — otherwise "self-consistent on a mesh" would mean "self-consistent at Γ, eight
-/// times".
+/// returned density, which is the claim a caller would like to trust. It also checks the mesh is really in the
+/// solve, in both directions its symmetry allows: from the zero guess the converged density is *one matrix eight
+/// times* — the mesh-sum equations are translation-covariant and folding identifies the transfers, so the
+/// point-independent density is an exact fixed point and a symmetric start never leaves it (the kernel walk's
+/// cheap-split truncation broke that covariance and used to masquerade as point-dependence) — while from a
+/// point-dependent guess one pass keeps the points distinct (the Fock matrices really do differ per point) and
+/// the converged density rejoins the symmetric one at the same energy: for this cell the symmetric solution is
+/// the attractor. A solve that ignored the mesh would fail the one-pass half.
 #[allow(clippy::needless_range_loop)] // the indices run over the mesh and over matrix positions
 #[test]
 fn the_converged_density_is_stationary_and_point_dependent() {
@@ -212,21 +217,77 @@ fn the_converged_density_is_stationary_and_point_dependent() {
         "the density holds {:.15} electrons",
         reported.electrons
     );
-    let mut spread = 0.0;
-    for q in 1..mesh.points() {
-        for i in 0..2 {
-            for j in 0..2 {
-                let size = fabs(density[q][i][j].0 - density[0][i][j].0)
-                    + fabs(density[q][i][j].1 - density[0][i][j].1);
-                if size > spread {
-                    spread = size;
+    let spread_of = |density: &[HomeCellMatrix]| -> f64 {
+        let mut spread = 0.0;
+        for q in 1..mesh.points() {
+            for i in 0..2 {
+                for j in 0..2 {
+                    let size = fabs(density[q][i][j].0 - density[0][i][j].0)
+                        + fabs(density[q][i][j].1 - density[0][i][j].1);
+                    if size > spread {
+                        spread = size;
+                    }
                 }
             }
         }
-    }
+        spread
+    };
+    let symmetric_spread = spread_of(&density);
     assert!(
-        spread > 1e-6,
-        "the density differs by {spread:.3e}: one matrix eight times"
+        symmetric_spread < 1e-12,
+        "from a zero guess the density differs by {symmetric_spread:.3e}: the symmetric fixed point moved"
+    );
+    // From a point-dependent guess the converged density must keep its spread: the points are in the solve.
+    let mut guessed = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    for (q, point) in guessed.iter_mut().enumerate() {
+        point[0][0] = (0.11 + 0.01 * (q % 4) as f64, 0.0);
+        point[1][1] = (0.1 + 0.008 * ((q + 1) % 3) as f64, 0.0);
+        let off = (0.02 * ((q % 3) as f64 - 1.0), 0.03 * ((q % 2) as f64 - 0.5));
+        point[0][1] = off;
+        point[1][0] = (off.0, -off.1);
+    }
+    let guessed_spread = spread_of(&guessed);
+    assert!(
+        guessed_spread > 1e-3,
+        "the starting guess is not point-dependent: {guessed_spread:.3e}"
+    );
+    // One pass: the points are in the solve — distinct guesses give distinct next densities.
+    let mut one_pass = guessed.clone();
+    let stepped = mesh_scf(&basis, &mut one_pass, &sites, mesh, &lattice, split, 2, 1).unwrap();
+    assert!(
+        stepped.energy.is_finite(),
+        "one pass from the guess gives energy {}",
+        stepped.energy
+    );
+    let stepped_spread = spread_of(&one_pass);
+    assert!(
+        stepped_spread > 1e-6,
+        "after one pass the density differs by {stepped_spread:.3e}: one matrix eight times"
+    );
+    // Converged from the same guess, the loop rejoins the symmetric stationary density.
+    let solved = mesh_scf(&basis, &mut guessed, &sites, mesh, &lattice, split, 2, 80).unwrap();
+    assert!(
+        solved.converged,
+        "the loop from a point-dependent guess used {} passes and stopped",
+        solved.iterations
+    );
+    let reported = mesh_report(&basis, &guessed, &sites, mesh, &lattice, split).unwrap();
+    assert!(
+        reported.stationarity < 1e-8,
+        "the converged density is {:.3e} from stationary",
+        reported.stationarity
+    );
+    let rejoined = fabs(reported.energy - scf.energy);
+    assert!(
+        rejoined < 1e-9,
+        "the two guesses converge apart: {} against {}, gap {rejoined:.3e}",
+        reported.energy,
+        scf.energy
+    );
+    let spread = spread_of(&guessed);
+    assert!(
+        spread < 1e-9,
+        "from a point-dependent guess the density differs by {spread:.3e}: the symmetric fixed point moved"
     );
 }
 
@@ -297,8 +358,7 @@ fn two_sites_occupy_two_levels() {
 
 /// **The ceilings that are refusals.** An odd electron count has no closed shell; more occupied orbitals than the
 /// basis holds cannot be filled; a density slice that is not one matrix per point describes a cell the mesh does
-/// not; and a basis one past the Hermitian embedding's half (the embedding doubles the matrix, so
-/// `MAX_FUNCTIONS` / 2 is its ceiling) will not fit. Each is a number the caller gets instead of a
+/// not; and a basis one past `MAX_FUNCTIONS` will not fit. Each is a number the caller gets instead of a
 /// matrix of nonsense.
 #[test]
 fn the_ceilings_are_refusals() {
@@ -330,13 +390,11 @@ fn the_ceilings_are_refusals() {
         other => panic!("a one-matrix slice for eight points should be refused: {other:?}"),
     }
     let shell = Function::new(&[Primitive::s([0.0; 3], 0.8)], &[1.0]);
-    let tall = [shell; MAX_FUNCTIONS / 2 + 1];
+    let tall = [shell; MAX_FUNCTIONS + 1];
     let mut eight = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
     match mesh_scf(&tall, &mut eight, &sites, mesh, &lattice, split, 2, 10) {
-        Err(EwaldError::Complex { shells }) => {
-            assert_eq!(shells, MAX_FUNCTIONS / 2 + 1)
-        }
-        other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
+        Err(EwaldError::Basis { shells }) => assert_eq!(shells, MAX_FUNCTIONS + 1),
+        other => panic!("a basis past MAX_FUNCTIONS should be refused, got {other:?}"),
     }
 }
 
@@ -387,7 +445,8 @@ fn the_mesh_loop_converges_in_the_kept_subspace() {
     // stationary at any point, because it couples to the dropped direction.
     let (one, home_overlap, _charge) = home_one_electron(&basis, &sites, &lattice, split);
     let overlap = real_to_complex(&home_overlap, 3);
-    let direct = home_cell_direct(&basis, &density, mesh, &lattice, split).unwrap();
+    let prepared = prepare_pairs(&basis).unwrap();
+    let direct = summed_direct(&prepared, &lattice, &density, 3);
     let gamma = gamma_assembly_for(&basis, &sites, mesh, &lattice, split).unwrap();
     let mut full = 0.0;
     for d in 0..8 {
@@ -398,8 +457,8 @@ fn the_mesh_loop_converges_in_the_kept_subspace() {
             mesh,
             d,
             &lattice,
-            split,
             &one,
+            &prepared,
             &direct,
             gamma.as_ref(),
         )
@@ -453,5 +512,46 @@ fn the_smeared_mesh_loop_converges_in_the_kept_subspace() {
         scf.stationarity < 1e-9,
         "the reported (projected) stationarity is {:.3e}",
         scf.stationarity
+    );
+}
+
+/// **The mesh loop admits past the old embedding half.** Thirty-four tight `s` shells on a cubic
+/// cell with spacing wide enough that the home overlap keeps all of them: sixty-eight electrons are
+/// demanded, so the run can only complete if the kept subspace clears thirty-three and thirty-four
+/// levels' coefficients a point survive the widened storage through a full pass and the loop's own
+/// closing report (whose electron count is recomputed from the returned density). One pass — the
+/// admission, not the convergence, is under test; the converged-loop gates above carry the assembly
+/// at small cells. `mesh_scf_smeared` shares this entry point (`mesh_solve`), so its admission is
+/// the same refusal removed. Before B3.48 every entry point refused at thirty-three shells. The
+/// cell is kept small on purpose: the Poisson grids grow with cell volume at fixed reach, and a
+/// large cell would gate the grid, not the cap.
+#[test]
+#[allow(clippy::needless_range_loop)] // the indices are shells a point's coefficients are read back through
+fn the_mesh_loop_admits_past_thirty_three_shells() {
+    let lattice = Lattice::cubic(6.0);
+    let split = cheap();
+    let mut basis = Vec::new();
+    for i in 0..34 {
+        let centre = [
+            -2.5 + 1.25 * (i % 4) as f64,
+            -2.5 + 1.25 * ((i / 4) % 5) as f64,
+            if i < 20 { -1.25 } else { 1.25 },
+        ];
+        basis.push(Function::new(&[Primitive::s(centre, 2.0)], &[1.0]));
+    }
+    let sites = [Site {
+        at: [0.0; 3],
+        charge: 2.0,
+        ecp: None,
+    }];
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let solved = mesh_scf(&basis, &mut density, &sites, mesh, &lattice, split, 68, 1)
+        .expect("thirty-four shells with thirty-four occupied levels are admitted");
+    assert!(solved.energy.is_finite(), "energy {}", solved.energy);
+    assert!(
+        fabs(solved.electrons - 68.0) < 1e-6,
+        "electrons {} against sixty-eight",
+        solved.electrons
     );
 }
