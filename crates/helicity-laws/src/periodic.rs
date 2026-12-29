@@ -3115,6 +3115,7 @@ fn poisson_exchange(
 /// Poisson factorisation above rather than by walking its quartets: `J` is [`poisson_direct`], `K(k)` is
 /// [`poisson_exchange`], and `the_poisson_sum_is_the_kernel` gates the two against the kernel's own arithmetic.
 #[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+#[cfg(test)] // the gates' per-point assembly; production points go through `fock_from_direct`
 fn fock_at_transfer(
     basis: &[Function],
     density: &Matrix,
@@ -3136,6 +3137,21 @@ fn fock_at_transfer(
         return Err(EwaldError::NoImages);
     }
     let direct = poisson_direct(basis, density, lattice)?;
+    fock_from_direct(basis, density, one, lattice, &direct, transfer)
+}
+
+/// Assemble `h + J − ½K(k)` from an already-contracted direct term `J` and one point's exchange:
+/// the shared tail of `fock_at_transfer` (test-only) and of every off-Γ point in
+/// [`bands_at_points`], which
+/// contracts `J` once and reuses it — the arithmetic is the per-point one, bit for bit.
+fn fock_from_direct(
+    basis: &[Function],
+    density: &Matrix,
+    one: &Matrix,
+    lattice: &Lattice,
+    direct: &Matrix,
+    transfer: [f64; 3],
+) -> Result<(Matrix, Matrix), EwaldError> {
     let (exchange_re, exchange_im) = poisson_exchange(basis, density, lattice, transfer)?;
     let shells = basis.len();
     let mut re = *one;
@@ -5531,9 +5547,10 @@ fn cholesky_lower(a: &mut [f64], n: usize) -> bool {
     true
 }
 
-/// The generalised Hermitian eigenproblem `F C = S C ε` for one Bloch point, by the real embedding
-/// the mesh already uses — but on the heap, so a forty-function cell (diamond's conventional cell
-/// in a minimal basis) is not refused by the fixed-matrix doubling cap.
+/// The generalised Hermitian eigenproblem `F C = S C ε` for one Bloch point, by a real embedding
+/// on the heap, so a forty-function cell (diamond's conventional cell in a minimal basis) is not
+/// refused by the fixed-matrix cap. The mesh path solves its kept subspace directly
+/// ([`hermitian_eigen`]); this heap embedding is what [`bands_at_points`]' `S(k)`-metric levels use.
 ///
 /// Eigenvalues come back ascending, each once: the embedded problem doubles every level, and the
 /// groups of (numerically) equal eigenvalues are collapsed to their first representative, whose
@@ -5770,10 +5787,12 @@ pub fn bands_at_points(
     let (one, _home_overlap, _charge) = home_one_electron(basis, sites, lattice, split);
     // The Γ reference, built once: at `k = 0` the transfer Fock *is* this matrix (Δh vanishes and
     // the exchange is at zero transfer), so the zone centre never pays for a lattice-sum rebuild —
-    // `periodic_fock`'s cached tensor against `fock_at_transfer`'s sums. Other points assemble through
-    // `fock_at_transfer`, which is the Poisson factorisation of the kernel (see `mesh_bands`); hoisting
-    // its direct term across points, as `mesh_bands` does, is future work here.
+    // `periodic_fock`'s cached tensor against the Poisson sums. Other points assemble through
+    // `fock_from_direct` on the Poisson factorisation of the kernel (see `mesh_bands`): the direct
+    // term does not know the wavevector, so it is contracted once — lazily, at the first off-Γ
+    // point, so an all-Γ mesh never pays for it — and shared across points.
     let reference = periodic_fock(basis, density, sites, lattice, split)?;
+    let mut direct: Option<Matrix> = None;
     let mut points = Vec::with_capacity(mesh.points());
     for d in 0..mesh.points() {
         let (wavevector, weight) = match mesh.point(d) {
@@ -5790,7 +5809,15 @@ pub fn bands_at_points(
         let (re, im) = if wavevector == [0.0; 3] {
             (reference.matrix, [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS])
         } else {
-            fock_at_transfer(basis, density, &one, lattice, split, wavevector)?
+            let shared = match direct {
+                Some(contracted) => contracted,
+                None => {
+                    let contracted = poisson_direct(basis, density, lattice)?;
+                    direct = Some(contracted);
+                    contracted
+                }
+            };
+            fock_from_direct(basis, density, &one, lattice, &shared, wavevector)?
         };
         let delta = bloch_delta_h(basis, sites, lattice, wavevector, images);
         let mut fock: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];

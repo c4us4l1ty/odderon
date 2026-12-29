@@ -224,3 +224,50 @@ fn kk_recovers_the_narrow_line_limits() {
         );
     }
 }
+
+/// **Off Γ, the hoisted direct term is the per-point one.** `bands_at_points` contracts `J` once and
+/// shares it across points (as `mesh_bands` does); the energies at a `k ≠ 0` point must still be the
+/// spectrum of `fock_at_transfer`'s per-point assembly plus `Δh`, under `S(k)` — the hoist changes
+/// the cost, never the matrix.
+#[test]
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+fn band_points_off_gamma_match_the_per_point_assembly() {
+    let lattice = Lattice::cubic(4.0);
+    let split = split();
+    let basis = basis();
+    let sites = two_sites();
+    let scf = periodic_scf(&basis, &sites, &lattice, split, 2, 80).expect("toy cell converges");
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let points = bands_at_points(&basis, &sites, &scf.density, mesh, &lattice, split, 1).unwrap();
+    let point = points
+        .iter()
+        .find(|p| p.wavevector != [0.0; 3])
+        .expect("an off-Γ point");
+    let (one, _, _) = home_one_electron(&basis, &sites, &lattice, split);
+    let (re, im) = fock_at_transfer(
+        &basis,
+        &scf.density,
+        &one,
+        &lattice,
+        split,
+        point.wavevector,
+    )
+    .unwrap();
+    let delta = bloch_delta_h(&basis, &sites, &lattice, point.wavevector, 1);
+    let mut fock: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    for i in 0..2 {
+        for j in 0..2 {
+            fock[i][j] = (re[i][j] + delta[i][j].0, im[i][j] + delta[i][j].1);
+        }
+    }
+    let overlap = bloch_overlap(&basis, &lattice, point.wavevector, 1);
+    let (expected, _) = bloch_eigen(&fock, &overlap, 2);
+    assert_eq!(point.energies.len(), expected.len());
+    for (level, (got, want)) in point.energies.iter().zip(expected.iter()).enumerate() {
+        let residue = fabs(got - want);
+        assert!(
+            residue < 1e-10,
+            "level {level}: {got} against the per-point assembly {want}, residue {residue:e}"
+        );
+    }
+}
