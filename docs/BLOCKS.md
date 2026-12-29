@@ -3199,7 +3199,7 @@ assembly build without touching that sentence. Measured before this rung moved: 
 kernel walk cost ~15 ms (three million quartets, two kernels each — ≈25 hours a k-point), screening
 survived 94–97% of quartets at every threshold tried, and — behind the cost — the real-embedding
 eigensolver doubled every level into a twice-wide matrix, so `mesh_bands` refused any basis past
-thirty-three shells and Au+H (forty-two) could not be asked at all. Both walls fell this rung (PR #422).
+thirty-three shells and Au+H (forty-two) could not be asked at all. Both walls fell this rung (PR #421).
 
 *The factorisation.* The B3.21 kernel's Poisson dual is a finite reciprocal sum over home-cell pair
 transforms, `K_k(μν|λσ) = (4π/Ω)·Σ_G T_μν(G+k)·conj(T_λσ(G+k))/|G+k|²` — the same sum the kernel itself

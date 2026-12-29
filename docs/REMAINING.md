@@ -69,9 +69,9 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > 1508.68 s (against ~25 h/k-point extrapolated for the kernel walk), 38 levels a point — the same
 > canonical subspace as the Γ Fock — checksum −1551.2394204493. What has not moved: an hour of that
 > is still `home_one_electron` inside the one Γ assembly build; `mesh_solve` keeps its
-> thirty-three-shell cap pending its coefficient storage; `bands_at_points` still recomputes the
-> direct term per point (the hoist `mesh_bands` has is future work there); the D12 refusal above
-> is untouched.
+> thirty-three-shell cap pending its coefficient storage; the D12 refusal above is untouched.
+> (Close-out: `bands_at_points` has since hoisted its direct term the same way `mesh_bands` does,
+> and the B3.46 entry's PR number is corrected — B3.47.)
 
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
