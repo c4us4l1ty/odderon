@@ -3145,6 +3145,53 @@ contractions are ~0.3 s), and each gate pays its own build because the public AP
 share. Au+H bands on a mesh remain toy-gated only, unmeasured at scale. The next rung is the build cost
 itself; until it falls, every heavy-cell question costs an hour to ask.
 
+
+**B3.45 — the build, profiled: the ECP series and the Boys table were the hour.** B3.44 closed on a
+ceiling: "the assembly build is ~55 minutes of that hour … until it falls, every heavy-cell question
+costs an hour to ask." This rung (PR #420) profiles the build before touching it, and the tensor was
+never the problem. Measured on the Au+H cell (42 functions, split α = 0.6, images 1, harmonics 8,
+order 12): `home_one_electron` is **2293 s** of the build, and inside it 257,683 attraction pieces
+survive the envelope screen — each carrying ~447 screened-nuclear evaluations, ~32 ECP elements (all
+but ~1 on the off-centre harmonic-series path) and one 4912-point reciprocal sum. The mbar fill behind
+that (~700M `pair_fourier_shape` calls at ~200 ns) is ~2 minutes, the Bloch contractions seconds.
+The hour was the one-electron terms.
+
+*What was slow.* Three hotspots, measured per call: `ecp::matrix_element` at 0.17–1.46 ms — a harmonic
+series built from heap polynomials (a sort and two allocations per operation, dozens of terms per
+channel) feeding a K² sphere-inner-product sum that scanned term lists per pair; `gaussian::nuclear`
+re-deriving a Boys value per series term at a fixed *t* (a continued fraction each) and rebuilding its
+differentiation series from the seed for every Hermite triple, on a 24 KiB workspace initialised per
+call; and `Rule::build` — a 37 µs Gauss–Legendre tabulation — executed inside every attraction piece.
+
+*The fixes.* Boys values are tabulated once per integral evaluation: below `t = 6` each entry is a
+direct `boys` call, at and above it the table steps from `boys(0, t)` with `boys`' own recurrence, so
+no entry differs from the corresponding call by a rounding. The differentiation chains in `nuclear`,
+`nuclear_centre_derivative` and `eri` are walked once each instead of rebuilt per triple (a triple's
+list is the seed differentiated *tx*, then *ty*, then *tz* times either way), and `Series::Term` is
+packed from 32 to 16 bytes (`m` and the powers as bytes; no reader differentiates past seventy-five).
+The ECP series now returns only its [`sphere_row`]s — six doubles a term instead of a polynomial —
+with the `(u·d)^m` factors built once per series, the homogeneous parts `[Ŝ_k]_t` bucketed in one
+pass, and the piece, the *l* = 2 projection and the Ŝ recurrence each built by a single merge instead
+of a merge per operation. One quadrature rule is built in `home_one_electron` and threaded through
+every piece. Every change is value-preserving by construction except the fused merges, whose sole
+difference is the grouping of like-term sums (rounding level, ~1e-9 relative on the assembled matrix
+checksum); no window, cutoff or tolerance moved anywhere.
+
+*Measured.* `matrix_element` on a tight *s* pair: **1.46 ms → 0.39 ms**; on diffuse pairs
+**0.17–0.25 ms → 0.10–0.15 ms**. `home_one_electron`: **2293 s → 1565 s**. The density-fixed gate
+re-runs green end to end in **1566.57 s** against the same asserts (ΔE < 2e-5 Ha, worst Fock element
+< 1e-4 Ha), and the self-consistent gate follows in **1519.63 s** against its previous 3368.50 s
+recording; the library suite and the ECP/Gaussian gates pass unchanged.
+
+*Deliberately not done.* Raising `SERIES_SKIP` from 1e-12 (which would skip most far-image series
+builds, whose bounds sit between 1e-12 and 1e-9) was rejected: with AU_DEF2 coefficients to
+427 and the Fock gate's margins at 3–4×, the accrued skip error would be bought out of the gate's own
+margin. The reciprocal structure-factor precompute in `attraction_piece` (~1 ms of the ~6 ms piece)
+was likewise left in place — its reassociation buys about a minute against the same discipline. The
+next rung is whatever the profile indicts next; a heavy-cell question now costs about half an hour to
+ask, and the remaining build time is split between the ECP series, the screened moments and that
+reciprocal sum.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.

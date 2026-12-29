@@ -51,6 +51,15 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > toy-gated only and unmeasured at scale, and the D12 refusal above is untouched — kernel substrate,
 > still not a game system.
 
+
+> **Note, 2026-12-29, after the build profile (B3.45):** the "~55 minutes" in the note above is now
+> measured properly and reduced. `home_one_electron` was 2293 s of the Au+H assembly build (the mbar
+> fill and Bloch contractions behind it are ~2 minutes and seconds); after the ECP-series, Boys-table
+> and quadrature-rule fixes it is 1565 s, and the density-fixed gate re-runs green in 1566.57 s
+> end-to-end. What has not moved: the remaining build time is the ECP harmonic series, the screened
+> moments and the attraction reciprocal sum in roughly that order; Au+H bands on a mesh are still
+> toy-gated only and unmeasured at scale; and the D12 refusal above is untouched.
+
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
 (§6).

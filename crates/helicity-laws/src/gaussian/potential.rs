@@ -3,11 +3,41 @@
 //! Both are the same differentiated Boys function at a different seed and a different prefactor, which is why they
 //! share a file: a reader who understands one has understood the other.
 
-use helicity_dmath::{sqrt, PI};
+use helicity_dmath::{exp, sqrt, PI};
 
+use super::boys::boys;
 use super::product::{axis_hermite, product};
 use super::series::Series;
 use super::{Primitive, MAX_T};
+
+/// `F_m(t)` for `m = 0..=max_m` at the one `t` an integral evaluation differentiates at.
+///
+/// The entries are [`boys`]'s own values, by construction: below `t = 6` each is a direct call, and at and
+/// above it the table starts from `boys(0, t)` — the continued-fraction value — and steps with the same
+/// recurrence `boys` itself steps with, so no entry differs from the corresponding call by a rounding. One
+/// evaluation differentiates at one `t` over dozens of Hermite triples, each carrying a term list whose every
+/// term asks for a Boys value at that `t`; the table is computed once per evaluation instead of once per term.
+/// The largest order any caller here differentiates to is seventy-five (two `f` pairs, twenty-five per axis),
+/// and the workspace takes more than twice that.
+fn boys_upto(t: f64, max_m: u32) -> [f64; 160] {
+    debug_assert!(
+        max_m < 160,
+        "the Boys table holds 160 orders and {max_m} were asked"
+    );
+    let mut table = [0.0; 160];
+    if t >= 6.0 {
+        table[0] = boys(0, t);
+        let damped = exp(-t);
+        for m in 0..max_m {
+            table[(m + 1) as usize] = ((2 * m + 1) as f64 * table[m as usize] - damped) / (2.0 * t);
+        }
+    } else {
+        for m in 0..=max_m {
+            table[m as usize] = boys(m, t);
+        }
+    }
+    table
+}
 
 /// `−Z ∫ a b / |r − C|`, for any two primitives.
 ///
@@ -22,26 +52,36 @@ pub fn nuclear(a: &Primitive, b: &Primitive, charge: f64, c: [f64; 3]) -> f64 {
     let (ex, nx) = axis_hermite(a, b, &p, gamma, 0);
     let (ey, ny) = axis_hermite(a, b, &p, gamma, 1);
     let (ez, nz) = axis_hermite(a, b, &p, gamma, 2);
+    // The differentiation chains are walked once each — `series_x` advances one `x` step per `tx`, and the
+    // `y` and `z` chains restart from it — so a triple's list is the seed differentiated `tx`, then `ty`, then
+    // `tz` times exactly as a per-triple rebuild would leave it, at a fraction of the rebuilds. A zero axis
+    // coefficient still skips its whole plane of triples, as the per-triple product check did.
+    let boys_values = boys_upto(t, (nx + ny + nz - 3) as u32);
     let mut total = 0.0;
+    let mut series_x = Series::seed(2.0 * PI / gamma);
     for tx in 0..nx {
-        for ty in 0..ny {
-            for tz in 0..nz {
-                let coefficient = ex[tx] * ey[ty] * ez[tz];
-                if coefficient == 0.0 {
-                    continue;
+        if ex[tx] != 0.0 {
+            let mut series_xy = series_x.clone();
+            for ty in 0..ny {
+                if ey[ty] != 0.0 {
+                    let mut series = series_xy.clone();
+                    for tz in 0..nz {
+                        if ez[tz] != 0.0 {
+                            let coefficient = ex[tx] * ey[ty] * ez[tz];
+                            total += coefficient * series.evaluate_with(w, &boys_values);
+                        }
+                        if tz + 1 < nz {
+                            series = series.differentiate(2, gamma);
+                        }
+                    }
                 }
-                let mut series = Series::seed(2.0 * PI / gamma);
-                for _ in 0..tx {
-                    series = series.differentiate(0, gamma);
+                if ty + 1 < ny {
+                    series_xy = series_xy.differentiate(1, gamma);
                 }
-                for _ in 0..ty {
-                    series = series.differentiate(1, gamma);
-                }
-                for _ in 0..tz {
-                    series = series.differentiate(2, gamma);
-                }
-                total += coefficient * series.evaluate(w, t);
             }
+        }
+        if tx + 1 < nx {
+            series_x = series_x.differentiate(0, gamma);
         }
     }
     -charge * a.norm() * b.norm() * k * total
@@ -71,29 +111,38 @@ pub fn nuclear_centre_derivative(
     let (ex, nx) = axis_hermite(a, b, &p, gamma, 0);
     let (ey, ny) = axis_hermite(a, b, &p, gamma, 1);
     let (ez, nz) = axis_hermite(a, b, &p, gamma, 2);
+    // The chains are walked once each, as in [`nuclear`]; the extra order here is the `axis` differentiation
+    // every retained triple ends with, which is why the table reaches one order further.
+    let boys_values = boys_upto(t, (nx + ny + nz - 2) as u32);
     let mut total = 0.0;
+    let mut series_x = Series::seed(2.0 * PI / gamma);
     for tx in 0..nx {
-        for ty in 0..ny {
-            for tz in 0..nz {
-                let coefficient = ex[tx] * ey[ty] * ez[tz];
-                if coefficient == 0.0 {
-                    continue;
+        if ex[tx] != 0.0 {
+            let mut series_xy = series_x.clone();
+            for ty in 0..ny {
+                if ey[ty] != 0.0 {
+                    let mut series = series_xy.clone();
+                    for tz in 0..nz {
+                        if ez[tz] != 0.0 {
+                            let coefficient = ex[tx] * ey[ty] * ez[tz];
+                            // `∂/∂C_axis = −∂/∂P_axis`, and the two minus signs (this one and the one in
+                            // `nuclear`'s leading −charge) cancel, which is why the charge comes out
+                            // positive here.
+                            let differentiated = series.differentiate(axis, gamma);
+                            total += coefficient * differentiated.evaluate_with(w, &boys_values);
+                        }
+                        if tz + 1 < nz {
+                            series = series.differentiate(2, gamma);
+                        }
+                    }
                 }
-                let mut series = Series::seed(2.0 * PI / gamma);
-                for _ in 0..tx {
-                    series = series.differentiate(0, gamma);
+                if ty + 1 < ny {
+                    series_xy = series_xy.differentiate(1, gamma);
                 }
-                for _ in 0..ty {
-                    series = series.differentiate(1, gamma);
-                }
-                for _ in 0..tz {
-                    series = series.differentiate(2, gamma);
-                }
-                // `∂/∂C_axis = −∂/∂P_axis`, and the two minus signs (this one and the one in `nuclear`'s leading
-                // −charge) cancel, which is why the charge comes out positive here.
-                let differentiated = series.differentiate(axis, gamma);
-                total += coefficient * differentiated.evaluate(w, t);
             }
+        }
+        if tx + 1 < nx {
+            series_x = series_x.differentiate(0, gamma);
         }
     }
     charge * a.norm() * b.norm() * k * total
@@ -142,26 +191,33 @@ pub fn eri(a: &Primitive, b: &Primitive, c: &Primitive, d: &Primitive) -> f64 {
     let cx = convolve(&exa, &exc, nxa + nxc - 1);
     let cy = convolve(&eya, &eyc, nya + nyc - 1);
     let cz = convolve(&eza, &ezc, nza + nzc - 1);
+    // The chains are walked once each, as in [`nuclear`].
+    let boys_values = boys_upto(t, (nxa + nxc + nya + nyc + nza + nzc - 6) as u32);
     let mut total = 0.0;
+    let mut series_x = Series::seed(1.0);
     for px in 0..(nxa + nxc - 1) {
-        for py in 0..(nya + nyc - 1) {
-            for pz in 0..(nza + nzc - 1) {
-                let coefficient = cx[px] * cy[py] * cz[pz];
-                if coefficient == 0.0 {
-                    continue;
+        if cx[px] != 0.0 {
+            let mut series_xy = series_x.clone();
+            for py in 0..(nya + nyc - 1) {
+                if cy[py] != 0.0 {
+                    let mut series = series_xy.clone();
+                    for pz in 0..(nza + nzc - 1) {
+                        if cz[pz] != 0.0 {
+                            let coefficient = cx[px] * cy[py] * cz[pz];
+                            total += coefficient * series.evaluate_with(w, &boys_values);
+                        }
+                        if pz + 1 < (nza + nzc - 1) {
+                            series = series.differentiate(2, k);
+                        }
+                    }
                 }
-                let mut series = Series::seed(1.0);
-                for _ in 0..px {
-                    series = series.differentiate(0, k);
+                if py + 1 < (nya + nyc - 1) {
+                    series_xy = series_xy.differentiate(1, k);
                 }
-                for _ in 0..py {
-                    series = series.differentiate(1, k);
-                }
-                for _ in 0..pz {
-                    series = series.differentiate(2, k);
-                }
-                total += coefficient * series.evaluate(w, t);
             }
+        }
+        if px + 1 < (nxa + nxc - 1) {
+            series_x = series_x.differentiate(0, k);
         }
     }
     let prefactor = 2.0 * PI * PI * sqrt(PI) / (gamma * rho * sqrt(gamma + rho));

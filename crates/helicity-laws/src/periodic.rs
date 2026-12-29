@@ -2060,8 +2060,28 @@ fn s_attraction_piece(
     lattice: &Lattice,
     split: Split,
 ) -> f64 {
+    s_attraction_piece_ruled(
+        centre,
+        gamma,
+        sites,
+        lattice,
+        split,
+        &Rule::build(split.order),
+    )
+}
+
+/// [`s_attraction_piece`] with its quadrature rule already built — the assembly evaluates a quarter of a
+/// million of these pieces against one rule, and building it per piece priced a Gauss–Legendre tabulation
+/// into every call.
+fn s_attraction_piece_ruled(
+    centre: [f64; 3],
+    gamma: f64,
+    sites: &[Site],
+    lattice: &Lattice,
+    split: Split,
+    rule: &Rule,
+) -> f64 {
     let alpha = split.alpha;
-    let rule = Rule::build(split.order);
     // The image cube is centred on the pair density's own cell ([`cell_of`]), not on the origin cell, so the
     // sum is invariant under translating the centre by a lattice vector.
     let base = cell_of(lattice, centre);
@@ -2088,7 +2108,7 @@ fn s_attraction_piece(
                     let d1 = centre[1] - c[1];
                     let d2 = centre[2] - c[2];
                     let square = d0 * d0 + d1 * d1 + d2 * d2;
-                    real += site.charge * screened_pair_ruled(alpha, gamma, sqrt(square), &rule);
+                    real += site.charge * screened_pair_ruled(alpha, gamma, sqrt(square), rule);
                 }
             }
         }
@@ -2139,9 +2159,24 @@ pub fn attraction_piece(
     if a.angular() == 0 && b.angular() == 0 && sites.iter().all(|site| site.ecp.is_none()) {
         return envelope * s_attraction_piece(centre, gamma, sites, lattice, split);
     }
+    attraction_piece_ruled(a, b, sites, lattice, split, &Rule::build(split.order))
+}
+
+/// [`attraction_piece`] with its quadrature rule already built — see [`s_attraction_piece_ruled`].
+fn attraction_piece_ruled(
+    a: &Primitive,
+    b: &Primitive,
+    sites: &[Site],
+    lattice: &Lattice,
+    split: Split,
+    rule: &Rule,
+) -> f64 {
+    let (centre, gamma, envelope) = pair_density(a, b);
+    if a.angular() == 0 && b.angular() == 0 && sites.iter().all(|site| site.ecp.is_none()) {
+        return envelope * s_attraction_piece_ruled(centre, gamma, sites, lattice, split, rule);
+    }
 
     let alpha = split.alpha;
-    let rule = Rule::build(split.order);
     // Centred on the pair's own cell, as in [`s_attraction_piece`].
     let base = cell_of(lattice, centre);
     // The nuclear window follows the pair's reach at the screened kernel's reduced exponent (floored at
@@ -2221,7 +2256,7 @@ pub fn attraction_piece(
                         },
                         c,
                         alpha,
-                        &rule,
+                        rule,
                         if ecp_live { site.ecp.as_ref() } else { None },
                     );
                 }
@@ -2499,6 +2534,10 @@ fn home_one_electron(
     // symmetric `P`. One evaluation per unordered pair makes the symmetry a property of the assignment, not of
     // two truncations agreeing.
     let shortest = shortest_vector(lattice);
+    // One quadrature rule for every attraction piece below: the piece builders tabulate it per call
+    // (`Rule::build` is a Gauss–Legendre tabulation, tens of microseconds), and this loop evaluates a
+    // quarter of a million pieces against the same order.
+    let rule = Rule::build(split.order);
     for i in 0..shells {
         for j in 0..=i {
             // The radius this pair needs: the smallest reduced exponent among its primitive pairs sets the
@@ -2548,10 +2587,14 @@ fn home_one_electron(
                                     let (centre, gamma, envelope) = pair_density(&shifted, second);
                                     value += weight
                                         * envelope
-                                        * s_attraction_piece(centre, gamma, sites, lattice, split);
+                                        * s_attraction_piece_ruled(
+                                            centre, gamma, sites, lattice, split, &rule,
+                                        );
                                 } else {
                                     value += weight
-                                        * attraction_piece(&shifted, second, sites, lattice, split);
+                                        * attraction_piece_ruled(
+                                            &shifted, second, sites, lattice, split, &rule,
+                                        );
                                 }
                             }
                         }
