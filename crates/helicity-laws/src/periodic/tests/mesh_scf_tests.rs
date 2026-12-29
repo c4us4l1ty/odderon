@@ -35,6 +35,42 @@ pub(super) fn pair() -> [Function; 2] {
     ]
 }
 
+/// A ladder of diffuse `s` functions in a small cell: the home overlap's smallest eigenvalue is ~5e-7 of
+/// its largest (measured; split-independent, the home overlap being a direct image sum), below the mesh
+/// paths' canonical cutoff — the cheap witness that the mesh solves run in a kept subspace. The same cell
+/// at the Γ point is `a_near_null_overlap_direction_is_dropped_and_the_loop_still_certifies` in
+/// `periodic_scf_tests`.
+pub(super) fn diffuse_ladder() -> ([Function; 3], [Site; 1], Lattice, Split) {
+    let basis: [Function; 3] = [
+        Function::new(&[Primitive::s([0.0; 3], 0.5)], &[1.0]),
+        Function::new(&[Primitive::s([0.0; 3], 0.1)], &[1.0]),
+        Function::new(&[Primitive::s([0.0; 3], 0.03)], &[1.0]),
+    ];
+    let sites = [Site {
+        at: [0.0; 3],
+        charge: 2.0,
+        ecp: None,
+    }];
+    (basis, sites, Lattice::cubic(4.0), cheap())
+}
+
+/// The ladder cell's home-overlap spectrum and the count canonical orthogonalisation keeps of it: the
+/// precondition every dropped-direction mesh gate below establishes before trusting its own assertions.
+pub(super) fn ladder_home_spectrum(
+    basis: &[Function],
+    sites: &[Site],
+    lattice: &Lattice,
+    split: Split,
+) -> ([f64; 3], usize) {
+    use crate::rhf::jacobi;
+    let (_one, home_overlap, _charge) = home_one_electron(basis, sites, lattice, split);
+    let mut work = home_overlap;
+    let mut vectors: Matrix = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    let values = jacobi(&mut work, 3, &mut vectors);
+    let (_, kept) = canonical_orthonormaliser(&home_overlap, 3, 1e-6);
+    ([values[0], values[1], values[2]], kept)
+}
+
 /// **One mesh point is the zone-centre solve.** `order = 1` has a single point at `Γ`, and the mesh loop
 /// delegates the fixed-occupation case to `periodic_scf` outright (its plain mixing is not contractive enough
 /// on every cell at `Γ`), so this asserts the delegation lands on the same fixed point with the density
@@ -302,4 +338,120 @@ fn the_ceilings_are_refusals() {
         }
         other => panic!("a basis past the embedding's half should be refused, got {other:?}"),
     }
+}
+
+/// **The mesh loop converges in the kept subspace, and certifies there.** On the diffuse-ladder cell the
+/// home overlap has a sub-cutoff eigenvalue, so every point's solve runs in two of the three functions.
+/// At that solution the full-space defect is the coupling to the dropped direction and does not vanish —
+/// measured below, recomputed from the returned density — while the reported (projected) stationarity
+/// does; that is what lets `converged` fire. The Γ-point analogue is in `periodic_scf_tests`.
+#[test]
+fn the_mesh_loop_converges_in_the_kept_subspace() {
+    let (basis, sites, lattice, split) = diffuse_ladder();
+    let (eigenvalues, kept) = ladder_home_spectrum(&basis, &sites, &lattice, split);
+    assert!(
+        eigenvalues[0] < 1e-6 * eigenvalues[2],
+        "smallest eigenvalue {} against largest {}",
+        eigenvalues[0],
+        eigenvalues[2]
+    );
+    assert_eq!(kept, 2);
+
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let scf = mesh_scf(&basis, &mut density, &sites, mesh, &lattice, split, 2, 80).unwrap();
+    assert!(
+        scf.converged,
+        "the mesh loop used {} passes and stopped",
+        scf.iterations
+    );
+    assert!(
+        fabs(scf.electrons - 2.0) < 1e-9,
+        "the density holds {} electrons against two",
+        scf.electrons
+    );
+    assert!(
+        scf.stationarity < 1e-9,
+        "the reported (projected) stationarity is {:.3e}",
+        scf.stationarity
+    );
+    // The energy is the report's at the density that came out, not a number the loop carried along.
+    let report = mesh_report(&basis, &density, &sites, mesh, &lattice, split).unwrap();
+    assert!(
+        fabs(report.energy - scf.energy) < 1e-12,
+        "the loop reported {} and the report gives {}",
+        scf.energy,
+        report.energy
+    );
+    // The certificate needed projecting: against the full-space defect the same density is not
+    // stationary at any point, because it couples to the dropped direction.
+    let (one, home_overlap, _charge) = home_one_electron(&basis, &sites, &lattice, split);
+    let overlap = real_to_complex(&home_overlap, 3);
+    let direct = home_cell_direct(&basis, &density, mesh, &lattice, split).unwrap();
+    let gamma = gamma_assembly_for(&basis, &sites, mesh, &lattice, split).unwrap();
+    let mut full = 0.0;
+    for d in 0..8 {
+        let (_wavevector, weight) = mesh.point(d).unwrap();
+        let fock = point_fock(
+            &basis,
+            &density,
+            mesh,
+            d,
+            &lattice,
+            split,
+            &one,
+            &direct,
+            gamma.as_ref(),
+        )
+        .unwrap();
+        let local = share_defect(&fock, &density[d], &overlap, 3) / weight;
+        if local > full {
+            full = local;
+        }
+    }
+    assert!(
+        full > 1e-9,
+        "the full-space defect is {full:.3e} — the projection is doing work"
+    );
+}
+
+/// **The smeared loop solves its chemical potential over the kept levels.** Same cell, Fermi–Dirac
+/// filling: one chemical potential for the whole mesh, read off the kept spectrum only, with the
+/// electron count exact — a levels-count slip (`shells` for `kept`, anywhere along that path) shows up
+/// as a wrong count or a non-convergence, not as a plausible number.
+#[test]
+fn the_smeared_mesh_loop_converges_in_the_kept_subspace() {
+    let (basis, sites, lattice, split) = diffuse_ladder();
+    let (_eigenvalues, kept) = ladder_home_spectrum(&basis, &sites, &lattice, split);
+    assert_eq!(kept, 2);
+
+    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mut density = [[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 8];
+    let scf = mesh_scf_smeared(
+        &basis,
+        &mut density,
+        &sites,
+        mesh,
+        &lattice,
+        split,
+        2,
+        80,
+        0.1,
+    )
+    .unwrap();
+    assert!(
+        scf.converged,
+        "the smeared loop used {} passes and stopped",
+        scf.iterations
+    );
+    assert!(
+        fabs(scf.electrons - 2.0) < 1e-9,
+        "the density holds {} electrons against two",
+        scf.electrons
+    );
+    assert!(
+        scf.stationarity < 1e-9,
+        "the reported (projected) stationarity is {:.3e}",
+        scf.stationarity
+    );
 }

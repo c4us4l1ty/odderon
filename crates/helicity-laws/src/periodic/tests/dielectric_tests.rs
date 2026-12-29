@@ -3,6 +3,8 @@
 //! analytic narrow-line ε₂. The pinning against an independent program's band structure and
 //! ε₂(ω) lives in `tests/dielectric_offline.rs` (diamond), where the basis files are.
 
+use crate::rhf::{orthonormaliser, solve_generalised};
+
 use super::*;
 
 fn split() -> Split {
