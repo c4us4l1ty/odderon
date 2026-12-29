@@ -610,6 +610,7 @@ fn the_complex_poisson_contractions_are_the_kernel() {
 /// off-Γ Fock matrix by a grid relabelling. On the 2- and 3-point meshes: the fold differs from
 /// the transfer by integer fractional coordinates, and equal keys mean equal folded fractions.
 #[test]
+#[allow(clippy::needless_range_loop)] // the axis names the message; `shift` is indexed by position
 fn folded_transfers_differ_by_reciprocal_lattice_vectors() {
     let cubic = Lattice::cubic(4.0);
     let skewed =
@@ -644,13 +645,12 @@ fn folded_transfers_differ_by_reciprocal_lattice_vectors() {
             }
         }
     }
-    let lattice = &cubic;
     // The ±½ seam folds together: on the 2-mesh every ±½ component lands on one representative.
-    let mesh = MonkhorstPack::new(2, &lattice).unwrap();
+    let mesh = MonkhorstPack::new(2, &cubic).unwrap();
     let mut keys: Vec<(i64, i64, i64)> = Vec::new();
     for destination in 0..mesh.points() {
         for source in 0..mesh.points() {
-            let (key, _) = fold_transfer(&lattice, mesh.transfer(destination, source).unwrap());
+            let (key, _) = fold_transfer(&cubic, mesh.transfer(destination, source).unwrap());
             if !keys.contains(&key) {
                 keys.push(key);
             }

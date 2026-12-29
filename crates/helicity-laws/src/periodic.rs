@@ -3133,14 +3133,10 @@ fn poisson_exchange_prepared(
 /// Whether every entry of a complex density over the shells in play is exactly zero — the mesh
 /// loop's opening guess, and the case where a grid sweep would contract nothing at full price.
 fn density_is_zero(density: &HomeCellMatrix, shells: usize) -> bool {
-    for i in 0..shells {
-        for j in 0..shells {
-            if density[i][j] != (0.0, 0.0) {
-                return false;
-            }
-        }
-    }
-    true
+    density
+        .iter()
+        .take(shells)
+        .all(|row| row.iter().take(shells).all(|entry| *entry == (0.0, 0.0)))
 }
 
 /// The direct contraction from a complex Hermitian density, by the same Poisson sum as
@@ -5018,9 +5014,7 @@ fn point_fock(
         match groups.iter_mut().find(|group| group.0 == key) {
             Some(group) => group.2.push(source),
             None => {
-                let mut members = Vec::new();
-                members.push(source);
-                groups.push((key, folded, members));
+                groups.push((key, folded, vec![source]));
             }
         }
     }
