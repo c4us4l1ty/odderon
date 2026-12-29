@@ -68,10 +68,10 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > `MeshBands.doubling` field is gone). The 2×2×2 Au+H mesh at the certified density runs in
 > 1508.68 s (against ~25 h/k-point extrapolated for the kernel walk), 38 levels a point — the same
 > canonical subspace as the Γ Fock — checksum −1551.2394204493. What has not moved: an hour of that
-> is still `home_one_electron` inside the one Γ assembly build; `mesh_solve` keeps its
-> thirty-three-shell cap pending its coefficient storage; the D12 refusal above is untouched.
-> (Close-out: `bands_at_points` has since hoisted its direct term the same way `mesh_bands` does,
-> and the B3.46 entry's PR number is corrected — B3.47.)
+> is still `home_one_electron` inside the one Γ assembly build; the D12 refusal above is untouched.
+> (Close-outs: `bands_at_points` hoisted its direct term the same way — B3.47; and `mesh_solve`'s
+> thirty-three-shell cap is lifted with its Fock assembly factorised onto the complex-density Poisson
+> form — B3.48, rung 1 of the M3 gold-gate campaign: computed colour for Au, silver as control.)
 
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty

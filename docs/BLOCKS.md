@@ -3236,6 +3236,38 @@ took — and `bloch_eigen`'s doc no longer claims the mesh solves by embedding. 
 stands: `mesh_solve`'s thirty-three-shell cap, and the `home_one_electron` hour inside every Γ
 assembly build.
 
+
+**B3.48 — the mesh loop uncapped and factorised: gold-gate rung 1.** B3.47 left two things standing:
+`mesh_solve`'s thirty-three-shell cap and the `home_one_electron` hour. This rung (PR #423) removes
+the cap — the first step of the M3 gold campaign (PHYSICS §9: gold yellow, made rather than matched):
+a metal's mesh self-consistency cannot start below forty shells.
+
+*The cap.* `MAX_COMPLEX_FUNCTIONS` and `EwaldError::Complex` are deleted. The coefficient storage is
+`MAX_FUNCTIONS`-wide like every other fixed buffer (the embedding's half-width was its last fossil),
+and every mesh entry point answers only to `MAX_FUNCTIONS`; the ceilings gate refuses at
+`MAX_FUNCTIONS + 1` → `Basis`, and a 34-shell/68-electron toy passes the loop's admission and closing
+report.
+
+*The assembly.* The loop's per-point Fock matrices leave the B3.21 kernel walk for the complex-density
+Poisson form B3.46 built for real densities: direct contracted once per pass from the mesh-summed
+density, exchange per destination grouped by folded transfer (sources sharing a folded grid sweep it
+once, transforms computed once for the group), pairs prepared once per solve. The order and
+representability refusals move to the entry points, in the kernel's order.
+
+*Measured.* Against the kernel walk on Hermitian toy densities with genuine imaginary parts: the
+complex contractions and `point_fock` at every destination agree to <1e-9; folds are integral on
+cubic and skewed lattices alike. The audit also reversed one old gate cleanly: under the folded
+equations the point-independent density is an *exact* fixed point (the mesh sum is
+translation-covariant and folding identifies the transfers), so the former point-dependence assertion
+was measuring cheap-split kernel truncation breaking covariance, not physics. The reworked gate pins
+the symmetric solution from a zero guess and, from a perturbed guess, one-pass point-dependence plus
+rejoining at the same energy. A `round_bounded` defect (small negatives rounding to −1) was fixed on
+the way. Full lib suite 536 passed.
+
+*Next.* Metallic mesh self-consistency on primitive Au — 19 valence electrons, no closed shell —
+under Fermi smearing, against a PySCF mesh reference; then band points from the mesh density, the Au
+dielectric edge against its measured 2.3 eV, and Johnson & Christy.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
