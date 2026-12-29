@@ -3225,6 +3225,17 @@ paired to 1e-9, imaginary Fock elements past 1e-3 off Γ, and a spectrum checksu
 pinned as the regression anchor. The Γ point of the mesh reuses the one assembly build, so the hour
 inside the 1509 s is still `home_one_electron`; the Poisson assembly itself is minutes.
 
+**B3.47 — close-out: `bands_at_points` hoists its direct term too, and the record is corrected.**
+B3.46 flagged one asymmetry: `mesh_bands` contracts the direct term `J` once and shares it, while
+`bands_at_points` recomputed it per point through `fock_at_transfer`. Closed in PR #422: the assembly
+tail is extracted as `fock_from_direct`, `J` is contracted once — lazily, at the first off-Γ point, so
+an all-Γ mesh never pays for it — and `fock_at_transfer` becomes test-only. A new gate pins the off-Γ
+energies to the per-point assembly the hoist replaced; the arithmetic is unchanged bit for bit. Two
+record corrections ride along: B3.46's "(PR #422)" now reads #421 — the number this close-out actually
+took — and `bloch_eigen`'s doc no longer claims the mesh solves by embedding. What B3.46 left standing
+stands: `mesh_solve`'s thirty-three-shell cap, and the `home_one_electron` hour inside every Γ
+assembly build.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
