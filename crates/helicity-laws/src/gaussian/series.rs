@@ -5,9 +5,12 @@
 
 use helicity_dmath::ipow;
 
-use super::boys;
-
 /// One term of a differentiated Boys function: `coef · F_m(T) · W_x^px · W_y^py · W_z^pz`, where `W = P − C`.
+///
+/// `m` and the powers are bytes: no reader differentiates more than seventy-five times in all (twenty-five per
+/// axis for two `f` pairs at the compiled bound), so the fields are far from their limit, and the packing halves
+/// the workspace a `seed` or a `differentiate` initialises — at 1024 terms that initialisation, not the
+/// arithmetic, is what a single-term list costs.
 ///
 /// The Coulomb potential of a Gaussian is `(2π/γ)F₀(γ|P−C|²)`, and every angular integral in this file is a
 /// derivative of it. Keeping the derivative as a *sum of terms* rather than as a formula per order means one
@@ -16,8 +19,8 @@ use super::boys;
 #[derive(Clone, Copy)]
 struct Term {
     coef: f64,
-    m: u32,
-    power: [u32; 3],
+    m: u8,
+    power: [u8; 3],
 }
 
 /// A term list, sized for the worst case the reader can hand it: `1024` terms, and the number is measured.
@@ -46,6 +49,7 @@ struct Term {
 pub(super) const MAX_TERMS: usize = 1024;
 
 /// A differentiated Boys function, held as a list of [`Term`]s.
+#[derive(Clone)]
 pub(super) struct Series {
     items: [Term; MAX_TERMS],
     len: usize,
@@ -116,14 +120,18 @@ impl Series {
         self.len
     }
 
-    /// The value of the list at `W` and `T`.
+    /// The value of the list at `W`, against `boys_values[m] = F_m(T)` for the `T` every term shares.
+    ///
+    /// One integral evaluation differentiates at one `T`, so its Boys values are a table of at most
+    /// seventy-five entries computed once (the potential loops do this) rather than a call per term:
+    /// a `d`–`d` list carries dozens of terms over dozens of Hermite triples, all at the one `T`.
     #[allow(clippy::needless_range_loop)] // the index is the Cartesian axis, and it indexes two arrays
-    pub(super) fn evaluate(&self, w: [f64; 3], t: f64) -> f64 {
+    pub(super) fn evaluate_with(&self, w: [f64; 3], boys_values: &[f64]) -> f64 {
         let mut total = 0.0;
         for term in self.items[..self.len].iter() {
-            let mut value = term.coef * boys(term.m, t);
+            let mut value = term.coef * boys_values[term.m as usize];
             for axis in 0..3 {
-                value *= ipow(w[axis], term.power[axis]);
+                value *= ipow(w[axis], term.power[axis] as u32);
             }
             total += value;
         }

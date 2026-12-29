@@ -198,7 +198,7 @@ pub fn matrix_element(a: &Primitive, b: &Primitive, ecp: &Ecp, centre: [f64; 3])
         // Cauchy–Schwarz bound is per-`beta` and most pairs in a lattice sum fail it for every beta, and
         // building series for those would cost more than the moments that reject them.
         let both_off = dist2(a.centre, centre) > 0.0 && dist2(b.centre, centre) > 0.0;
-        let mut shared: Option<(Vec<Poly>, Vec<Poly>)> = None;
+        let mut shared: Option<(HarmonicSeries, HarmonicSeries)> = None;
         for t in 0..channel.count {
             let (beta, coeff) = channel.terms[t];
             if both_off {
@@ -255,7 +255,7 @@ fn projector_element_series(
     centre: [f64; 3],
     beta: f64,
     l: u32,
-    series: Option<&(Vec<Poly>, Vec<Poly>)>,
+    series: Option<&(HarmonicSeries, HarmonicSeries)>,
 ) -> f64 {
     let da = dist2(a.centre, centre);
     let db = dist2(b.centre, centre);
@@ -303,6 +303,10 @@ fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
     dx * dx + dy * dy + dz * dz
 }
 
+/// One primitive's harmonic series about an ECP centre, reduced to the coefficients the sphere inner
+/// product reads: one [`sphere_row`] per series term.
+type HarmonicSeries = Vec<[f64; 6]>;
+
 /// The harmonic pieces `H_l^k`, `k = 0, 1, ...`, of one displaced primitive about the ECP centre `C`, as
 /// polynomials in `u = r − C`.
 ///
@@ -325,8 +329,9 @@ fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// `σ^k / c_{k,l}` is accumulated as its own running ratio — unscaled, `S_k` overflows `f64` near `k = 82` for
 /// a tight (`α = 13`) primitive 3 bohr off-centre, long before `c_{k,l}` catches it. Terms are generated until
 /// eight consecutive coefficient norms fall below `1e-18` of the largest seen (and at least sixteen terms
-/// exist), with a hard cap that panics rather than truncating silently.
-fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
+/// exist), with a hard cap that panics rather than truncating silently. Only each term's [`sphere_row`] is
+/// returned: the one consumer of the pieces is the sphere inner product in [`tseries_sum`].
+fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> HarmonicSeries {
     /// The cap behind the loud stop in [`harmonic_series`]'s docs.
     const MAX_TERMS: usize = 400;
     let d = [
@@ -342,34 +347,89 @@ fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
     let sigma = 4.0 * alpha * alpha * d2 + 12.0 * alpha * sqrt(d2) + 37.0;
     // (u − d)^n as a polynomial in u: the monomial (r − A)^n expanded about C. This is Ŝ_0 = S_0.
     let mut s_hat = Poly::mono(p.i, p.j, p.k).shifted([-d[0], -d[1], -d[2]]);
-    let mut series: Vec<Poly> = Vec::new();
+    // The `(u·d)^m` factors and their coefficients `(2α)^m/m!` for `m = 0..=l` depend on `d` and `α` only —
+    // not on the term index `k` — so they are built once here instead of inside the term loop.
+    let mut ud_powers: Vec<Poly> = Vec::with_capacity(l as usize + 1);
+    let mut ud_coeffs: Vec<f64> = Vec::with_capacity(l as usize + 1);
+    {
+        let mut ud = Poly::constant(1.0);
+        for m in 0..=l {
+            ud_powers.push(ud.clone());
+            ud_coeffs.push(powi(2.0 * alpha, m as i32) / factorial(m));
+            ud = ud.mul_linear(d);
+        }
+    }
+    // Only the coefficients the sphere inner product reads are kept (`sphere_row`): the polynomials
+    // themselves are consumed by the norm below and by nothing else, so the series the caller holds is six
+    // doubles per term instead of a polynomial per term.
+    let mut series: Vec<[f64; 6]> = Vec::new();
     let mut ratio = 1.0f64; // σ^k / c_{k,l} at the current k
     let mut max_norm = 0.0f64;
     let mut quiet = 0usize;
     for k in 0..MAX_TERMS {
         // [e^{2αu·d} S_k]_l = Σ_{t=0}^{l} (2α)^{l−t}/(l−t)! · (u·d)^{l−t} · [S_k]_t, by total degree — with
         // Ŝ_k in place of S_k, the missing σ^k is restored by `ratio` below.
-        let mut piece = Poly::zero();
+        // The homogeneous parts `[Ŝ_k]_t` for `t = 0..=l` in one pass over the terms (they partition the
+        // term list, each part keeping the list's sorted order, as separate `homogeneous` calls would leave
+        // them), instead of a filtered copy per part.
+        let mut parts: [Vec<(u32, u32, u32, f64)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        for &(i, j, k, c) in &s_hat.terms {
+            let degree = i + j + k;
+            if degree <= l && (degree as usize) < 3 {
+                parts[degree as usize].push((i, j, k, c));
+            }
+        }
+        // The piece is built by one merge over every `(u·d)^{l−t} · [Ŝ_k]_t` product's terms instead of a
+        // multiply and an `add_scaled` per `t`: each generated term carries the same coefficient the old
+        // path's multiply-then-scale produced (`(c_u·c_s)·coeff`), and only the grouping of like-term sums
+        // into each merge differs, at rounding level.
+        let mut piece_terms: Vec<(u32, u32, u32, f64)> =
+            Vec::with_capacity(parts.iter().map(|part| part.len()).sum::<usize>() * 12);
         for t in 0..=l {
-            let st = s_hat.homogeneous(t);
+            let st = Poly {
+                terms: core::mem::take(&mut parts[t as usize]),
+            };
             if st.is_zero() {
                 continue;
             }
-            let m = l - t;
-            let mut ud = Poly::constant(1.0);
-            for _ in 0..m {
-                ud = ud.mul_linear(d);
+            let m = (l - t) as usize;
+            let coeff = ud_coeffs[m];
+            for &(iu, ju, ku, cu) in &ud_powers[m].terms {
+                for &(is, js, ks, cs) in &st.terms {
+                    piece_terms.push((iu + is, ju + js, ku + ks, (cu * cs) * coeff));
+                }
             }
-            let coeff = powi(2.0 * alpha, m as i32) / factorial(m);
-            piece = piece.add_scaled(&ud.mul(&st), coeff);
         }
+        let mut piece = Poly::normalise(piece_terms);
         // Proj_l at degree l: identity for l = 0, 1 (constants and linears are harmonic); for l = 2 the traceless
-        // part, P − r²ΔP/6.
-        let projected = if l == 2 {
-            piece.add_scaled(&piece.laplacian().times_r2_pow(1), -1.0 / 6.0)
-        } else {
-            piece
-        };
+        // part, P − r²ΔP/6 — likewise one merge: `piece`'s terms beside `−r²Δ(piece)/6`'s, the Laplacian's
+        // per-term coefficients being the same products `laplacian` forms before its own merge.
+        if l == 2 {
+            let mut terms = piece.terms.clone();
+            for &(i, j, k, c) in &piece.terms {
+                // `−Δ(piece)/6` term by term, each then multiplied through by `r²` (the three pushes).
+                if i >= 2 {
+                    let scaled = (c * i as f64 * (i - 1) as f64) * (-1.0 / 6.0);
+                    terms.push((i, j, k, scaled));
+                    terms.push((i - 2, j + 2, k, scaled));
+                    terms.push((i - 2, j, k + 2, scaled));
+                }
+                if j >= 2 {
+                    let scaled = (c * j as f64 * (j - 1) as f64) * (-1.0 / 6.0);
+                    terms.push((i + 2, j - 2, k, scaled));
+                    terms.push((i, j, k, scaled));
+                    terms.push((i, j - 2, k + 2, scaled));
+                }
+                if k >= 2 {
+                    let scaled = (c * k as f64 * (k - 1) as f64) * (-1.0 / 6.0);
+                    terms.push((i + 2, j, k - 2, scaled));
+                    terms.push((i, j + 2, k - 2, scaled));
+                    terms.push((i, j, k, scaled));
+                }
+            }
+            piece = Poly::normalise(terms);
+        }
+        let projected = piece;
         let h = projected.scale(ratio);
         let norm: f64 = h.terms.iter().map(|&(_, _, _, c)| fabs(c)).sum();
         assert!(
@@ -377,7 +437,7 @@ fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
             "ECP harmonic series overflowed (α={alpha}, |d|²={d2}, l={l}, k={k}); \
              such a pair is normally removed by the Cauchy-Schwarz bound before reaching the series"
         );
-        series.push(h);
+        series.push(sphere_row(&h, l));
         if norm > max_norm {
             max_norm = norm;
         }
@@ -391,12 +451,39 @@ fn harmonic_series(p: &Primitive, centre: [f64; 3], l: u32) -> Vec<Poly> {
         }
         // Ŝ_{k+1} = (∇ + 2αd)² Ŝ_k / σ, both derivatives taken on the current Ŝ_k; and the ratio advances by
         // σ / (2(k+1)(2l + 2k + 3)), the next factor of c_{k,l}.
-        let directional = s_hat.dir_derivative(d);
-        let lap = s_hat.laplacian();
-        s_hat = s_hat
-            .scale(4.0 * alpha * alpha * d2 / sigma)
-            .add_scaled(&directional, 4.0 * alpha / sigma)
-            .add_scaled(&lap, 1.0 / sigma);
+        // Ŝ_{k+1} as one merge over the three pieces' terms (the scale, the directional derivative and the
+        // Laplacian), each carrying the coefficient its separate operation would have applied — the same
+        // per-term products, one merge instead of three.
+        {
+            let (fa, fb, fc) = (
+                4.0 * alpha * alpha * d2 / sigma,
+                4.0 * alpha / sigma,
+                1.0 / sigma,
+            );
+            let mut terms: Vec<(u32, u32, u32, f64)> = Vec::with_capacity(s_hat.terms.len() * 7);
+            for &(i, j, k, c) in &s_hat.terms {
+                terms.push((i, j, k, c * fa));
+                if i >= 1 {
+                    terms.push((i - 1, j, k, (c * i as f64 * d[0]) * fb));
+                }
+                if j >= 1 {
+                    terms.push((i, j - 1, k, (c * j as f64 * d[1]) * fb));
+                }
+                if k >= 1 {
+                    terms.push((i, j, k - 1, (c * k as f64 * d[2]) * fb));
+                }
+                if i >= 2 {
+                    terms.push((i - 2, j, k, (c * i as f64 * (i - 1) as f64) * fc));
+                }
+                if j >= 2 {
+                    terms.push((i, j - 2, k, (c * j as f64 * (j - 1) as f64) * fc));
+                }
+                if k >= 2 {
+                    terms.push((i, j, k - 2, (c * k as f64 * (k - 1) as f64) * fc));
+                }
+            }
+            s_hat = Poly::normalise(terms);
+        }
         ratio *= sigma / (2.0 * (k as f64 + 1.0) * (2.0 * l as f64 + 2.0 * k as f64 + 3.0));
     }
     panic!(
@@ -412,28 +499,44 @@ fn factorial(m: u32) -> f64 {
     result
 }
 
-/// The sphere inner product `∫_{|û|=1} H_a(û) H_b(û) dΩ` of two homogeneous degree-`l` harmonic polynomials
-/// (`l ≤ 2`): `4π a₀b₀` at `l = 0`, `(4π/3) a·b` at `l = 1`, and `(8π/15) tr(AB)` at `l = 2` for the traceless
-/// tensors `A`, `B` — in monomial coefficients the `l = 2` trace is the diagonal products plus half the
-/// cross products (a monomial `xy` coefficient is `2A_xy`).
-fn sphere_inner(a: &Poly, b: &Poly, l: u32) -> f64 {
+/// The coefficients the sphere inner product reads from one homogeneous degree-`l` harmonic polynomial, in
+/// the order `(x^l, y^l, z^l, xy, xz, yz)` (the cross terms only at `l = 2`); unused slots ride along as zero.
+fn sphere_row(poly: &Poly, l: u32) -> [f64; 6] {
     match l {
-        0 => 4.0 * PI * a.coeff(0, 0, 0) * b.coeff(0, 0, 0),
-        1 => {
-            (4.0 * PI / 3.0)
-                * (a.coeff(1, 0, 0) * b.coeff(1, 0, 0)
-                    + a.coeff(0, 1, 0) * b.coeff(0, 1, 0)
-                    + a.coeff(0, 0, 1) * b.coeff(0, 0, 1))
-        }
+        0 => [poly.coeff(0, 0, 0), 0.0, 0.0, 0.0, 0.0, 0.0],
+        1 => [
+            poly.coeff(1, 0, 0),
+            poly.coeff(0, 1, 0),
+            poly.coeff(0, 0, 1),
+            0.0,
+            0.0,
+            0.0,
+        ],
+        _ => [
+            poly.coeff(2, 0, 0),
+            poly.coeff(0, 2, 0),
+            poly.coeff(0, 0, 2),
+            poly.coeff(1, 1, 0),
+            poly.coeff(1, 0, 1),
+            poly.coeff(0, 1, 1),
+        ],
+    }
+}
+
+/// The sphere inner product `∫_{|û|=1} H_a(û) H_b(û) dΩ` of two homogeneous degree-`l` harmonic polynomials
+/// (`l ≤ 2`) from their [`sphere_row`]s: `4π a₀b₀` at `l = 0`, `(4π/3) a·b` at `l = 1`, and `(8π/15) tr(AB)`
+/// at `l = 2` for the traceless tensors `A`, `B` — in monomial coefficients the `l = 2` trace is the diagonal
+/// products plus half the cross products (a monomial `xy` coefficient is `2A_xy`).
+fn sphere_inner_row(a: &[f64; 6], b: &[f64; 6], l: u32) -> f64 {
+    match l {
+        0 => 4.0 * PI * a[0] * b[0],
+        1 => (4.0 * PI / 3.0) * (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
         _ => {
             (8.0 * PI / 15.0)
-                * (a.coeff(2, 0, 0) * b.coeff(2, 0, 0)
-                    + a.coeff(0, 2, 0) * b.coeff(0, 2, 0)
-                    + a.coeff(0, 0, 2) * b.coeff(0, 0, 2)
-                    + 0.5
-                        * (a.coeff(1, 1, 0) * b.coeff(1, 1, 0)
-                            + a.coeff(1, 0, 1) * b.coeff(1, 0, 1)
-                            + a.coeff(0, 1, 1) * b.coeff(0, 1, 1)))
+                * (a[0] * b[0]
+                    + a[1] * b[1]
+                    + a[2] * b[2]
+                    + 0.5 * (a[3] * b[3] + a[4] * b[4] + a[5] * b[5]))
         }
     }
 }
@@ -446,8 +549,8 @@ fn sphere_inner(a: &Poly, b: &Poly, l: u32) -> f64 {
 fn tseries_sum(
     a: &Primitive,
     b: &Primitive,
-    ha: &[Poly],
-    hb: &[Poly],
+    ha: &[[f64; 6]],
+    hb: &[[f64; 6]],
     centre: [f64; 3],
     beta: f64,
     l: u32,
@@ -459,21 +562,23 @@ fn tseries_sum(
     } else if l == 2 {
         m00 *= (3.0 / (2.0 * p)) * (5.0 / (2.0 * p));
     }
+    // The series arrive as their `sphere_row`s ([`harmonic_series`]), so the double sum below multiplies
+    // plain values instead of scanning term lists per pair.
     let lf = l as f64;
     let mut total = 0.0;
     let mut moment_k0 = m00;
-    for (k, hak) in ha.iter().enumerate() {
+    for (k, row_a) in ha.iter().enumerate() {
         if k > 0 {
             // M(k, 0) from M(k−1, 0).
             moment_k0 *= (lf + (k - 1) as f64 + 1.5) / p;
         }
         let mut moment = moment_k0;
-        for (kp, hbkp) in hb.iter().enumerate() {
+        for (kp, row_b) in hb.iter().enumerate() {
             if kp > 0 {
                 // M(k, kp) from M(k, kp−1).
                 moment *= (lf + k as f64 + (kp - 1) as f64 + 1.5) / p;
             }
-            total += moment * sphere_inner(hak, hbkp, l);
+            total += moment * sphere_inner_row(row_a, row_b, l);
         }
     }
     let norms = a.norm()
@@ -668,19 +773,6 @@ impl Poly {
         current
     }
 
-    /// The terms of one total degree. [`harm_component`] assumes homogeneity; a product like `(u − d)^n` is
-    /// not homogeneous, so series terms are split by degree before projection.
-    fn homogeneous(&self, degree: u32) -> Poly {
-        Poly {
-            terms: self
-                .terms
-                .iter()
-                .copied()
-                .filter(|&(i, j, k, _)| i + j + k == degree)
-                .collect(),
-        }
-    }
-
     /// The coefficient of one monomial (zero when absent). Term lists are short here — degree at most three
     /// in every [`harmonic_series`] polynomial — so a linear scan is the whole lookup.
     fn coeff(&self, i: u32, j: u32, k: u32) -> f64 {
@@ -689,23 +781,6 @@ impl Poly {
             .find(|&&(a, b, c, _)| a == i && b == j && c == k)
             .map(|&(_, _, _, c)| c)
             .unwrap_or(0.0)
-    }
-
-    /// `(d·∇)p` for a constant vector `d` — one of the three pieces of `(∇ + 2αd)²` in [`harmonic_series`].
-    fn dir_derivative(&self, d: [f64; 3]) -> Poly {
-        let mut terms = Vec::new();
-        for &(i, j, k, c) in &self.terms {
-            if i >= 1 {
-                terms.push((i - 1, j, k, c * i as f64 * d[0]));
-            }
-            if j >= 1 {
-                terms.push((i, j - 1, k, c * j as f64 * d[1]));
-            }
-            if k >= 1 {
-                terms.push((i, j, k - 1, c * k as f64 * d[2]));
-            }
-        }
-        Poly::normalise(terms)
     }
 
     fn laplacian(&self) -> Poly {
