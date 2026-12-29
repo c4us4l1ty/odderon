@@ -42,6 +42,15 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > tail and the unassessed NIST licences), and the exit is recorded in `M2-PLAN.md` and the audit
 > addendum of 2026-12-27.
 
+> **Note, 2026-12-29, after the Au+H rung:** the periodic engine is no longer dielectric-only. It
+> converges a heavy-element cell self-consistently — primitive fcc Au with H at (½,½,½), def2-SVP +
+> def2-ECP, 42 functions and 20 electrons against PySCF FFTDF: ΔE = 4.7e-6 Ha in 33 iterations, under
+> canonical orthogonalisation (38 of 42 functions kept; the truncated Bloch overlap is indefinite) —
+> recorded as BLOCKS B3.44, density-fixed and self-consistent gates both in the slow-tests job. What
+> has not moved: one assembly build still costs ~55 minutes at this size, Au+H bands on a mesh are
+> toy-gated only and unmeasured at scale, and the D12 refusal above is untouched — kernel substrate,
+> still not a game system.
+
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
 (§6).

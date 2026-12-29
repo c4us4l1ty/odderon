@@ -2582,7 +2582,7 @@ fn home_one_electron(
     (one, home_overlap, charge)
 }
 
-/// The most shells the Hermitian solve accepts: the embedding doubles the matrix and [`MAX_FUNCTIONS`] is 16.
+/// The most shells the Hermitian solve accepts: the embedding doubles the matrix and [`MAX_FUNCTIONS`] is 66.
 pub const MAX_COMPLEX_FUNCTIONS: usize = MAX_FUNCTIONS / 2;
 
 /// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop and the mesh paths: overlap eigenvalues
@@ -4408,7 +4408,7 @@ pub fn mesh_report(
 ///   solve and not a switch here.
 /// - **The home-cell model of B3.21.** The orbital images of both pairs and momentum conservation between two
 ///   independent wavevectors are absent, and B3.22's measured offset size is the size of that omission.
-/// - **Eight functions**, because the Hermitian embedding doubles the matrix and [`MAX_FUNCTIONS`] is 16.
+/// - **Thirty-three functions**, because the Hermitian embedding doubles the matrix and [`MAX_FUNCTIONS`] is 66.
 ///
 /// # Errors
 ///
