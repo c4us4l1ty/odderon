@@ -60,6 +60,19 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > moments and the attraction reciprocal sum in roughly that order; Au+H bands on a mesh are still
 > toy-gated only and unmeasured at scale; and the D12 refusal above is untouched.
 
+> **Note, 2026-12-26, after Au+H mesh bands (B3.46):** that last clause is closed. `mesh_bands` no
+> longer walks the B3.21 kernel per quartet per point — it contracts the factorised Poisson sum
+> (direct hoisted once across the off-Γ points, exchange on the shifted `G+k` grid) — and the
+> real-embedding eigensolver that capped every mesh solve at thirty-three shells is retired in
+> favour of a direct Hermitian solve in the kept subspace (levels are each written once now; the
+> `MeshBands.doubling` field is gone). The 2×2×2 Au+H mesh at the certified density runs in
+> 1508.68 s (against ~25 h/k-point extrapolated for the kernel walk), 38 levels a point — the same
+> canonical subspace as the Γ Fock — checksum −1551.2394204493. What has not moved: an hour of that
+> is still `home_one_electron` inside the one Γ assembly build; `mesh_solve` keeps its
+> thirty-three-shell cap pending its coefficient storage; `bands_at_points` still recomputes the
+> direct term per point (the hoist `mesh_bands` has is future work there); the D12 refusal above
+> is untouched.
+
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
 (§6).

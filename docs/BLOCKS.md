@@ -3192,6 +3192,39 @@ next rung is whatever the profile indicts next; a heavy-cell question now costs 
 ask, and the remaining build time is split between the ECP series, the screened moments and that
 reciprocal sum.
 
+
+**B3.46 — Au+H bands on a mesh: the kernel walk was the wall, twice over.** B3.44 closed the periodic
+engine with "Au+H bands on a mesh remain toy-gated only, unmeasured at scale", and B3.45 halved the
+assembly build without touching that sentence. Measured before this rung moved: the mesh's per-quartet
+kernel walk cost ~15 ms (three million quartets, two kernels each — ≈25 hours a k-point), screening
+survived 94–97% of quartets at every threshold tried, and — behind the cost — the real-embedding
+eigensolver doubled every level into a twice-wide matrix, so `mesh_bands` refused any basis past
+thirty-three shells and Au+H (forty-two) could not be asked at all. Both walls fell this rung (PR #422).
+
+*The factorisation.* The B3.21 kernel's Poisson dual is a finite reciprocal sum over home-cell pair
+transforms, `K_k(μν|λσ) = (4π/Ω)·Σ_G T_μν(G+k)·conj(T_λσ(G+k))/|G+k|²` — the same sum the kernel itself
+evaluates, with the image-summed transforms deliberately excluded (they differ from the kernel by
+1.5e-3…3.8e-2: the kernel's Poisson dual sees home primitives only). `mesh_bands` now contracts the
+density once against the direct grid and hoists it across all non-Γ points; exchange is `T·D` against
+the shifted grid per point. The identity is gated against a permanent per-quartet kernel oracle
+(`the_poisson_sum_is_the_kernel`, worst toy difference 1.8e-14, ladder against a boosted-split oracle).
+
+*The solver.* The embedding is retired. `hermitian_eigen` diagonalises `XᵀFX` in the kept subspace
+directly — cyclic Jacobi with a diagonal phase, then a real rotation — where the embedding doubled
+every level into a 2×-width matrix. `MeshBands.levels` is now the kept count (each level once;
+the `doubling` field is gone) and the shell ceiling rises from thirty-three to the buffer's
+sixty-six. The oracles hold: against the rebuilt embedding, levels agree to 2.2e-16 (ladder) and
+1.8e-15 (toy); residuals and orthonormality to the same floor. `mesh_solve` keeps its thirty-three-
+shell cap — its coefficient storage is the embedding's shape, and lifting it is separate work.
+
+*Measured.* The Au+H mesh gate (2×2×2 Monkhorst–Pack, certified density, split α = 0.6, images 1,
+harmonics 8, order 12) runs end to end in **1508.68 s** against the ~200 h the kernel walk
+extrapolated to: 8 points, 38 levels each — the assembly's canonical subspace, the same 38 of 42 the
+certified Γ Fock carries — asserted finite, ascending, untouched past the kept count, time-reversal
+paired to 1e-9, imaginary Fock elements past 1e-3 off Γ, and a spectrum checksum of **−1551.2394204493**
+pinned as the regression anchor. The Γ point of the mesh reuses the one assembly build, so the hour
+inside the 1509 s is still `home_one_electron`; the Poisson assembly itself is minutes.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
