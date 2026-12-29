@@ -3090,6 +3090,61 @@ endpoint is an exchange matrix whose *element* is converged and whose *assembly*
 contraction's structure. Growing it is a matter of machine time, not of physics; what remains unclear is not the answer but
 who pays for it.
 
+**B3.44 — a heavy cell converges: effective core potentials, Au+H, and the subspace the overlap allows.**
+Three increments landed 2026-12-28/29 (PRs #412–#418): the semilocal ECP projector, the Au+H periodic cell
+gated at a fixed density, and canonical orthogonalisation carrying the Γ loop, the mesh paths, and the
+first self-consistent heavy-element solve. B3.43's ceiling — "growing it is a matter of machine time" —
+turned out to be payable, and what it bought was a list of defects no elementwise gate could see.
+
+*The ECP.* Gold in a 42-function valence basis is possible only with the def2-ECP60MDF semilocal projector
+(*l* ≤ 3, unit-normalised unscaled basis, ΔZ = 19 absorbed in the Au site charge rather than in the
+operator). Two adaptive-radius gates pin it against PySCF: the worst Fock element differs by 2.25e-4 Ha
+against a 1e-3 tolerance — PySCF's own screening floor, so the residual is the reference's, not the
+kernel's — and the halfwidth gate passes at 1e-8 against the library's own `image_radius`/`ecp_halfwidth`.
+
+*The cell and its reference.* Primitive fcc Au (a = 4.078 Å) with H at (½, ½, ½); def2-SVP Cartesian
+(42 functions) on both centres, def2-ECP on Au, 20 electrons. The reference's provenance matters because
+two engines disagreed: the analytic incore path OOMs outright, density fitting sits −9.2e-6 Ha off, and
+the FFT engine at a certified mesh (75³ ≡ 105³ to <1e-12) gives **E_ref = −136.36800011781244 Ha**
+(E_nuc = −110.37263201545997, gap 1.01602607 Ha). That number, the FFT density and Fock matrix, and the
+basis JSON are the committed fixtures.
+
+*What the fixed-density gate found.* Two assembly defects, neither visible below 42 functions. The
+unsplit screened moment returns β-growing noise at far images — ported the geometric-piece splitting
+from `screened_pair_ruled`. And the mbar per-pair G² cutoff sat at 30γ: at 70γ the subset gate's ΔE fell
+from 5.260e-4 to 2.198e-6 Ha and max|ΔF| from 2.241e-3 to 6.189e-6. At the full basis the gate then
+reads **ΔE = 4.957e-6 Ha, max|ΔF| = 3.016e-5 at (0,0), N_e = 20.000000000** (PR #414).
+
+*The blind spot.* The gate landed in the library tests, and `slow-tests.yml` named only
+`--test assembly_matrix --test exchange_energy` — so main's post-merge "success" in 3m31s never executed
+it. A gate in a file the workflow does not name is not a gate; the test moved to an integration test the
+workflow runs (PR #415), where it belongs with the other convergence studies.
+
+*Canonical orthogonalisation (PRs #416–#417).* Converging the cell failed before iteration one: the
+truncated Bloch overlap is indefinite (smallest eigenvalue −0.354, −0.117, −0.0055, −6.2e-5 at image
+radii 1–4; Cholesky pivot −0.46387 at function 5), because a diffuse shell's tail is cut at the image
+box. The exact spectrum has four eigenvalues at ~1e-7 absolute (relative ~4e-9 against λmax ≈ 29) with
+the smallest genuine one at 3.1e-4 — a gap the relative cutoff 1e-6 sits in with margin on both sides.
+The Γ loop and both mesh paths now solve in the kept subspace (38 of 42 for Au+H; refused as
+`Occupation` when the subspace cannot hold the occupation), and where directions were dropped the DIIS
+errors and the stationarity certificates are projected onto that subspace: at a subspace solution the
+full-space commutator is the leakage to the dropped directions and does not vanish, which the first
+measurement showed as an exact energy with `converged` never firing in 200 iterations (stationarity
+plateaued at 3.016e-5). A packing bug in the mesh embedding — the bottom metric block parked at column
+`shells` instead of `kept`, handing the subspace solve a zero column — was caught by the bands-doubling
+gate at 0.313 wide before it shipped. Cheap witnesses (a diffuse-ladder toy cell, kept 2 of 3) gate all
+three entry points in the library suite.
+
+*The converged cell (PR #418).* From a zero density at the gate split, `periodic_scf` converges Au+H in
+**33 iterations**: E = −136.367995444864 (**ΔE = +4.673e-6** against the certified reference), N_e = 20
+exact, projected stationarity 3.5e-11, idempotency 1.3e-14, exactly 38 nonzero eigenvalues. The loop is
+now a slow-tests gate beside the density-fixed one, rerun locally in workflow form in 3368.50 s.
+
+**Ceiling, restated.** The assembly build is ~55 minutes of that hour (167 extra iterations cost 48 s —
+contractions are ~0.3 s), and each gate pays its own build because the public API exposes no assembly to
+share. Au+H bands on a mesh remain toy-gated only, unmeasured at scale. The next rung is the build cost
+itself; until it falls, every heavy-cell question costs an hour to ask.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
