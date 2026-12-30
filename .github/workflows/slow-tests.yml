@@ -1,7 +1,8 @@
 name: slow tests
 
 # The convergence studies behind `--features slow-tests`: each takes CPU-minutes, so they run after a merge to
-# main and on demand, not on every pull request (ci.yml).
+# main and on demand, not on every pull request (ci.yml). One matrix job per test binary, so a failure names
+# its binary in the run view without opening the (large) logs.
 on:
   push:
     branches: [main]
@@ -13,8 +14,12 @@ concurrency:
 
 jobs:
   convergence:
-    name: convergence studies
+    name: ${{ matrix.test }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [assembly_matrix, exchange_energy, au_h_fock, au_gamma_smeared]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -23,7 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: slow
-      - name: cargo test (slow convergence studies)
+      - name: cargo test (slow convergence study)
         run: >-
           cargo test --locked -p helicity-laws --features slow-tests
-          --test assembly_matrix --test exchange_energy --test au_h_fock --test au_gamma_smeared
+          --test ${{ matrix.test }} -- --nocapture

@@ -70,6 +70,29 @@ fn the_gamma_smeared_gold_solve_converges() {
         0.01,
     )
     .expect("the smeared solve admits nineteen electrons");
+    // Diagnostic until the slow lane's logs are readable from the dev sandbox: surface the solve's
+    // headline numbers as a workflow annotation (API-visible) whenever any assert below would fail,
+    // so a 1.83-only failure names its quantity instead of hiding in a 40-minute log. Remove once
+    // the lane is green and the cause is understood.
+    if !(solved.converged
+        && solved.iterations <= 150
+        && (solved.electrons - 19.0).abs() < 1e-9
+        && (solved.energy - (-135.558022391342)).abs() < 1e-6
+        && solved.stationarity < 1e-6
+        && (solved.fractional - 0.25).abs() < 1e-4)
+    {
+        println!(
+            "::error title=AU_GAMMA_DIAG::converged={} iterations={} energy={:.12} stationarity={:e} fractional={} electrons={:.12} mu={:.8} entropy={:.8}",
+            solved.converged,
+            solved.iterations,
+            solved.energy,
+            solved.stationarity,
+            solved.fractional,
+            solved.electrons,
+            solved.chemical_potential,
+            solved.entropy
+        );
+    }
     assert!(
         solved.converged,
         "DIIS converges where plain mixing stalled: {} passes, stationarity {:e}",
