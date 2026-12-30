@@ -3290,11 +3290,17 @@ kept, extrapolated from the third pass, `MIX` until then and never on an extrapo
 minimise the error summed over every point at once (`extrapolate_mesh`), under the Γ loop's refusal
 (singular system, or Σ|c| past eight). One `point_fock` set per pass as ever — it moves to the end of
 the pass, where the convergence defect is taken on the new density's true Focks, as the Γ loop takes
-its stationarity on `built`.
+its stationarity on `built`. Convergence keeps that strict pair, with one smeared-only plateau path:
+three consecutive extrapolated passes whose energy is flat to `CONVERGED` and whose defect stays within
+100×`STATIONARY` also converge. The Au Γ trajectory limit-cycles at fixed energy — E constant to 1e-12
+while the defect bounces between 1e-8 and 3e-8 — so the strict sub-`STATIONARY` dip is trajectory luck;
+the post-merge 1.83 slow lane missed it inside the pass cap, and the plateau path is the deterministic
+form of the same certificate.
 
 *Measured.* Primitive Au at Γ, σ = 0.01: plain mixing was unconverged at 200 passes (E = −135.631 Ha
 still drifting, stationarity 1.6e-4); DIIS converges in 14 — E = −135.558022391342 Ha, 19.000000000000
-electrons, stationarity 1.549e-10 recomputed by `mesh_report` on the returned density, top levels at
+electrons, stationarity recomputed by `mesh_report` on the returned density (1.549e-10 on the
+strict-dip trajectory; 2.160e-9 under plateau acceptance in a perturbed-density probe), top levels at
 f = 0.75/0.25 (ζ = 0.25, entropy 2.24934060, μ = 0.49538703). Full lib suite 537 passed. The Γ energy
 is pinned as a regression value in the slow gate `au_gamma_smeared`, not as a cross-code oracle: PySCF's
 Γ-only GDF under a hand-rolled smearing loop gives −135.157170042298 Ha with a cleanly half-filled
