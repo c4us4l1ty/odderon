@@ -3268,6 +3268,45 @@ the way. Full lib suite 536 passed.
 under Fermi smearing, against a PySCF mesh reference; then band points from the mesh density, the Au
 dielectric edge against its measured 2.3 eV, and Johnson & Christy.
 
+**B3.50 — nineteen electrons enter the smeared mesh, and the mesh loop learns DIIS: gold-gate rung 2,
+first step.** Two things stood between rung 1 and a metal's mesh self-consistency: the occupation refusal
+and the convergence. This rung removes both at the one-point mesh, and stops the Γ mesh paying for its
+one-electron integrals twice.
+
+*Admission.* An odd electron count under smearing fills fractionally to a chemical potential the kept
+subspace can cap (`electrons ≤ 2·kept`); the fixed occupation still refuses odd and zero counts, and a
+smeared count past capacity refuses at the subspace check. Primitive Au's nineteen valence electrons are
+the case that matters; the toy gate is `an_odd_electron_count_enters_smeared` beside B3.27's.
+
+*The assembly, shared.* `LatticeAssembly::build` splits into `build_with_parts` behind a shared
+`validate`, and `gamma_assembly_for_parts` takes prepaid one-electron pieces: a mesh containing Γ builds
+its Bloch assembly from the pieces `mesh_solve` already holds instead of recomputing
+`home_one_electron` inside the assembly. The post-loop `mesh_report` still recomputes its own — that
+recomputation is the honesty of the reported numbers, and stays.
+
+*DIIS.* The mesh loop mirrors the Γ loop: six true per-point Focks and their `FDS − SDF` errors
+(projected over the kept subspace where directions were dropped, as `share_defect_projected` projects)
+kept, extrapolated from the third pass, `MIX` until then and never on an extrapolated step; coefficients
+minimise the error summed over every point at once (`extrapolate_mesh`), under the Γ loop's refusal
+(singular system, or Σ|c| past eight). One `point_fock` set per pass as ever — it moves to the end of
+the pass, where the convergence defect is taken on the new density's true Focks, as the Γ loop takes
+its stationarity on `built`.
+
+*Measured.* Primitive Au at Γ, σ = 0.01: plain mixing was unconverged at 200 passes (E = −135.631 Ha
+still drifting, stationarity 1.6e-4); DIIS converges in 14 — E = −135.558022391342 Ha, 19.000000000000
+electrons, stationarity 1.549e-10 recomputed by `mesh_report` on the returned density, top levels at
+f = 0.75/0.25 (ζ = 0.25, entropy 2.24934060, μ = 0.49538703). Full lib suite 537 passed. The Γ energy
+is pinned as a regression value in the slow gate `au_gamma_smeared`, not as a cross-code oracle: PySCF's
+Γ-only GDF under a hand-rolled smearing loop gives −135.157170042298 Ha with a cleanly half-filled
+level — a different G = 0 treatment at one k-point, from an engine setting our Γ assembly was never
+validated against, and its FFTDF arbitration needs 4.2 GiB per k-point at the default grid. Ours is
+the assembly gated against the kernel walk (<1e-9, B3.48) and against PySCF FFTDF on Au+H
+(5e-6 Ha, `au_h_fock`).
+
+*Next.* The MP2+ mesh in both engines: here the per-pass Poisson contraction at 37 shells (an MP2 probe
+did not finish four passes in 66 CPU-minutes), there FFTDF memory. Then bands from the mesh density, the
+Au dielectric edge against its measured 2.3 eV, and Johnson & Christy.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
