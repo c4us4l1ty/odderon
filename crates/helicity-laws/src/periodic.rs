@@ -309,9 +309,10 @@ pub enum EwaldError {
         /// The number of shells that was asked for.
         shells: usize,
     },
-    /// A closed-shell occupation that no density can hold: an odd electron count, or more orbitals than the basis
-    /// has functions — where, for a lattice overlap whose near-null directions canonical orthogonalisation
-    /// dropped, "the basis" is the kept subspace.
+    /// An occupation no density can hold: an odd electron count under a fixed (closed-shell) occupation,
+    /// no electrons at all, or more electrons than the basis has functions — where, for a lattice overlap
+    /// whose near-null directions canonical orthogonalisation dropped, "the basis" is the kept subspace
+    /// (twice over: a smeared filling caps at two electrons per kept level).
     Occupation {
         /// The electron count that was asked for.
         electrons: usize,
@@ -3750,6 +3751,19 @@ impl LatticeAssembly {
         lattice: &Lattice,
         split: Split,
     ) -> Result<Self, EwaldError> {
+        Self::validate(basis, sites, lattice, split)?;
+        let (one, overlap, charge) = home_one_electron(basis, sites, lattice, split);
+        Self::build_with_parts(basis, sites, lattice, split, one, overlap, charge)
+    }
+
+    /// The refusals both assembly doors share, checked before any integral is evaluated — and, on the
+    /// [`Self::build`] path, before `home_one_electron` runs, exactly as the single body once did.
+    fn validate(
+        basis: &[Function],
+        sites: &[Site],
+        lattice: &Lattice,
+        split: Split,
+    ) -> Result<(), EwaldError> {
         let shells = basis.len();
         if shells == 0 || sites.is_empty() {
             return Err(EwaldError::Empty);
@@ -3771,8 +3785,24 @@ impl LatticeAssembly {
         if split.order < 1 || split.order > MAX_QUADRATURE {
             return Err(EwaldError::Order { order: split.order });
         }
+        Ok(())
+    }
 
-        let (one, overlap, charge) = home_one_electron(basis, sites, lattice, split);
+    /// [`Self::build`] from one-electron pieces the caller already holds — the mesh loop, which pays
+    /// for `home_one_electron` once for its own `one`/`overlap`/`charge` and would otherwise pay a
+    /// second time for the `Γ` assembly [`gamma_assembly_for_parts`] builds from the same pieces.
+    /// Validation runs here too, so both doors refuse identically.
+    fn build_with_parts(
+        basis: &[Function],
+        sites: &[Site],
+        lattice: &Lattice,
+        split: Split,
+        one: Matrix,
+        overlap: Matrix,
+        charge: f64,
+    ) -> Result<Self, EwaldError> {
+        Self::validate(basis, sites, lattice, split)?;
+        let shells = basis.len();
 
         // The pair-indexed block the molecular assembly reads, filled from the lattice ERIs whole — their `G = 0` terms
         // included, since a periodic integral is a well-defined object on its own: half the storage, and the pair
@@ -4926,6 +4956,153 @@ fn share_defect_projected(
     worst
 }
 
+/// One mesh point's DIIS error matrix: `FDS − SDF` at that point's Fock and density — the matrix
+/// [`share_defect`] takes its largest element from, projected by `Xᵀ(·)X` over the kept columns where
+/// the canonical subspace dropped directions, exactly as [`share_defect_projected`] projects it. The
+/// mesh loop's Pulay extrapolation minimises this error summed over every point at once, so the error
+/// it drives down is the one the loop certifies.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions in three matrices at once
+fn mesh_point_error(
+    fock: &HomeCellMatrix,
+    density: &HomeCellMatrix,
+    overlap: &HomeCellMatrix,
+    x: &Matrix,
+    shells: usize,
+    kept: usize,
+) -> HomeCellMatrix {
+    let left = complex_multiply(fock, &complex_multiply(density, overlap, shells), shells);
+    let right = complex_multiply(overlap, &complex_multiply(density, fock, shells), shells);
+    let mut error: HomeCellMatrix = [[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS];
+    if kept < shells {
+        for i in 0..kept {
+            for j in 0..kept {
+                let mut re = 0.0;
+                let mut im = 0.0;
+                for p in 0..shells {
+                    let mut inner_re = 0.0;
+                    let mut inner_im = 0.0;
+                    for q in 0..shells {
+                        inner_re += (left[p][q].0 - right[p][q].0) * x[q][j];
+                        inner_im += (left[p][q].1 - right[p][q].1) * x[q][j];
+                    }
+                    re += x[p][i] * inner_re;
+                    im += x[p][i] * inner_im;
+                }
+                error[i][j] = (re, im);
+            }
+        }
+    } else {
+        for i in 0..shells {
+            for j in 0..shells {
+                error[i][j] = (left[i][j].0 - right[i][j].0, left[i][j].1 - right[i][j].1);
+            }
+        }
+    }
+    error
+}
+
+/// Pulay's coefficients for the mesh loop: the `c` minimising `|Σ cᵢ Eᵢ|²` subject to `Σ cᵢ = 1`, the
+/// inner product summed over every point's error at once, applied to the per-point Fock matrices —
+/// [`extrapolate`]'s mesh-shaped sibling (real and single there, complex and one-per-point here), under
+/// the same refusals: `None` when the small system is singular or the coefficients' absolute sum says
+/// the blend leans on a direction no honest step would take.
+#[allow(clippy::needless_range_loop)] // history, point and matrix indices at once
+fn extrapolate_mesh(
+    focks: &[Vec<HomeCellMatrix>],
+    errors: &[Vec<HomeCellMatrix>],
+    points: usize,
+    shells: usize,
+) -> Option<Vec<HomeCellMatrix>> {
+    let m = focks.len();
+    let mut system = [[0.0f64; DIIS_DEPTH + 1]; DIIS_DEPTH + 1];
+    for i in 0..m {
+        for j in 0..m {
+            let mut acc = 0.0;
+            for d in 0..points {
+                for p in 0..shells {
+                    for q in 0..shells {
+                        let a = errors[i][d][p][q];
+                        let b = errors[j][d][p][q];
+                        acc += a.0 * b.0 + a.1 * b.1;
+                    }
+                }
+            }
+            system[i][j] = acc;
+        }
+        system[i][m] = 1.0;
+        system[m][i] = 1.0;
+    }
+    let mut solution = [0.0f64; DIIS_DEPTH + 1];
+    solution[m] = 1.0;
+    if !solve_mesh_system(&mut system, &mut solution, m + 1) {
+        return None;
+    }
+    let mut weight = 0.0;
+    for value in solution.iter().take(m) {
+        weight += fabs(*value);
+    }
+    if weight > 8.0 {
+        return None;
+    }
+    let mut blended: Vec<HomeCellMatrix> =
+        alloc::vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; points];
+    for i in 0..m {
+        for d in 0..points {
+            for p in 0..shells {
+                for q in 0..shells {
+                    blended[d][p][q].0 += solution[i] * focks[i][d][p][q].0;
+                    blended[d][p][q].1 += solution[i] * focks[i][d][p][q].1;
+                }
+            }
+        }
+    }
+    Some(blended)
+}
+
+/// Gaussian elimination with partial pivoting on the `(m+1)×(m+1)` DIIS system: `false` if a pivot
+/// vanishes. `solve_small` in `gaussian_rhf` is the same elimination for the real loop; this twin
+/// keeps the mesh loop's history shapes local to this file rather than widening that one's.
+#[allow(clippy::needless_range_loop)] // the indices are matrix positions, not iterator positions
+fn solve_mesh_system(
+    system: &mut [[f64; DIIS_DEPTH + 1]; DIIS_DEPTH + 1],
+    solution: &mut [f64; DIIS_DEPTH + 1],
+    size: usize,
+) -> bool {
+    for column in 0..size {
+        let mut pivot = column;
+        for row in column + 1..size {
+            if fabs(system[row][column]) > fabs(system[pivot][column]) {
+                pivot = row;
+            }
+        }
+        if fabs(system[pivot][column]) < 1e-30 {
+            return false;
+        }
+        if pivot != column {
+            system.swap(pivot, column);
+            solution.swap(pivot, column);
+        }
+        for row in column + 1..size {
+            let factor = system[row][column] / system[column][column];
+            if factor == 0.0 {
+                continue;
+            }
+            for slot in column..size {
+                system[row][slot] -= factor * system[column][slot];
+            }
+            solution[row] -= factor * solution[column];
+        }
+    }
+    for row in (0..size).rev() {
+        let mut acc = solution[row];
+        for slot in row + 1..size {
+            acc -= system[row][slot] * solution[slot];
+        }
+        solution[row] = acc / system[row][row];
+    }
+    true
+}
+
 /// The Fock matrix at one mesh point, from a density that already carries its mesh weight: `h + J − ½K_d`.
 #[allow(clippy::too_many_arguments)] // the cell, the mesh point, and the two halves of the interaction
 /// The Bloch assembly, built once when a mesh contains the zone centre and `None` where it does not: the
@@ -4937,10 +5114,30 @@ fn gamma_assembly_for(
     lattice: &Lattice,
     split: Split,
 ) -> Result<Option<LatticeAssembly>, EwaldError> {
+    gamma_assembly_for_parts(basis, sites, mesh, lattice, split, None)
+}
+
+/// [`gamma_assembly_for`] with the one-electron pieces supplied by a caller that already holds them —
+/// the mesh loop, whose `home_one_electron` pieces would otherwise be computed twice over: once for
+/// the loop itself and once inside [`LatticeAssembly::build`] here. `None` builds them as before.
+fn gamma_assembly_for_parts(
+    basis: &[Function],
+    sites: &[Site],
+    mesh: MonkhorstPack,
+    lattice: &Lattice,
+    split: Split,
+    prepaid: Option<(Matrix, Matrix, f64)>,
+) -> Result<Option<LatticeAssembly>, EwaldError> {
     for d in 0..mesh.points() {
         if let Some((wavevector, _)) = mesh.point(d) {
             if wavevector == [0.0; 3] {
-                return LatticeAssembly::build(basis, sites, lattice, split).map(Some);
+                let assembly = match prepaid {
+                    Some((one, overlap, charge)) => LatticeAssembly::build_with_parts(
+                        basis, sites, lattice, split, one, overlap, charge,
+                    ),
+                    None => LatticeAssembly::build(basis, sites, lattice, split),
+                };
+                return assembly.map(Some);
             }
         }
     }
@@ -5238,9 +5435,9 @@ pub fn mesh_report(
 /// # Errors
 ///
 /// [`EwaldError::Empty`], [`EwaldError::Basis`], [`EwaldError::Order`], [`EwaldError::Primitive`],
-/// [`EwaldError::Occupation`] (an odd electron
-/// count, or more occupied orbitals than the basis holds — or than its kept subspace holds where canonical
-/// orthogonalisation dropped near-null directions), [`EwaldError::Split`], [`EwaldError::NoImages`], and
+/// [`EwaldError::Occupation`] (an odd electron count under the fixed occupation, or more occupied orbitals
+/// than the basis holds — or than its kept subspace holds where canonical orthogonalisation dropped
+/// near-null directions), [`EwaldError::Split`], [`EwaldError::NoImages`], and
 /// [`EwaldError::Mesh`] for a density slice that is not one matrix per mesh point or a side that disagrees with the
 /// mesh's scale.
 #[allow(clippy::too_many_arguments)] // the cell, the mesh, the occupation and the caller's density
@@ -5330,7 +5527,11 @@ fn mesh_solve(
     if shells > MAX_FUNCTIONS {
         return Err(EwaldError::Basis { shells });
     }
-    if electrons % 2 != 0 || occupied < 1 || occupied > shells {
+    // An odd count has no closed shell, so the fixed occupation refuses it; the smeared solve fills
+    // fractionally to a chemical potential and holds any count the kept subspace can cap (checked below,
+    // once the subspace is known) — primitive Au's nineteen valence electrons are the case that matters.
+    if electrons == 0 || occupied > shells || (width == 0.0 && (electrons % 2 != 0 || occupied < 1))
+    {
         return Err(EwaldError::Occupation { electrons });
     }
     if !lattice.is_valid() {
@@ -5355,13 +5556,21 @@ fn mesh_solve(
     // on the home overlap, one subspace for every point. Where directions were dropped the loop's defect is
     // the projected one (see `share_defect_projected`).
     let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
-    if kept < occupied {
+    if kept < occupied || (width > 0.0 && electrons > 2 * kept) {
         return Err(EwaldError::Occupation { electrons });
     }
     let points = mesh.points();
     // A mesh containing the zone centre reads its `Γ` Fock from the Bloch assembly (see [`point_fock`]);
-    // the assembly is built once, here, and contracted per pass.
-    let gamma_assembly = gamma_assembly_for(basis, sites, mesh, lattice, split)?;
+    // the assembly is built once, here, and contracted per pass — from the pieces above, so
+    // `home_one_electron` is paid for once, not once here and once inside the assembly.
+    let gamma_assembly = gamma_assembly_for_parts(
+        basis,
+        sites,
+        mesh,
+        lattice,
+        split,
+        Some((one, home_overlap, charge)),
+    )?;
     // One point at the zone centre with the fixed occupation *is* the `k = 0` solve, and is delegated to it
     // outright: the mesh loop's plain mixing is not contractive enough on every cell to reach the zone-centre
     // fixed point in a honest pass count, where the Γ loop's DIIS is. The smeared one-point mesh keeps the
@@ -5420,37 +5629,49 @@ fn mesh_solve(
     let mut converged = false;
     let mut used = 0u32;
 
+    // Pulay DIIS over the mesh, mirroring the Γ loop (`gaussian_rhf`): the true per-point Focks and
+    // their stationarity errors are kept six deep, extrapolated once three iterations of history
+    // exist, with linear `MIX` until then and never on an extrapolated step. `true_focks[d]` is
+    // `point_fock` at the density the loop currently holds — built from the guess density before the
+    // first pass and rebuilt from each pass's new density at its end — the matrices the pass's energy
+    // and defect certify; `current[d]` is what the pass diagonalises, the true Fock or its blend.
+    let mut true_focks: Vec<HomeCellMatrix> =
+        alloc::vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; points];
+    let mut current: Vec<HomeCellMatrix> =
+        alloc::vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; points];
+    let mut fock_history: Vec<Vec<HomeCellMatrix>> = Vec::new();
+    let mut error_history: Vec<Vec<HomeCellMatrix>> = Vec::new();
+    let mut extrapolated = false;
+
     for iteration in 0..iterations {
-        let direct = summed_direct(&prepared, lattice, density, shells);
+        if iteration == 0 {
+            // The guess density's own Focks: the first pass's `true_focks` and its `current` alike —
+            // no history exists to extrapolate from, so the core guess opens the loop as it always has.
+            let direct = summed_direct(&prepared, lattice, density, shells);
+            for d in 0..points {
+                true_focks[d] = point_fock(
+                    basis,
+                    density,
+                    mesh,
+                    d,
+                    lattice,
+                    &one,
+                    &prepared,
+                    &direct,
+                    gamma_assembly.as_ref(),
+                )?;
+                current[d] = true_focks[d];
+            }
+        }
         let mut energy = nuclear;
-        let mut defect = 0.0;
-        // Phase one: every point's Fock matrix, its distinct spectrum, and the coefficients of each level. With a
-        // Fermi occupation a pass cannot be decided one point at a time, because the chemical potential is one number
-        // for the whole mesh -- so the spectrum is collected first and the densities are built second.
+        // Phase one: every point's spectrum from the Fock matrix this pass diagonalises, and the
+        // coefficients of each level. With a Fermi occupation a pass cannot be decided one point at a
+        // time, because the chemical potential is one number for the whole mesh -- so the spectrum is
+        // collected first and the densities are built second. The energy is the *input* density's,
+        // taken on its true Fock: the number that decides whether this pass moved.
         for d in 0..points {
-            let weight = match mesh.point(d) {
-                Some((_, weight)) if weight > 0.0 => weight,
-                _ => {
-                    return Err(EwaldError::Mesh {
-                        points,
-                        density: density.len(),
-                        destination: d,
-                        scale: mesh.scale,
-                    })
-                }
-            };
-            let fock = point_fock(
-                basis,
-                density,
-                mesh,
-                d,
-                lattice,
-                &one,
-                &prepared,
-                &direct,
-                gamma_assembly.as_ref(),
-            )?;
-            let mut half = fock;
+            let fock = &current[d];
+            let mut half = true_focks[d];
             let mut re = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
             let mut im = [[0.0; MAX_FUNCTIONS]; MAX_FUNCTIONS];
             for i in 0..shells {
@@ -5460,17 +5681,7 @@ fn mesh_solve(
                     im[i][j] = fock[i][j].1;
                 }
             }
-            // The energy and the defect are the *input* density's: they are the numbers that decide whether this pass
-            // moved, and the loop reports them from the density it returns only at the end.
             energy += 0.5 * trace_product(&half, &density[d], shells);
-            let local = if kept < shells {
-                share_defect_projected(&fock, &density[d], &overlap, &x, shells, kept) / weight
-            } else {
-                share_defect(&fock, &density[d], &overlap, shells) / weight
-            };
-            if local > defect {
-                defect = local;
-            }
             let (values, vectors) = hermitian_eigen(&re, &im, &x, shells, kept);
             for o in 0..kept {
                 levels[d][o] = values[o];
@@ -5525,14 +5736,15 @@ fn mesh_solve(
             }
             next[d] = built;
         }
-        // Damping, and never on the first pass: the first pass turns the guess into a density built from `h` alone,
-        // which is the core guess the molecular loop opens with and for the same reason.
+        // Damping, and never on the first pass or an extrapolated one: the first pass turns the guess
+        // into a density built from `h` alone, which is the core guess the molecular loop opens with
+        // and for the same reason; an extrapolated step has already spent its damping in the blend.
         for d in 0..points {
             for i in 0..shells {
                 for j in 0..shells {
                     let built = next[d][i][j];
                     let old = density[d][i][j];
-                    density[d][i][j] = if iteration == 0 {
+                    density[d][i][j] = if iteration == 0 || extrapolated {
                         built
                     } else {
                         (
@@ -5545,9 +5757,75 @@ fn mesh_solve(
         }
         let change = fabs(energy - previous);
         previous = energy;
+        // The new density's true Focks, one `point_fock` set per pass as ever — it has only moved to
+        // the end of the pass, where the Γ loop builds its `built`: the defect certified below is
+        // taken on them against the density they were built from, and they seed both the DIIS history
+        // and the next pass's energy.
+        let direct = summed_direct(&prepared, lattice, density, shells);
+        let mut defect = 0.0;
+        let mut errors: Vec<HomeCellMatrix> =
+            alloc::vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; points];
+        for d in 0..points {
+            let weight = match mesh.point(d) {
+                Some((_, weight)) if weight > 0.0 => weight,
+                _ => {
+                    return Err(EwaldError::Mesh {
+                        points,
+                        density: density.len(),
+                        destination: d,
+                        scale: mesh.scale,
+                    })
+                }
+            };
+            true_focks[d] = point_fock(
+                basis,
+                density,
+                mesh,
+                d,
+                lattice,
+                &one,
+                &prepared,
+                &direct,
+                gamma_assembly.as_ref(),
+            )?;
+            let local = if kept < shells {
+                share_defect_projected(&true_focks[d], &density[d], &overlap, &x, shells, kept)
+                    / weight
+            } else {
+                share_defect(&true_focks[d], &density[d], &overlap, shells) / weight
+            };
+            if local > defect {
+                defect = local;
+            }
+            let mut error =
+                mesh_point_error(&true_focks[d], &density[d], &overlap, &x, shells, kept);
+            for i in 0..shells {
+                for j in 0..shells {
+                    error[i][j].0 /= weight;
+                    error[i][j].1 /= weight;
+                }
+            }
+            errors[d] = error;
+        }
         if iteration > 0 && change < CONVERGED && defect < STATIONARY {
             converged = true;
             break;
+        }
+        // The Γ loop's order: the true Focks join the history and stand as the next `current`; a
+        // blend, where one is trusted, replaces them.
+        if fock_history.len() == DIIS_DEPTH {
+            fock_history.remove(0);
+            error_history.remove(0);
+        }
+        fock_history.push(true_focks.clone());
+        error_history.push(errors);
+        current.clone_from(&true_focks);
+        extrapolated = false;
+        if fock_history.len() >= 3 {
+            if let Some(blend) = extrapolate_mesh(&fock_history, &error_history, points, shells) {
+                current = blend;
+                extrapolated = true;
+            }
         }
     }
 
