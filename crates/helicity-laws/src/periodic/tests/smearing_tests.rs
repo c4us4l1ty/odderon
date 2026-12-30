@@ -353,3 +353,56 @@ fn the_entropy_is_the_slope_of_the_free_energy() {
         -middle.entropy
     );
 }
+
+/// **An odd count enters smeared, and only smeared.** Three electrons have no closed shell, so the fixed
+/// occupation refuses them; the Fermi fill holds the same three fractionally at one chemical potential —
+/// the admission primitive Au's nineteen valence electrons need. The count is measured from the returned
+/// density, and the filling must be genuinely fractional, not a closed shell in disguise.
+#[test]
+fn an_odd_electron_count_enters_smeared() {
+    let lattice = Lattice::cubic(5.0);
+    let split = cheap();
+    let basis = pair();
+    let sites = sites();
+    let mesh = MonkhorstPack::new(1, &lattice).unwrap();
+    let mut refused = fresh();
+    match mesh_scf(&basis, &mut refused, &sites, mesh, &lattice, split, 3, 80) {
+        Err(EwaldError::Occupation { electrons }) => assert_eq!(electrons, 3),
+        other => {
+            panic!("three electrons under the fixed occupation should be refused, got {other:?}")
+        }
+    }
+    let mut density = fresh();
+    let scf = mesh_scf_smeared(
+        &basis,
+        &mut density,
+        &sites,
+        mesh,
+        &lattice,
+        split,
+        3,
+        80,
+        0.5,
+    )
+    .expect("three electrons enter the smeared solve");
+    assert!(
+        scf.converged,
+        "the smeared loop used {} passes and stopped",
+        scf.iterations
+    );
+    assert!(
+        fabs(scf.electrons - 3.0) < 1e-9,
+        "the density holds {:.12} electrons against three",
+        scf.electrons
+    );
+    assert!(
+        scf.fractional > 0.05,
+        "largest fractional occupation {}",
+        scf.fractional
+    );
+    assert!(
+        scf.stationarity < 1e-8,
+        "the returned density is {:.3e} from stationary",
+        scf.stationarity
+    );
+}

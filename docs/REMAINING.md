@@ -71,7 +71,11 @@ the one D12 was opened by: *is this game completable at all, and what does compl
 > is still `home_one_electron` inside the one Γ assembly build; the D12 refusal above is untouched.
 > (Close-outs: `bands_at_points` hoisted its direct term the same way — B3.47; and `mesh_solve`'s
 > thirty-three-shell cap is lifted with its Fock assembly factorised onto the complex-density Poisson
-> form — B3.48, rung 1 of the M3 gold-gate campaign: computed colour for Au, silver as control.)
+> form — B3.48, rung 1 of the M3 gold-gate campaign: computed colour for Au, silver as control; and
+> the mesh loop carries Pulay DIIS over prepaid assembly pieces, admitting odd electron counts under
+> smearing — B3.50, rung 2 first step: primitive Au at Γ converged smeared in fourteen passes where
+> plain mixing had not in two hundred. The MP2+ cross-check against PySCF is open on both sides'
+> costs.)
 
 House rule: no number without a unit; where a quantity is not measured, this document says so instead
 of estimating. Nothing here is a forecast. Sizing language is used only for order-of-magnitude honesty
