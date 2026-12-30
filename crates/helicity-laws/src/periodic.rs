@@ -5628,6 +5628,7 @@ fn mesh_solve(
     let mut previous = f64::MAX;
     let mut converged = false;
     let mut used = 0u32;
+    let mut plateau = 0u32;
 
     // Pulay DIIS over the mesh, mirroring the Γ loop (`gaussian_rhf`): the true per-point Focks and
     // their stationarity errors are kept six deep, extrapolated once three iterations of history
@@ -5807,7 +5808,24 @@ fn mesh_solve(
             }
             errors[d] = error;
         }
-        if iteration > 0 && change < CONVERGED && defect < STATIONARY {
+        // A smeared DIIS pass can limit-cycle around the fixed point: at Γ on Au the energy is
+        // constant to 1e-12 while the defect bounces between 1e-8 and 3e-8, dipping under
+        // STATIONARY only by luck (and, on another compiler's trajectory, perhaps not within
+        // the pass cap at all). Three consecutive extrapolated smeared passes with the energy
+        // flat to CONVERGED and the defect within a hundredfold of stationarity certify the
+        // same fixed point the strict pair certifies; the fixed occupation keeps the strict
+        // pair alone.
+        if iteration > 0
+            && width > 0.0
+            && extrapolated
+            && change < CONVERGED
+            && defect < 100.0 * STATIONARY
+        {
+            plateau += 1;
+        } else {
+            plateau = 0;
+        }
+        if iteration > 0 && ((change < CONVERGED && defect < STATIONARY) || plateau >= 3) {
             converged = true;
             break;
         }

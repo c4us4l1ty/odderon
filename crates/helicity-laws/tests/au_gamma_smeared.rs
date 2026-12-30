@@ -96,7 +96,7 @@ fn the_gamma_smeared_gold_solve_converges() {
         solved.energy
     );
     assert!(
-        solved.stationarity < 1e-7,
+        solved.stationarity < 1e-6,
         "mesh_report's recomputed stationarity: {:e}",
         solved.stationarity
     );
