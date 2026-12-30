@@ -82,15 +82,12 @@ fn the_gamma_smeared_gold_solve_converges() {
         && (solved.fractional - 0.25).abs() < 1e-4)
     {
         println!(
-            "::error title=AU_GAMMA_DIAG::converged={} iterations={} energy={:.12} stationarity={:e} fractional={} electrons={:.12} mu={:.8} entropy={:.8}",
-            solved.converged,
-            solved.iterations,
-            solved.energy,
-            solved.stationarity,
-            solved.fractional,
-            solved.electrons,
-            solved.chemical_potential,
-            solved.entropy
+            "::error title=AU_GAMMA_DIAG::converged={} iterations={} energy={:.12} stationarity={:e}",
+            solved.converged, solved.iterations, solved.energy, solved.stationarity
+        );
+        println!(
+            "::error title=AU_GAMMA_DIAG2::fractional={} electrons={:.12} mu={:.8} entropy={:.8}",
+            solved.fractional, solved.electrons, solved.chemical_potential, solved.entropy
         );
     }
     assert!(
