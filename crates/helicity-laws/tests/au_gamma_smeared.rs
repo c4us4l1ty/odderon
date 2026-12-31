@@ -58,11 +58,7 @@ fn the_gamma_smeared_gold_solve_converges() {
     };
     let mesh = MonkhorstPack::new(1, &lattice).unwrap();
     let mut density = vec![[[(0.0, 0.0); MAX_FUNCTIONS]; MAX_FUNCTIONS]; 1];
-    // Diagnostic until the slow lane's logs are readable from the dev sandbox: surface the solve's
-    // headline numbers as workflow annotations (API-visible), so a 1.83-only failure names its
-    // quantity — or its error — instead of hiding in a 40-minute log. Remove once the lane is green
-    // and the cause is understood.
-    let solved = match mesh_scf_smeared(
+    let solved = mesh_scf_smeared(
         &basis,
         &mut density,
         &sites,
@@ -72,24 +68,8 @@ fn the_gamma_smeared_gold_solve_converges() {
         19,
         200,
         0.01,
-    ) {
-        Ok(solved) => solved,
-        Err(error) => {
-            println!(
-                "::error title=AU_GAMMA_ERR::mesh_scf_smeared returned {:?}",
-                error
-            );
-            panic!("the smeared solve admits nineteen electrons: {:?}", error);
-        }
-    };
-    println!(
-        "::warning title=AU_GAMMA_DIAG::converged={} iterations={} energy={:.12} stationarity={:e}",
-        solved.converged, solved.iterations, solved.energy, solved.stationarity
-    );
-    println!(
-        "::warning title=AU_GAMMA_DIAG2::fractional={} electrons={:.12} mu={:.8} entropy={:.8}",
-        solved.fractional, solved.electrons, solved.chemical_potential, solved.entropy
-    );
+    )
+    .expect("the smeared solve admits nineteen electrons");
     assert!(
         solved.converged,
         "DIIS converges where plain mixing stalled: {} passes, stationarity {:e}",
