@@ -16,6 +16,13 @@ jobs:
   convergence:
     name: ${{ matrix.test }}
     runs-on: ubuntu-latest
+    # The periodic mesh walks fixed-size 64 x 66 complex matrices in nested debug frames and the
+    # default 2 MiB test-thread stack is not enough (see ci.yml, which exports the same 64 MiB for
+    # the laws-periodic shard and documents three overflows). Without it the smeared Gamma gate
+    # died by stack overflow inside the solve on every post-merge run since B3.50 — exit 101, no
+    # annotation, no values — while the same binary passes locally under the exported stack.
+    env:
+      RUST_MIN_STACK: "67108864"
     strategy:
       fail-fast: false
       matrix:
