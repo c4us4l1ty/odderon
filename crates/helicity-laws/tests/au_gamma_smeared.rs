@@ -6,16 +6,19 @@
 //! the reported stationarity is `mesh_report`'s recomputation on the returned density, not the
 //! loop's own bookkeeping.
 //!
-//! The energy is a regression pin on this engine's Γ assembly, not a cross-code oracle. PySCF's
-//! Γ-only GDF under a hand-rolled smearing loop gives −135.157170042298 Ha at the same σ = 0.01 with
-//! a cleanly half-filled top level; this engine gives −135.558022391342 Ha with the top two levels at
-//! f = 0.75/0.25 (ζ = 0.25, entropy 2.24934060). The Γ Fock operators differ in their G = 0 treatment:
-//! this assembly carries the probe-charge Madelung term and is the one gated against the Ewald
-//! kernel walk to <1e-9 (B3.48) and against PySCF's FFTDF on Au+H to 5e-6 Ha (`au_h_fock`), while
-//! PySCF's one-k-point GDF is unvalidated and its FFTDF default grid needs 4.2 GiB per k-point. The
-//! cross-code arbitration is a converged MP2+ mesh in both engines — here blocked by per-pass Poisson
-//! cost at 37 shells, there by memory. Until then the pin certifies the fixed point, its stationarity
-//! and its occupation structure, which is what rung 2 needs from Γ.
+//! The energy is a regression pin on this engine's Γ assembly, not a cross-code oracle, and the
+//! cross-code comparison it once deferred is now settled (2026-12-26): PySCF's Γ-only GDF under a
+//! hand-rolled smearing loop gives −135.157170042298 Ha at σ = 0.01 with a cleanly half-filled top
+//! level, but that loop diagonalised its Fock matrix against `get_ovlp`'s overlap — PySCF 2.7.0's
+//! screened lattice sums, whose diffuse-s Bloch norm is 1.94 against the converged 12.739 (analytic
+//! lattice sum; this engine's `lattice_overlap` reproduces it, and the diffuse-p α = 0.054 triplet's
+//! near-cancelling 1e-5, to four decimals). The PySCF density therefore holds 23.57 electrons in the
+//! converged metric and is 11 Ha from stationary there: it is the fixed point of a truncated-metric
+//! model, not a Bloch Γ density, and the 0.401 Ha gap is that truncation, not two SCF basins. This
+//! engine gives −135.558022391342 Ha with the top two levels at f = 0.75/0.25 (ζ = 0.25, entropy
+//! 2.24934060) — the converged Bloch Γ energy, from the assembly gated against the Ewald kernel walk
+//! to <1e-9 (B3.48) and against PySCF's FFTDF on Au+H to 5e-6 Ha (`au_h_fock`). The pin certifies the
+//! fixed point, its stationarity and its occupation structure, which is what rung 2 needs from Γ.
 
 use helicity_laws::basis::basis_cartesian;
 use helicity_laws::contraction::{placement, Function};
