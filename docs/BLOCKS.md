@@ -3293,9 +3293,14 @@ the pass, where the convergence defect is taken on the new density's true Focks,
 its stationarity on `built`. Convergence keeps that strict pair, with one smeared-only plateau path:
 three consecutive extrapolated passes whose energy is flat to `CONVERGED` and whose defect stays within
 100×`STATIONARY` also converge. The Au Γ trajectory limit-cycles at fixed energy — E constant to 1e-12
-while the defect bounces between 1e-8 and 3e-8 — so the strict sub-`STATIONARY` dip is trajectory luck;
-the post-merge 1.83 slow lane missed it inside the pass cap, and the plateau path is the deterministic
-form of the same certificate.
+while the defect bounces between 1e-8 and 3e-8 — so the strict sub-`STATIONARY` dip is trajectory luck
+when it occurs, and the plateau path is the deterministic form of the same certificate when it does not.
+(Record corrected 2026-12-26: the post-merge 1.83 slow-lane failures that motivated this were in fact
+stack overflows — `slow-tests.yml` lacked the `RUST_MIN_STACK=67108864` export `ci.yml` already had for
+the periodic shard, and the 37-shell Γ solve overflowed libtest's default 2 MiB thread stack inside the
+pass, silently, before any convergence question arose. With the export mirrored, the lane's first green
+run (52878564246) reproduces the local trajectory bit-for-bit: 14 passes, strict dip, stationarity
+1.549e-10. The plateau path stands on the probe measurement, not on the lane.)
 
 *Measured.* Primitive Au at Γ, σ = 0.01: plain mixing was unconverged at 200 passes (E = −135.631 Ha
 still drifting, stationarity 1.6e-4); DIIS converges in 14 — E = −135.558022391342 Ha, 19.000000000000
