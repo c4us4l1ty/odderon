@@ -3329,7 +3329,12 @@ upward, against +4.93e-6 at four shells, the sign being the truncation's rather 
 same refusal `canonical_orthonormaliser` documents for the solves). Both `bloch_eigen` paths now filter
 canonically instead: the real Γ path diagonalises `S` and solves `F C = S C ε` in the
 `CANONICAL_TOL`-kept subspace (36 of 37 levels on Au at one shell), and the complex path filters the
-embedded overlap the same way, its eigenvalues doubling with the subspace as before. The Cholesky helper
+embedded overlap the same way, its eigenvalues doubling with the subspace. The same measurement then
+exposed a second, older bug on the complex path: its tolerance-grouping fused genuinely degenerate
+bands into single levels (36 kept levels collapsed to 24 grouped energies at Au's half-grid points,
+tripping the function's own debug assert in debug builds). The undoing of the embedding doubling is
+now pair-taking — one representative per consecutive pair of the sorted spectrum — so a cubic triplet
+yields three levels at one energy, as the band count requires. The Cholesky helper
 is deleted — nothing else called it. The five dielectric/bands unit tests pass unchanged: on a
 well-conditioned overlap the filter keeps everything and the spectra are the old ones.
 
