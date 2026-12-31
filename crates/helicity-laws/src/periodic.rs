@@ -6091,34 +6091,6 @@ fn bloch_delta_h(
     out
 }
 
-/// Lower Cholesky factorisation `A = L Lᵀ` in place (row-major, lower triangle written); `false` if
-/// `A` is not positive definite. Heap-sized because the dielectric eigensolve is not under the
-/// fixed-matrix cap the mesh-SCF storage answers to.
-fn cholesky_lower(a: &mut [f64], n: usize) -> bool {
-    for i in 0..n {
-        for j in 0..=i {
-            let mut sum = a[i * n + j];
-            for k in 0..j {
-                sum -= a[i * n + k] * a[j * n + k];
-            }
-            if i == j {
-                // Positive form: a NaN pivot fails `sum > 0.0` and must refuse, as written.
-                if sum > 0.0 {
-                    a[i * n + j] = sqrt(sum);
-                } else {
-                    return false;
-                }
-            } else {
-                a[i * n + j] = sum / a[j * n + j];
-            }
-        }
-        for j in (i + 1)..n {
-            a[i * n + j] = 0.0;
-        }
-    }
-    true
-}
-
 /// The generalised Hermitian eigenproblem `F C = S C ε` for one Bloch point, by a real embedding
 /// on the heap, so a forty-function cell (diamond's conventional cell in a minimal basis) is not
 /// refused by the fixed-matrix cap. The mesh path solves its kept subspace directly
@@ -6152,54 +6124,57 @@ fn bloch_eigen(
                 real_s[i * shells + j] = overlap[i][j].0;
             }
         }
-        assert!(
-            cholesky_lower(&mut real_s, shells),
-            "the Bloch overlap at this wavevector is not positive definite"
-        );
-        let mut work = vec![0.0; shells * shells];
-        for i in 0..shells {
-            for j in 0..shells {
-                let mut sum = real_f[i * shells + j];
-                for k in 0..i {
-                    sum -= real_s[i * shells + k] * work[k * shells + j];
+        // Canonical filter, the same subspace the solves keep (see [`canonical_orthonormaliser`]):
+        // a truncated Bloch sum is indefinite on diffuse bases, so a Cholesky factorisation refuses
+        // the wavevector — but keeping a near-null direction hands the spectrum a 1/sqrt(lambda)
+        // amplification. Diagonalise S, keep its eigenvalues above [`CANONICAL_TOL`] of the largest,
+        // and solve F C = S C eps in that kept subspace alone.
+        let mut s_work = real_s.clone();
+        let (s_values, s_columns) = crate::tda::diagonalise(&mut s_work, shells);
+        let largest = s_values[shells - 1];
+        let mut kept: Vec<f64> = Vec::new();
+        for (col, &value) in s_values.iter().enumerate() {
+            if value > CANONICAL_TOL * largest && value > 0.0 {
+                kept.push(col as f64);
+            }
+        }
+        let kept_count = kept.len();
+        // X (shells x kept): the kept eigenvectors scaled by 1/sqrt(lambda), orthonormalising S.
+        let mut reduced = vec![0.0; kept_count * kept_count];
+        for a in 0..kept_count {
+            for b in 0..kept_count {
+                let mut sum = 0.0;
+                for i in 0..shells {
+                    for j in 0..shells {
+                        sum += s_columns[i * shells + kept[a] as usize]
+                            * real_f[i * shells + j]
+                            * s_columns[j * shells + kept[b] as usize];
+                    }
                 }
-                work[i * shells + j] = sum / real_s[i * shells + i];
+                reduced[a * kept_count + b] =
+                    sum / sqrt(s_values[kept[a] as usize] * s_values[kept[b] as usize]);
             }
         }
-        let mut reduced = vec![0.0; shells * shells];
-        for i in 0..shells {
-            for j in 0..shells {
-                let mut sum = work[i * shells + j];
-                for k in 0..j {
-                    sum -= reduced[i * shells + k] * real_s[j * shells + k];
-                }
-                reduced[i * shells + j] = sum / real_s[j * shells + j];
+        for i in 0..kept_count {
+            for j in (i + 1)..kept_count {
+                let mean = 0.5 * (reduced[i * kept_count + j] + reduced[j * kept_count + i]);
+                reduced[i * kept_count + j] = mean;
+                reduced[j * kept_count + i] = mean;
             }
         }
-        for i in 0..shells {
-            for j in (i + 1)..shells {
-                let mean = 0.5 * (reduced[i * shells + j] + reduced[j * shells + i]);
-                reduced[i * shells + j] = mean;
-                reduced[j * shells + i] = mean;
-            }
-        }
-        let (eigenvalues, columns) = crate::tda::diagonalise(&mut reduced, shells);
-        let mut vectors = vec![0.0; shells * shells];
-        for col in 0..shells {
-            for i in (0..shells).rev() {
-                let mut sum = columns[i * shells + col];
-                for k in (i + 1)..shells {
-                    sum -= real_s[k * shells + i] * vectors[k * shells + col];
-                }
-                vectors[i * shells + col] = sum / real_s[i * shells + i];
-            }
-        }
-        let mut energies = Vec::with_capacity(shells);
-        let mut coefficients = Vec::with_capacity(shells);
-        for col in 0..shells {
+        let (eigenvalues, columns) = crate::tda::diagonalise(&mut reduced, kept_count);
+        let mut energies = Vec::with_capacity(kept_count);
+        let mut coefficients = Vec::with_capacity(kept_count);
+        for col in 0..kept_count {
             let mut column = vec![(0.0, 0.0); shells];
             for mu in 0..shells {
-                column[mu] = (vectors[mu * shells + col], 0.0);
+                let mut sum = 0.0;
+                for a in 0..kept_count {
+                    sum += s_columns[mu * shells + kept[a] as usize]
+                        * columns[a * kept_count + col]
+                        / sqrt(s_values[kept[a] as usize]);
+                }
+                column[mu] = (sum, 0.0);
             }
             energies.push(eigenvalues[col]);
             coefficients.push(column);
@@ -6224,48 +6199,52 @@ fn bloch_eigen(
             big_s[(i + n) * m + j + n] = sr;
         }
     }
-    assert!(
-        cholesky_lower(&mut big_s, m),
-        "the Bloch overlap at this wavevector is not positive definite"
-    );
-    // F̃ = L⁻¹ F̂ L⁻ᵀ, by forward then backward substitution on the rows.
-    let mut work = vec![0.0; m * m];
-    for i in 0..m {
-        for j in 0..m {
-            let mut sum = big_f[i * m + j];
-            for k in 0..i {
-                sum -= big_s[i * m + k] * work[k * m + j];
+    // Canonical filter of the embedded overlap, as on the real path above: the embedded S-hat has
+    // every eigenvalue of S(k) doubled, so keeping its eigenvalues above [`CANONICAL_TOL`] of the
+    // largest keeps the same Hermitian-problem subspace, in doubled pairs.
+    let mut s_work = big_s.clone();
+    let (s_values, s_columns) = crate::tda::diagonalise(&mut s_work, m);
+    let largest = s_values[m - 1];
+    let mut kept: Vec<f64> = Vec::new();
+    for (col, &value) in s_values.iter().enumerate() {
+        if value > CANONICAL_TOL * largest && value > 0.0 {
+            kept.push(col as f64);
+        }
+    }
+    let kept_count = kept.len();
+    let mut reduced = vec![0.0; kept_count * kept_count];
+    for a in 0..kept_count {
+        for b in 0..kept_count {
+            let mut sum = 0.0;
+            for i in 0..m {
+                for j in 0..m {
+                    sum += s_columns[i * m + kept[a] as usize]
+                        * big_f[i * m + j]
+                        * s_columns[j * m + kept[b] as usize];
+                }
             }
-            work[i * m + j] = sum / big_s[i * m + i];
+            reduced[a * kept_count + b] =
+                sum / sqrt(s_values[kept[a] as usize] * s_values[kept[b] as usize]);
         }
     }
-    let mut reduced = vec![0.0; m * m];
-    for i in 0..m {
-        for j in 0..m {
-            let mut sum = work[i * m + j];
-            for k in 0..j {
-                sum -= reduced[i * m + k] * big_s[j * m + k];
-            }
-            reduced[i * m + j] = sum / big_s[j * m + j];
+    for i in 0..kept_count {
+        for j in (i + 1)..kept_count {
+            let mean = 0.5 * (reduced[i * kept_count + j] + reduced[j * kept_count + i]);
+            reduced[i * kept_count + j] = mean;
+            reduced[j * kept_count + i] = mean;
         }
     }
-    for i in 0..m {
-        for j in (i + 1)..m {
-            let mean = 0.5 * (reduced[i * m + j] + reduced[j * m + i]);
-            reduced[i * m + j] = mean;
-            reduced[j * m + i] = mean;
-        }
-    }
-    let (eigenvalues, columns) = crate::tda::diagonalise(&mut reduced, m);
-    // Back-transform: Ĉ = L⁻ᵀ Y, column by column (Lᵀ is upper: solve from the bottom row up).
+    let (eigenvalues, columns) = crate::tda::diagonalise(&mut reduced, kept_count);
+    // Back-transform through the kept subspace: C-hat = X Y, columns reshaped by the embedding.
     let mut vectors = vec![0.0; m * m];
-    for col in 0..m {
-        for i in (0..m).rev() {
-            let mut sum = columns[i * m + col];
-            for k in (i + 1)..m {
-                sum -= big_s[k * m + i] * vectors[k * m + col];
+    for col in 0..kept_count {
+        for mu in 0..m {
+            let mut sum = 0.0;
+            for a in 0..kept_count {
+                sum += s_columns[mu * m + kept[a] as usize] * columns[a * kept_count + col]
+                    / sqrt(s_values[kept[a] as usize]);
             }
-            vectors[i * m + col] = sum / big_s[i * m + i];
+            vectors[mu * m + col] = sum;
         }
     }
     // Collapse the embedding's degenerate pairs: consecutive eigenvalues within the Jacobi noise
@@ -6273,7 +6252,7 @@ fn bloch_eigen(
     let mut energies = Vec::with_capacity(n);
     let mut coefficients = Vec::with_capacity(n);
     let mut index = 0;
-    while index < m {
+    while index < kept_count {
         let first = eigenvalues[index];
         let mut column = vec![0.0; n];
         for mu in 0..n {
@@ -6287,7 +6266,7 @@ fn bloch_eigen(
         coefficients.push(column.into_iter().zip(imag.into_iter()).collect());
         index += 1;
         let tolerance = 1e-9 * fmax(1.0, fabs(first));
-        while index < m && fabs(eigenvalues[index] - first) < tolerance {
+        while index < kept_count && fabs(eigenvalues[index] - first) < tolerance {
             index += 1;
         }
     }

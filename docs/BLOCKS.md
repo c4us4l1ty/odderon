@@ -3321,6 +3321,29 @@ four passes in 66 CPU-minutes) is the blocker here; FFTDF arbitration is no long
 energy (above). Then bands from the mesh density, the Au dielectric edge against its measured 2.3 eV,
 and Johnson & Christy.
 
+**B3.51 — the Bloch eigensolve learns the canonical filter: gold-gate rung 2, second step (2026-12-26).**
+`bands_at_points` could not take a diffuse basis to the zone centre at all: its Γ eigensolve demanded a
+positive-definite Bloch overlap by Cholesky, and a truncated Bloch sum is indefinite on Au's
+`α ≈ 0.05` s shell — at one image shell the spectrum runs from −9.11e-3 of the largest eigenvalue (21.08)
+upward, against +4.93e-6 at four shells, the sign being the truncation's rather than the function's (the
+same refusal `canonical_orthonormaliser` documents for the solves). Both `bloch_eigen` paths now filter
+canonically instead: the real Γ path diagonalises `S` and solves `F C = S C ε` in the
+`CANONICAL_TOL`-kept subspace (36 of 37 levels on Au at one shell), and the complex path filters the
+embedded overlap the same way, its eigenvalues doubling with the subspace as before. The Cholesky helper
+is deleted — nothing else called it. The five dielectric/bands unit tests pass unchanged: on a
+well-conditioned overlap the filter keeps everything and the spectra are the old ones.
+
+*Measured (Γ only).* From the B3.50 converged density (19.0000000000 e⁻ in the converged metric,
+occupation spectrum 2.41/1.90/1.49/0.24…, μ = 0.49538703): 36 levels, the 5d-like manifold at −0.28 eV
+against μ and the next level +17.1 eV above it — the Γ-point direct gap of this model.
+Momentum matrix elements between the manifold and the virtuals are O(1) (|⟨c|P|v⟩|² up to 0.81), and the
+independent-particle ε₂ at Γ alone is nevertheless ~0 across 0–21.8 eV (max 0.015 at the collapsed count,
+0.000 at the Fermi count): at Γ the strong lines either sit at the 17 eV gap or are parity-suppressed,
+and gold's 2.3 eV edge is a Brillouin-zone-integrated quantity (5d band top against 6sp states at the
+Fermi level, away from Γ), so a one-point ε₂ cannot show it — as it should not. The mesh-bands
+measurement (2×2×2 points from the Γ density, per-point Fermi counting) is the next probe; the full
+Johnson & Christy comparison additionally needs the Drude intraband term this instrument does not carry.
+
 ### B3 — Matter: the electronic ladder, the generated table
 
 **Generated-table / open-shell rung, 2026-12-19 — not an M2 completion claim.** `helicity-laws::generated_table` fills a bounded 1s…7p Madelung sequence to generate neutral configurations for Z=1…118, with explicit observed 3d promotions for Cr and Cu, and retains a Slater-screened hydrogenic first-ionisation baseline. `koopmans_ie_through_argon` now takes Z=1…18 through the Slater-integral RHF engine: unrestricted alpha/beta Fock matrices, Hund filling, and equal occupation across degenerate `m` components keep a partially occupied `p` shell spherical. H–Ne use a Z-scaled neon basis; Na–Ar use generated 1s/2s/3s and 2p/3p Slater functions. `delta_scf_ie_through_argon` also computes cation-minus-neutral total-energy differences in the same basis, and `delta_scf_ea_through_argon` computes neutral-minus-anion affinity without clamping negative values. Ne's negative HF affinity is gated to ensure an unbound noble-gas result is not hidden by a nonnegative clamp. Be is deliberately not sign-gated: this finite basis spuriously binds its anion (about +6.97 eV), a clear basis artifact, and its slow SCF convergence does not turn that result into a physical prediction. These give a first-three-period ΔSCF path as well as Koopmans' frozen-orbital estimate. The open-shell result is an average-of-configuration Hartree–Fock state, not a spin multiplet; it does not produce term energies or spin–orbit splitting. Neither basis family is converged or correlated. Tests cover exact one-electron H, open-shell carbon `2p²`, and the Na-to-Ar broad rise in addition to electron counts, capacities, and period lengths. Z=19…118 still use the explicitly labelled Slater baseline; no NIST-wide curve comparison has been made, other configuration exceptions remain, and the sodium D doublet plus the ten-molecule three-instrument criterion remain open.
