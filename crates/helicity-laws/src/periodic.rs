@@ -6096,10 +6096,12 @@ fn bloch_delta_h(
 /// refused by the fixed-matrix cap. The mesh path solves its kept subspace directly
 /// ([`hermitian_eigen`]); this heap embedding is what [`bands_at_points`]' `S(k)`-metric levels use.
 ///
-/// Eigenvalues come back ascending, each once: the embedded problem doubles every level, and the
-/// groups of (numerically) equal eigenvalues are collapsed to their first representative, whose
-/// complex vector `u + iv` is defined up to the phase the embedding leaves free. Coefficients are
-/// `S(k)`-orthonormal.
+/// Eigenvalues come back ascending, each once: on the complex path the embedding doubles every
+/// level, and one representative is taken per consecutive pair in the sorted spectrum (a genuine
+/// degeneracy then correctly yields several levels at one energy), whose complex vector
+/// `u + iv` is defined up to the phase the embedding leaves free. On the `S(k)`-metric paths the
+/// near-null directions of the truncated Bloch overlap are dropped first, so the count can fall
+/// short of `shells`. Coefficients are `S(k)`-orthonormal on the kept subspace.
 fn bloch_eigen(
     fock: &HomeCellMatrix,
     overlap: &HomeCellMatrix,
@@ -6247,10 +6249,20 @@ fn bloch_eigen(
             vectors[mu * m + col] = sum;
         }
     }
-    // Collapse the embedding's degenerate pairs: consecutive eigenvalues within the Jacobi noise
-    // are one level, represented by the group's first column.
-    let mut energies = Vec::with_capacity(n);
-    let mut coefficients = Vec::with_capacity(n);
+    // Undo the doubling by taking one representative per consecutive pair: the embedding doubles
+    // every eigenvalue of the Hermitian problem, pairs stay adjacent under the ascending sort,
+    // and a genuine degeneracy (a cubic triplet stacks six embedded eigenvalues at one energy)
+    // yields one level per pair — three levels at that energy, as the band count requires.
+    // (Tolerance-grouping instead would fuse a true degeneracy into one level, silently dropping
+    // bands a dielectric sum must count; on Au at the half-grid points it collapsed 36 kept
+    // levels to 24 grouped energies.)
+    debug_assert_eq!(
+        kept_count % 2,
+        0,
+        "the embedded kept count {kept_count} is odd, so its eigenvalues cannot pair"
+    );
+    let mut energies = Vec::with_capacity(kept_count / 2);
+    let mut coefficients = Vec::with_capacity(kept_count / 2);
     let mut index = 0;
     while index < kept_count {
         let first = eigenvalues[index];
@@ -6264,22 +6276,8 @@ fn bloch_eigen(
         }
         energies.push(first);
         coefficients.push(column.into_iter().zip(imag.into_iter()).collect());
-        index += 1;
-        let tolerance = 1e-9 * fmax(1.0, fabs(first));
-        while index < kept_count && fabs(eigenvalues[index] - first) < tolerance {
-            index += 1;
-        }
+        index += 2;
     }
-    // A genuine degeneracy of the underlying Hermitian problem (a cubic triplet, say) stacks
-    // embedded eigenvalues at one energy beyond the doubling, and the grouping above collapses them
-    // into one level. The count is then short by construction, so it is a debug check, not a contract:
-    // consumers pair occupied against virtual by energy order, never by position against `n`.
-    debug_assert_eq!(
-        energies.len(),
-        n,
-        "the embedded spectrum collapsed to {} levels for {n} functions",
-        energies.len()
-    );
     (energies, coefficients)
 }
 
