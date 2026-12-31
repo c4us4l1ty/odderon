@@ -3345,8 +3345,17 @@ Momentum matrix elements between the manifold and the virtuals are O(1) (|⟨c|P
 independent-particle ε₂ at Γ alone is nevertheless ~0 across 0–21.8 eV (max 0.015 at the collapsed count,
 0.000 at the Fermi count): at Γ the strong lines either sit at the 17 eV gap or are parity-suppressed,
 and gold's 2.3 eV edge is a Brillouin-zone-integrated quantity (5d band top against 6sp states at the
-Fermi level, away from Γ), so a one-point ε₂ cannot show it — as it should not. The mesh-bands
-measurement (2×2×2 points from the Γ density, per-point Fermi counting) is the next probe; the full
+Fermi level, away from Γ), so a one-point ε₂ cannot show it — as it should not.
+
+*The 2×2×2 attempt, and why it cannot work.* `bands_at_points` from the Γ density over eight mesh
+points (per-point Fermi counting against the Γ μ) returns displaced off-Γ spectra — at the
+body-diagonal point no level falls within ±9.5 eV of μ — and no interband gap at or below 0.44 Ha
+anywhere on the mesh: the Γ density simply is not the density at those points, and its Fock there is
+not a band structure. (The probe also exposed the pair-taking bug above; with grouping, the first
+off-Γ point tripped the eigensolve's own debug assert.) The consistent instrument is `mesh_solve`'s
+own: converge the mesh density, then read each point's spectrum from its `point_fock` — note that
+model carries no Δh(k) correction, so its bands are the `point_fock` spectra, not
+`bands_at_points`'. That convergence (chunked, warm-restarted) is running as the next probe; the full
 Johnson & Christy comparison additionally needs the Drude intraband term this instrument does not carry.
 
 ### B3 — Matter: the electronic ladder, the generated table
