@@ -3307,16 +3307,19 @@ still drifting, stationarity 1.6e-4); DIIS converges in 14 — E = −135.558022
 electrons, stationarity recomputed by `mesh_report` on the returned density (1.549e-10 on the
 strict-dip trajectory; 2.160e-9 under plateau acceptance in a perturbed-density probe), top levels at
 f = 0.75/0.25 (ζ = 0.25, entropy 2.24934060, μ = 0.49538703). Full lib suite 537 passed. The Γ energy
-is pinned as a regression value in the slow gate `au_gamma_smeared`, not as a cross-code oracle: PySCF's
-Γ-only GDF under a hand-rolled smearing loop gives −135.157170042298 Ha with a cleanly half-filled
-level — a different G = 0 treatment at one k-point, from an engine setting our Γ assembly was never
-validated against, and its FFTDF arbitration needs 4.2 GiB per k-point at the default grid. Ours is
-the assembly gated against the kernel walk (<1e-9, B3.48) and against PySCF FFTDF on Au+H
-(5e-6 Ha, `au_h_fock`).
+is pinned in the slow gate `au_gamma_smeared`. The cross-code gap it once deferred is arbitrated
+(2026-12-26): PySCF's Γ-only GDF hand-rolled loop (−135.157170042298 Ha, cleanly half-filled level)
+diagonalised against `get_ovlp`'s screened overlap — diffuse-s Bloch norm 1.94 against the converged
+12.739 (analytic lattice sum; `lattice_overlap` reproduces it and the diffuse-p triplet's 1e-5
+cancellation to four decimals) — so its density holds 23.57 electrons in the converged metric and sits
+11 Ha from stationarity there: a truncated-metric fixed point, not a Bloch Γ density. The 0.401 Ha
+gap is that truncation. Ours is the converged Bloch Γ energy, from the assembly gated against the
+kernel walk (<1e-9, B3.48) and against PySCF FFTDF on Au+H (5e-6 Ha, `au_h_fock`).
 
-*Next.* The MP2+ mesh in both engines: here the per-pass Poisson contraction at 37 shells (an MP2 probe
-did not finish four passes in 66 CPU-minutes), there FFTDF memory. Then bands from the mesh density, the
-Au dielectric edge against its measured 2.3 eV, and Johnson & Christy.
+*Next.* The MP2+ mesh: the per-pass Poisson contraction at 37 shells (an MP2 probe did not finish
+four passes in 66 CPU-minutes) is the blocker here; FFTDF arbitration is no longer needed for the Γ
+energy (above). Then bands from the mesh density, the Au dielectric edge against its measured 2.3 eV,
+and Johnson & Christy.
 
 ### B3 — Matter: the electronic ladder, the generated table
 
