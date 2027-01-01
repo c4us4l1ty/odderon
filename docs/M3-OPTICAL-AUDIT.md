@@ -49,8 +49,9 @@ the gold gate is measured against. Results:
 
 Gold's yellow is a relativistic effect: contraction of the 6s shell and expansion of 5d pull the
 5d→6s interband edge down to ≈2.3 eV, inside the blue, so blue is absorbed and the reflection is
-warm (Pyykkö's explanation; measured edge ≈2.3–2.4 eV, Johnson & Christy n(589 nm) ≈ 0.47,
-k ≈ 2.4). Against that target, three independent blockers stand in this tree today, measured rather
+warm (Pyykkö's explanation; measured edge ≈2.3–2.4 eV, Johnson & Christy n(589 nm) ≈ 0.27,
+k ≈ 2.94 — fixture `au-johnson-christy.txt`; corrected 2026-12-26 from an earlier 0.47/2.4, which
+is that table's ~550 nm neighbourhood). Against that target, three independent blockers stand in this tree today, measured rather
 than asserted:
 
 1. **Physics.** The periodic engine is non-relativistic Schrödinger–HF. Without scalar relativity
