@@ -3373,10 +3373,21 @@ in 23,568 s (~786 s/pass), E = −347067.567 Ha, μ = −95.90 Ha — yet statio
 19.0000000000 electrons: a spurious fixed point, the density (entries to 440) collapsed onto the
 near-null directions the scout spectrum already showed (levels −10.47 and +320.7 Ha at the guess,
 against Γ's −4.00 and ~+2. Filling at σ = 0.01 seeds the deep spurious level, and the loop amplifies
-it). Whether the missing Δh(k) in `point_fock`'s off-Γ branch or the `CANONICAL_TOL`-kept near-null
-directions are the poison — the Γ path is immune on both counts (assembly Fock; Δh vanishes) — is
-the discriminator probe now running: one MP2 point's spectrum with and without Δh(k) at tolerances
-1e-6/1e-4/1e-3. The perf blocker the earlier note assumed may not be the (only) MP2+ blocker.
+it). The discriminator then measured the mechanism at one MP2 point: primitive Au's home-overlap
+spectrum runs 4.15e-8 (×3), 7.61e-6, 2.05e-5, 9.19e-5, 5.66e-4 (×3)… relative, so the Γ loop's 1e-6
+keeps 34 functions including the 7.61e-6 direction that carries the −10.47 Ha level off-Γ; Δh(k)
+added to `point_fock` is catastrophic in every subspace tried (−130765 Ha at one image shell, 420 Ha
+elements — benign only inside `bands_at_points`' own bounded readings, and not the fix); and at
+1e-4 (31 kept) the deep level is gone (guess-spectrum minimum −4.78 Ha) and the loop's first five
+passes run physical (E = −140.94 Ha mid-flight, μ = 0.4626, largest density entry 2.85, ~1,280 s/pass).
+The Γ assembly Fock is bounded in the 1e-6-kept directions — which is why B3.50's Γ solve never saw
+this — and the off-Γ home-pair Fock is not; the mesh paths therefore filter at their own
+`MESH_CANONICAL_TOL` = 1e-4 (`mesh_solve`, `mesh_bands`, `mesh_report`), the Γ loop and
+`bloch_eigen` keeping 1e-6. Consequence recorded honestly: the B3.50 Γ pin (a one-point *mesh*
+solve) re-measured under the mesh cutoff: −135.549245268653 Ha in 13 passes, μ = 0.49469702,
+stationarity 5.7e-10 — 8.8 mHa above the 1e-6-subspace value, occupation structure unchanged; the
+gate `au_gamma_smeared` carries the new pin. The MP2 convergence itself (chunked, at 1e-4) is
+running; its earlier blocker was this collapse, not only the per-pass Poisson cost.
 
 *Drude instrument (landed ahead of the measurement).* `optics::drude_eps_delta` /
 `with_drude` add the intraband term `Δε₁ = −ω_p²/(ω²+γ²)`, `ε₂ = ω_p²γ/(ω(ω²+γ²))` after the
