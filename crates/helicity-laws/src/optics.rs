@@ -209,18 +209,81 @@ mod tests {
     use helicity_dmath::{fabs, PI};
 
     /// `(n, k)` round-trips through ε, and known Fresnel values land: `n = 1.5, k = 0` gives
-    /// the textbook `R = 0.04`; gold's sodium-line neighbourhood (`n ≈ 0.47`, `k ≈ 2.4` in
-    /// Johnson & Christy's table) reflects about three quarters.
+    /// the textbook `R = 0.04`; gold at the sodium line (`n ≈ 0.27`, `k ≈ 2.94` interpolated in
+    /// Johnson & Christy's table, fixture `au-johnson-christy.txt`) reflects about nine tenths.
     #[test]
     fn index_and_reflectance_round_trips() {
-        for &(n, k) in &[(1.5, 0.0), (2.417, 0.0), (0.47, 2.4), (3.0, 0.5)] {
+        for &(n, k) in &[(1.5, 0.0), (2.417, 0.0), (0.27, 2.94), (3.0, 0.5)] {
             let (got_n, got_k) = index_from_eps(n * n - k * k, 2.0 * n * k);
             assert!(fabs(got_n - n) < 1e-12, "n: {got_n} against {n}");
             assert!(fabs(got_k - k) < 1e-12, "k: {got_k} against {k}");
         }
         assert!(fabs(reflectance(1.5, 0.0) - 0.04) < 1e-15);
-        let gold = reflectance(0.47, 2.4);
-        assert!(gold > 0.74 && gold < 0.78, "gold R(589) = {gold}");
+        let gold = reflectance(0.274, 2.944);
+        assert!(gold > 0.88 && gold < 0.91, "gold R(589) = {gold}");
+    }
+
+    /// The measured gold table itself, read back: the fixture's interpolation at 589 nm lands on
+    /// `n ≈ 0.27`, `k ≈ 2.94`, `R ≈ 0.89`, and its visible reflectance spectrum renders through
+    /// this module's colour chain as warm yellow — red clipped, blue held down — the shape the M3
+    /// gate will grade our computed spectrum against. (An earlier note in this tree quoted
+    /// `n ≈ 0.47`, `k ≈ 2.4` at the sodium line; that pair is this table's ~550 nm neighbourhood.)
+    #[test]
+    fn johnson_and_christy_gold_reads_589_and_renders_warm() {
+        let text = include_str!("../tests/fixtures/au-johnson-christy.txt");
+        let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+        for line in text.lines() {
+            if line.starts_with('#') || line.trim().is_empty() {
+                continue;
+            }
+            let mut fields = line.split_whitespace();
+            let um: f64 = fields.next().expect("wavelength").parse().expect("numeric");
+            let n: f64 = fields.next().expect("n").parse().expect("numeric");
+            let k: f64 = fields.next().expect("k").parse().expect("numeric");
+            rows.push((um, n, k));
+        }
+        assert!(
+            rows.len() >= 40,
+            "the table shortens to {} rows",
+            rows.len()
+        );
+        let at = |um: f64| {
+            for pair in rows.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if um >= a.0 && um <= b.0 {
+                    let frac = (um - a.0) / (b.0 - a.0);
+                    return (
+                        a.1 * (1.0 - frac) + b.1 * frac,
+                        a.2 * (1.0 - frac) + b.2 * frac,
+                    );
+                }
+            }
+            (rows[0].1, rows[0].2)
+        };
+        let (n589, k589) = at(0.589);
+        let r589 = reflectance(n589, k589);
+        assert!(
+            n589 > 0.26
+                && n589 < 0.29
+                && k589 > 2.90
+                && k589 < 2.99
+                && r589 > 0.885
+                && r589 < 0.905,
+            "J&C at 589 nm reads n = {n589}, k = {k589}, R = {r589}"
+        );
+        let wavelengths: Vec<f64> = (0..=40).map(|i| 380.0 + 10.0 * i as f64).collect();
+        let spectrum: Vec<f64> = wavelengths
+            .iter()
+            .map(|&nm| {
+                let (n, k) = at(nm / 1000.0);
+                reflectance(n, k)
+            })
+            .collect();
+        let rgb = cie_srgb(&wavelengths, &spectrum);
+        assert!(
+            rgb[0] > 0.99 && rgb[1] > 0.84 && rgb[1] < 0.90 && rgb[2] > 0.61 && rgb[2] < 0.67,
+            "J&C gold renders {rgb:?}, expected warm (1.00, 0.87, 0.64)"
+        );
     }
 
     /// Fresnel inversion returns both branches; each of the two regimes picks its own root, and
@@ -308,7 +371,7 @@ mod tests {
         let (n, k) = index_from_eps(e1, e2);
         assert!(
             n < 0.2 && k > 4.0 && k < 4.3,
-            "pure Drude at 589 nm reads n = {n}, k = {k}: unscreened (J&C measure 0.47, 2.4)"
+            "pure Drude at 589 nm reads n = {n}, k = {k}: unscreened (J&C measure 0.27, 2.94)"
         );
     }
 

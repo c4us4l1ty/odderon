@@ -3374,7 +3374,10 @@ separately, as exactly this term, so transforming the Drude ε₂ on the instrum
 double-count its reactive part. Gated on the conductivity-route identity, the f-sum rule
 `(2/π)∫ωε₂dω = ω_p²` (trapezoid + analytic tail), and the high-frequency asymptote; a pure-Drude
 reading at Rakic's gold-fit parameters (ω_p = 9.03 eV, ℏγ = 0.053 eV) gives n < 0.2, k ≈ 4.15 at
-589 nm against J&C's 0.47/2.4 — the unscreened overshoot the interband background exists to absorb.
+589 nm against J&C's 0.27/2.94 (fixture `au-johnson-christy.txt`, interpolated; the 0.47/2.4 pair
+earlier notes quoted is that table's ~550 nm neighbourhood) — the unscreened overshoot the
+interband background exists to absorb. The fixture also gates the colour chain itself: J&C's visible
+reflectance renders (1.00, 0.87, 0.64) through `cie_srgb`.
 How ω_p is *computed* from the converged bands (Fermi-surface velocity sum) rather than fitted is
 the rung after the edge lands; `omega_p_from_density` is the free-electron reading for when every
 counted carrier is free.
