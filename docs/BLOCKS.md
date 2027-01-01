@@ -3367,6 +3367,17 @@ onset at 3.54 eV peaking at 2.93 near 3.81 eV: a transparent insulator's reading
 it they gap), and the edge measurement waits on the converged mesh density, whose k-dependent phases
 are what brings the 6sp band to the Fermi level at those points.
 
+*The mesh convergence, and its collapse (2026-12-26).* The chunked MP2 smeared solve (30-pass
+chunks from the Γ-replicated guess) returned its first chunk diverged: `converged=false`, 30 passes
+in 23,568 s (~786 s/pass), E = −347067.567 Ha, μ = −95.90 Ha — yet stationarity 3.8e-6 and exactly
+19.0000000000 electrons: a spurious fixed point, the density (entries to 440) collapsed onto the
+near-null directions the scout spectrum already showed (levels −10.47 and +320.7 Ha at the guess,
+against Γ's −4.00 and ~+2. Filling at σ = 0.01 seeds the deep spurious level, and the loop amplifies
+it). Whether the missing Δh(k) in `point_fock`'s off-Γ branch or the `CANONICAL_TOL`-kept near-null
+directions are the poison — the Γ path is immune on both counts (assembly Fock; Δh vanishes) — is
+the discriminator probe now running: one MP2 point's spectrum with and without Δh(k) at tolerances
+1e-6/1e-4/1e-3. The perf blocker the earlier note assumed may not be the (only) MP2+ blocker.
+
 *Drude instrument (landed ahead of the measurement).* `optics::drude_eps_delta` /
 `with_drude` add the intraband term `Δε₁ = −ω_p²/(ω²+γ²)`, `ε₂ = ω_p²γ/(ω(ω²+γ²))` after the
 interband KK transform — never through it: the conducting KK relation carries the free-carrier pole
