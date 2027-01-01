@@ -83,7 +83,10 @@ pub fn reflectance(n: f64, k: f64) -> f64 {
 /// as if it were interband would count its reactive part twice over a finite grid whose tail the
 /// transform assumes away.
 pub fn drude_eps_delta(omega: f64, omega_p: f64, gamma: f64) -> (f64, f64) {
-    assert!(omega > 0.0, "the Drude terms are singular at zero frequency");
+    assert!(
+        omega > 0.0,
+        "the Drude terms are singular at zero frequency"
+    );
     assert!(omega_p >= 0.0, "a plasma frequency is a magnitude");
     assert!(gamma >= 0.0, "a relaxation rate is nonnegative");
     let denom = omega * omega + gamma * gamma;
