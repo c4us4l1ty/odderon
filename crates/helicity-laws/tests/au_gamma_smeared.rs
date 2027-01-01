@@ -15,10 +15,17 @@
 //! near-cancelling 1e-5, to four decimals). The PySCF density therefore holds 23.57 electrons in the
 //! converged metric and is 11 Ha from stationary there: it is the fixed point of a truncated-metric
 //! model, not a Bloch Γ density, and the 0.401 Ha gap is that truncation, not two SCF basins. This
-//! engine gives −135.558022391342 Ha with the top two levels at f = 0.75/0.25 (ζ = 0.25, entropy
+//! engine gives −135.549245268653 Ha with the top two levels at f = 0.75/0.25 (ζ = 0.25, entropy
 //! 2.24934060) — the converged Bloch Γ energy, from the assembly gated against the Ewald kernel walk
 //! to <1e-9 (B3.48) and against PySCF's FFTDF on Au+H to 5e-6 Ha (`au_h_fock`). The pin certifies the
 //! fixed point, its stationarity and its occupation structure, which is what rung 2 needs from Γ.
+//!
+//! Record corrected 2026-12-26: the mesh paths now canonical-filter at `MESH_CANONICAL_TOL` = 1e-4
+//! (31 of 37 functions) rather than the Γ loop's 1e-6 (34), because at 1e-6 the off-Γ mesh loop
+//! collapses onto a near-null direction (B3.51). This pin was re-measured under the mesh cutoff:
+//! −135.549245268653 Ha in 13 passes, μ = 0.49469702, stationarity 5.7e-10 — 8.8 mHa above the
+//! 1e-6-subspace value (−135.558022391342), the variational direction a smaller subspace must take,
+//! with the occupation structure (ζ, entropy) unchanged. The Γ loop itself still filters at 1e-6.
 
 use helicity_laws::basis::basis_cartesian;
 use helicity_laws::contraction::{placement, Function};
@@ -81,11 +88,11 @@ fn the_gamma_smeared_gold_solve_converges() {
     // The remaining tolerances are structural, not bit-exact: a DIIS trajectory is amplified FP noise
     // across compilers (1.83 on CI against 1.85 here), so the pins certify the fixed point's shape —
     // count, stationarity, occupation pattern, iteration class — with orders of magnitude to spare,
-    // while `converged` above stays strict. Fourteen passes measured locally; 150 still separates
+    // while `converged` above stays strict. Thirteen passes measured locally; 150 still separates
     // convergence from the plain-mixing stall at the 200 cap.
     assert!(
         solved.iterations <= 150,
-        "DIIS converges in fourteen passes here; the stall it replaced never converged: {}",
+        "DIIS converges in thirteen passes here; the stall it replaced never converged: {}",
         solved.iterations
     );
     assert!(
@@ -94,7 +101,7 @@ fn the_gamma_smeared_gold_solve_converges() {
         solved.electrons
     );
     assert!(
-        (solved.energy - (-135.558022391342)).abs() < 1e-6,
+        (solved.energy - (-135.549245268653)).abs() < 1e-6,
         "Γ energy pin: {}",
         solved.energy
     );

@@ -2620,15 +2620,30 @@ fn home_one_electron(
     (one, home_overlap, charge)
 }
 
-/// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop and the mesh paths: overlap eigenvalues
-/// below this fraction of the largest are dropped before the solve. The value is set by the Au+H cell
+/// Relative cutoff for [`canonical_orthonormaliser`] in the Γ loop: overlap eigenvalues below this
+/// fraction of the largest are dropped before the solve. The value is set by the Au+H cell
 /// (def2-SVP, 42 functions), whose truncated Bloch overlap has four eigenvalues at ~1e-7 absolute against a
 /// largest of ~29 — a relative ~4e-9, three orders below the smallest genuine eigenvalue (~3e-4 absolute,
 /// ~1e-5 relative) — so 1e-6 sits in the gap with margin on both sides. A Cholesky factorisation refuses
 /// that overlap outright (one eigenvalue is negative at every truncation radius up to four shells); see
-/// [`canonical_orthonormaliser`]. The mesh paths drop by the *home* overlap's spectrum, one
-/// k-independent subspace for every point.
+/// [`canonical_orthonormaliser`]. The mesh paths drop by the *home* overlap's spectrum too, one
+/// k-independent subspace for every point, but at their own tighter cutoff ([`MESH_CANONICAL_TOL`]):
+/// the Γ assembly Fock is bounded in the directions 1e-6 keeps, and the off-Γ home-pair Fock is not.
 const CANONICAL_TOL: f64 = 1e-6;
+
+/// Relative cutoff for [`canonical_orthonormaliser`] in the mesh paths (`mesh_solve`, `mesh_bands`,
+/// `mesh_report`), one home-overlap subspace for every point. Set by primitive Au (def2-SVP, 37
+/// functions), whose home overlap spectrum runs 4.15e-8 (×3), 7.61e-6, 2.05e-5, 9.19e-5, 5.66e-4 (×3), …
+/// against its largest: at [`CANONICAL_TOL`] the 7.61e-6 direction is kept, the off-Γ `point_fock`
+/// spectrum puts a level at −10.47 Ha there (and +320.7 Ha at the top of the same subspace), the
+/// σ = 0.01 filling occupies the deep level, and the MP2 mesh loop collapses onto it — 30 passes to
+/// a spurious fixed point at E = −347067.567 Ha, μ = −95.9 Ha, density entries to 440, at exactly
+/// 19 electrons. At 1e-4 (31 kept) that direction is dropped, the guess spectrum's minimum is a
+/// sane −4.78 Ha, and the first five passes run physical (E = −140.94 Ha mid-flight, μ = 0.4626 Ha,
+/// largest density entry 2.85). The dropped directions are diffuse-shell near-cancellations no
+/// density could occupy without coefficients of order 1/√λ — the same argument as
+/// [`canonical_orthonormaliser`]'s — so the tighter mesh cutoff costs subspace, not physics.
+const MESH_CANONICAL_TOL: f64 = 1e-4;
 
 /// What a mesh's bands came to, and the number that says how much of the model is actually doing work.
 #[derive(Debug)]
@@ -3483,7 +3498,7 @@ pub fn mesh_bands(
             (one, overlap)
         }
     };
-    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, MESH_CANONICAL_TOL);
     let mut bands = MeshBands {
         points: mesh.points(),
         levels: kept,
@@ -5344,7 +5359,7 @@ pub fn mesh_report(
     let kappa = PI / (volume * split.alpha * split.alpha);
     let nuclear = nuclear_piece(sites, lattice, split) - 0.5 * kappa * charge * charge;
     let overlap = real_to_complex(&home_overlap, shells);
-    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, MESH_CANONICAL_TOL);
     // The order and representability are refused here, where the kernel refused them per quartet:
     // the Poisson sums consult neither, but a split refused on the way in stays refused.
     if split.order < 1 || split.order > MAX_QUADRATURE {
@@ -5555,7 +5570,7 @@ fn mesh_solve(
     // Canonical, not Cholesky — the same refusal and the same cutoff as the Γ loop (`CANONICAL_TOL`), here
     // on the home overlap, one subspace for every point. Where directions were dropped the loop's defect is
     // the projected one (see `share_defect_projected`).
-    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, CANONICAL_TOL);
+    let (x, kept) = canonical_orthonormaliser(&home_overlap, shells, MESH_CANONICAL_TOL);
     if kept < occupied || (width > 0.0 && electrons > 2 * kept) {
         return Err(EwaldError::Occupation { electrons });
     }
