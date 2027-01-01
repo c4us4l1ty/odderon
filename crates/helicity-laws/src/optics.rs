@@ -1,10 +1,11 @@
 //! Readings off a dielectric function: refractive index, reflectance, its inversion, and colour.
 //!
-//! `periodic::dielectric_e2` + `kk_eps1` produce `(ε₁, ε₂)`; this module is everything downstream
-//! of ε that a *reading* needs — `(n, k)` from `ε = (n + ik)²`, the Fresnel reflectance at normal
-//! incidence, the inversion of that reflectance back to `n` (two-valued, honestly: the branch is
-//! the caller's, chosen by continuity with the computed index), and the rendered colour of a
-//! reflectance spectrum under D65 through the CIE 1931 2° standard observer.
+//! `periodic::dielectric_e2` + `kk_eps1` produce the interband `(ε₁, ε₂)`; this module is everything
+//! downstream of ε that a *reading* needs — the Drude intraband term a metal adds to its interband
+//! ε, `(n, k)` from `ε = (n + ik)²`, the Fresnel reflectance at normal incidence, the inversion of
+//! that reflectance back to `n` (two-valued, honestly: the branch is the caller's, chosen by
+//! continuity with the computed index), and the rendered colour of a reflectance spectrum under
+//! D65 through the CIE 1931 2° standard observer.
 //!
 //! The colour table below is the standard observer's colour-matching functions and the D65
 //! relative powers at 380–780 nm in 10 nm steps, as redistributed by the colour-science
@@ -13,7 +14,7 @@
 //! and they enter no Hamiltonian: the spectrum being rendered is computed, the rendering is not
 //! fitted.
 
-use helicity_dmath::{fmax, fmin, pow, sqrt};
+use helicity_dmath::{fmax, fmin, pow, sqrt, PI};
 
 /// `(x̄, ȳ, z̄, D65)` at 380, 390, …, 780 nm.
 const CIE_1931_D65: [(f64, f64, f64, f64); 41] = [
@@ -71,6 +72,41 @@ pub fn index_from_eps(eps1: f64, eps2: f64) -> (f64, f64) {
 /// Fresnel reflectance at normal incidence from vacuum: `R = ((n−1)² + k²) / ((n+1)² + k²)`.
 pub fn reflectance(n: f64, k: f64) -> f64 {
     ((n - 1.0) * (n - 1.0) + k * k) / ((n + 1.0) * (n + 1.0) + k * k)
+}
+
+/// The Drude (intraband) contribution to ε at angular frequency `omega` (hartree, `ω > 0`), from a
+/// free-carrier density summarised by the plasma frequency `omega_p` and a momentum-relaxation rate
+/// `gamma`, same units: `Δε₁ = −ω_p²/(ω²+γ²)`, `ε₂ = ω_p²γ/(ω(ω²+γ²))`. This is the metal's part of
+/// ε — the part no interband sum over a filled sea can produce — and it is *added after* the
+/// Kramers–Kronig transform of the interband ε₂, never fed through it: the conducting KK relation
+/// carries the free-carrier pole separately, as exactly this term, so KK-transforming the Drude ε₂
+/// as if it were interband would count its reactive part twice over a finite grid whose tail the
+/// transform assumes away.
+pub fn drude_eps_delta(omega: f64, omega_p: f64, gamma: f64) -> (f64, f64) {
+    assert!(omega > 0.0, "the Drude terms are singular at zero frequency");
+    assert!(omega_p >= 0.0, "a plasma frequency is a magnitude");
+    assert!(gamma >= 0.0, "a relaxation rate is nonnegative");
+    let denom = omega * omega + gamma * gamma;
+    (
+        -(omega_p * omega_p) / denom,
+        omega_p * omega_p * gamma / (omega * denom),
+    )
+}
+
+/// The free-electron plasma frequency `ω_p = √(4πn)` (hartree) of a carrier density `n` per cubic
+/// bohr — the value the Drude term takes when every counted carrier is free. Which carriers those
+/// are is the caller's band-structure question (in gold, one 6s electron per atom, the 5d sea being
+/// interband); this is only the reading of a density as a frequency.
+pub fn omega_p_from_density(density: f64) -> f64 {
+    assert!(density >= 0.0, "a density is nonnegative");
+    sqrt(4.0 * PI * density)
+}
+
+/// An interband `(ε₁, ε₂)` with the Drude intraband term of [`drude_eps_delta`] added at `omega`:
+/// the total dielectric function a metal reading starts from. `omega_p = 0` is the identity.
+pub fn with_drude(eps1: f64, eps2: f64, omega: f64, omega_p: f64, gamma: f64) -> (f64, f64) {
+    let (delta1, eps2_drude) = drude_eps_delta(omega, omega_p, gamma);
+    (eps1 + delta1, eps2 + eps2_drude)
 }
 
 /// Both indices consistent with a reflectance `R` at given extinction `k`, ascending.
@@ -203,6 +239,73 @@ mod tests {
         assert!(
             impossible.iter().all(|v| v.is_nan()),
             "refused: {impossible:?}"
+        );
+    }
+
+    /// The Drude instrument against its own identities, computed by routes that do not share the
+    /// implementation's arithmetic: the conductivity route (`ε − 1 = iσ/ω` with
+    /// `σ = ω_p²/(γ − iω)` in atomic units) must reproduce both deltas; the f-sum rule
+    /// `(2/π)∫₀^∞ ω ε₂ dω = ω_p²` must hold on a trapezoid sum with its analytic tail; and the
+    /// high-frequency asymptote `ω²(1 − ε₁) → ω_p²` must close. A pure-Drude reading with published
+    /// gold-fit parameters (ω_p = 9.03 eV, ℏγ = 0.053 eV, Rakic et al. against Johnson & Christy)
+    /// then overshoots J&C's sodium-line k ≈ 2.4 exactly as an unscreened Drude term should — the
+    /// interband background is a separate, additive input, not this term's business.
+    #[test]
+    fn drude_term_obeys_its_sum_rule_and_asymptotes() {
+        let (omega_p, gamma) = (0.331_8, 0.001_95); // 9.03 eV, 0.053 eV in hartree
+        for &omega in &[0.077_35, 0.2, 1.0, 7.5] {
+            // Conductivity route, independent algebra: eps - 1 = i * wp^2 / (omega (gamma - i omega)).
+            let denom = gamma * gamma + omega * omega;
+            let from_sigma = (
+                -omega_p * omega_p / denom,
+                omega_p * omega_p * gamma / (omega * denom),
+            );
+            let got = drude_eps_delta(omega, omega_p, gamma);
+            assert!(
+                fabs(got.0 - from_sigma.0) < 1e-15 && fabs(got.1 - from_sigma.1) < 1e-15,
+                "omega {omega}: deltas {got:?} against sigma route {from_sigma:?}"
+            );
+            assert!(got.1 > 0.0, "a passive Drude term absorbs: {got:?}");
+        }
+        // f-sum by trapezoid on [0, W] plus the analytic tail ∫_W^∞ ωp²γ/(ω²+γ²) dω ≈ ωp²γ/W
+        // (the exact tail is ωp²(π/2 − atan(W/γ)); the difference at W = 400γ is ~γ²/W²).
+        let top = 400.0 * gamma;
+        let steps = 200_000usize;
+        let h = top / steps as f64;
+        let mut sum = 0.0;
+        for i in 0..=steps {
+            let w = i as f64 * h;
+            let integrand = if w == 0.0 {
+                omega_p * omega_p / gamma
+            } else {
+                w * drude_eps_delta(w, omega_p, gamma).1
+            };
+            let weight = if i == 0 || i == steps { 0.5 } else { 1.0 };
+            sum += weight * integrand;
+        }
+        let total = sum * h + omega_p * omega_p * gamma / top;
+        let f_sum = 2.0 * total / PI;
+        assert!(
+            fabs(f_sum - omega_p * omega_p) < 1e-3 * omega_p * omega_p,
+            "f-sum {f_sum} against omega_p^2 {}",
+            omega_p * omega_p
+        );
+        // High-frequency asymptote.
+        let far = drude_eps_delta(300.0 * omega_p, omega_p, gamma).0;
+        let asymptote = -(300.0 * omega_p) * (300.0 * omega_p) * far;
+        assert!(
+            fabs(asymptote - omega_p * omega_p) < 1e-4 * omega_p * omega_p,
+            "omega^2(1-eps1) = {asymptote} against {}",
+            omega_p * omega_p
+        );
+        // Identity at zero plasma frequency; unscreened gold-shaped reading at 589 nm.
+        assert_eq!(with_drude(2.5, 0.25, 0.1, 0.0, gamma), (2.5, 0.25));
+        let omega_589 = 0.077_35;
+        let (e1, e2) = with_drude(1.0, 0.0, omega_589, omega_p, gamma);
+        let (n, k) = index_from_eps(e1, e2);
+        assert!(
+            n < 0.2 && k > 4.0 && k < 4.3,
+            "pure Drude at 589 nm reads n = {n}, k = {k}: unscreened (J&C measure 0.47, 2.4)"
         );
     }
 
