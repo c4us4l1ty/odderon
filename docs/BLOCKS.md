@@ -3389,6 +3389,28 @@ stationarity 5.7e-10 — 8.8 mHa above the 1e-6-subspace value, occupation struc
 gate `au_gamma_smeared` carries the new pin. The MP2 convergence itself (chunked, at 1e-4) is
 running; its earlier blocker was this collapse, not only the per-pass Poisson cost.
 
+*The symmetric trap, and the off-Γ operator map (2026-12-26, scouts 3–5).* Chunk 1 (30 passes,
+unconverged: E = −141.800 Ha, μ = −0.0608, stationarity 0.125, frac 0.475) then chunk 2 was killed
+once its destination was clear. The chunk-1 density is *totally symmetric*: all eight per-point
+densities identical to ~1e-5, imaginary parts ~1e-11. That is an invariant subspace of the
+iteration — identical sources give identical folded-transfer Focks, whose eigenvectors rebuild
+identical densities — so from the symmetric Γ-replicated guess the loop can never develop the
+k-dependent phases of the true mesh solution. Its spectrum (mesh_solve's own, home-X at 1e-4) is
+the symmetric fixed point's: top occupied pair at −0.67/−0.09 eV against μ, first empty level at
++11.77 eV — an 11.9 eV gap, ε₂ = 0 across the visible, and with Rakic's Drude term a grey mirror
+(R = 0.988 at 589 nm), not gold. The same measurement mapped every off-Γ operator at one MP2
+point: `fock_from_direct` (Γ density) is toxic in both subspaces (−166…+5463 eV home-X,
+−500…+5883 eV bloch); `point_fock` + Δh(k) is catastrophic and *diverges with image shells*
+(−1895…+53257 eV at one shell, −5974…+997172 eV at two — the direct Δh sums are unconverged for
+α ≈ 0.05 shells, whatever their tight-basis gates say); `point_fock` alone is toxic under S(k)
+filtering (−470…+5679 eV) and tame only under home-X at 1e-4. Whether the symmetric fixed point
+is an attractor of the full map or a saddle is the seed experiment now running (chunk-1 density +
+3% random Hermitian per-point perturbation, zero-sum across points; five passes read the
+asymmetry's growth or decay). If it decays, the gold edge is blocked on a symmetry-broken
+*initial guess with the right basin* (the sp band sits ~10 eV too high in every Γ-seeded
+construction tried) — a harder problem than convergence, and the honest current state of the
+MP2+ rung.
+
 *Drude instrument (landed ahead of the measurement).* `optics::drude_eps_delta` /
 `with_drude` add the intraband term `Δε₁ = −ω_p²/(ω²+γ²)`, `ε₂ = ω_p²γ/(ω(ω²+γ²))` after the
 interband KK transform — never through it: the conducting KK relation carries the free-carrier pole
