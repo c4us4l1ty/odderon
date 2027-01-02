@@ -3406,7 +3406,13 @@ point: `fock_from_direct` (Γ density) is toxic in both subspaces (−166…+546
 filtering (−470…+5679 eV) and tame only under home-X at 1e-4. Whether the symmetric fixed point
 is an attractor of the full map or a saddle is the seed experiment now running (chunk-1 density +
 3% random Hermitian per-point perturbation, zero-sum across points; five passes read the
-asymmetry's growth or decay). If it decays, the gold edge is blocked on a symmetry-broken
+asymmetry's growth or decay). *It grew*: asymmetry 0.126 → 2.737 in five passes (≈ dmax —
+fully broken), energy falling through the symmetric point (−142.014 Ha < −141.800 Ha), the
+resulting per-point densities machine-precision Hermitian with imaginary parts to 0.1. The
+symmetric fixed point is a saddle of the mesh map, and the mesh solution is genuinely
+k-dependent. Convergence now proceeds warm from that seed (chunked 30-pass runs, same
+collapse guards; σ = 0.01 retained while the iteration is far out). If the converged solution
+still gaps, the gold edge is blocked on a symmetry-broken
 *initial guess with the right basin* (the sp band sits ~10 eV too high in every Γ-seeded
 construction tried) — a harder problem than convergence, and the honest current state of the
 MP2+ rung.
