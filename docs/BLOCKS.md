@@ -3415,7 +3415,14 @@ collapse guards; σ = 0.01 retained while the iteration is far out). If the conv
 still gaps, the gold edge is blocked on a symmetry-broken
 *initial guess with the right basin* (the sp band sits ~10 eV too high in every Γ-seeded
 construction tried) — a harder problem than convergence, and the honest current state of the
-MP2+ rung.
+MP2+ rung. *Bands at the seed density* (scout6, through the mesh's own `point_fock` + home-X
+operator, μ re-solved to the solver's 0.08347745 Ha exactly): the gap is closed — one
+partially filled level per point within ±0.2 eV of μ (f = 0.42–0.66), the sp band crossing the
+Fermi level as a metal should — but the interband edge sits high: minimum particle–hole gap
+3.96 eV, ε₂ onset 3.9 eV, strongest peak 5.5 eV (η = 0.05 eV, eight-point mesh), against the
+2.3 eV edge. The 5d bands lie ~4 eV below μ at this density (stationarity 0.97, five passes
+past the perturbation); whether convergence pulls them to ~2.3 eV is what the warm chunked
+run (mesh3) measures next, chunk by chunk.
 
 *Drude instrument (landed ahead of the measurement).* `optics::drude_eps_delta` /
 `with_drude` add the intraband term `Δε₁ = −ω_p²/(ω²+γ²)`, `ε₂ = ω_p²γ/(ω(ω²+γ²))` after the
